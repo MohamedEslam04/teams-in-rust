@@ -5385,6 +5385,9 @@ msgstr "جارٍ الحفظ..."
 msgid "Message deleted"
 msgstr "تم حذف الرسالة"
 
+msgid "Your microphone stopped. What was recorded so far is kept."
+msgstr "توقف الميكروفون. تم الاحتفاظ بما تم تسجيله حتى الآن."
+
 msgid "Chat hidden"
 msgstr "تم إخفاء الدردشة"
 
@@ -5560,6 +5563,9 @@ msgstr "لا يوجد مستعرض لتسجيل الدخول"
 msgid "The sign-in window was closed"
 msgstr "تم إغلاق نافذة تسجيل الدخول"
 
+msgid "We couldn't open your saved sign-in"
+msgstr "تعذّر فتح تسجيل دخولك المحفوظ"
+
 msgid "We couldn't sign you in"
 msgstr "تعذّر تسجيل دخولك"
 
@@ -5577,6 +5583,9 @@ msgstr "يتطلب تسجيل الدخول عبر المستعرض Chrome أو E
 
 msgid "Signing in did not finish. Try again when you are ready."
 msgstr "لم يكتمل تسجيل الدخول. حاول مرة أخرى عندما تكون مستعدًا."
+
+msgid "IronTeams could not open the place where your computer keeps saved passwords, so it cannot read your saved sign-in. Unlock it or start it, then try again. You can also sign in again with the browser."
+msgstr "لم يتمكن IronTeams من فتح المكان الذي يحفظ فيه جهازك كلمات المرور، لذلك لا يستطيع قراءة تسجيل دخولك المحفوظ. افتحه أو شغّله ثم حاول مرة أخرى. يمكنك أيضًا تسجيل الدخول من جديد عبر المستعرض."
 
 msgid "Check your internet connection and try again. If it keeps failing, sign in with the browser."
 msgstr "تحقق من اتصالك بالإنترنت وحاول مرة أخرى. إذا استمر الفشل، فسجّل الدخول عبر المستعرض."

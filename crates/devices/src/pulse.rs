@@ -10,15 +10,27 @@
 use crate::names::{node_device, parse_nodes, pulse_node};
 use crate::{AudioDevice, Error, Result};
 use std::io::Read;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// How long one `pactl` may take. A sound server that does not answer made it wait for good,
+/// and the devices are listed and opened as a call starts: the call waited with it.
+const PACTL_DEADLINE: Duration = Duration::from_secs(2);
 
 /// `pactl` with a plain-C locale; its standard output, or `None` when it is missing, cannot reach
-/// a server or fails.
+/// a server, fails or takes longer than [`PACTL_DEADLINE`].
 fn pactl(args: &[&str]) -> Option<String> {
-    let out = match Command::new("pactl").args(args).env("LC_ALL", "C").output() {
+    let mut cmd = Command::new("pactl");
+    cmd.args(args).env("LC_ALL", "C");
+    let out = match output_within(&mut cmd, PACTL_DEADLINE) {
         Ok(out) => out,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             tracing::debug!("devices: pactl is not installed, no sound server listing");
+            return None;
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::TimedOut => {
+            tracing::warn!(%err, "devices: pactl did not answer, no sound server listing");
             return None;
         }
         Err(err) => {
@@ -36,6 +48,55 @@ fn pactl(args: &[&str]) -> Option<String> {
         return None;
     }
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Runs `cmd` to its end like [`Command::output`], but kills it (the child spawned here, by its
+/// handle) once `deadline` has passed: the error is then [`std::io::ErrorKind::TimedOut`].
+fn output_within(cmd: &mut Command, deadline: Duration) -> std::io::Result<Output> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Both pipes are read meanwhile: a child that fills one waits for it to be read.
+    let stdout = child.stdout.take().map(read_all);
+    let stderr = child.stderr.take().map(read_all);
+    let until = Instant::now() + deadline;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("no answer within {deadline:?}"),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let read = |h: Option<Option<JoinHandle<Vec<u8>>>>| {
+        h.flatten().and_then(|h| h.join().ok()).unwrap_or_default()
+    };
+    Ok(Output {
+        status,
+        stdout: read(stdout),
+        stderr: read(stderr),
+    })
+}
+
+/// Everything `pipe` gives until it closes, read on a thread of its own (`None` when no thread
+/// could be started: the pipe is then closed unread).
+fn read_all(mut pipe: impl Read + Send + 'static) -> Option<JoinHandle<Vec<u8>>> {
+    std::thread::Builder::new()
+        .name("ironteams-pactl".into())
+        .spawn(move || {
+            let mut all = Vec::new();
+            let _ = pipe.read_to_end(&mut all);
+            all
+        })
+        .ok()
 }
 
 /// The server's sinks (`input` false) or sources, `None` when no server answers (the ALSA list
@@ -177,6 +238,42 @@ fn s16le(odd: &mut Option<u8>, bytes: &[u8]) -> Vec<i16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A command that does not answer is killed at the deadline instead of being waited for.
+    #[test]
+    fn a_command_that_hangs_is_given_up_at_the_deadline() {
+        let started = Instant::now();
+        let err =
+            output_within(Command::new("sleep").arg("5"), Duration::from_millis(200)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "waited {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_command_within_the_deadline_gives_its_output() {
+        let out = output_within(
+            Command::new("sh").args(["-c", "echo out; echo err >&2; exit 3"]),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert_eq!(out.stdout, b"out\n");
+        assert_eq!(out.stderr, b"err\n");
+        assert_eq!(out.status.code(), Some(3));
+    }
+
+    #[test]
+    fn a_missing_command_is_not_found() {
+        let err = output_within(
+            &mut Command::new("ironteams-no-such-command"),
+            Duration::from_secs(1),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+    }
 
     #[test]
     fn samples_are_little_endian_pairs_across_reads() {

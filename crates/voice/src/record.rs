@@ -12,10 +12,18 @@ use devices::{DevicePrefs, NoiseLevel, Remix};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Longest voice message. Recording pauses itself when it is reached.
 pub const MAX_DURATION: Duration = Duration::from_secs(15 * 60);
+
+/// What the user is told when the microphone goes away mid-recording (unplugged, or the
+/// system took it): what was recorded so far stays.
+pub const MIC_STOPPED: &str = "Your microphone stopped. What was recorded so far is kept.";
+
+/// A microphone that has delivered no audio for this long is gone. A running stream calls back
+/// every few milliseconds, paused or not, so a silence this long is not a quiet room.
+const STALL_AFTER: Duration = Duration::from_secs(3);
 
 /// Rate of everything recorded, whatever the microphone runs at.
 const SAMPLE_RATE: u32 = 48_000;
@@ -31,6 +39,8 @@ struct Capture {
     max_samples: usize,
     /// Noise suppression every sample goes through before it is kept; `None` records raw.
     denoiser: Option<Denoiser>,
+    /// When the microphone last delivered audio (the start of the recording before the first).
+    last_input: Instant,
 }
 
 impl Capture {
@@ -41,7 +51,15 @@ impl Capture {
             paused: false,
             max_samples,
             denoiser: None,
+            last_input: Instant::now(),
         }
+    }
+
+    /// Whether the microphone has stopped delivering audio as of `now`. The device error
+    /// callback only logs (and a sound server can raise errors on a stream that plays on), so
+    /// the audio that stops coming is the sign that the microphone is gone.
+    fn stalled(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.last_input) >= STALL_AFTER
     }
 
     /// Run everything recorded through noise suppression.
@@ -54,6 +72,7 @@ impl Capture {
     /// and recording pauses itself for good. With noise suppression the newest few
     /// milliseconds wait for their frame to fill (see [`Capture::flush`]).
     fn push(&mut self, mono: &[f32]) {
+        self.last_input = Instant::now();
         if self.paused {
             return;
         }
@@ -223,6 +242,14 @@ impl Recorder {
         tracing::debug!("voice: recording resumed");
     }
 
+    /// The microphone stopped delivering audio (unplugged, or taken away by the system) while
+    /// recording. What it recorded before is kept: [`Recorder::snapshot`] and
+    /// [`Recorder::finish`] still return it, and the caller should stop and tell the user
+    /// ([`MIC_STOPPED`]).
+    pub fn failed(&self) -> bool {
+        locked(&self.capture).stalled(Instant::now())
+    }
+
     /// Paused by [`Recorder::pause`] or by reaching [`MAX_DURATION`].
     pub fn is_paused(&self) -> bool {
         locked(&self.capture).paused
@@ -296,6 +323,22 @@ mod tests {
     use crate::test_sine;
 
     const SECOND: usize = SAMPLE_RATE as usize;
+
+    #[test]
+    fn a_microphone_that_stops_delivering_audio_is_stalled() {
+        let mut capture = Capture::new(100 * SECOND);
+        let t0 = Instant::now();
+        capture.last_input = t0;
+        assert!(!capture.stalled(t0 + STALL_AFTER - Duration::from_millis(1)));
+        assert!(capture.stalled(t0 + STALL_AFTER));
+        // Audio arriving again (even while paused, the stream still calls back) clears it.
+        capture.push(&[0.1; 480]);
+        assert!(!capture.stalled(Instant::now()));
+        capture.pause();
+        capture.last_input = t0;
+        capture.push(&[0.1; 480]);
+        assert!(!capture.stalled(Instant::now()));
+    }
 
     #[test]
     fn elapsed_counts_recorded_audio_only() {

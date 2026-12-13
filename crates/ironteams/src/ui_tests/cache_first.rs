@@ -1,7 +1,7 @@
 //! The cache-first start (`main::reconnect` after `Engine::start_cached`) through the real
 //! engine and window: the saved chats are drawn while the session refresh is still waiting for
-//! its answer, and a refused session takes the window to the sign-in screen. The network is a
-//! closure the test answers.
+//! its answer, and a refused session takes the window to the sign-in screen, at start or while
+//! the app runs (`main::run_engine`). The network is a closure the test answers.
 
 use super::*;
 use std::cell::{Cell, RefCell};
@@ -97,6 +97,56 @@ fn a_refused_session_after_a_cache_first_start_shows_the_sign_in_screen() {
         h.app.get_login_state(),
         "ready",
         "the chats are back once signed in"
+    );
+}
+
+#[test]
+fn a_session_rejected_while_running_shows_the_sign_in_screen_and_the_new_sign_in_takes_over() {
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    let client = Client::offline("test").unwrap();
+    let h = Harness::with_client(store, client.clone(), true);
+    let ui = UiHandle::new(h.app.as_weak());
+    let (tx, mut cmds) = tokio::sync::mpsc::unbounded_channel::<Cmd>();
+    let tx = RefCell::new(Some(tx));
+    let screen_when_signing_in = RefCell::new(Vec::new());
+
+    h.rt.block_on(async {
+        // Hours into the run, a refresh (the periodic one, the live connection's, the one after
+        // a 401) finds the refresh token expired.
+        let refused = client
+            .refresh_all_with(|| async {
+                Err(teams_proto::Error::Auth(
+                    "invalid_grant: AADSTS700082: The refresh token has expired".into(),
+                ))
+            })
+            .await;
+        assert!(refused.is_err());
+        let sign_in_again = |_: session::Config| {
+            screen_when_signing_in
+                .borrow_mut()
+                .push(h.app.get_login_state().to_string());
+            // The app quits once the engine runs again (its command channel closes).
+            tx.borrow_mut().take();
+            async { Ok::<Client, anyhow::Error>(Client::offline("again").unwrap()) }
+        };
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            crate::run_engine(&ui, &h.engine, &mut cmds, sign_in_again),
+        )
+        .await
+        .expect("a lost session must lead to a new sign-in, not an engine stuck offline");
+    });
+
+    assert_eq!(
+        *screen_when_signing_in.borrow(),
+        vec!["checking".to_string()],
+        "the chats gave way to the sign-in screen before the new sign-in began"
+    );
+    assert_eq!(h.app.get_login_state(), "ready", "the chats are back");
+    assert!(
+        !*client.session_lost().borrow(),
+        "the new sign-in took over the engine's client"
     );
 }
 

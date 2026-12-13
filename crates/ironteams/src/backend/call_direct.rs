@@ -532,11 +532,12 @@ impl Engine {
 
 /// The desktop's notification for a call, shown on a blocking thread. On Linux, `stop` takes it
 /// away again: a message on it, or its sender dropped, closes the notification (it closes by
-/// itself after 30 s otherwise).
+/// itself after 30 s otherwise). `failed` runs (on that thread) when the desktop did not show it.
 fn system_call_notification(
     summary: String,
     body: String,
     stop: Option<std::sync::mpsc::Receiver<()>>,
+    failed: Option<Box<dyn FnOnce() + Send>>,
 ) {
     tokio::task::spawn_blocking(move || {
         let shown = notify_rust::Notification::new()
@@ -546,8 +547,18 @@ fn system_call_notification(
             .icon("call-start")
             .timeout(notify_rust::Timeout::Milliseconds(30_000))
             .show();
+        let handle = match shown {
+            Ok(handle) => handle,
+            Err(err) => {
+                tracing::warn!(%err, "the desktop did not show the call notification");
+                if let Some(failed) = failed {
+                    failed();
+                }
+                return;
+            }
+        };
         #[cfg(target_os = "linux")]
-        if let (Ok(handle), Some(stop)) = (shown, stop)
+        if let Some(stop) = stop
             && !matches!(
                 stop.recv_timeout(Duration::from_secs(30)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
@@ -556,7 +567,7 @@ fn system_call_notification(
             handle.close();
         }
         #[cfg(not(target_os = "linux"))]
-        let _ = (shown, stop);
+        let _ = (handle, stop);
     });
 }
 
@@ -591,6 +602,12 @@ async fn decline_invitation(
     }
     let links = ngc.attach(s, inv).await?;
     ngc.reject(s, &links).await
+}
+
+/// Applies the callee's media answer to our placed call's media.
+async fn take_answer(media: &MediaSession, answer: &SdpBlob) -> anyhow::Result<()> {
+    media.set_answer(&answer.decode()?).await?;
+    Ok(())
 }
 
 /// Ends a call we placed: its `leave` or `callLeg` link, else the conversation controller.
@@ -895,7 +912,6 @@ impl Engine {
         video: bool,
         current: Option<CurrentCall>,
     ) -> anyhow::Result<()> {
-        call::camera::accept_with_video(video);
         let current = self
             .calls
             .in_call()
@@ -943,9 +959,13 @@ impl Engine {
             }
             return Ok(());
         };
+        // Read once by the call this answer adopts; set only now that a ring is being answered,
+        // and cleared after it whatever happened, so it never reaches a later call.
+        call::camera::accept_with_video(video);
         let e = self.clone();
         self.flow(async move {
             let r = e.accept_live(id, &inv, name, current).await;
+            call::camera::take_accept_with_video();
             if let Err(err) = r {
                 tracing::warn!(%err, "answering a call failed");
                 e.incoming_event(id, IncomingEvent::Failed(answer_failure_text(&err)));
@@ -1255,7 +1275,23 @@ impl Engine {
             }
             _ => return,
         }
-        system_call_notification(name.to_owned(), what.to_owned(), Some(listen));
+        let e = self.clone();
+        let failed = Box::new(move || e.ring_in_window(id));
+        system_call_notification(name.to_owned(), what.to_owned(), Some(listen), Some(failed));
+    }
+
+    /// The desktop did not show the ring of `id` (no notification service, or it refused): the
+    /// window's toast rings it instead, else the call rang on no banner at all. A later focus
+    /// change tries the desktop again ([`Self::sync_ring_banner`]).
+    fn ring_in_window(&self, id: u64) {
+        match self.direct().incoming.as_mut() {
+            Some(i) if i.id == id && i.global && i.state == IncomingState::Ringing => {
+                i.global = false;
+                i.system = None;
+            }
+            _ => return,
+        }
+        self.ui.call_incoming_shown(true);
     }
 
     /// "Missed call" as a desktop card, or the system notification.
@@ -1280,7 +1316,7 @@ impl Engine {
         {
             return;
         }
-        system_call_notification(name.to_owned(), what.to_owned(), None);
+        system_call_notification(name.to_owned(), what.to_owned(), None, None);
     }
 
     // --- outgoing ------------------------------------------------------------------------------
@@ -1305,12 +1341,20 @@ impl Engine {
     }
 
     fn dial(self: &Arc<Self>, mri: String, name: String, with: DialWith) -> anyhow::Result<()> {
+        // A call placed over a running one rang the callee, and its answer had nowhere to go
+        // (the window runs one call): the callee was left in a call with nobody.
+        if self.calls.in_call() {
+            anyhow::bail!("{}", call::ALREADY_IN_CALL);
+        }
         let mut c = self.direct();
         let busy = c.incoming.as_ref().is_some_and(|i| !i.state.is_over())
             || c.outgoing.as_ref().is_some_and(|o| o.state.is_live());
         if busy {
             anyhow::bail!("Another call is in progress");
         }
+        // A Video call sets it again once it connects; nothing earlier may start this call's
+        // camera.
+        call::camera::take_accept_with_video();
         c.next_id += 1;
         let id = c.next_id;
         let (cancel_tx, cancel_rx) = oneshot::channel();
@@ -1516,22 +1560,26 @@ impl Engine {
                         let _ = media.close().await;
                         return Ok(());
                     };
-                    match &ev {
+                    let answer = match &ev {
                         CallEvent::Accepted { answer, links: l, .. } => {
                             links.0.extend(l.0.clone());
-                            if let (Some(a), false) = (answer, answered) {
-                                media.set_answer(&a.decode()?).await?;
-                                answered = true;
-                            }
+                            answer.as_ref()
                         }
                         CallEvent::MediaAnswer { answer, links: l } => {
                             links.0.extend(l.0.clone());
-                            if !answered {
-                                media.set_answer(&answer.decode()?).await?;
-                                answered = true;
-                            }
+                            Some(answer)
                         }
-                        _ => {}
+                        _ => None,
+                    };
+                    if let Some(a) = answer.filter(|_| !answered) {
+                        // The callee may have answered already: a media answer we cannot take
+                        // ends the call on the service too, not only here.
+                        if let Err(err) = take_answer(&media, a).await {
+                            hang_up_placed(&ngc, &s, &links, &conv.controller).await;
+                            let _ = media.close().await;
+                            return Err(err);
+                        }
+                        answered = true;
                     }
                     // A number's call the tenant refused says why (no Teams Phone licence).
                     let refused = callee_pstn.then(|| super::dial::refusal_of_event(&ev)).flatten();
@@ -1576,11 +1624,18 @@ impl Engine {
                                     }
                                 }
                             }
+                            // Kept to end the call with: the window may refuse it (a call
+                            // started meanwhile), and the callee must not stay in a call with
+                            // nobody (the media is closed by `adopt` then).
+                            let placed = (s.clone(), links.clone());
                             let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, early);
-                            if video && adopted.is_err() {
-                                call::camera::take_accept_with_video();
+                            if let Err(err) = adopted {
+                                if video {
+                                    call::camera::take_accept_with_video();
+                                }
+                                hang_up_placed(&ngc, &placed.0, &placed.1, &conv.controller).await;
+                                return Err(err);
                             }
-                            adopted?;
                             if with == DialWith::Share {
                                 m.share_when_ready();
                             }
@@ -1980,6 +2035,14 @@ mod tests {
 
     /// An offline engine (kept with its window) with a 1:1 call ringing from `PEER`.
     fn ringing() -> (Arc<Engine>, crate::AppWindow, u64) {
+        let (e, window) = offline();
+        e.fake_incoming_call(PEER, "Sara Example", false);
+        let id = e.direct().incoming.as_ref().map(|i| i.id).expect("ringing");
+        (e, window, id)
+    }
+
+    /// An offline engine, kept with its window.
+    fn offline() -> (Arc<Engine>, crate::AppWindow) {
         i_slint_backend_testing::init_no_event_loop();
         let window = crate::AppWindow::new().unwrap();
         let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
@@ -1992,9 +2055,7 @@ mod tests {
             "Me".into(),
         );
         e.offline.store(true, Ordering::Relaxed);
-        e.fake_incoming_call(PEER, "Sara Example", false);
-        let id = e.direct().incoming.as_ref().map(|i| i.id).expect("ringing");
-        (e, window, id)
+        (e, window)
     }
 
     const PEER: &str = "8:orgid:00000000-0000-0000-0000-000000000002";
@@ -2051,6 +2112,74 @@ mod tests {
             e.push_outgoing(id);
         });
         assert!(free, "the calls' lock was held over the photo lookup");
+    }
+
+    /// "Accept with video" reaches only the call it answers: not set without a ringing call or
+    /// for a call answered without the engine, and gone once a call is dialed.
+    #[test]
+    fn accept_with_video_never_reaches_a_later_call() {
+        let (e, _window) = offline();
+        e.accept_incoming(true, None).unwrap();
+        assert!(
+            !call::camera::take_accept_with_video(),
+            "set with nothing ringing"
+        );
+        e.fake_incoming_call(PEER, "Sara Example", true);
+        e.accept_incoming(true, None).unwrap();
+        assert_eq!(e.call_log(), ["accept audio (video asked)"], "answered");
+        assert!(
+            !call::camera::take_accept_with_video(),
+            "left set by a call that never read it"
+        );
+        // Left over from before: an audio call does not start the camera.
+        call::camera::accept_with_video(true);
+        e.dial(PEER.into(), "Sara Example".into(), DialWith::Audio)
+            .unwrap();
+        assert!(!call::camera::take_accept_with_video(), "kept by a dial");
+    }
+
+    /// A ring the desktop could not show rings in the window instead of on no banner at all.
+    #[test]
+    fn a_ring_the_desktop_did_not_show_rings_in_the_window() {
+        use slint::ComponentHandle as _;
+        let (e, window, id) = ringing();
+        let store = window.global::<crate::DirectCallStore>();
+        // The window is out of sight: the desktop's banner was chosen and the toast hidden.
+        e.direct().incoming.as_mut().unwrap().global = true;
+        store.set_incoming_shown(false);
+        e.ring_in_window(id);
+        assert!(store.get_incoming_shown(), "the window's toast is back");
+        let c = e.direct();
+        let i = c.incoming.as_ref().unwrap();
+        assert!(!i.global && i.system.is_none());
+        assert_eq!(i.state, IncomingState::Ringing, "still ringing");
+        drop(c);
+        // Only for the call it was about, while it rings.
+        e.direct().incoming.as_mut().unwrap().global = true;
+        store.set_incoming_shown(false);
+        e.ring_in_window(id + 1);
+        assert!(!store.get_incoming_shown());
+    }
+
+    /// Dialing over a running call is refused before anything rings: the callee's answer
+    /// would have had nowhere to go (the window runs one call), leaving them in a call with
+    /// nobody.
+    #[test]
+    fn dialing_while_in_a_call_is_refused_before_anything_rings() {
+        let (e, _window) = offline();
+        assert!(e.calls.adopt_without_engine(
+            CallKind::Direct {
+                peer_name: "Sara Example".into(),
+                chat_id: String::new(),
+            },
+            None,
+        ));
+        let err = e
+            .dial(PEER.into(), "Sara Example".into(), DialWith::Audio)
+            .unwrap_err();
+        assert_eq!(err.to_string(), call::ALREADY_IN_CALL);
+        assert_eq!(e.outgoing_call_state(), None, "nothing placed");
+        assert!(e.call_log().iter().all(|l| !l.starts_with("dial")));
     }
 
     #[test]

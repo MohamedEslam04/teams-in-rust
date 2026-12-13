@@ -128,6 +128,9 @@ struct SniTray {
     muted: bool,
     focus: bool,
     events: Sender<TrayEvent>,
+    /// Whether a StatusNotifierWatcher (the desktop's tray host) is on the bus right now. ksni
+    /// calls `watcher_offline` / `watcher_online` as it comes and goes.
+    host: Arc<AtomicBool>,
 }
 
 #[cfg(target_os = "linux")]
@@ -166,6 +169,17 @@ impl ksni::Tray for SniTray {
             title: self.opts.title.clone(),
             description: tooltip_text(self.unread, self.muted),
         }
+    }
+
+    fn watcher_offline(&self, reason: ksni::OfflineReason) -> bool {
+        tracing::info!(?reason, "tray: no StatusNotifier host on this desktop");
+        self.host.store(false, Ordering::Relaxed);
+        true
+    }
+
+    fn watcher_online(&self) {
+        tracing::info!("tray: a StatusNotifier host appeared");
+        self.host.store(true, Ordering::Relaxed);
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -251,6 +265,8 @@ struct Inner {
     tray_error: Option<String>,
     launcher_ready: AtomicBool,
     sync_launcher: bool,
+    /// Set by the tray service while a StatusNotifier host is on the bus; see `host_present`.
+    host: Arc<AtomicBool>,
 }
 
 impl Inner {
@@ -292,10 +308,14 @@ impl Tray {
         let (event_tx, event_rx) = crossbeam_channel::unbounded();
         let (ready_tx, ready_rx) = crossbeam_channel::unbounded();
         let sync_launcher = opts.sync_launcher_badge;
+        let host = Arc::new(AtomicBool::new(false));
         #[cfg(target_os = "linux")]
         let thread = std::thread::Builder::new()
             .name("ironteams-tray".into())
-            .spawn(move || worker(opts, cmd_rx, event_tx, ready_tx))
+            .spawn({
+                let host = host.clone();
+                move || worker(opts, cmd_rx, event_tx, ready_tx, host)
+            })
             .inspect_err(|err| tracing::warn!(%err, "tray: could not start the tray thread"))
             .ok();
         // No StatusNotifierItem here: commands go nowhere and no event ever comes.
@@ -338,6 +358,7 @@ impl Tray {
                 tray_error: startup.tray_error,
                 launcher_ready: AtomicBool::new(startup.launcher_ready),
                 sync_launcher,
+                host,
             }),
         }
     }
@@ -383,6 +404,15 @@ impl TrayHandle {
         self.inner.tray_error.as_deref()
     }
 
+    /// Whether the icon can actually be seen: registered, and a StatusNotifier host (the
+    /// desktop's tray) is on the bus right now. `tray_error` alone is not enough: the tray
+    /// service starts without a host so the icon appears when the panel does, which also means a
+    /// desktop with no tray at all looks registered. Closing the window to the tray is only safe
+    /// while this is true. It can change later when a host appears or goes away.
+    pub fn host_present(&self) -> bool {
+        self.inner.tray_error.is_none() && self.inner.host.load(Ordering::Relaxed)
+    }
+
     /// Whether the session bus was reachable for the launcher badge.
     pub fn launcher_ready(&self) -> bool {
         self.inner.launcher_ready.load(Ordering::Relaxed)
@@ -399,12 +429,19 @@ impl TrayHandle {
 pub const UNSUPPORTED: &str =
     "the StatusNotifierItem tray is Linux only; the app shows its own tray icon here";
 
+/// How long startup waits for a StatusNotifier host that is not there yet: 20 polls of 100 ms.
+#[cfg(target_os = "linux")]
+const HOST_WAIT_POLLS: u32 = 20;
+#[cfg(target_os = "linux")]
+const HOST_WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(100);
+
 #[cfg(target_os = "linux")]
 fn worker(
     opts: TrayOptions,
     mut cmds: UnboundedReceiver<Cmd>,
     events: Sender<TrayEvent>,
     ready: Sender<Startup>,
+    host: Arc<AtomicBool>,
 ) {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -432,7 +469,10 @@ fn worker(
             focus: false,
             events,
             opts,
+            // Cleared by ksni (`watcher_offline`) while it tries to register with no watcher.
+            host: host.clone(),
         };
+        host.store(true, Ordering::Relaxed);
         // Inside a Flatpak the well-known name is not allowed; the portal proxies the item.
         let sandboxed = std::path::Path::new("/.flatpak-info").exists();
         let handle = tray
@@ -440,6 +480,14 @@ fn worker(
             .assume_sni_available(true)
             .spawn()
             .await;
+        // A panel that starts a moment after the app (autostart at login) is still coming up:
+        // give it a short while so a `--hidden` start is not turned into a shown window.
+        for _ in 0..HOST_WAIT_POLLS {
+            if handle.is_err() || host.load(Ordering::Relaxed) {
+                break;
+            }
+            tokio::time::sleep(HOST_WAIT_STEP).await;
+        }
         let _ = ready.send(Startup {
             tray_error: handle.as_ref().err().map(|e| e.to_string()),
             launcher_ready: conn.is_ok(),
@@ -517,6 +565,7 @@ mod tests {
             muted,
             focus: false,
             events: tx,
+            host: Arc::new(AtomicBool::new(true)),
         };
         (t, rx)
     }
@@ -543,6 +592,24 @@ mod tests {
             ]
         );
         assert_eq!(t.menu().len(), 5);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn host_presence_follows_the_watcher_going_and_coming() {
+        use ksni::Tray as _;
+        let (t, _rx) = sni(false);
+        assert!(t.host.load(Ordering::Relaxed));
+        assert!(
+            t.watcher_offline(ksni::OfflineReason::No),
+            "the tray service keeps running without a host"
+        );
+        assert!(
+            !t.host.load(Ordering::Relaxed),
+            "no host: nobody can see the icon"
+        );
+        t.watcher_online();
+        assert!(t.host.load(Ordering::Relaxed));
     }
 
     #[cfg(target_os = "linux")]

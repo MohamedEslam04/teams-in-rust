@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 pub use fts::{MARK_END, MARK_START};
 pub use model::{
     ConvFilter, ConvKind, ConversationRow, Draft, HistoryGap, LocalFilters, LocalHit, MessageRow,
-    OutboxCount, OutboxItem, OutboxKind, OutboxState, SavedMessage, TeamRow, UserRow,
+    OutboxCount, OutboxItem, OutboxKind, OutboxState, OutboxWait, SavedMessage, TeamRow, UserRow,
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -144,6 +144,9 @@ fn short_id(id: &str) -> &str {
 }
 
 /// The kv key of the time of the last `Store::maintain`.
+/// How long a statement waits for another connection's write lock before it fails with `SQLITE_BUSY`
+/// (rusqlite's own default, kept explicit: the maintenance connection depends on it).
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const MAINTAINED_KEY: &str = "maintained_ms";
 const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
 
@@ -229,6 +232,42 @@ fn remember_sender_name(conn: &Connection, mri: &str, name: &str) -> Result<()> 
     Ok(())
 }
 
+/// True for the failures that say the file itself is no good: not a database, malformed, or a
+/// schema this build does not know.
+fn is_unusable_file(err: &Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    match err {
+        Error::SchemaTooNew { .. } => true,
+        Error::Sqlite(rusqlite::Error::SqliteFailure(e, _)) => {
+            matches!(e.code, NotADatabase | DatabaseCorrupt)
+        }
+        _ => false,
+    }
+}
+
+/// Renames the database file and its `-wal` and `-shm` files to `<name>.broken-<stamp>`. The main
+/// file's failure is returned; a side file that cannot be renamed is removed (a stale WAL must not
+/// meet the new database) or, failing that, left.
+fn move_aside(path: &Path, stamp: u128) -> std::io::Result<()> {
+    let with = |suffix: &str| {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(suffix);
+        path.with_file_name(name)
+    };
+    let broken = format!(".broken-{stamp}");
+    std::fs::rename(path, with(&broken))?;
+    for side in ["-wal", "-shm"] {
+        let from = with(side);
+        if from.exists()
+            && std::fs::rename(&from, with(&format!("{side}{broken}"))).is_err()
+            && let Err(err) = std::fs::remove_file(&from)
+        {
+            tracing::warn!(%err, "store: a leftover database side file could not be moved");
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     /// Opens (creating if needed) the database at `path`, creating parent
     /// directories, enabling WAL and foreign keys, and running migrations.
@@ -252,6 +291,29 @@ impl Store {
         result
     }
 
+    /// [`Store::open`] for the app's start. The database is only a cache, so a file that cannot
+    /// be used does not stop the app for good: one that is not a database or is malformed, or a
+    /// schema newer than this build (a downgrade without a matching backup), is moved aside
+    /// together with its `-wal` and `-shm` files as `<name>.broken-<unix ms>` (nothing is deleted)
+    /// and a new, empty one is created. Any other failure (the file is locked, the disk is full or
+    /// read-only) is returned as it is: those do not mean the file is bad.
+    pub fn open_or_recover(path: &Path) -> Result<Store> {
+        match Self::open(path) {
+            Err(err) if is_unusable_file(&err) => {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                if let Err(io) = move_aside(path, stamp) {
+                    tracing::warn!(%io, "store: the unusable database could not be moved aside");
+                    return Err(err);
+                }
+                tracing::warn!(%err, "store: unusable database moved aside, starting a new one");
+                Self::open(path)
+            }
+            other => other,
+        }
+    }
+
     fn open_file(path: &Path) -> Result<Store> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -259,9 +321,32 @@ impl Store {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         Self::init(conn)
+    }
+
+    /// The database file, `None` for an in-memory store.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        self.conn
+            .path()
+            .filter(|p| !p.is_empty())
+            .map(std::path::PathBuf::from)
+    }
+
+    /// A second connection to the database file of a store that is already open, for the heavy
+    /// maintenance (`clear_cache`'s `VACUUM`, `maintain`) to run beside it: the engine keeps its
+    /// own connection behind a mutex, and work on that one holds the mutex for as long as it
+    /// takes. In WAL mode the first connection still reads, and its writes wait (`BUSY_TIMEOUT`)
+    /// for the maintenance's. Unlike [`Store::open`] it runs no migration and re-queues no
+    /// outbox row: the first connection owns both.
+    pub fn open_secondary(path: &Path) -> Result<Store> {
+        let conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        fts::register(&conn)?;
+        Ok(Store { conn })
     }
 
     pub fn open_in_memory() -> Result<Store> {
@@ -273,9 +358,10 @@ impl Store {
         fts::register(&conn)?;
         let mut store = Store { conn };
         migrations::run(&mut store.conn)?;
-        // A row still `sending` means the app died mid-send; send it again.
+        // A row still `sending` means the app died mid-send; send it again, but only after its
+        // chat is read for the echo of that send (`unsure`).
         let requeued = store.conn.execute(
-            "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
+            "UPDATE outbox SET state = 'queued', unsure = 1 WHERE state = 'sending'",
             [],
         )?;
         if requeued > 0 {
@@ -307,11 +393,14 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note and
-    /// unread mark. Queued outbox items are left alone.
+    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note,
+    /// unread mark and outbox items (its thread replies too; their copied files are swept by the
+    /// app, which owns the folders).
     pub fn delete_conversation(&self, id: &str) -> Result<()> {
         for sql in [
             "DELETE FROM messages WHERE conversation_id = ?1",
+            "DELETE FROM outbox WHERE conversation_id = ?1 \
+                 OR substr(conversation_id, 1, length(?1) + 11) = ?1 || ';messageid='",
             "DELETE FROM drafts WHERE conversation_id = ?1",
             "DELETE FROM chat_notes WHERE conversation_id = ?1",
             "DELETE FROM history_gaps WHERE conversation_id = ?1",
@@ -1256,16 +1345,64 @@ impl Store {
         Ok(())
     }
 
-    /// `Sending` back to `Queued` after a network error: the send did not fail, it never
-    /// happened, so the attempt is not counted. Other states are left alone.
-    pub fn requeue(&self, client_message_id: &str) -> Result<()> {
-        self.conn
+    /// `Sending` back to `Queued` after a network error: not a failure, so `attempts` stays.
+    /// `offline_tries` counts it, `next_try_ms` is when the item is due again, and `unsure`
+    /// marks that this send may have reached Teams (the mark stays until
+    /// [`Store::clear_unsure`]). Returns `offline_tries` after the update; a row in another state
+    /// is left alone (0).
+    pub fn requeue(&self, client_message_id: &str, unsure: bool, next_try_ms: i64) -> Result<u32> {
+        let changed = self
+            .conn
             .prepare_cached(
-                "UPDATE outbox SET state = 'queued' \
+                "UPDATE outbox SET state = 'queued', unsure = (unsure OR ?2), \
+                     offline_tries = offline_tries + 1, next_try_ms = ?3 \
                  WHERE client_message_id = ?1 AND state = 'sending'",
             )?
-            .execute([client_message_id])?;
-        tracing::debug!(id = %short_id(client_message_id), "store: outbox item re-queued after a network error");
+            .execute(params![client_message_id, unsure, next_try_ms])?;
+        if changed == 0 {
+            return Ok(0);
+        }
+        let tries: u32 = self
+            .conn
+            .prepare_cached("SELECT offline_tries FROM outbox WHERE client_message_id = ?1")?
+            .query_row([client_message_id], |r| r.get(0))?;
+        tracing::debug!(
+            id = %short_id(client_message_id),
+            unsure,
+            tries,
+            "store: outbox item re-queued after a network error"
+        );
+        Ok(tries)
+    }
+
+    /// The retry bookkeeping of every `Queued` row, by client message id.
+    pub fn outbox_waits(&self) -> Result<std::collections::HashMap<String, OutboxWait>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT client_message_id, unsure, offline_tries, next_try_ms FROM outbox \
+             WHERE state = 'queued'",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                OutboxWait {
+                    unsure: r.get(1)?,
+                    offline_tries: r.get(2)?,
+                    next_try_ms: r.get(3)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Clears the `unsure` mark of the items of `chat` and of its thread replies
+    /// (`<chat>;messageid=<root>`): the chat was read and their echoes are not in it.
+    pub fn clear_unsure(&self, chat: &str) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "UPDATE outbox SET unsure = 0 WHERE unsure = 1 AND (conversation_id = ?1 \
+                     OR substr(conversation_id, 1, length(?1) + 11) = ?1 || ';messageid=')",
+            )?
+            .execute([chat])?;
         Ok(())
     }
 
@@ -1285,16 +1422,37 @@ impl Store {
         Ok(())
     }
 
-    /// `Failed` back to `Queued`; the attempt count and last error are kept.
+    /// `Failed` back to `Queued` and due at once: network errors are counted from zero again;
+    /// the attempt count, the last error and the `unsure` mark are kept.
     pub fn retry(&self, client_message_id: &str) -> Result<()> {
         self.conn
             .prepare_cached(
-                "UPDATE outbox SET state = 'queued' \
+                "UPDATE outbox SET state = 'queued', offline_tries = 0, next_try_ms = 0 \
                  WHERE client_message_id = ?1 AND state = 'failed'",
             )?
             .execute([client_message_id])?;
         tracing::debug!(id = %short_id(client_message_id), "store: outbox item retried");
         Ok(())
+    }
+
+    /// One outbox item, in any state.
+    pub fn outbox_item(&self, client_message_id: &str) -> Result<Option<OutboxItem>> {
+        Ok(self
+            .query_outbox(
+                &format!("SELECT {OUTBOX_COLS} FROM outbox WHERE client_message_id = ?1"),
+                [client_message_id],
+            )?
+            .pop())
+    }
+
+    /// The payload paths of every outbox row, in any state (for sweeping copied files that lost
+    /// their row).
+    pub fn outbox_payload_paths(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT payload_path FROM outbox WHERE payload_path IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Drops an item: it was sent, or the user deleted it.

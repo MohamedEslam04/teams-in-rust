@@ -154,6 +154,8 @@ pub(super) enum Stop {
     Limit,
     /// Its box no longer shows the chat.
     BoxGone,
+    /// The microphone stopped (unplugged): what was heard so far is kept.
+    MicLost,
 }
 
 /// How a session ended.
@@ -188,6 +190,9 @@ pub(super) fn notice(o: &Outcome) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
     if o.stop == Some(Stop::Limit) {
         lines.push("Dictation stops after 5 minutes.".into());
+    }
+    if o.stop == Some(Stop::MicLost) {
+        lines.push(voice::MIC_STOPPED.into());
     }
     if let Some(f) = o.cloud {
         lines.push(match (o.whisper_tried, &o.failed) {
@@ -470,7 +475,9 @@ impl Engine {
             let mut level = 0.0;
             if let Some(rec) = recorder.take() {
                 heard = rec.elapsed();
-                let why = self.dictation_stop(heard, bound, live);
+                let why = self
+                    .dictation_stop(heard, bound, live)
+                    .or_else(|| rec.failed().then_some(Stop::MicLost));
                 // Stopping closes the microphone; what it heard last still counts.
                 let fresh = if why.is_some() {
                     let last = rec.finish().unwrap_or_default();

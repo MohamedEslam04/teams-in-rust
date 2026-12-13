@@ -1095,7 +1095,7 @@ fn outbox_requeue_returns_a_sending_item_without_counting_an_attempt() {
     s.mark_sending("a").unwrap();
     assert_eq!(outbox_ids(&s.outbox_due().unwrap()), ["b"]);
 
-    s.requeue("a").unwrap();
+    s.requeue("a", false, 0).unwrap();
     assert_eq!(
         outbox_ids(&s.outbox_due().unwrap()),
         ["a", "b"],
@@ -1105,8 +1105,80 @@ fn outbox_requeue_returns_a_sending_item_without_counting_an_attempt() {
 
     // Failed items stay failed: only Retry brings them back.
     s.mark_failed("b", "boom").unwrap();
-    s.requeue("b").unwrap();
+    s.requeue("b", false, 0).unwrap();
     assert_eq!(s.outbox_for("c").unwrap()[1].state, OutboxState::Failed);
+}
+
+#[test]
+fn outbox_requeue_counts_network_errors_and_keeps_the_unsure_mark() {
+    let s = Store::open_in_memory().unwrap();
+    s.enqueue(&item("a", "c", 1)).unwrap();
+    assert_eq!(s.outbox_waits().unwrap()["a"], OutboxWait::default());
+    s.mark_sending("a").unwrap();
+    assert_eq!(s.requeue("a", true, 500).unwrap(), 1);
+    s.mark_sending("a").unwrap();
+    // A send that surely did not reach Teams does not clear the mark of an earlier one.
+    assert_eq!(s.requeue("a", false, 900).unwrap(), 2);
+    assert_eq!(
+        s.outbox_waits().unwrap()["a"],
+        OutboxWait {
+            unsure: true,
+            offline_tries: 2,
+            next_try_ms: 900
+        }
+    );
+    assert_eq!(s.outbox_for("c").unwrap()[0].attempts, 0, "not a failure");
+    assert_eq!(
+        s.requeue("a", true, 1).unwrap(),
+        0,
+        "not sending: unchanged"
+    );
+
+    // Read the chat, no echo: the mark goes, for its thread replies too, not for other chats.
+    s.enqueue(&item("r", "c;messageid=7", 2)).unwrap();
+    s.enqueue(&item("o", "cc", 3)).unwrap();
+    for id in ["r", "o"] {
+        s.mark_sending(id).unwrap();
+        s.requeue(id, true, 0).unwrap();
+    }
+    s.clear_unsure("c").unwrap();
+    let waits = s.outbox_waits().unwrap();
+    assert!(!waits["a"].unsure && !waits["r"].unsure);
+    assert!(waits["o"].unsure, "chat cc was not read");
+
+    // A failed row is not due; Retry makes it due at once, counts network errors from zero
+    // and keeps its mark.
+    s.mark_sending("o").unwrap();
+    s.requeue("o", false, 5000).unwrap();
+    s.mark_failed("o", "no connection").unwrap();
+    assert!(!s.outbox_waits().unwrap().contains_key("o"));
+    s.retry("o").unwrap();
+    assert_eq!(
+        s.outbox_waits().unwrap()["o"],
+        OutboxWait {
+            unsure: true,
+            offline_tries: 0,
+            next_try_ms: 0
+        }
+    );
+}
+
+#[test]
+fn outbox_item_and_payload_paths_are_read_back() {
+    let s = Store::open_in_memory().unwrap();
+    let mut file = item("f", "c", 1);
+    file.kind = OutboxKind::File;
+    file.payload_path = Some("/cache/outbox/f/a.pdf".into());
+    s.enqueue(&file).unwrap();
+    s.enqueue(&item("t", "c", 2)).unwrap();
+    s.mark_sending("f").unwrap();
+    s.mark_failed("f", "403").unwrap();
+    assert_eq!(
+        s.outbox_item("f").unwrap().unwrap().payload_path.as_deref(),
+        Some("/cache/outbox/f/a.pdf")
+    );
+    assert!(s.outbox_item("nope").unwrap().is_none());
+    assert_eq!(s.outbox_payload_paths().unwrap(), ["/cache/outbox/f/a.pdf"]);
 }
 
 #[test]
@@ -1138,6 +1210,10 @@ fn outbox_survives_restart_and_sending_resets_to_queued() {
         let s = Store::open(&path).unwrap();
         let due = s.outbox_due().unwrap();
         assert_eq!(outbox_ids(&due), ["crashed", "queued"]);
+        // The app died during its send: it may be on the server, so its chat is read first.
+        let waits = s.outbox_waits().unwrap();
+        assert!(waits["crashed"].unsure);
+        assert!(!waits["queued"].unsure);
         let failed = &s.outbox_for("c").unwrap()[1];
         assert_eq!(failed.state, OutboxState::Failed);
         assert_eq!(failed.last_error.as_deref(), Some("net"));
@@ -1291,7 +1367,7 @@ fn outbox_keeps_the_importance_through_failure_and_retry() {
     s.mark_failed("i", "no").unwrap();
     s.retry("i").unwrap();
     s.mark_sending("i").unwrap();
-    s.requeue("i").unwrap();
+    s.requeue("i", false, 0).unwrap();
     let again = s.outbox_for("c1").unwrap();
     let i = again.iter().find(|x| x.client_message_id == "i").unwrap();
     assert_eq!(i.importance, "high");
@@ -1392,7 +1468,7 @@ fn v5_database_gains_the_cards_column_and_keeps_its_queued_messages() {
 }
 
 #[test]
-fn delete_conversation_forgets_the_chat_its_messages_and_draft_only() {
+fn delete_conversation_forgets_the_chat_its_messages_draft_and_outbox_only() {
     let s = Store::open_in_memory().unwrap();
     s.upsert_conversation(&conv("g", ConvKind::Group, "Group", 5))
         .unwrap();
@@ -1401,7 +1477,18 @@ fn delete_conversation_forgets_the_chat_its_messages_and_draft_only() {
     s.upsert_message(&msg("1", "g", 1)).unwrap();
     s.upsert_message(&msg("2", "h", 2)).unwrap();
     s.set_draft("g", "half", None).unwrap();
+    s.enqueue(&item("q", "g", 1)).unwrap();
+    s.enqueue(&item("t", "g;messageid=5", 2)).unwrap();
+    s.enqueue(&item("f", "g", 3)).unwrap();
+    s.mark_failed("f", "403").unwrap();
+    s.enqueue(&item("other", "h", 4)).unwrap();
+    s.enqueue(&item("prefix", "gg", 5)).unwrap();
     s.delete_conversation("g").unwrap();
+    assert!(
+        s.outbox_for("g").unwrap().is_empty() && s.outbox_for("g;messageid=5").unwrap().is_empty(),
+        "queued and failed items of a left chat go with it"
+    );
+    assert_eq!(outbox_ids(&s.outbox_due().unwrap()), ["other", "prefix"]);
     assert!(s.conversation("g").unwrap().is_none());
     assert!(s.message("1").unwrap().is_none());
     assert!(s.draft("g").unwrap().is_none());
@@ -2016,6 +2103,100 @@ fn maintenance_empties_the_wal_of_a_file_database() {
     assert_eq!(s.message("1").unwrap().unwrap().id, "1");
 }
 
+// ---- a second connection for the heavy maintenance ----------------------------------------
+
+#[test]
+fn main_connection_stays_usable_while_a_secondary_one_holds_the_write_lock() {
+    let db = TempDb::new("secondary-lock");
+    let main = Store::open(&db.0).unwrap();
+    main.upsert_message(&msg("1", "c1", 1)).unwrap();
+    assert_eq!(main.path().as_deref(), Some(db.0.as_path()));
+    let other = Store::open_secondary(&db.0).unwrap();
+    // The maintenance is mid-way: its transaction deleted the messages and holds the write lock.
+    other
+        .conn
+        .execute_batch("BEGIN IMMEDIATE; DELETE FROM messages")
+        .unwrap();
+    let (read_tx, read_rx) = std::sync::mpsc::channel();
+    let (write_tx, write_rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        // A read does not wait for the other connection's write (WAL).
+        let seen = main.message("1").unwrap().is_some();
+        read_tx.send(seen).unwrap();
+        // A write waits for it (the busy timeout), then goes through.
+        let wrote = main.set_kv("k", "v");
+        write_tx.send(wrote.is_ok()).unwrap();
+        main
+    });
+    let timeout = std::time::Duration::from_secs(2);
+    assert!(
+        read_rx.recv_timeout(timeout).unwrap(),
+        "the main connection reads the committed rows beside an open write"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(write_rx.try_recv().is_err(), "the write waits for the lock");
+    other.conn.execute_batch("COMMIT").unwrap();
+    assert!(
+        write_rx.recv_timeout(timeout).unwrap(),
+        "the write completes once the maintenance lets go"
+    );
+    let main = worker.join().unwrap();
+    assert_eq!(main.get_kv("k").unwrap().as_deref(), Some("v"));
+    assert!(main.message("1").unwrap().is_none(), "the delete committed");
+}
+
+#[test]
+fn clear_cache_on_a_secondary_connection_is_seen_by_the_main_one() {
+    let db = TempDb::new("secondary-clear");
+    let main = Store::open(&db.0).unwrap();
+    main.upsert_conversation(&conv("c1", ConvKind::Group, "Friends", 100))
+        .unwrap();
+    main.upsert_message(&html_msg("1", "c1", 10, "<p>quarterly plan</p>"))
+        .unwrap();
+    main.add_history_gap("c1", 50, 10).unwrap();
+    main.set_kv("lists", "{}").unwrap();
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                Store::open_secondary(&db.0)
+                    .unwrap()
+                    .clear_cache(&[])
+                    .unwrap();
+            })
+            .join()
+            .unwrap();
+    });
+    assert!(main.message("1").unwrap().is_none());
+    assert!(find(&main, "quarterly").is_empty(), "the index was rebuilt");
+    assert!(main.history_gaps("c1").unwrap().is_empty());
+    assert_eq!(main.get_kv("lists").unwrap().as_deref(), Some("{}"));
+    // The main connection writes and searches on as before.
+    main.upsert_message(&html_msg("2", "c1", 20, "<p>fresh quarterly news</p>"))
+        .unwrap();
+    assert_eq!(find(&main, "quarterly"), ["2"]);
+}
+
+#[test]
+fn weekly_maintenance_on_a_secondary_connection_stamps_the_main_one() {
+    let db = TempDb::new("secondary-maintain");
+    let main = Store::open(&db.0).unwrap();
+    main.upsert_message(&msg("1", "c1", 1)).unwrap();
+    assert!(Store::open_secondary(&db.0).unwrap().maintain().unwrap());
+    assert!(main.get_kv(MAINTAINED_KEY).unwrap().is_some());
+    assert!(!main.maintain().unwrap(), "the stamp is shared");
+}
+
+#[test]
+fn a_secondary_connection_leaves_sending_outbox_rows_alone() {
+    let db = TempDb::new("secondary-outbox");
+    let main = Store::open(&db.0).unwrap();
+    main.enqueue(&item("m1", "c1", 5)).unwrap();
+    main.mark_sending("m1").unwrap();
+    // `Store::open` would take the row for one a crash left and queue it again.
+    let _other = Store::open_secondary(&db.0).unwrap();
+    assert_eq!(main.outbox_count().unwrap().sending, 1);
+}
+
 // ---- history gaps (migration v8) ---------------------------------------------------------
 
 fn gap(newer_ms: i64, older_ms: i64) -> HistoryGap {
@@ -2256,4 +2437,144 @@ fn channel_titles_are_corrected_from_the_team_list() {
     );
     assert_eq!(title("g1").as_deref(), Some("Planning"), "only channels");
     assert_eq!(title("missing"), None);
+}
+
+// ---- a database that cannot be used does not stop the app for good ----------------------------
+
+fn files_in(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_file_that_is_not_a_database_is_moved_aside_and_a_new_cache_is_made() {
+    let db = TempDb::new("recover-garbage");
+    std::fs::create_dir_all(db.0.parent().unwrap()).unwrap();
+    std::fs::write(
+        &db.0,
+        b"this is not a database, it is long enough to be read as a header",
+    )
+    .unwrap();
+    assert!(Store::open(&db.0).is_err(), "plain open still fails");
+
+    let s = Store::open_or_recover(&db.0).expect("a new cache is created");
+    s.set_kv("k", "v").unwrap();
+    drop(s);
+
+    let names = files_in(db.0.parent().unwrap());
+    assert_eq!(
+        names
+            .iter()
+            .filter(|n| n.starts_with("cache.sqlite.broken-"))
+            .count(),
+        1,
+        "{names:?}"
+    );
+    let old = names
+        .iter()
+        .find(|n| n.starts_with("cache.sqlite.broken-"))
+        .unwrap();
+    assert!(
+        std::fs::read(db.0.with_file_name(old))
+            .unwrap()
+            .starts_with(b"this is not a database"),
+        "the old bytes are kept"
+    );
+    // The new cache is a real one and opens normally afterwards.
+    assert_eq!(
+        Store::open(&db.0).unwrap().get_kv("k").unwrap().as_deref(),
+        Some("v")
+    );
+}
+
+#[test]
+fn a_database_newer_than_this_build_is_moved_aside_too() {
+    let db = TempDb::new("recover-newer");
+    {
+        let s = Store::open(&db.0).unwrap();
+        s.set_kv("old", "data").unwrap();
+        s.conn.pragma_update(None, "user_version", 999).unwrap();
+    }
+    assert!(matches!(
+        Store::open(&db.0),
+        Err(Error::SchemaTooNew { found: 999, .. })
+    ));
+
+    let s = Store::open_or_recover(&db.0).unwrap();
+    assert_eq!(s.get_kv("old").unwrap(), None, "a new, empty cache");
+    drop(s);
+    let names = files_in(db.0.parent().unwrap());
+    assert!(
+        names.iter().any(|n| n.starts_with("cache.sqlite.broken-")),
+        "{names:?}"
+    );
+    // The set-aside copy is still a readable database of the newer schema.
+    let old = names
+        .iter()
+        .find(|n| n.starts_with("cache.sqlite.broken-"))
+        .unwrap();
+    let conn = rusqlite::Connection::open(db.0.with_file_name(old)).unwrap();
+    let v: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 999);
+}
+
+#[test]
+fn a_good_database_is_never_moved() {
+    let db = TempDb::new("recover-good");
+    Store::open(&db.0).unwrap().set_kv("k", "v").unwrap();
+    let s = Store::open_or_recover(&db.0).unwrap();
+    assert_eq!(s.get_kv("k").unwrap().as_deref(), Some("v"));
+    drop(s);
+    assert!(
+        !files_in(db.0.parent().unwrap())
+            .iter()
+            .any(|n| n.contains(".broken-"))
+    );
+}
+
+#[test]
+fn a_failure_that_is_not_the_files_fault_is_not_recovered() {
+    // The path is a directory: a plain failure to open, not a bad database.
+    let dir = temp_db_dir("recover-dir");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("cache.sqlite")).unwrap();
+    assert!(Store::open_or_recover(&dir.join("cache.sqlite")).is_err());
+    assert!(dir.join("cache.sqlite").is_dir(), "left where it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn moving_a_database_aside_takes_its_wal_and_shm_along() {
+    let dir = temp_db_dir("aside");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, body) in [
+        ("cache.sqlite", "db"),
+        ("cache.sqlite-wal", "wal"),
+        ("cache.sqlite-shm", "shm"),
+        ("cache-other.sqlite", "another account"),
+    ] {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    super::move_aside(&dir.join("cache.sqlite"), 42).unwrap();
+    assert_eq!(
+        files_in(&dir),
+        [
+            "cache-other.sqlite",
+            "cache.sqlite-shm.broken-42",
+            "cache.sqlite-wal.broken-42",
+            "cache.sqlite.broken-42",
+        ]
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("cache.sqlite-wal.broken-42")).unwrap(),
+        "wal"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -713,7 +713,9 @@ impl Engine {
                     "chats" => ConvFilter::Chats,
                     _ => ConvFilter::All,
                 };
-                st.conversations(f, 300).unwrap_or_default()
+                chats_for_list(&st, f, |r| {
+                    ov.placement(&r.id, r.favorite) != super::lists::Placement::Default
+                })
             } else {
                 st.search_conversations(search.trim(), 100)
                     .unwrap_or_default()
@@ -1191,7 +1193,7 @@ impl Engine {
                         "chat: pending copies of sent messages left out"
                     );
                     for cmid in &sent {
-                        let _ = st.remove(cmid);
+                        let _ = super::outbox::forget_outbox_item(&st, cmid);
                     }
                     self.view
                         .lock()
@@ -1655,11 +1657,82 @@ fn is_generic_meeting(title: &str) -> bool {
     t.is_empty() || t.eq_ignore_ascii_case("meet now")
 }
 
+/// How many of the newest chats the list draws, whatever the user put where.
+const LIST_ROWS: usize = 300;
+
+/// The chats the list draws for `filter`, newest first: the newest [`LIST_ROWS`], and past them
+/// the ones `placed` says the user put in Favorites or in a section of their own. Those never
+/// drop out of the list with the age of their last message: a favorite from last year is still
+/// in Favorites.
+fn chats_for_list(
+    st: &store::Store,
+    filter: ConvFilter,
+    placed: impl Fn(&store::ConversationRow) -> bool,
+) -> Vec<store::ConversationRow> {
+    let mut rows = st.conversations(filter, LIST_ROWS).unwrap_or_default();
+    if rows.len() >= LIST_ROWS {
+        // Only a store with more chats than the list shows reads the rest.
+        let all = st.conversations(filter, 100_000).unwrap_or_default();
+        rows.extend(all.into_iter().skip(LIST_ROWS).filter(|r| placed(r)));
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use teams_proto::Error;
     use teams_proto::client::DOWNLOAD_TOO_LARGE;
+
+    fn row(n: i64, favorite: bool) -> store::ConversationRow {
+        store::ConversationRow {
+            id: format!("19:chat{n}@thread.v2"),
+            kind: ConvKind::Group,
+            title: format!("Chat {n}"),
+            team_id: None,
+            team_name: None,
+            last_activity_ms: n,
+            last_preview: String::new(),
+            unread: false,
+            favorite,
+            read_horizon_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_favorite_past_the_newest_chats_still_reaches_the_list() {
+        let mut st = store::Store::open_in_memory().unwrap();
+        // 350 chats; the two oldest (1 and 2) are a favorite and one the user put in a section.
+        let rows: Vec<_> = (1..=350).map(|n| row(n, n == 1)).collect();
+        st.upsert_conversations(&rows).unwrap();
+        let sectioned = "19:chat2@thread.v2";
+
+        let placed = |r: &store::ConversationRow| r.favorite || r.id == sectioned;
+        let listed = chats_for_list(&st, ConvFilter::All, placed);
+        let ids: HashSet<&str> = listed.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(
+            listed.len(),
+            LIST_ROWS + 2,
+            "the newest 300 and the two placed"
+        );
+        assert!(ids.contains("19:chat1@thread.v2"), "the favorite is kept");
+        assert!(ids.contains(sectioned), "so is the sectioned one");
+        assert!(
+            !ids.contains("19:chat3@thread.v2"),
+            "an unplaced old chat is not"
+        );
+        // The newest come first, then the placed ones, each once.
+        assert_eq!(listed[0].id, "19:chat350@thread.v2");
+        assert_eq!(ids.len(), listed.len());
+    }
+
+    #[test]
+    fn a_store_with_few_chats_lists_them_all_as_before() {
+        let mut st = store::Store::open_in_memory().unwrap();
+        let rows: Vec<_> = (1..=10).map(|n| row(n, false)).collect();
+        st.upsert_conversations(&rows).unwrap();
+        assert_eq!(chats_for_list(&st, ConvFilter::All, |_| true).len(), 10);
+    }
 
     fn too_large() -> Error {
         Error::Protocol(format!("{DOWNLOAD_TOO_LARGE} 10485760 bytes"))

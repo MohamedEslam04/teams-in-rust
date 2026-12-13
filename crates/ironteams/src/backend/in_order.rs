@@ -27,9 +27,18 @@
 //!
 //! The other chat commands keep their own task, and the quick local ones still run inline in
 //! `dispatch`.
+//!
+//! - **A panic does not stop a loop.** The command loop of `app_main` and each lane run their
+//!   commands one after another in a single task, so a panic in one command used to end that
+//!   task and, with it, every later command of that kind for the rest of the process (no more
+//!   sends, no more call commands). [`survive`] and [`survive_async`] catch the panic around one
+//!   command, log that it happened (the panic hook has already logged where, with a backtrace),
+//!   and let the loop take the next one.
 
 use super::{Cmd, Engine};
+use futures_util::FutureExt;
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -100,7 +109,39 @@ pub(super) fn start_now(mut run: Run) {
     }
 }
 
+/// Runs one command of a loop; a panic is logged and the loop goes on. `None` when it panicked.
+/// (The panic hook of `logging` has already written the message and backtrace: not repeated here,
+/// since the message can quote data.)
+pub(super) fn survive<R>(lane: &str, run: impl FnOnce() -> R) -> Option<R> {
+    let done = catch_unwind(AssertUnwindSafe(run));
+    if done.is_err() {
+        tracing::error!(
+            lane,
+            "a command panicked, the loop goes on with the next one"
+        );
+    }
+    done.ok()
+}
+
+/// [`survive`] for a command that is `async`.
+pub(super) async fn survive_async<F: Future>(lane: &str, run: F) -> Option<F::Output> {
+    let done = AssertUnwindSafe(run).catch_unwind().await;
+    if done.is_err() {
+        tracing::error!(
+            lane,
+            "a command panicked, the loop goes on with the next one"
+        );
+    }
+    done.ok()
+}
+
 impl Engine {
+    /// [`Engine::dispatch`] for the command loop of `app_main`: a panic in one command is logged
+    /// and the loop takes the next, instead of the loop (and every later command) ending.
+    pub fn dispatch_guarded(self: &Arc<Self>, cmd: Cmd) {
+        survive("dispatch", || self.dispatch(cmd));
+    }
+
     /// Queues a call command on the lane, which starts with the first one.
     pub(super) fn in_order(self: &Arc<Self>, cmd: Cmd) {
         let lane = self.calls_lane.get_or_init(|| {
@@ -109,7 +150,7 @@ impl Engine {
             tokio::spawn(async move {
                 while let Some(cmd) = rx.recv().await {
                     let Some(e) = engine.upgrade() else { break };
-                    e.run_in_order(cmd);
+                    survive("calls", || e.run_in_order(cmd));
                 }
             });
             tx
@@ -130,7 +171,7 @@ impl Engine {
                 tokio::spawn(async move {
                     while let Some(cmd) = rx.recv().await {
                         let Some(e) = engine.upgrade() else { break };
-                        start(Box::pin(e.handle(cmd))).await;
+                        survive_async(lane, start(Box::pin(e.handle(cmd)))).await;
                     }
                 });
                 tx
@@ -225,6 +266,56 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+
+    #[test]
+    fn a_panicking_command_does_not_end_the_loop_that_runs_it() {
+        let rt = runtime();
+        let ran = Arc::new(std::sync::Mutex::new(Vec::<u32>::new()));
+        let r = ran.clone();
+        // A lane as `in_store_lane` builds it: one task takes the commands one by one.
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<u32>();
+        let lane = rt.spawn(async move {
+            while let Some(n) = rx.recv().await {
+                let r = r.clone();
+                super::survive_async(
+                    "test",
+                    super::start(Box::pin(async move {
+                        if n == 2 {
+                            panic!("a command went wrong");
+                        }
+                        r.lock().unwrap().push(n);
+                    })),
+                )
+                .await;
+            }
+        });
+        for n in 1..=3 {
+            tx.send(n).unwrap();
+        }
+        drop(tx);
+        rt.block_on(lane)
+            .expect("the lane task itself did not panic");
+        assert_eq!(
+            *ran.lock().unwrap(),
+            [1, 3],
+            "the command after the panic ran"
+        );
+    }
+
+    #[test]
+    fn a_sync_loop_survives_a_panic_in_one_command() {
+        let mut seen = vec![];
+        for n in 1..=3 {
+            let done = super::survive("test", || {
+                if n == 2 {
+                    panic!("a command went wrong");
+                }
+                n
+            });
+            seen.push(done);
+        }
+        assert_eq!(seen, [Some(1), None, Some(3)]);
     }
 
     #[test]

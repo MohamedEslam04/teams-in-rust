@@ -35,7 +35,12 @@ pub fn parse_iso_ms(s: &str) -> Option<i64> {
     }
     let offset_min = match tz {
         "" | "Z" | "z" => 0,
-        t if (t.starts_with('+') || t.starts_with('-')) && t.len() == 6 && &t[3..4] == ":" => {
+        // `get`: a pushed composetime is someone else's text, and a multibyte character there
+        // made a byte slice panic and kill the trouter task.
+        t if (t.starts_with('+') || t.starts_with('-'))
+            && t.len() == 6
+            && t.get(3..4) == Some(":") =>
+        {
             let sign = if t.starts_with('-') { -1 } else { 1 };
             sign * (t[1..3].parse::<i64>().ok()? * 60 + t[4..6].parse::<i64>().ok()?)
         }
@@ -154,6 +159,10 @@ mod tests {
     #[test]
     fn rejects_garbage() {
         assert_eq!(parse_iso_ms(""), None);
+        // A multibyte character in the offset made a byte slice panic.
+        assert_eq!(parse_iso_ms("2026-11-18T11:24:38+0\u{e9}00"), None);
+        assert_eq!(parse_iso_ms("2026-11-18T11:24:38+\u{e9}:00"), None);
+        assert_eq!(parse_iso_ms("2026-11-18T11:24:3\u{e9}Z"), None);
         assert_eq!(parse_iso_ms("not a date at all!!"), None);
         assert_eq!(parse_iso_ms("2026-13-01T00:00:00Z"), None);
         assert_eq!(parse_iso_ms("2026-11-18T11:24:38Q"), None);

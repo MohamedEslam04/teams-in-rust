@@ -92,7 +92,7 @@ async fn app_main(
             tokio::spawn(engine.clone().handle(Cmd::SelectChat(id)));
         }
         while let Some(cmd) = cmds.recv().await {
-            engine.dispatch(cmd);
+            engine.dispatch_guarded(cmd);
         }
         return;
     }
@@ -172,8 +172,87 @@ async fn app_main(
             }
         });
     }
-    while let Some(cmd) = cmds.recv().await {
-        engine.dispatch(cmd);
+    let ui_ref = &ui;
+    run_engine(ui_ref, &engine, &mut cmds, |cfg| async move {
+        sign_in_fresh(ui_ref, &cfg).await
+    })
+    .await;
+}
+
+/// Runs the engine's commands until the app quits. A session Microsoft rejects while the app
+/// runs (a refresh token that expired, a password change, an admin revoke: the client marks it
+/// lost on any refresh) takes the window to the sign-in screen, and the new sign-in takes over
+/// the engine's client, as after a cache-first start (`reconnect`). `sign_in_again` is a
+/// parameter so a test can answer for the network.
+async fn run_engine<S, SF>(
+    ui: &UiHandle,
+    engine: &Arc<Engine>,
+    cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>,
+    sign_in_again: S,
+) where
+    S: Fn(session::Config) -> SF,
+    SF: std::future::Future<Output = anyhow::Result<Client>>,
+{
+    let mut lost = engine.session_lost();
+    loop {
+        tokio::select! {
+            cmd = cmds.recv() => match cmd {
+                Some(cmd) => engine.dispatch_guarded(cmd),
+                None => return,
+            },
+            () = until_lost(&mut lost) => {
+                tracing::warn!("session rejected while running, signing in again");
+                if !sign_in_over(ui, engine, cmds, &sign_in_again).await {
+                    return;
+                }
+                engine.save_session().await;
+            }
+        }
+    }
+}
+
+/// Waits until the session is lost (at once when it already is).
+async fn until_lost(lost: &mut tokio::sync::watch::Receiver<bool>) {
+    let gone = lost.wait_for(|lost| *lost).await.is_err();
+    if gone {
+        // The client is gone: nothing can be lost any more.
+        std::future::pending::<()>().await;
+    }
+}
+
+/// The engine's session was rejected: the sign-in screen until a new sign-in (`sign_in_again`
+/// with the engine's config) takes over the engine's client. False when the app quits.
+async fn sign_in_over<S, SF>(
+    ui: &UiHandle,
+    engine: &Arc<Engine>,
+    cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>,
+    sign_in_again: &S,
+) -> bool
+where
+    S: Fn(session::Config) -> SF,
+    SF: std::future::Future<Output = anyhow::Result<Client>>,
+{
+    // The chats give way to the sign-in screen at once, not when the code arrives. The account
+    // is the engine's: no switch to a personal one from here.
+    ui.login_personal_link(false);
+    ui.login_checking();
+    loop {
+        let cfg = engine.config();
+        match sign_in_again(cfg).await {
+            Ok(client) => {
+                engine.adopt_sign_in(client).await;
+                ui.ready(data::initials(engine.my_name()));
+                return true;
+            }
+            Err(err) => {
+                tracing::error!(%err, "sign-in failed");
+                show_sign_in_failure(ui, &err);
+                if !wait_for_retry(cmds).await {
+                    return false;
+                }
+                ui.login_checking();
+            }
+        }
     }
 }
 
@@ -290,7 +369,7 @@ where
             tokio::select! {
                 r = &mut pending => break r,
                 cmd = cmds.recv() => match cmd {
-                    Some(cmd) => engine.dispatch(cmd),
+                    Some(cmd) => engine.dispatch_guarded(cmd),
                     None => return false,
                 },
             }
@@ -325,28 +404,7 @@ where
             offline_start::OnRefreshError::SignIn => {}
         }
         tracing::warn!(%err, "stored session rejected, signing in again");
-        // The saved chats give way to the sign-in screen at once, not when the code arrives. The
-        // account is the engine's: no switch to a personal one from here.
-        ui.login_personal_link(false);
-        ui.login_checking();
-        loop {
-            let cfg = engine.config();
-            match sign_in_again(cfg).await {
-                Ok(client) => {
-                    engine.adopt_sign_in(client).await;
-                    ui.ready(data::initials(engine.my_name()));
-                    return true;
-                }
-                Err(err) => {
-                    tracing::error!(%err, "sign-in failed");
-                    show_sign_in_failure(ui, &err);
-                    if !wait_for_retry(cmds).await {
-                        return false;
-                    }
-                    ui.login_checking();
-                }
-            }
-        }
+        return sign_in_over(ui, engine, cmds, &sign_in_again).await;
     }
 }
 
@@ -408,7 +466,11 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
         }
         None => sign_in_fresh_or_personal(ui, &cfg).await?,
     };
-    session::persist(&cfg, &client).await?;
+    // A keyring that cannot be written does not undo a sign-in that worked: the app runs this
+    // session and asks again at the next start.
+    if let Err(err) = session::persist(&cfg, &client).await {
+        tracing::warn!(%err, "the sign-in could not be saved, continuing without saving it");
+    }
     let me = match cfg.self_mri.clone() {
         Some(m) => m,
         None => client.self_mri().await?,
@@ -426,7 +488,7 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     cfg.self_mri = Some(me.clone());
     cfg.display_name = Some(my_name.clone());
     paths.save_config(&cfg)?;
-    let store = store::Store::open(&paths.db_path_for(&cfg))?;
+    let store = store::Store::open_or_recover(&paths.db_path_for(&cfg))?;
     ui.ready(data::initials(&my_name));
     Ok(SignedIn::Online(Engine::new(
         client,
@@ -451,7 +513,7 @@ fn saved_engine(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("no saved account"))?;
     let my_name = cfg.display_name.clone().unwrap_or_else(|| "Me".into());
-    let store = store::Store::open(&paths.db_path_for(&cfg))?;
+    let store = store::Store::open_or_recover(&paths.db_path_for(&cfg))?;
     ui.ready(data::initials(&my_name));
     Ok(Engine::new(client, store, cfg, ui.clone(), me, my_name))
 }
@@ -658,10 +720,13 @@ fn main() -> anyhow::Result<()> {
     start_timing::init();
     // Before any thread exists: two malloc arenas instead of one per thread (`malloc_arenas`).
     malloc_arenas::limit();
-    // Then Velopack's install, update and uninstall hooks run (and exit) here. A
-    // downloaded update is never applied at the start; only on "Restart to update" or on quit.
+    // Then Velopack's install, update and uninstall hooks run (and exit) here. An update an
+    // earlier run downloaded is applied at a plain start (it restarts the app on the new
+    // version) unless `updater::apply_at_start` says no; otherwise on "Restart to update" or quit.
     velopack::VelopackApp::build()
-        .set_auto_apply_on_startup(false)
+        .set_auto_apply_on_startup(updater::apply_at_start(
+            &std::env::args().skip(1).collect::<Vec<_>>(),
+        ))
         .run();
     // reqwest is built without a TLS provider of its own (one provider, ring, for the whole
     // app), so it is installed before anything can build an HTTP client.
@@ -739,6 +804,9 @@ fn main() -> anyhow::Result<()> {
     // Before anything opens the store, the session or the preferences: the first run after the
     // rename from kelma moves the old directories.
     compat::migrate_legacy_dirs();
+    // The preferences are written on a thread of their own from now on, never on the UI thread
+    // (issue #287); the quit waits for them (`flush_files` below).
+    appearance::deferred::write_in_background();
     // After a relaunch the old process named the account to open: apply it to the config before
     // anything reads the config to sign in. Demo mode never touches the real data.
     if compat::var_os("IRONTEAMS_DEMO").is_none()
@@ -1359,8 +1427,12 @@ fn main() -> anyhow::Result<()> {
     // Tray, close-to-tray and the event loop (stays up with the window hidden).
     tray_wiring::run(&window, hidden)?;
     window_state::finish(&window);
-    // A downloaded update is installed once this process has exited.
-    ui::settings::apply_update_on_quit();
+    // A downloaded update is installed once this process has exited. Not when IronTeams starts
+    // again right away (an account switch, a restart): the new process applies it at its start
+    // (`updater::apply_at_start`), and an updater waiting here would meet it.
+    if !relaunch::requested() {
+        ui::settings::apply_update_on_quit();
+    }
     // The engine ends a live call (the service keeps a call that was only dropped for its keepAlive,
     // 45 minutes), writes a draft typed just before closing and takes this device out of
     // presence. Waiting is bounded: a request that hangs does not hold the exit.
@@ -1380,8 +1452,18 @@ fn main() -> anyhow::Result<()> {
     // The shapes drift detection saw since the last save (a blocking call, small files).
     backend::drift_store::save_now();
     rt.shutdown_timeout(std::time::Duration::from_millis(500));
+    // The preferences saved last (Settings, the tray's Focus) are on disk before the exit.
+    appearance::deferred::flush_files();
     // Just before the clean exit line: a crash report of this run is not fatal.
     backend::reports::crash::clean_exit();
+    // Quitting on purpose is not a crash, however soon after the start (the crash-loop guard
+    // counts a marker still set 60 s in as an unclean run; three quick quits paused updates).
+    // (A window of its own never counted its start, `session::window_account`.)
+    if let Some(dir) = relaunch_dir.as_deref()
+        && session::window_account().is_none()
+    {
+        updater::guard::healthy_in(dir);
+    }
     logging::log_exit();
     // Last: the next process may take the data now. When Settings asked for a relaunch (an
     // account switch, a restart) this also starts it, with the guard marked healthy first.

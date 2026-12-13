@@ -16,6 +16,7 @@ use std::io::Read;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::{
     Message as WsMessage, client::IntoClientRequest, http::HeaderValue,
 };
@@ -86,6 +87,16 @@ pub fn is_silent(quiet: Duration) -> bool {
     quiet > SILENCE_LIMIT
 }
 
+/// Whether the machine slept between two ping ticks, from the wall clock read at each (`prev`,
+/// `now`): tokio's clock stops while suspended, so after a resume neither the silence limit nor
+/// the ping timer sees the time asleep, and the dead socket would be kept for another
+/// [`SILENCE_LIMIT`] of awake time. A gap past two ping intervals means a resume (or a runtime
+/// frozen that long): reconnect at once. A clock set back says nothing.
+pub fn slept_between(prev: std::time::SystemTime, now: std::time::SystemTime) -> bool {
+    now.duration_since(prev)
+        .is_ok_and(|gap| gap > 2 * PING_EVERY)
+}
+
 /// A pushed request after decoding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PushRequest {
@@ -94,14 +105,10 @@ pub struct PushRequest {
     pub body: Value,
 }
 
-fn gunzip(data: &[u8]) -> Option<Vec<u8>> {
-    let mut out = vec![];
-    flate2::read::GzDecoder::new(data)
-        .take(32 * 1024 * 1024)
-        .read_to_end(&mut out)
-        .ok()?;
-    Some(out)
-}
+/// How large a pushed chat body may get when inflated.
+const MAX_PUSH_BYTES: u64 = 32 * 1024 * 1024;
+/// Base64 of gzip's magic and method (1f 8b 08). No JSON starts with `H`.
+const GZIP_BASE64_MAGIC: &str = "H4sI";
 
 fn b64(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
@@ -109,7 +116,56 @@ fn b64(s: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// Decodes a `3:::` frame's JSON. Handles gzip content encoding and `cp`/`gp` wrapped bodies.
+fn read_capped(r: impl Read, max_bytes: u64) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    r.take(max_bytes + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= max_bytes).then_some(out)
+}
+
+fn gunzip(data: &[u8], max_bytes: u64) -> Option<Vec<u8>> {
+    read_capped(flate2::read::GzDecoder::new(data), max_bytes)
+}
+
+// Adapted from rusty-teams (MIT), crates/calling/src/push.rs `inflated_json`.
+/// `cp` has been seen as zlib, raw deflate and gzip.
+fn inflate_json(data: &[u8], max_bytes: u64) -> Option<Value> {
+    let parse = |bytes: Option<Vec<u8>>| serde_json::from_slice::<Value>(&bytes?).ok();
+    parse(read_capped(flate2::read::ZlibDecoder::new(data), max_bytes))
+        .or_else(|| {
+            parse(read_capped(
+                flate2::read::DeflateDecoder::new(data),
+                max_bytes,
+            ))
+        })
+        .or_else(|| parse(gunzip(data, max_bytes)))
+}
+
+/// The JSON body of a pushed request: plain, or gzip+base64 (with or without the
+/// `X-Microsoft-Skype-Content-Encoding: gzip` header, `gzip_header`), with a `cp` (zlib, raw
+/// deflate or gzip) or `gp` (base64) wrapper unpacked, inflated to at most `max_bytes`. `Null`
+/// when empty, `None` when unreadable. The calling trouter decodes its pushes with it too.
+pub fn decode_body(raw: &str, gzip_header: bool, max_bytes: u64) -> Option<Value> {
+    let text = if gzip_header || raw.starts_with(GZIP_BASE64_MAGIC) {
+        String::from_utf8(gunzip(&b64(raw)?, max_bytes)?).ok()?
+    } else {
+        raw.to_owned()
+    };
+    if text.trim().is_empty() {
+        return Some(Value::Null);
+    }
+    let body: Value = serde_json::from_str(&text).ok()?;
+    if let Some(cp) = body.get("cp").and_then(Value::as_str) {
+        return inflate_json(&b64(cp)?, max_bytes);
+    }
+    if let Some(gp) = body.get("gp").and_then(Value::as_str) {
+        return serde_json::from_slice(&b64(gp)?).ok();
+    }
+    Some(body)
+}
+
+/// Decodes a `3:::` frame's JSON ([`decode_body`]). `None` only when it has no request id
+/// (nothing to ack): a body that cannot be read is `Null`, so the push is still acked and the
+/// server does not redeliver it.
 pub fn decode_push(data: &str) -> Option<PushRequest> {
     let v: Value = serde_json::from_str(data).ok()?;
     let id = v.get("id")?.as_i64()?;
@@ -128,21 +184,10 @@ pub fn decode_push(data: &str) -> Option<PushRequest> {
         })
         .and_then(|(_, val)| val.as_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("gzip"));
-    let text = if gz {
-        String::from_utf8(gunzip(&b64(raw)?)?).ok()?
-    } else {
-        raw.to_string()
-    };
-    let mut body: Value = if text.trim().is_empty() {
+    let body = decode_body(raw, gz, MAX_PUSH_BYTES).unwrap_or_else(|| {
+        tracing::warn!(url = %crate::logsafe::url(&url), "trouter push body could not be decoded");
         Value::Null
-    } else {
-        serde_json::from_str(&text).ok()?
-    };
-    if let Some(cp) = body.get("cp").and_then(Value::as_str) {
-        body = serde_json::from_slice(&gunzip(&b64(cp)?)?).ok()?;
-    } else if let Some(gp) = body.get("gp").and_then(Value::as_str) {
-        body = serde_json::from_slice(&b64(gp)?).ok()?;
-    }
+    });
     Some(PushRequest { id, url, body })
 }
 
@@ -263,6 +308,43 @@ async fn register_or_retry(client: &Client, surl: &str) -> Option<Duration> {
     }
 }
 
+/// What one connection's registrations tell the app. The connection counts as up only once a
+/// registration went through: until then nothing is pushed to it, so a `Connected` before that
+/// would show the user online while their messages wait for the periodic sync. A registration
+/// that failed, or a `trouter.message_loss`, leaves a gap that the next successful registration
+/// closes with a [`TrouterEvent::Resync`].
+#[derive(Debug, Default)]
+pub struct RegState {
+    registered: bool,
+    catch_up: bool,
+}
+
+impl RegState {
+    /// The server said it dropped events: catch up once registered again.
+    pub fn message_loss(&mut self) {
+        self.catch_up = true;
+    }
+
+    /// The events one registration attempt's result (`ok`) gives: the first success
+    /// [`TrouterEvent::Connected`], a success after a failure or a message loss
+    /// [`TrouterEvent::Resync`] too; a failure nothing.
+    pub fn outcome(&mut self, ok: bool) -> Vec<TrouterEvent> {
+        if !ok {
+            self.catch_up = true;
+            return vec![];
+        }
+        let mut events = vec![];
+        if !self.registered {
+            self.registered = true;
+            events.push(TrouterEvent::Connected);
+        }
+        if std::mem::take(&mut self.catch_up) {
+            events.push(TrouterEvent::Resync);
+        }
+        events
+    }
+}
+
 async fn register(client: &Client, surl: &str) -> Result<()> {
     let regs = [
         (
@@ -360,26 +442,47 @@ pub async fn run(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>) {
 /// How often a personal account polls the chat service.
 pub const POLL_EVERY: Duration = Duration::from_secs(20);
 
-/// What one poll changes: whether the chat service answered `ok` and whether it answered last
-/// time (`connected`) give the event to report and the new state. A first answer says
-/// [`TrouterEvent::Connected`], every later one [`TrouterEvent::Resync`] (the app reads the chat
-/// list and the open chat again), and the first failure after an answer
-/// [`TrouterEvent::Disconnected`].
+/// What one poll of the chat service got.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PollOutcome {
+    /// It answered.
+    Answered,
+    /// It refused for its quota (429) and asked to wait this long: it is reachable.
+    Throttled(Duration),
+    /// No answer, or an error answer.
+    Failed(String),
+}
+
+/// What one poll changes: its outcome and whether the service answered last time (`connected`)
+/// give the new state, the event to report and the wait before the next poll. A first answer
+/// says [`TrouterEvent::Connected`], every later one [`TrouterEvent::Resync`] (the app reads the
+/// chat list and the open chat again), and the first failure after an answer
+/// [`TrouterEvent::Disconnected`]. A throttled poll changes nothing (the service is there, it
+/// just asks for less) and waits as long as it was asked to, at least `every`.
 pub fn poll_step(
     connected: bool,
-    ok: std::result::Result<(), String>,
-) -> (bool, Option<TrouterEvent>) {
-    match (ok, connected) {
-        (Ok(()), false) => (true, Some(TrouterEvent::Connected)),
-        (Ok(()), true) => (true, Some(TrouterEvent::Resync)),
-        (Err(reason), true) => (false, Some(TrouterEvent::Disconnected(reason))),
-        (Err(_), false) => (false, None),
+    got: PollOutcome,
+    every: Duration,
+) -> (bool, Option<TrouterEvent>, Duration) {
+    match (got, connected) {
+        (PollOutcome::Answered, false) => (true, Some(TrouterEvent::Connected), every),
+        (PollOutcome::Answered, true) => (true, Some(TrouterEvent::Resync), every),
+        (PollOutcome::Throttled(wait), c) => (c, None, wait.max(every)),
+        (PollOutcome::Failed(reason), true) => {
+            (false, Some(TrouterEvent::Disconnected(reason)), every)
+        }
+        (PollOutcome::Failed(_), false) => (false, None, every),
     }
 }
 
+/// The wait a throttled poll is asked for when the answer names none.
+const POLL_THROTTLED_WAIT: Duration = Duration::from_secs(60);
+
 /// The real-time stand-in of a personal account until its push channel is known: asks the chat
-/// service for the user's properties every `every` (a cheap read) and reports the result as
-/// [`poll_step`] says. New messages then come from the resync the app does on
+/// service for its newest conversation every `every` and reports the result as [`poll_step`]
+/// says. The probe is never answered from a cache (the property bag the own MRI comes from is
+/// cached five minutes, which kept an offline account "connected", and its read quota of ten per
+/// 30 minutes made false disconnects). New messages then come from the resync the app does on
 /// [`TrouterEvent::Resync`], up to `every` late; typing and incoming calls do not come at all.
 /// Ends when the receiver is dropped.
 pub async fn poll(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>, every: Duration) {
@@ -389,22 +492,27 @@ pub async fn poll(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>, every
     );
     let mut connected = false;
     loop {
-        let ok = client
-            .self_mri()
-            .await
-            .map(|_| ())
-            .map_err(|e| e.to_string());
-        if let Err(reason) = &ok {
-            tracing::debug!(reason = %crate::logsafe::text(reason), "personal poll failed");
-        }
-        let (now, ev) = poll_step(connected, ok);
+        let got = match client.conversations(0, 1).await {
+            Ok(_) => PollOutcome::Answered,
+            Err(e @ Error::Status { status: 429, .. }) => {
+                let wait = e.retry_after().unwrap_or(POLL_THROTTLED_WAIT);
+                tracing::info!(wait_s = wait.as_secs(), "personal poll throttled");
+                PollOutcome::Throttled(wait)
+            }
+            Err(e) => {
+                let reason = e.to_string();
+                tracing::debug!(reason = %crate::logsafe::text(&reason), "personal poll failed");
+                PollOutcome::Failed(reason)
+            }
+        };
+        let (now, ev, wait) = poll_step(connected, got, every);
         connected = now;
         if let Some(ev) = ev
             && tx.send(ev).is_err()
         {
             return;
         }
-        tokio::time::sleep(every).await;
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -468,10 +576,21 @@ async fn connect_once(
     ping.tick().await;
     // When the server was last heard from: a half-open socket is only noticed by its silence.
     let mut heard = tokio::time::Instant::now();
+    // The wall clock at the last ping tick: it runs on through a suspend ([`slept_between`]).
+    let mut last_tick = std::time::SystemTime::now();
     let mut active = user_activity();
     // Activity goes out once authenticated; a change before then is sent with the connect.
     let mut ready = false;
     let mut last_loss_register: Option<tokio::time::Instant> = None;
+    let mut reg = RegState::default();
+    // Registration runs beside the read loop: its up to three requests of up to 60 s each would
+    // otherwise leave frames, heartbeats and pings unanswered past the server's 40 s tolerance.
+    // One at a time; dropping the set (the connection ends) aborts it.
+    let mut registrations: JoinSet<Option<Duration>> = JoinSet::new();
+    let register_beside = |set: &mut JoinSet<Option<Duration>>| {
+        let (client, surl) = (client.clone(), alloc.surl.clone());
+        set.spawn(async move { register_or_retry(&client, &surl).await });
+    };
     let reregister = tokio::time::sleep(Duration::from_secs(86400 - 600));
     tokio::pin!(reregister);
     loop {
@@ -508,10 +627,9 @@ async fn connect_once(
                         link.step("socketio");
                         link.up();
                         tracing::info!(active = now, "trouter: connected, user activity sent");
-                        let wait = register_or_retry(client, &alloc.surl).await.unwrap_or(Duration::from_secs(86400 - 600));
-                        link.step("register");
-                        reregister.as_mut().reset(tokio::time::Instant::now() + wait);
-                        if tx.send(TrouterEvent::Connected).is_err() { return Ok(()); }
+                        if registrations.is_empty() {
+                            register_beside(&mut registrations);
+                        }
                     }
                     Some(Frame::Message(data)) => {
                         link.message();
@@ -527,9 +645,10 @@ async fn connect_once(
                         // the registrar's throttling) and ask the app to catch up.
                         if last_loss_register.is_none_or(|t: tokio::time::Instant| t.elapsed() > Duration::from_secs(60)) {
                             last_loss_register = Some(tokio::time::Instant::now());
-                            let wait = register_or_retry(client, &alloc.surl).await.unwrap_or(Duration::from_secs(86400 - 600));
-                            reregister.as_mut().reset(tokio::time::Instant::now() + wait);
-                            if tx.send(TrouterEvent::Resync).is_err() { return Ok(()); }
+                            reg.message_loss();
+                            if registrations.is_empty() {
+                                register_beside(&mut registrations);
+                            }
                         }
                     }
                     Some(Frame::Disconnect) => {
@@ -541,6 +660,11 @@ async fn connect_once(
             }
             _ = ping.tick() => {
                 link.tick();
+                let wall = std::time::SystemTime::now();
+                if slept_between(last_tick, wall) {
+                    return Err(Error::Protocol("trouter: the machine slept, reconnecting".into()));
+                }
+                last_tick = wall;
                 if is_silent(heard.elapsed()) {
                     return Err(Error::Protocol(format!("trouter silent for {} s", heard.elapsed().as_secs())));
                 }
@@ -551,9 +675,17 @@ async fn connect_once(
                 sink.send(WsMessage::text(next(activity_event(now)))).await.map_err(|e| Error::Ws(Box::new(e)))?;
                 tracing::info!(active = now, "trouter: user activity sent");
             }
-            _ = &mut reregister => {
-                let wait = register_or_retry(client, &alloc.surl).await.unwrap_or(Duration::from_secs(86400 - 600));
-                reregister.as_mut().reset(tokio::time::Instant::now() + wait);
+            Some(done) = registrations.join_next() => {
+                link.step("register");
+                // A registration task that panicked is a failed one.
+                let retry = done.unwrap_or(Some(Duration::from_secs(60)));
+                reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(Duration::from_secs(86400 - 600)));
+                for ev in reg.outcome(retry.is_none()) {
+                    if tx.send(ev).is_err() { return Ok(()); }
+                }
+            }
+            _ = &mut reregister, if registrations.is_empty() => {
+                register_beside(&mut registrations);
             }
         }
     }
@@ -565,17 +697,71 @@ mod tests {
 
     #[test]
     fn a_personal_poll_connects_resyncs_and_disconnects() {
+        let every = POLL_EVERY;
         assert_eq!(
-            poll_step(false, Ok(())),
-            (true, Some(TrouterEvent::Connected))
+            poll_step(false, PollOutcome::Answered, every),
+            (true, Some(TrouterEvent::Connected), every)
         );
-        assert_eq!(poll_step(true, Ok(())), (true, Some(TrouterEvent::Resync)));
         assert_eq!(
-            poll_step(true, Err("offline".into())),
-            (false, Some(TrouterEvent::Disconnected("offline".into())))
+            poll_step(true, PollOutcome::Answered, every),
+            (true, Some(TrouterEvent::Resync), every)
+        );
+        assert_eq!(
+            poll_step(true, PollOutcome::Failed("offline".into()), every),
+            (
+                false,
+                Some(TrouterEvent::Disconnected("offline".into())),
+                every
+            )
         );
         // Still failing: nothing new to say.
-        assert_eq!(poll_step(false, Err("offline".into())), (false, None));
+        assert_eq!(
+            poll_step(false, PollOutcome::Failed("offline".into()), every),
+            (false, None, every)
+        );
+    }
+
+    // A Teams free account's 429 "10Per30Minutes" was taken for an outage: the app flapped to
+    // Disconnected and polled on at once. A throttled service is reachable: nothing changes and
+    // the next poll waits as asked.
+    #[test]
+    fn a_throttled_poll_keeps_the_state_and_waits_as_asked() {
+        let every = POLL_EVERY;
+        let asked = Duration::from_secs(300);
+        assert_eq!(
+            poll_step(true, PollOutcome::Throttled(asked), every),
+            (true, None, asked)
+        );
+        assert_eq!(
+            poll_step(false, PollOutcome::Throttled(asked), every),
+            (false, None, asked)
+        );
+        // Asked for less than the usual interval: the usual interval.
+        assert_eq!(
+            poll_step(true, PollOutcome::Throttled(Duration::from_secs(1)), every),
+            (true, None, every)
+        );
+    }
+    // A failed registration reported Connected at once and its later success said nothing, so
+    // messages pushed in the gap waited up to 20 minutes for the periodic sync.
+    #[test]
+    fn connected_waits_for_a_registration_and_a_late_one_catches_up() {
+        let mut reg = RegState::default();
+        assert_eq!(reg.outcome(false), vec![]);
+        assert_eq!(
+            reg.outcome(true),
+            vec![TrouterEvent::Connected, TrouterEvent::Resync]
+        );
+        // Renewed while registered: nothing to say.
+        assert_eq!(reg.outcome(true), vec![]);
+        // The server dropped events: catch up once registered again.
+        reg.message_loss();
+        assert_eq!(reg.outcome(true), vec![TrouterEvent::Resync]);
+        // A first registration that goes through at once: just Connected.
+        assert_eq!(
+            RegState::default().outcome(true),
+            vec![TrouterEvent::Connected]
+        );
     }
     use std::io::Write;
 
@@ -614,6 +800,22 @@ mod tests {
         assert!(!is_silent(SILENCE_LIMIT));
         assert!(is_silent(SILENCE_LIMIT + Duration::from_secs(1)));
         assert!(!is_silent(3 * PING_EVERY));
+    }
+
+    // After a suspend tokio's clock had not moved, so a dead socket was kept for another 100 s
+    // of awake time; the wall clock shows the sleep.
+    #[test]
+    fn a_wall_clock_gap_past_two_pings_is_a_resume() {
+        let t = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        assert!(!slept_between(t, t + PING_EVERY));
+        assert!(!slept_between(t, t + 2 * PING_EVERY));
+        assert!(slept_between(
+            t,
+            t + 2 * PING_EVERY + Duration::from_secs(1)
+        ));
+        assert!(slept_between(t, t + Duration::from_secs(3600)));
+        // The clock was set back: no sleep to see.
+        assert!(!slept_between(t, t - Duration::from_secs(3600)));
     }
 
     fn gz(s: &str) -> String {
@@ -671,10 +873,36 @@ mod tests {
         );
     }
 
+    // A push whose body could not be read was dropped without an ack, so the server
+    // redelivered it; and a zlib `cp` body (seen by the calling trouter) was never read.
     #[test]
-    fn garbage_push_is_ignored() {
+    fn an_unreadable_push_is_still_acked_and_carries_nothing() {
         assert!(decode_push("not json").is_none());
-        assert!(decode_push(r#"{"id":1,"url":"u","headers":{"X-Microsoft-Skype-Content-Encoding":"gzip"},"body":"!!!"}"#).is_none());
+        assert!(decode_push(r#"{"url":"u","body":""}"#).is_none());
+        let p = decode_push(r#"{"id":1,"url":"https://t/messaging","headers":{"X-Microsoft-Skype-Content-Encoding":"gzip"},"body":"!!!"}"#).unwrap();
+        assert_eq!((p.id, &p.body), (1, &Value::Null));
+        assert!(events_from_push(&p).is_empty());
+        let p =
+            decode_push(r#"{"id":2,"url":"https://t/messaging","headers":{},"body":"{not json"}"#)
+                .unwrap();
+        assert_eq!((p.id, &p.body), (2, &Value::Null));
+    }
+
+    #[test]
+    fn decodes_zlib_and_raw_deflate_cp_bodies() {
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(PAYLOAD.as_bytes()).unwrap();
+        let zlib = base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap());
+        let mut d = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        d.write_all(PAYLOAD.as_bytes()).unwrap();
+        let deflate = base64::engine::general_purpose::STANDARD.encode(d.finish().unwrap());
+        for (id, cp) in [(5, zlib), (6, deflate)] {
+            let body = json!({"cp": cp}).to_string();
+            let frame =
+                json!({"id": id, "url": "https://t/messaging", "headers": {}, "body": body})
+                    .to_string();
+            assert_eq!(events_from_push(&decode_push(&frame).unwrap()).len(), 1);
+        }
     }
 
     #[test]

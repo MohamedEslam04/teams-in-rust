@@ -141,6 +141,14 @@ fn the_user_hears_why_it_stopped_and_what_was_left_out() {
     );
     assert_eq!(
         notice(&Outcome {
+            stop: Some(Stop::MicLost),
+            ..said("hi")
+        })
+        .as_deref(),
+        Some("Your microphone stopped. What was recorded so far is kept.")
+    );
+    assert_eq!(
+        notice(&Outcome {
             stop: Some(Stop::Limit),
             failed: Some("the microphone could not be opened (busy)".into()),
             ..Outcome::default()

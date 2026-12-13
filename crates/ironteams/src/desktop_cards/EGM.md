@@ -5,7 +5,7 @@ Teams-style desktop notification cards. The app spawns its own executable as a c
 
 Files:
 - `mod.rs`: Module docs and declarations for the Teams-style desktop notification cards drawn by a separate host process; defines HOST_ARG ("--toast-host").
-- `client.rs`: App side of the card host: spawns the same exe as a child, writes JSON lines to its stdin, reads replies on a thread and dispatches per-card action handlers; falls back (false) when the host cannot draw.
+- `client.rs`: App side of the card host: spawns the same exe as a child, queues JSON lines for its stdin (a bounded queue of `QUEUED_LINES` = 64, written by the thread `ironteams-card-writer`, so no caller waits on the pipe; a full queue means the host stopped reading: killed, logged once, started again by the next card; issue #287), reads replies on a thread and dispatches per-card action handlers; falls back (false) when the host cannot draw.
 - `geometry.rs`: Pure pixel arithmetic: Rect, MAX_CARDS/MARGIN, work_area per OS (taskbar allowance), stack of cards from the bottom-right corner, and corner placement of one window.
 - `host.rs`: Host process logic: Core card model, stack plan/apply (replace, evict, keep ringing calls), Card->ToastCard conversion, callback wiring to FromHost actions, backend dispatch (run) and the winit window backend (X11/Windows/macOS).
 - `layer.rs`: Linux Wayland wlr-layer-shell backend: probe for zwlr_layer_shell_v1, custom Slint platform rendering software buffers into wl_shm, SCTK seat/pointer/keyboard events mapped to Slint, calloop loop fed by Wayland and a stdin channel.
@@ -72,7 +72,7 @@ Files:
 - `[client.rs:show]` waits on the Condvar only while phase==Starting up to START_TIMEOUT, then kills the child and sets Failed; under cfg!(test) returns false without spawning
 - `[client.rs:show]` after the start wait and before the `Phase::Ready` check, an id found in `withdrawn` is removed from it and `show` returns true with no handler registered and nothing written
 - `[protocol.rs]` wire format: one JSON object per line, no ids of chat/event/call cross the pipe (only the MRIs of the people suggested in a reply box, MentionItem::id); host knows cards only by the number
-- `[client.rs:read]` when host stdout ends, handlers cleared, stdin dropped, child reaped, phase -> Stopped unless Failed
+- `[client.rs:read]` when host stdout ends, handlers cleared, the stdin queue dropped, child reaped, phase -> Stopped unless Failed
 - `[protocol.rs:ToHost::Quit]` serializes as the bare string "quit"; Backend serializes kebab-case ("layer-shell")
 - `[geometry.rs:MAX_CARDS]` stack holds at most 3 cards; geometry is in physical pixels, MARGIN in logical px, work_area uses saturating_sub so no underflow
 - `[protocol.rs:parse]` unknown or junk messages yield None (ignored); surrounding whitespace/CRLF tolerated
@@ -94,7 +94,7 @@ Files:
 ## Side Effects
 - `[client.rs:start]` spawns child process std::env::current_exe() --toast-host with piped stdin, stdout and stderr, plus a reader thread for stdout and a second thread (`forward_log`) that copies each host stderr line into the app's own log as `tracing::warn!("card host: ...")`
 - `[select.rs:set]` reads process environment variables (WAYLAND_DISPLAY, WAYLAND_SOCKET, DISPLAY)
-- `[client.rs:show]` writes JSON lines to child stdin; kills the child on start timeout; blocks the calling thread on a Condvar up to 5s
+- `[client.rs:show]` queues JSON lines for the child's stdin (`write` never blocks: `try_send` on the bounded queue); kills the child on start timeout; blocks the calling thread on a Condvar up to 5s
 - `[select.rs:forced]` reads env IRONTEAMS_CARD_HOST via compat::var
 - `[client.rs:client]` global static OnceLock<Client> and static AtomicU32 card id counter; tracing logs
 - `[select.rs:detect]` may invoke caller-supplied probe closure (the Wayland compositor global query lives in the caller)

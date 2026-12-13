@@ -163,7 +163,7 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
                     file.unwrap_or_default()
                 ));
             }),
-            pick_sound_file: std::rc::Rc::new(|| None),
+            pick_sound_file: Arc::new(|| None),
             mic_level: Arc::new(|_| Ok(Box::new(|| Some(0.5_f32)) as MicPoll)),
             // Never the network: a check that was not given a fake answer fails.
             check_update: Arc::new(|| Err("no network in tests".into())),
@@ -2934,6 +2934,35 @@ fn removing_an_account_asks_first_and_forgets_its_tokens_and_entry() {
 }
 
 #[test]
+fn a_removed_accounts_files_are_deleted() {
+    // Issue #287: in the app (`env.background`) the folders are deleted on a thread of their own
+    // (`remove_account_cache_soon`), after the tokens are forgotten off the window thread too;
+    // that path finishes through `slint::spawn_local`, which needs the event loop these tests do
+    // not run, so the inline path is driven here.
+    let home = Home::new("remove-files").with_accounts();
+    let paths = home.paths();
+    let cache = paths.cache_dir.join("accounts").join("second");
+    std::fs::create_dir_all(cache.join("images")).unwrap();
+    for i in 0..50 {
+        std::fs::write(cache.join("images").join(format!("{i}.png")), b"x").unwrap();
+    }
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "accounts");
+    press(app, "Remove second");
+    press(app, "Yes, remove the account");
+    assert!(store(app).get_accounts_status().contains("Removed"));
+    let started = std::time::Instant::now();
+    while cache.exists() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the files stayed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn removing_the_active_account_switches_and_asks_for_a_restart() {
     use session::TokenStore;
     let home = Home::new("remove-active").with_accounts();
@@ -3819,6 +3848,28 @@ fn an_automatic_check_that_fails_stays_silent() {
 }
 
 #[test]
+fn automatic_checks_that_keep_failing_say_so_in_settings() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-check-failed-repeated"), &src);
+    let app = &ui.app;
+    let fail = || {
+        crate::ui::settings::report_update_event(
+            app,
+            crate::updater::Event::Checked(Err("403".into())),
+        )
+    };
+    for _ in 1..crate::updater::FAILING_AFTER {
+        fail();
+        assert!(!store(app).get_update_check_failed(), "still silent");
+    }
+    fail();
+    assert!(store(app).get_update_check_failed());
+    assert_eq!(update_chips(app), 0, "Settings only, not the top bar");
+    crate::ui::settings::report_update_event(app, crate::updater::Event::Checked(Ok(None)));
+    assert!(!store(app).get_update_check_failed(), "an answer ends it");
+}
+
+#[test]
 fn a_failed_apply_shows_update_failed() {
     let src = Arc::new(FakeSource::with_latest("999.1.0"));
     *src.fail_apply.lock().unwrap() = true;
@@ -4034,6 +4085,64 @@ fn a_crash_loop_pauses_updates_and_offers_the_previous_version() {
 }
 
 #[test]
+fn going_back_remembers_the_version_so_the_next_check_does_not_undo_it() {
+    use crate::updater::guard;
+    let current = env!("CARGO_PKG_VERSION");
+    // The broken version is still the newest on the feed.
+    let src = Arc::new(FakeSource::with_latest(current));
+    src.versions.lock().unwrap().push("0.0.9".into());
+    let home = Home::new("update-go-back-remembered");
+    let data_dir = home.paths().data_dir;
+    assert_eq!(guard::skip_in(&data_dir), None);
+    let ui = after_a_crash_loop(home, &src);
+    ui.app.invoke_banner_action_clicked();
+    assert_eq!(
+        src.calls(),
+        ["find 0.0.9", "download 0.0.9", "apply 0.0.9 restart=true"]
+    );
+    assert_eq!(guard::skip_in(&data_dir).as_deref(), Some(current));
+    drop(ui);
+
+    // The rolled-back copy starts: the feed still offers the version it went back from.
+    let src = Arc::new(FakeSource::with_latest(current));
+    let home = Home::new("update-go-back-remembered-2");
+    guard::set_skip_in(&home.paths().data_dir, current);
+    let ui = self_updating(home, &src);
+    let app = &ui.app;
+    open_page(app, "about");
+    press(app, "Check now");
+    assert_eq!(src.calls(), ["check beta=false"], "nothing is downloaded");
+    assert_eq!(store(app).get_update_status().as_str(), "Up to date");
+    assert!(ui.log.borrow().is_empty(), "no restart either");
+}
+
+#[test]
+fn a_release_newer_than_the_one_gone_back_from_is_taken_and_clears_the_memory() {
+    use crate::updater::guard;
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    let home = Home::new("update-go-back-cleared");
+    let data_dir = home.paths().data_dir;
+    guard::set_skip_in(&data_dir, "0.0.9");
+    let ui = self_updating(home, &src);
+    let app = &ui.app;
+    open_page(app, "about");
+    press(app, "Check now");
+    assert_eq!(src.calls(), ["check beta=false", "download 999.1.0"]);
+    assert_eq!(guard::skip_in(&data_dir), None);
+}
+
+#[test]
+fn a_downloaded_package_of_the_version_gone_back_from_is_not_offered() {
+    use crate::updater::guard;
+    let src = Arc::new(FakeSource::default());
+    *src.pending.lock().unwrap() = Some("0.0.9".into());
+    let home = Home::new("update-go-back-pending");
+    guard::set_skip_in(&home.paths().data_dir, "0.0.9");
+    let ui = self_updating(home, &src);
+    assert!(!store(&ui.app).get_update_ready(), "it was gone back from");
+}
+
+#[test]
 fn the_update_rows_stay_inside_a_narrow_window() {
     let src = Arc::new(FakeSource::with_latest("999.1.0"));
     let ui = self_updating(Home::new("self-update-narrow"), &src);
@@ -4138,14 +4247,44 @@ fn write_wav(path: &std::path::Path) {
 }
 
 /// What the "Choose a file…" dialog answers in a test.
-type NextFile = std::rc::Rc<std::cell::RefCell<Option<PathBuf>>>;
+type NextFile = Arc<std::sync::Mutex<Option<PathBuf>>>;
 
 /// A window whose "Choose a file…" dialog answers with whatever `next` holds.
 fn window_picking(home: Home, next: &NextFile) -> Ui {
     let answer = next.clone();
     window_tweaked(home, move |env| {
-        env.hooks.pick_sound_file = std::rc::Rc::new(move || answer.borrow().clone());
+        env.hooks.pick_sound_file = Arc::new(move || answer.lock().unwrap().clone());
     })
+}
+
+#[test]
+fn the_file_dialog_never_holds_the_window() {
+    // Issue #287: the dialog waits for the user, and the check reads the whole file. In the app
+    // both ran on the UI thread, which drew nothing meanwhile.
+    let home = Home::new("sound-dialog-thread");
+    let (answer, waiting) = std::sync::mpsc::channel::<()>();
+    let waiting = std::sync::Mutex::new(waiting);
+    let ui = window_tweaked(home, move |env| {
+        env.background = true;
+        env.hooks.pick_sound_file = Arc::new(move || {
+            // The user takes their time (at most 10 s here), then cancels.
+            let _ = waiting
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(10));
+            None
+        });
+    });
+    let app = &ui.app;
+    open_page(app, "notifications");
+    tall_window(app);
+    let started = std::time::Instant::now();
+    press(app, "Message sound: Custom file");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "the window waited for the dialog"
+    );
+    let _ = answer.send(());
 }
 
 #[test]
@@ -4288,7 +4427,7 @@ fn a_sound_file_becomes_the_custom_message_sound_and_a_bad_one_is_refused() {
     assert_eq!(Local::load(&dir).sounds.message, RingtoneChoice::Custom);
     assert_eq!(Local::load(&dir).sounds.message_file, None);
 
-    *next.borrow_mut() = Some(bad.clone());
+    *next.lock().unwrap() = Some(bad.clone());
     press(app, "Choose a file…");
     assert!(
         store(app).get_notice().contains("can't be used as a sound"),
@@ -4297,7 +4436,7 @@ fn a_sound_file_becomes_the_custom_message_sound_and_a_bad_one_is_refused() {
     );
     assert_eq!(Local::load(&dir).sounds.message_file, None);
 
-    *next.borrow_mut() = Some(good.clone());
+    *next.lock().unwrap() = Some(good.clone());
     press(app, "Choose a file…");
     let saved = Local::load(&dir).sounds;
     assert_eq!(saved.message, RingtoneChoice::Custom);
@@ -4329,7 +4468,7 @@ fn a_sound_file_becomes_the_custom_ringtone() {
     press(app, "Calls");
     tall_window(app);
 
-    *next.borrow_mut() = Some(good.clone());
+    *next.lock().unwrap() = Some(good.clone());
     press(app, "Choose a file…");
     let saved = Local::load(&dir).calls;
     assert_eq!(saved.ringtone, RingtoneChoice::Custom);

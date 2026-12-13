@@ -46,9 +46,19 @@ impl Engine {
     /// The window's focus or visibility changed (`focused` and `set_visible` are up to date): what
     /// rings on it follows, so a ringing call is on the window's banner or the desktop's, never
     /// both.
+    ///
+    /// A window back in focus reads the open chat when messages came while it was out of focus
+    /// (they raised the unread flag but sent no read): the chat list does not show it unread
+    /// again after the user switches away.
     pub fn window_changed(self: &Arc<Self>) {
         #[cfg(feature = "calls")]
         self.sync_ring_banner();
+        if self.focused.load(std::sync::atomic::Ordering::Relaxed) && self.is_visible() {
+            let current = self.view.lock().unwrap().current.clone();
+            if let Some(id) = current {
+                self.read_open_chat(&id);
+            }
+        }
     }
 
     /// The main window was shown, hidden to the tray or minimized. Showing it draws what was

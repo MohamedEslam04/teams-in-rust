@@ -1125,6 +1125,7 @@ impl Engine {
         let e = self.clone();
         tokio::spawn(async move {
             loop {
+                e.mic_lost_check();
                 let (player, recorder, busy) = e.voice_views();
                 e.ui.voice_player(player);
                 e.ui.voice_recorder(recorder);
@@ -1135,6 +1136,33 @@ impl Engine {
                 tokio::time::sleep(TICK).await;
             }
         });
+    }
+
+    /// A microphone that stopped delivering audio (unplugged) during a recording: the recording
+    /// pauses with what it has, which the bar shows as a paused clip to send or delete, and the
+    /// user is told once in plain words.
+    fn mic_lost_check(self: &Arc<Self>) {
+        let lost = {
+            let mut st = self.voice.lock().unwrap();
+            let kept = (st.rec_state == "recording")
+                .then(|| st.recorder.as_ref().filter(|r| r.failed()))
+                .flatten()
+                .map(|r| {
+                    r.pause();
+                    Arc::new(r.snapshot())
+                });
+            kept.map(|clip| {
+                st.preview = Some(clip);
+                st.rec_state = "paused";
+            })
+            .is_some()
+        };
+        if lost {
+            tracing::warn!(
+                "voice: the microphone stopped during a recording; what was recorded is kept"
+            );
+            self.ui.banner(voice::MIC_STOPPED.into());
+        }
     }
 
     /// What to draw now, and whether anything still moves.

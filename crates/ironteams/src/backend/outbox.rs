@@ -1,23 +1,72 @@
 //! Sending through the outbox: every message is stored first, then sent in order. A network
 //! error leaves it queued for the next reconnect; a rejection marks it failed (Retry or Delete).
+//! Teams posts a repeated client message id twice, so an item whose send may have reached Teams
+//! is sent again only after its chat was read for the echo (`flush_outbox`).
 
 use super::Engine;
 use super::attach::INLINE_WIDTH;
 use crate::support::inline_images;
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
-use store::{MessageRow, OutboxItem, OutboxKind, OutboxState};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+use store::{MessageRow, OutboxItem, OutboxKind, OutboxState, OutboxWait};
 use teams_proto::time::now_ms;
 
 /// Row ids of messages that are not on the server yet start with this.
 pub(super) const PENDING_PREFIX: &str = "pending-";
 
-/// How long to wait before trying again after a network error, when no reconnect event comes.
+/// How long to wait before trying again after a network error, when no reconnect event comes;
+/// the backoff starts there, and the retry watcher looks this often whether an item is due.
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Longest wait between two tries of an item after network errors.
+const MAX_BACKOFF: Duration = Duration::from_secs(10 * 60);
+/// The longest `Retry-After` honoured.
+const MAX_ASKED_WAIT: Duration = Duration::from_secs(60 * 60);
+/// Network errors in a row after which an item is shown as failed (Retry or Delete): about 35
+/// minutes of tries with the backoff of `retry_delay`.
+pub(super) const MAX_OFFLINE_TRIES: u32 = 8;
+
+/// How long an item waits after its `tries`th network error in a row: `RETRY_AFTER`, doubled
+/// each time up to `MAX_BACKOFF`, or longer when the service asked for it (`Retry-After`, at
+/// most `MAX_ASKED_WAIT`).
+pub(super) fn retry_delay(tries: u32, asked: Option<Duration>) -> Duration {
+    let backoff = RETRY_AFTER
+        .saturating_mul(1u32 << tries.saturating_sub(1).min(10))
+        .min(MAX_BACKOFF);
+    asked.map_or(backoff, |a| backoff.max(a.min(MAX_ASKED_WAIT)))
+}
+
+/// The items of `due` (oldest first) to send now. A chat stops at its first item still waiting
+/// out a backoff (`OutboxWait::next_try_ms` after `now`), so no later message overtakes it;
+/// other chats go on. `ignore_backoff` (start or reconnect: the network changed) sends them all.
+fn due_now(
+    due: Vec<OutboxItem>,
+    waits: &HashMap<String, OutboxWait>,
+    now: i64,
+    ignore_backoff: bool,
+) -> Vec<OutboxItem> {
+    let mut waiting: HashSet<String> = HashSet::new();
+    due.into_iter()
+        .filter(|it| {
+            let chat = split_target(&it.conversation_id).0;
+            if waiting.contains(chat) {
+                return false;
+            }
+            let later = !ignore_backoff
+                && waits
+                    .get(&it.client_message_id)
+                    .is_some_and(|w| w.next_try_ms > now);
+            if later {
+                waiting.insert(chat.to_owned());
+            }
+            !later
+        })
+        .collect()
+}
 
 /// What happened to one send attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,9 +88,42 @@ impl Outcome {
     }
 }
 
+/// Whether a send that failed with the network error `err` may still have reached Teams. Only a
+/// connection that was never made, a request that was never sent (`NotReady`) and a 429 (the
+/// service throttled it: nothing taken) surely did not; a timeout, a dropped connection or a
+/// gateway error may have come after Teams took the message.
+pub(super) fn may_have_posted(err: &teams_proto::Error) -> bool {
+    match err {
+        teams_proto::Error::Http(e) => !e.is_connect(),
+        teams_proto::Error::NotReady | teams_proto::Error::Status { status: 429, .. } => false,
+        _ => true,
+    }
+}
+
+/// The chats to read for echoes before `due` is sent (chat id without a thread root), each with
+/// whether one of its items may be on the server already (`OutboxWait::unsure`). Without `all`
+/// only those chats are read.
+fn chats_to_read(
+    due: &[OutboxItem],
+    waits: &HashMap<String, OutboxWait>,
+    all: bool,
+) -> BTreeMap<String, bool> {
+    let mut chats = BTreeMap::new();
+    for it in due {
+        let unsure = waits.get(&it.client_message_id).is_some_and(|w| w.unsure);
+        if unsure || all {
+            *chats
+                .entry(split_target(&it.conversation_id).0.to_owned())
+                .or_insert(false) |= unsure;
+        }
+    }
+    chats
+}
+
 /// Sends `items` (oldest first) one at a time through `attempt`. A rejected item does not hold
-/// back the ones after it, but a network error stops the run: the rest would fail the same way
-/// and must keep their order for the next try. Returns the outcomes of the attempted items.
+/// back the ones after it. A network error holds back the rest of its chat (they keep their
+/// order for the next try) but not other chats, so one message that never gets through does not
+/// stop every chat. Returns the outcomes of the attempted items.
 pub(super) async fn flush_in_order<F, Fut>(
     items: Vec<OutboxItem>,
     mut attempt: F,
@@ -51,20 +133,24 @@ where
     Fut: Future<Output = Outcome>,
 {
     let mut done = Vec::with_capacity(items.len());
+    let mut offline: HashSet<String> = HashSet::new();
     for item in items {
+        let chat = split_target(&item.conversation_id).0.to_owned();
+        if offline.contains(&chat) {
+            continue;
+        }
         let id = item.client_message_id.clone();
         let outcome = attempt(item).await;
-        let stop = outcome == Outcome::Offline;
-        done.push((id, outcome));
-        if stop {
-            break;
+        if outcome == Outcome::Offline {
+            offline.insert(chat);
         }
+        done.push((id, outcome));
     }
     done
 }
 
 /// A client message id that is later than the last one handed out, even within one millisecond.
-/// Teams uses these (numeric) to recognize our own echo and to ignore a repeated send.
+/// Teams uses these (numeric) to recognize our own echo; it does not ignore a repeated send.
 pub(super) fn next_client_message_id(last: &AtomicI64, now: i64) -> String {
     let mut prev = last.load(Ordering::SeqCst);
     loop {
@@ -214,6 +300,52 @@ pub(super) fn remove_payload(item: &OutboxItem) {
     }
 }
 
+/// Takes an item out of the outbox for good (its echo was found, or the user deleted it): its
+/// row and the folder its file was copied to. Every removal goes through here, so no copy is
+/// left behind.
+pub(super) fn forget_outbox_item(st: &store::Store, client_message_id: &str) -> store::Result<()> {
+    if let Some(item) = st.outbox_item(client_message_id)? {
+        remove_payload(&item);
+    }
+    st.remove(client_message_id)
+}
+
+/// Folders in `outbox/` changed more recently than this are left alone by the sweep: a message
+/// being queued writes its file before its row.
+const SWEEP_MIN_AGE: Duration = Duration::from_secs(3600);
+
+/// Deletes the folders in `outbox_dir` that hold no outbox row's file (`kept`: every row's
+/// payload path) and were last changed at least `SWEEP_MIN_AGE` before `now`: copies left behind
+/// when a message left the outbox without its file (a deleted chat, an echo that came live, an
+/// older version). Folders are matched by name (the client message id), so a path written
+/// differently cannot cost a waiting message its file. Returns how many were deleted.
+pub(super) fn sweep_payloads(outbox_dir: &Path, kept: &[String], now: SystemTime) -> usize {
+    let keep: HashSet<&std::ffi::OsStr> = kept
+        .iter()
+        .filter_map(|p| owned_payload_dir(p)?.file_name())
+        .collect();
+    let mut removed = 0;
+    for entry in std::fs::read_dir(outbox_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let path = entry.path();
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= SWEEP_MIN_AGE));
+        if path.is_dir()
+            && old
+            && !keep.contains(entry.file_name().as_os_str())
+            && std::fs::remove_dir_all(&path).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// The size an image is shown at inline: its own, or scaled down to `INLINE_WIDTH`. An image that
 /// cannot be decoded gets a default.
 fn inline_size(data: &[u8]) -> (u32, u32) {
@@ -354,85 +486,213 @@ impl Engine {
     }
 
     /// Sends every queued item, oldest first. One run at a time; while disconnected nothing is
-    /// attempted (the reconnect event calls this again).
+    /// attempted (the reconnect event calls this again). An item that had a network error waits
+    /// out its backoff (`retry_delay`), and the later items of its chat with it, unless
+    /// `reconcile` (start, reconnect).
     ///
-    /// `reconcile` first reads the newest history of the affected chats. Teams does not ignore a
-    /// repeated client message id, so an item whose first send may have gone through (the app
-    /// died, or the answer was lost) must not be sent again when its echo is already there.
+    /// Teams posts a repeated client message id a second time (docs/protocol.md, Send), so an
+    /// item a send of which may have reached Teams (`unsure`: the answer was lost, or the app
+    /// died mid-send) is sent again only after its chat's newest history was read: an echo found
+    /// there takes the item out of the outbox. When that read fails for a network reason the
+    /// chat's items wait for the next run; when Teams refuses it, its unsure items are shown as
+    /// failed (Retry or Delete) rather than risk a second copy. `reconcile` (start, reconnect)
+    /// reads the chats of the other items too, and sends them whatever that read gives.
     pub(super) async fn flush_outbox(self: &Arc<Self>, reconcile: bool) {
         let _run = self.flush_lock.lock().await;
+        self.sweep_payloads_once();
         if !self.connected.load(Ordering::Relaxed) {
             return;
         }
-        let mut due = match self.store.lock().unwrap().outbox_due() {
-            Ok(d) => d,
+        let read = {
+            let st = self.store.lock().unwrap();
+            st.outbox_due()
+                .and_then(|d| st.outbox_waits().map(|w| (d, w)))
+        };
+        let (due, waits) = match read {
+            Ok(r) => r,
             Err(err) => {
                 tracing::warn!(%err, "outbox read failed");
                 return;
             }
         };
+        let mut due = due_now(due, &waits, now_ms(), reconcile);
         if due.is_empty() {
+            // Nothing, or only items waiting out a backoff.
+            self.retry_later();
             return;
         }
-        if reconcile {
-            let mut chats: Vec<String> = due
-                .iter()
-                .map(|i| split_target(&i.conversation_id).0.to_string())
-                .collect();
-            chats.sort_unstable();
-            chats.dedup();
-            for chat in chats {
-                self.fetch_latest(&chat).await;
+        let reads = chats_to_read(&due, &waits, reconcile);
+        let mut held = HashSet::new();
+        for (chat, unsure) in &reads {
+            match self.read_for_echoes(chat).await {
+                Ok(()) => {
+                    let _ = self.store.lock().unwrap().clear_unsure(chat);
+                }
+                Err(err) if !*unsure => tracing::warn!(%err, "history fetch failed"),
+                Err(err) if err.is_transient() => {
+                    tracing::info!(%err, "outbox: chat not read for echoes, its messages wait");
+                    held.insert(chat.clone());
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        %err,
+                        "outbox: chat refused for an echo check, messages that may be sent are shown failed"
+                    );
+                    let why = format!("Couldn't check whether it was already sent: {err}");
+                    let st = self.store.lock().unwrap();
+                    for it in &due {
+                        if split_target(&it.conversation_id).0 == chat
+                            && waits.get(&it.client_message_id).is_some_and(|w| w.unsure)
+                        {
+                            let _ = st.mark_failed(&it.client_message_id, &why);
+                        }
+                    }
+                }
             }
-            due = self.store.lock().unwrap().outbox_due().unwrap_or_default();
         }
+        if !reads.is_empty() {
+            // The echoes found took their items out of the outbox; a refused read failed some.
+            let queued = self
+                .store
+                .lock()
+                .unwrap()
+                .outbox_waits()
+                .unwrap_or_default();
+            due.retain(|it| queued.contains_key(&it.client_message_id));
+        }
+        due.retain(|it| !held.contains(split_target(&it.conversation_id).0));
         let e = self.clone();
-        let done = flush_in_order(due, move |item| {
+        flush_in_order(due, move |item| {
             let e = e.clone();
-            async move { e.send_item(item).await }
+            let tries = waits
+                .get(&item.client_message_id)
+                .map_or(0, |w| w.offline_tries);
+            async move { e.send_item(item, tries).await }
         })
         .await;
-        if done.iter().any(|(_, o)| *o == Outcome::Offline) {
-            self.retry_later();
+        // Whatever is still queued (a network error, a backoff, a chat not read) goes later.
+        self.retry_later();
+    }
+
+    /// Reads the newest page of `chat` into the store; an echo of mine in it takes its item out of
+    /// the outbox (`store_messages`).
+    async fn read_for_echoes(self: &Arc<Self>, chat: &str) -> teams_proto::Result<()> {
+        let page = self.client.messages(chat, None, super::PAGE as u32).await?;
+        self.store_newest_page(chat, &page.messages);
+        self.mark(|d| d.messages = true);
+        Ok(())
+    }
+
+    /// The first flush of a run deletes the copied files no outbox row points at
+    /// ([`sweep_payloads`]); once per account folder per process, never in tests (the folder is
+    /// the real one there).
+    fn sweep_payloads_once(&self) {
+        static SWEPT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+        if cfg!(test) {
+            return;
+        }
+        let Some(dir) = super::cache::current_account_dir().map(|d| d.join("outbox")) else {
+            return;
+        };
+        {
+            let mut swept = SWEPT.lock().unwrap_or_else(|e| e.into_inner());
+            if swept.contains(&dir) {
+                return;
+            }
+            swept.push(dir.clone());
+        }
+        let kept = match self.store.lock().unwrap().outbox_payload_paths() {
+            Ok(k) => k,
+            Err(err) => {
+                tracing::warn!(%err, "outbox: reading the payload paths failed, nothing swept");
+                return;
+            }
+        };
+        let removed = sweep_payloads(&dir, &kept, SystemTime::now());
+        if removed > 0 {
+            tracing::info!(removed, "outbox: deleted copied files no message waits for");
         }
     }
 
-    /// Tries again in a while even if no reconnect event comes (for example only the chat
-    /// service was unreachable, not the live connection).
+    /// While items are queued, looks every `RETRY_AFTER` whether one is due (its backoff is
+    /// over) and flushes then, even if no reconnect event comes (for example only the chat
+    /// service was unreachable, not the live connection). One watcher at a time; it ends when the
+    /// queue is empty or the connection is gone (the reconnect flushes).
     fn retry_later(self: &Arc<Self>) {
-        if self.retry_pending.swap(true, Ordering::SeqCst) {
+        let queued = self
+            .store
+            .lock()
+            .unwrap()
+            .outbox_waits()
+            .is_ok_and(|w| !w.is_empty());
+        if !queued || self.retry_pending.swap(true, Ordering::SeqCst) {
             return;
         }
         let e = self.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(RETRY_AFTER).await;
-            e.retry_pending.store(false, Ordering::SeqCst);
-            e.flush_outbox(true).await;
+            loop {
+                tokio::time::sleep(RETRY_AFTER).await;
+                let waits = e.store.lock().unwrap().outbox_waits().unwrap_or_default();
+                if waits.is_empty() || !e.connected.load(Ordering::Relaxed) {
+                    e.retry_pending.store(false, Ordering::SeqCst);
+                    return;
+                }
+                if waits.values().any(|w| w.next_try_ms <= now_ms()) {
+                    e.retry_pending.store(false, Ordering::SeqCst);
+                    // An item that may be on the server already is marked: its chat is read first.
+                    e.flush_outbox(false).await;
+                    return;
+                }
+            }
         });
     }
 
-    async fn send_item(self: &Arc<Self>, item: OutboxItem) -> Outcome {
+    /// Sends one item; `tries` is how many network errors in a row it had before.
+    async fn send_item(self: &Arc<Self>, item: OutboxItem, tries: u32) -> Outcome {
         let cmid = item.client_message_id.clone();
         let _ = self.store.lock().unwrap().mark_sending(&cmid);
         self.mark(|d| d.messages = true);
-        let outcome = match self.deliver(&item).await {
-            Ok(()) => Outcome::Sent,
+        let (outcome, unsure, asked) = match self.deliver(&item).await {
+            Ok(()) => (Outcome::Sent, false, None),
             Err(err) => {
                 tracing::warn!(%err, "send failed");
-                Outcome::of(&err)
+                (Outcome::of(&err), may_have_posted(&err), err.retry_after())
             }
         };
         match &outcome {
             Outcome::Sent => self.sent(&item),
-            Outcome::Offline => {
-                let _ = self.store.lock().unwrap().requeue(&cmid);
-            }
+            Outcome::Offline => self.requeue_offline(&cmid, unsure, tries + 1, asked),
             Outcome::Rejected(why) => {
                 let _ = self.store.lock().unwrap().mark_failed(&cmid, why);
             }
         }
         self.mark(|d| d.messages = true);
         outcome
+    }
+
+    /// Puts an item back after its `tries`th network error in a row: due again after
+    /// `retry_delay`. After `MAX_OFFLINE_TRIES` it is shown as failed instead (Retry or Delete),
+    /// so a message that never gets through does not wait, or hold its chat, forever.
+    fn requeue_offline(&self, cmid: &str, unsure: bool, tries: u32, asked: Option<Duration>) {
+        let wait = retry_delay(tries, asked);
+        let next = now_ms().saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
+        let st = self.store.lock().unwrap();
+        match st.requeue(cmid, unsure, next) {
+            Ok(n) if n >= MAX_OFFLINE_TRIES => {
+                tracing::warn!(
+                    tries = n,
+                    "outbox: Teams still not reached, message shown failed"
+                );
+                let _ = st.mark_failed(cmid, &format!("Couldn't reach Teams ({n} tries)"));
+            }
+            Ok(n) => tracing::info!(
+                tries = n,
+                unsure,
+                wait_s = wait.as_secs(),
+                "outbox: network error, trying again later"
+            ),
+            Err(err) => tracing::warn!(%err, "outbox: re-queue failed"),
+        }
     }
 
     /// Sends `html` as the text message of `item`: with its importance, mentions, quote reply
@@ -698,18 +958,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Failed row "Delete": forget the message (and its copied file).
+    /// Failed row "Delete": forget the message (and its copied file), whichever chat or box the
+    /// row is in.
     pub(super) fn discard_send(&self, row_id: &str) -> anyhow::Result<()> {
         let cmid = row_id.strip_prefix(PENDING_PREFIX).unwrap_or(row_id);
-        let target = self.current_target().unwrap_or_default();
-        let st = self.store.lock().unwrap();
-        for item in st.outbox_for(&target)? {
-            if item.client_message_id == cmid {
-                remove_payload(&item);
-            }
-        }
-        st.remove(cmid)?;
-        drop(st);
+        forget_outbox_item(&self.store.lock().unwrap(), cmid)?;
         self.mark(|d| d.messages = true);
         Ok(())
     }
@@ -808,7 +1061,145 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_network_error_stops_the_run_and_leaves_the_rest_untouched() {
+    async fn a_network_error_holds_back_the_rest_of_its_chat_only() {
+        let mut items = Vec::new();
+        for (id, target) in [
+            ("1", "19:a@thread.v2"),
+            ("2", "19:b@thread.v2"),
+            ("3", "19:a@thread.v2;messageid=7"),
+            ("4", "19:b@thread.v2"),
+        ] {
+            let mut it = item(id, OutboxKind::Text);
+            it.conversation_id = target.into();
+            items.push(it);
+        }
+        let attempted = Mutex::new(Vec::new());
+        let done = flush_in_order(items, |it| {
+            attempted.lock().unwrap().push(it.client_message_id.clone());
+            let o = if it.client_message_id == "1" {
+                Outcome::Offline
+            } else {
+                Outcome::Sent
+            };
+            async move { o }
+        })
+        .await;
+        assert_eq!(
+            attempted.into_inner().unwrap(),
+            ["1", "2", "4"],
+            "3 (a thread reply in chat a) waits behind 1, chat b goes on"
+        );
+        assert_eq!(done[0], ("1".to_string(), Outcome::Offline));
+    }
+
+    #[test]
+    fn network_errors_back_off_and_honour_retry_after() {
+        let secs = |t, a: Option<u64>| retry_delay(t, a.map(Duration::from_secs)).as_secs();
+        let first: Vec<u64> = (1..=7).map(|t| secs(t, None)).collect();
+        assert_eq!(first, [30, 60, 120, 240, 480, 600, 600]);
+        assert_eq!(secs(100, None), 600, "capped, no overflow");
+        assert_eq!(secs(1, Some(5)), 30, "a shorter wait asked: the backoff");
+        assert_eq!(secs(1, Some(900)), 900, "a longer wait asked: that wait");
+        assert_eq!(secs(1, Some(86_400)), 3600, "at most an hour");
+        let total: u64 = (1..MAX_OFFLINE_TRIES).map(|t| secs(t, None)).sum();
+        assert!(
+            (30 * 60..=40 * 60).contains(&total),
+            "about 35 minutes before it shows as failed: {total}"
+        );
+    }
+
+    #[test]
+    fn a_chat_waits_behind_its_item_in_backoff_and_other_chats_go_on() {
+        let mut items = Vec::new();
+        for (id, chat) in [("1", "a"), ("2", "b"), ("3", "a"), ("4", "b")] {
+            let mut it = item(id, OutboxKind::Text);
+            it.conversation_id = format!("19:{chat}@thread.v2");
+            items.push(it);
+        }
+        let waits = HashMap::from([(
+            "1".to_string(),
+            OutboxWait {
+                next_try_ms: 2000,
+                ..OutboxWait::default()
+            },
+        )]);
+        let ids = |v: Vec<OutboxItem>| {
+            v.into_iter()
+                .map(|i| i.client_message_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(due_now(items.clone(), &waits, 1000, false)), ["2", "4"]);
+        assert_eq!(
+            ids(due_now(items.clone(), &waits, 2000, false)),
+            ["1", "2", "3", "4"],
+            "its time came"
+        );
+        assert_eq!(
+            ids(due_now(items, &waits, 1000, true)),
+            ["1", "2", "3", "4"],
+            "a reconnect tries at once"
+        );
+    }
+
+    /// The bug: one item that always hit a network error stopped every queued message of every
+    /// chat, every 30 s, for ever. Now it is shown as failed after `MAX_OFFLINE_TRIES`.
+    #[tokio::test]
+    async fn an_item_that_never_gets_through_is_failed_after_its_tries() {
+        let e = engine();
+        let mut it = item("95", OutboxKind::Text);
+        it.conversation_id = "48:notes".into();
+        {
+            let st = e.store.lock().unwrap();
+            st.enqueue(&it).unwrap();
+            for _ in 1..MAX_OFFLINE_TRIES {
+                st.mark_sending("95").unwrap();
+                st.requeue("95", false, 0).unwrap();
+            }
+        }
+        // The offline client cannot connect: the last try.
+        e.flush_outbox(false).await;
+        let failed = e.store.lock().unwrap().outbox_item("95").unwrap().unwrap();
+        assert_eq!(failed.state, OutboxState::Failed);
+        assert!(
+            failed
+                .last_error
+                .as_deref()
+                .is_some_and(|w| w.contains("Couldn't reach Teams")),
+            "{:?}",
+            failed.last_error
+        );
+        // Retry by hand: due at once, with its tries counted from zero.
+        e.store.lock().unwrap().retry("95").unwrap();
+        assert_eq!(
+            e.store.lock().unwrap().outbox_waits().unwrap()["95"].offline_tries,
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn an_item_in_backoff_is_not_sent_before_its_time_except_on_a_reconnect() {
+        let e = engine();
+        // An Image item without a file: an attempt fails it at once, so a failed row means "tried".
+        let mut it = item("96", OutboxKind::Image);
+        it.conversation_id = "48:notes".into();
+        {
+            let st = e.store.lock().unwrap();
+            st.enqueue(&it).unwrap();
+            st.mark_sending("96").unwrap();
+            st.requeue("96", false, now_ms() + 3_600_000).unwrap();
+        }
+        e.flush_outbox(false).await;
+        let state = |e: &Arc<Engine>| {
+            let st = e.store.lock().unwrap();
+            st.outbox_item("96").unwrap().unwrap().state
+        };
+        assert_eq!(state(&e), OutboxState::Queued, "waits out its backoff");
+        e.flush_outbox(true).await;
+        assert_eq!(state(&e), OutboxState::Failed, "tried on the reconnect");
+    }
+
+    #[tokio::test]
+    async fn a_network_error_holds_back_the_later_items_of_its_chat() {
         let (attempted, done) = run(&["1", "2", "3", "4"], |id| {
             if id == "2" {
                 Outcome::Offline
@@ -850,6 +1241,87 @@ mod tests {
         let status = |s| teams_proto::Error::status("send", s, "");
         assert_eq!(Outcome::of(&status(503)), Outcome::Offline);
         assert!(matches!(Outcome::of(&status(403)), Outcome::Rejected(m) if m.contains("403")));
+    }
+
+    #[test]
+    fn only_errors_before_teams_could_take_the_message_count_as_not_sent() {
+        let status = |s| teams_proto::Error::status("send", s, "");
+        assert!(!may_have_posted(&status(429)), "throttled: nothing taken");
+        assert!(!may_have_posted(&teams_proto::Error::NotReady));
+        for s in [408, 425, 502, 503, 504] {
+            assert!(
+                may_have_posted(&status(s)),
+                "{s}: the answer may have come after"
+            );
+        }
+    }
+
+    #[test]
+    fn chats_with_an_item_that_may_be_sent_are_read_first() {
+        let mut a1 = item("1", OutboxKind::Text);
+        a1.conversation_id = "19:a@thread.v2".into();
+        let mut a2 = item("2", OutboxKind::Text);
+        a2.conversation_id = "19:a@thread.v2;messageid=9".into();
+        let mut b = item("3", OutboxKind::Text);
+        b.conversation_id = "19:b@thread.v2".into();
+        let due = vec![a1, a2, b];
+        let mut waits: HashMap<String, OutboxWait> = due
+            .iter()
+            .map(|i| (i.client_message_id.clone(), OutboxWait::default()))
+            .collect();
+        assert!(
+            chats_to_read(&due, &waits, false).is_empty(),
+            "nothing to check"
+        );
+        waits.insert(
+            "2".into(),
+            OutboxWait {
+                unsure: true,
+                ..OutboxWait::default()
+            },
+        );
+        assert_eq!(
+            chats_to_read(&due, &waits, false),
+            BTreeMap::from([("19:a@thread.v2".to_string(), true)]),
+            "a thread reply is checked in its chat"
+        );
+        assert_eq!(
+            chats_to_read(&due, &waits, true),
+            BTreeMap::from([
+                ("19:a@thread.v2".to_string(), true),
+                ("19:b@thread.v2".to_string(), false)
+            ])
+        );
+    }
+
+    /// The bug: an item whose earlier send timed out was sent again without a look for its echo,
+    /// and Teams posted it twice. Now it waits while its chat cannot be read; other chats go on.
+    #[tokio::test]
+    async fn an_item_that_may_be_sent_waits_until_its_chat_is_read() {
+        let e = engine();
+        // Image items without a file: an attempt fails them at once, so a failed row means "tried".
+        let mut maybe = item("90", OutboxKind::Image);
+        maybe.conversation_id = "48:notes".into();
+        let mut other = item("91", OutboxKind::Image);
+        other.conversation_id = "19:x@thread.v2".into();
+        {
+            let st = e.store.lock().unwrap();
+            st.enqueue(&maybe).unwrap();
+            st.enqueue(&other).unwrap();
+            st.mark_sending("90").unwrap();
+            st.requeue("90", true, 0).unwrap();
+        }
+        // The offline client cannot read 48:notes (a network error).
+        e.flush_outbox(false).await;
+        let st = e.store.lock().unwrap();
+        let held = st.outbox_item("90").unwrap().unwrap();
+        assert_eq!(held.state, OutboxState::Queued, "not sent again unchecked");
+        assert!(st.outbox_waits().unwrap()["90"].unsure);
+        assert_eq!(
+            st.outbox_item("91").unwrap().unwrap().state,
+            OutboxState::Failed,
+            "the other chat's item was tried"
+        );
     }
 
     #[test]
@@ -1182,6 +1654,69 @@ mod tests {
         for it in &q {
             remove_payload(it);
         }
+    }
+
+    /// A copied file in `<dir>/outbox/<id>/`, as `queue_attachment` writes it.
+    fn payload(dir: &Path, id: &str, name: &str) -> PathBuf {
+        let item_dir = dir.join("outbox").join(id);
+        std::fs::create_dir_all(&item_dir).unwrap();
+        let path = item_dir.join(name);
+        std::fs::write(&path, b"data").unwrap();
+        path
+    }
+
+    #[test]
+    fn forgetting_an_item_deletes_its_row_and_its_copied_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = payload(dir.path(), "41", "report.pdf");
+        let mut it = item("41", OutboxKind::File);
+        it.payload_path = Some(path.to_string_lossy().into_owned());
+        let st = store::Store::open_in_memory().unwrap();
+        st.enqueue(&it).unwrap();
+        st.mark_failed("41", "403").unwrap();
+        forget_outbox_item(&st, "41").unwrap();
+        assert!(st.outbox_item("41").unwrap().is_none());
+        assert!(!dir.path().join("outbox").join("41").exists());
+        // An id with no row is no error, and touches nothing.
+        forget_outbox_item(&st, "41").unwrap();
+    }
+
+    #[test]
+    fn the_sweep_deletes_old_copies_without_a_row_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = dir.path().join("outbox");
+        let waiting = payload(dir.path(), "1", "a.png");
+        payload(dir.path(), "2", "b.png");
+        std::fs::write(outbox.join("note.txt"), b"x").unwrap();
+        let kept = vec![waiting.to_string_lossy().into_owned()];
+        let now = SystemTime::now();
+        assert_eq!(
+            sweep_payloads(&outbox, &kept, now),
+            0,
+            "just written: it may be a message being queued"
+        );
+        let later = now + SWEEP_MIN_AGE + Duration::from_secs(60);
+        assert_eq!(sweep_payloads(&outbox, &kept, later), 1);
+        assert!(waiting.exists(), "a waiting message keeps its file");
+        assert!(!outbox.join("2").exists());
+        assert!(outbox.join("note.txt").exists(), "only folders are swept");
+        assert_eq!(sweep_payloads(&dir.path().join("none"), &kept, later), 0);
+    }
+
+    #[tokio::test]
+    async fn delete_forgets_a_failed_message_of_another_chat_with_its_file() {
+        let e = engine();
+        let dir = tempfile::tempdir().unwrap();
+        let path = payload(dir.path(), "52", "clip.mp4");
+        let mut it = item("52", OutboxKind::File);
+        it.conversation_id = "19:other@thread.v2".into();
+        it.payload_path = Some(path.to_string_lossy().into_owned());
+        e.store.lock().unwrap().enqueue(&it).unwrap();
+        e.store.lock().unwrap().mark_failed("52", "403").unwrap();
+        // The open chat is 48:notes; the row is in a pop-out of the other chat.
+        e.discard_send("pending-52").unwrap();
+        assert!(e.store.lock().unwrap().outbox_item("52").unwrap().is_none());
+        assert!(!dir.path().join("outbox").join("52").exists());
     }
 
     #[test]

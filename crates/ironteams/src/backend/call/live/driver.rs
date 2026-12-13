@@ -32,6 +32,19 @@ pub(super) fn list_devices() -> Devices {
     }
 }
 
+/// Runs blocking `work` where it holds up no other task: on a worker of the (multi-thread)
+/// runtime, that worker first hands its other tasks to another thread; elsewhere (a blocking
+/// thread, a single-thread runtime, no runtime) it simply runs.
+pub(super) fn off_the_workers<T>(work: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(work)
+        }
+        _ => work(),
+    }
+}
+
 /// The picker's rows and the one selected. On Linux the first row is "Default", which follows
 /// whatever the sound server's default is (`id: None`) and is selected unless Settings chose a
 /// device that is still there; the devices follow, each once. An id saved by an older version
@@ -77,8 +90,10 @@ impl CallHandle for LiveHandle {
 }
 
 impl CallDriver for LiveDriver {
+    /// Listing asks the sound server (`pactl`, four times) and probes the cameras: blocking work,
+    /// asked for from the runtime (a call being adopted, the pre-join screen).
     fn devices(&self) -> Devices {
-        list_devices()
+        off_the_workers(list_devices)
     }
 
     fn join(&self, target: JoinTarget, opts: JoinOptions, sink: EventSink) -> Box<dyn CallHandle> {

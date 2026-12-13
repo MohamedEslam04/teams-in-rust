@@ -21,6 +21,27 @@ const HISTORY_RETRY: [std::time::Duration; 3] = [
     std::time::Duration::from_secs(60),
 ];
 
+/// Whether reading again may work after `e` failed: no answer (`Error::is_transient`), a 500 (the
+/// chat service fails on a read now and then), or an answer that broke off or did not parse.
+/// Local to the reads of a chat: `is_transient` also decides what a send does, so it stays as it
+/// is.
+pub(super) fn read_may_work_again(e: &teams_proto::Error) -> bool {
+    use teams_proto::Error;
+    e.is_transient()
+        || match e {
+            Error::Status { status, .. } => *status == 500,
+            Error::Http(h) => h.is_body() || h.is_decode(),
+            Error::Json(_) => true,
+            _ => false,
+        }
+}
+
+/// The chat list is read this many chats per request, and a full sync follows the older pages up
+/// to `CHAT_LIST_PAGES` requests or `CHAT_LIST_MAX` chats.
+const CHAT_LIST_PAGE: u32 = 200;
+const CHAT_LIST_PAGES: usize = 5;
+const CHAT_LIST_MAX: usize = 1000;
+
 /// How many untitled group chats of a Teams free account get their members read per sync.
 const PERSONAL_MEMBER_READS: usize = 20;
 
@@ -175,7 +196,17 @@ impl Engine {
 
     async fn sync_with(self: &Arc<Self>, wanted: &[String], reads: Reads) -> anyhow::Result<()> {
         let personal = self.client.is_personal();
-        let convs = self.client.conversations(0, 200).await?;
+        // The reads kept back by an earlier run, and the forgetting since the last sync, saved.
+        self.load_held_reads();
+        self.flush_held_reads();
+        let convs = if reads == Reads::Pushed {
+            // A push's sync wants the newest chats, quickly: the first page.
+            self.client.conversations(0, CHAT_LIST_PAGE).await?
+        } else {
+            self.client
+                .conversations_paged(CHAT_LIST_PAGE, CHAT_LIST_PAGES, CHAT_LIST_MAX)
+                .await?
+        };
         let snap = self.read_snapshot(wanted, reads).await;
         self.remember_members(&snap.chats);
         self.lists_note_chats(&snap.chats);
@@ -230,7 +261,15 @@ impl Engine {
         let cur = self.view.lock().unwrap().current.clone();
         if let Some(id) = cur {
             self.fetch_latest(&id).await;
+            // A chat opened before the session was refreshed read nothing then; with the window
+            // in focus its newest page is read here. Out of focus it waits for the focus
+            // (`window_changed`): the messages were not seen yet.
+            if self.focused.load(std::sync::atomic::Ordering::Relaxed) {
+                self.read_open_chat(&id);
+            }
         }
+        // A read that did not go earlier is sent again now that the service answers.
+        self.retry_held_reads();
         Ok(())
     }
 
@@ -537,10 +576,59 @@ impl Engine {
                 && let Some(cmid) = &m.client_message_id
             {
                 // History shows a message we sent: it no longer waits in the outbox.
-                let _ = st.remove(cmid);
+                let _ = super::outbox::forget_outbox_item(&st, cmid);
                 self.view.lock().unwrap().pending.retain(|(c, _)| c != cmid);
             }
         }
+    }
+
+    /// Reads the open chat `id` up to its newest message the store has, when it holds something
+    /// unread: the chat turns read here at once and the position goes to the service in the
+    /// background through [`Engine::send_read`] (so a status that is not Available keeps it
+    /// back). A message that came while the window was out of focus, or a chat opened while the
+    /// service did not answer, is read this way when the user is back at it. Nothing happens for
+    /// a chat that is not the open one or that was marked unread on purpose while open.
+    pub(super) fn read_open_chat(self: &Arc<Self>, id: &str) {
+        {
+            let v = self.view.lock().unwrap();
+            if v.current.as_deref() != Some(id) || v.keep_unread.as_deref() == Some(id) {
+                return;
+            }
+        }
+        let (row, newest) = {
+            let st = self.store.lock().unwrap();
+            let row = st.conversation(id).ok().flatten();
+            let newest = st
+                .messages_before(id, None, 20)
+                .unwrap_or_default()
+                .into_iter()
+                .find(|m| m.message_type.starts_with("RichText") || m.message_type == "Text");
+            (row, newest)
+        };
+        let (Some(row), Some(newest)) = (row, newest) else {
+            return;
+        };
+        let unseen = newest.sender_mri != self.me && newest.compose_ms > row.read_horizon_ms;
+        if !(row.unread || unseen) {
+            return;
+        }
+        let _ = self.store.lock().unwrap().mark_read(id, newest.compose_ms);
+        self.mark(|d| {
+            d.chats = true;
+            d.teams = true;
+        });
+        let e = self.clone();
+        let point = super::away_reads::read_point(
+            id,
+            &newest.id,
+            newest.compose_ms,
+            newest.client_message_id.clone(),
+        );
+        tokio::spawn(async move {
+            if let Err(err) = e.send_read(&point.conversation_id, &point).await {
+                tracing::debug!(%err, "mark read failed");
+            }
+        });
     }
 
     pub(super) async fn open(
@@ -569,6 +657,10 @@ impl Engine {
             let mut v = self.view.lock().unwrap();
             if v.current.as_deref() == Some(id.as_str()) && v.thread_root.is_none() && !v.not_member
             {
+                // The same chat again: nothing to open, but what came while it was open and
+                // unseen (a window out of focus) is read now.
+                drop(v);
+                self.read_open_chat(&id);
                 return Ok(());
             }
             v.current = Some(id.clone());
@@ -645,7 +737,7 @@ impl Engine {
             }
             // No answer (a dropped connection, a suspend, no network): the saved messages are
             // already on screen, so say so quietly and try again instead of a red error.
-            Err(e) if e.is_transient() => {
+            Err(e) if read_may_work_again(&e) => {
                 tracing::warn!(err = %e, "chat history fetch failed, showing the cache");
                 self.view.lock().unwrap().loaded = true;
                 self.mark(|d| d.messages = true);
@@ -728,6 +820,8 @@ impl Engine {
                             d.messages = true;
                             d.scroll = true;
                         });
+                        // The open that failed never read the chat.
+                        e.read_open_chat(&id);
                         return;
                     }
                     Err(err) => tracing::warn!(%err, "chat history retry failed"),
@@ -1604,5 +1698,186 @@ mod deleted_tests {
         let e = r#"messages: HTTP 404: {"errorCode":404,"message":"{\"subCode\":\"SoftDeleted\",\"details\":\"Thread was not found as it is soft-deleted.\"}"}"#;
         assert!(is_soft_deleted(e));
         assert!(!is_soft_deleted("messages: HTTP 404: not found"));
+    }
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+    use std::time::Duration;
+
+    const CHAT: &str = "19:a_b@unq.gbl.spaces";
+
+    /// An engine with one unread 1:1 chat holding a message from someone else at 300, no network.
+    /// The test's status is Busy, so the read it sends is kept back (`away_reads`) and the test
+    /// can see it without a service. Each test has its own MRI: the presence is shared by every
+    /// engine of the process.
+    fn engine(me: &str) -> Arc<Engine> {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::AppWindow::new().unwrap();
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+        let store = store::Store::open_in_memory().unwrap();
+        store
+            .upsert_conversation(&ConversationRow {
+                id: CHAT.into(),
+                kind: ConvKind::OneOnOne,
+                title: "T".into(),
+                team_id: None,
+                team_name: None,
+                last_activity_ms: 300,
+                last_preview: String::new(),
+                unread: true,
+                favorite: false,
+                read_horizon_ms: 100,
+            })
+            .unwrap();
+        store
+            .upsert_message(&MessageRow {
+                id: "300".into(),
+                conversation_id: CHAT.into(),
+                parent_id: None,
+                sender_mri: "8:orgid:other".into(),
+                sender_name: "Other".into(),
+                compose_ms: 300,
+                edited_ms: None,
+                deleted: false,
+                message_type: "RichText/Html".into(),
+                content_html: "<p>hi</p>".into(),
+                client_message_id: None,
+                reactions_json: "{}".into(),
+            })
+            .unwrap();
+        let client = teams_proto::Client::offline("test").unwrap();
+        let e = Engine::new(
+            client,
+            store,
+            session::Config::default(),
+            ui,
+            me.into(),
+            "Me".into(),
+        );
+        e.test_set_presence(me, "Busy");
+        e.view.lock().unwrap().current = Some(CHAT.into());
+        e
+    }
+
+    fn unread(e: &Engine) -> bool {
+        e.store
+            .lock()
+            .unwrap()
+            .conversation(CHAT)
+            .unwrap()
+            .unwrap()
+            .unread
+    }
+
+    #[tokio::test]
+    async fn a_chat_opened_while_the_service_did_not_answer_is_read_when_it_loads() {
+        let e = engine("8:orgid:retry-read");
+        e.test_fail_history(teams_proto::Error::NotReady);
+        e.view.lock().unwrap().current = None;
+        e.open(CHAT.into(), None).await.unwrap();
+        // The cache is shown and nothing was read: the page did not arrive.
+        assert!(unread(&e));
+        // The page arrives later (a retry or the sync once online): storing it reads the chat.
+        e.read_open_chat(CHAT);
+        settle().await;
+        assert!(!unread(&e));
+    }
+
+    #[test]
+    fn a_500_and_a_broken_answer_are_worth_reading_again_but_a_refusal_is_not() {
+        use teams_proto::Error;
+        assert!(read_may_work_again(&Error::status("messages", 500, "")));
+        assert!(read_may_work_again(&Error::status("messages", 503, "")));
+        assert!(read_may_work_again(&Error::NotReady));
+        assert!(read_may_work_again(&Error::Json(
+            serde_json::from_str::<serde_json::Value>("{").unwrap_err()
+        )));
+        for refused in [400, 401, 403, 404] {
+            assert!(!read_may_work_again(&Error::status(
+                "messages", refused, ""
+            )));
+        }
+        assert!(!read_may_work_again(&Error::NotMember {
+            context: "messages"
+        }));
+        // The send path keeps its own rule: a 500 is no retry there.
+        assert!(!Error::status("messages", 500, "").is_transient());
+    }
+
+    /// Answers one request with `reply`, then closes: what a read sees of a broken answer.
+    async fn reqwest_error_for(reply: &'static str) -> teams_proto::Error {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // Building a client installs the TLS provider reqwest needs.
+        let _client = teams_proto::Client::offline("test").unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock.write_all(reply.as_bytes()).await;
+        });
+        let resp = reqwest::get(format!("http://{addr}/")).await.unwrap();
+        resp.json::<serde_json::Value>().await.unwrap_err().into()
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_does_not_parse_or_breaks_off_is_worth_reading_again() {
+        let decode = reqwest_error_for("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").await;
+        assert!(read_may_work_again(&decode), "{decode}");
+        let cut = reqwest_error_for("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc").await;
+        assert!(read_may_work_again(&cut), "{cut}");
+    }
+
+    #[tokio::test]
+    async fn a_500_on_the_newest_page_shows_the_cache_and_reads_again_not_a_blank_chat() {
+        let e = engine("8:orgid:read-500");
+        e.view.lock().unwrap().current = None;
+        e.test_fail_history(teams_proto::Error::status("messages", 500, "boom"));
+        // No error to show: it is handled like a missing connection (the cache stays, retried).
+        e.open(CHAT.into(), None).await.unwrap();
+        assert!(e.view.lock().unwrap().loaded);
+    }
+
+    async fn settle() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    #[tokio::test]
+    async fn the_window_back_in_focus_reads_the_open_chat() {
+        let e = engine("8:orgid:focus-gain");
+        e.focused.store(false, std::sync::atomic::Ordering::Relaxed);
+        e.window_changed();
+        settle().await;
+        assert!(unread(&e), "out of focus: still unread");
+
+        e.focused.store(true, std::sync::atomic::Ordering::Relaxed);
+        e.window_changed();
+        settle().await;
+        assert!(!unread(&e), "back in focus: the chat is read");
+        let row = e.store.lock().unwrap().conversation(CHAT).unwrap().unwrap();
+        assert_eq!(row.read_horizon_ms, 300);
+        // The position went through `send_read` (kept back here: the status is Busy).
+        assert_eq!(e.held_read_ms(CHAT, 0), Some(300));
+    }
+
+    #[tokio::test]
+    async fn a_chat_marked_unread_while_open_stays_unread_on_focus() {
+        let e = engine("8:orgid:focus-keep");
+        e.view.lock().unwrap().keep_unread = Some(CHAT.into());
+        e.window_changed();
+        settle().await;
+        assert!(unread(&e));
+    }
+
+    #[tokio::test]
+    async fn clicking_the_open_chat_again_reads_it() {
+        let e = engine("8:orgid:focus-click");
+        e.open(CHAT.into(), None).await.unwrap();
+        settle().await;
+        assert!(!unread(&e));
+        assert_eq!(e.held_read_ms(CHAT, 0), Some(300));
     }
 }

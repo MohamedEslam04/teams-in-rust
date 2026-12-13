@@ -12,6 +12,7 @@
 //!   maths) and [`share`] (the theme share line). [`resolve::resolve_look`] picks the theme.
 
 pub mod accessibility;
+pub mod deferred;
 pub mod formats;
 pub mod general;
 pub mod language;
