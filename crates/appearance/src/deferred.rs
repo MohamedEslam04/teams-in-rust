@@ -17,7 +17,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 /// Writes values to files on a thread of its own: the newest value per file, one file at a time,
 /// in the order the files were first queued.
 pub struct Writer<T> {
-    save: Box<dyn Fn(&Path, &T) + Send + Sync>,
+    save: Save<T>,
     queue: Mutex<Queue<T>>,
     /// Held while a value is written: writes never overlap, and [`Writer::flush`] waits for the
     /// one under way.
@@ -25,6 +25,9 @@ pub struct Writer<T> {
     /// A writing thread runs (or is starting).
     running: AtomicBool,
 }
+
+/// Writes one value to its file.
+type Save<T> = Box<dyn Fn(&Path, &T) + Send + Sync>;
 
 struct Queue<T> {
     /// The newest value of each file not written yet.
