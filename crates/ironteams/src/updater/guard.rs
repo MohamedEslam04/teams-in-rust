@@ -195,6 +195,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn quick_quits_that_mark_the_run_healthy_never_pause_updates() {
+        let dir = tempfile_dir("guard-quick-quit");
+        // Without the mark at a clean exit the third quick quit paused updates for the next run.
+        for _ in 0..3 {
+            start_in(&dir, "1.0.0");
+        }
+        assert!(start_in(&dir, "1.0.0").paused, "markers never cleared");
+        healthy_in(&dir);
+        for _ in 0..5 {
+            assert!(!start_in(&dir, "1.0.0").paused);
+            healthy_in(&dir);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn tempfile_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
             "ironteams-{tag}-{}-{:?}",

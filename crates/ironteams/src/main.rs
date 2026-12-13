@@ -1382,6 +1382,14 @@ fn main() -> anyhow::Result<()> {
     rt.shutdown_timeout(std::time::Duration::from_millis(500));
     // Just before the clean exit line: a crash report of this run is not fatal.
     backend::reports::crash::clean_exit();
+    // Quitting on purpose is not a crash, however soon after the start (the crash-loop guard
+    // counts a marker still set 60 s in as an unclean run; three quick quits paused updates).
+    // (A window of its own never counted its start, `session::window_account`.)
+    if let Some(dir) = relaunch_dir.as_deref()
+        && session::window_account().is_none()
+    {
+        updater::guard::healthy_in(dir);
+    }
     logging::log_exit();
     // Last: the next process may take the data now. When Settings asked for a relaunch (an
     // account switch, a restart) this also starts it, with the guard marked healthy first.
