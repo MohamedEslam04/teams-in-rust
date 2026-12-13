@@ -107,6 +107,7 @@ mod sync_gate;
 mod team_photo;
 #[cfg(feature = "calls")]
 pub(crate) mod test_call;
+mod token_save;
 mod trail;
 pub(crate) mod typing;
 mod undo;
@@ -581,6 +582,8 @@ pub struct Engine {
     pub focused: Arc<AtomicBool>,
     /// Demo mode: no network, so network errors are not shown.
     pub offline: AtomicBool,
+    /// Writes the rotated refresh token to the keyring when it changed, off the runtime's workers.
+    token_saver: token_save::TokenSaver,
     /// The unread total the badges showed last (activity plus unread chats), saved to
     /// `Account.last_unread` when quitting. `u32::MAX` until the first count.
     last_unread: AtomicU32,
@@ -729,6 +732,7 @@ impl Engine {
             name_requests: Mutex::new(HashSet::new()),
             focused: Arc::new(AtomicBool::new(true)),
             offline: AtomicBool::new(false),
+            token_saver: token_save::TokenSaver::default(),
             last_unread: AtomicU32::new(u32::MAX),
             held_reads: Mutex::new(HashMap::new()),
             #[cfg(test)]
@@ -858,9 +862,7 @@ impl Engine {
     /// local part followed by the same online part.
     pub async fn go_online(self: &Arc<Self>) {
         let cfg = self.cfg.lock().unwrap().clone();
-        if let Err(err) = session::persist(&cfg, &self.client).await {
-            tracing::warn!(%err, "saving the session failed");
-        }
+        self.token_saver.save(&cfg, &self.client).await;
         self.connected.store(true, Ordering::Relaxed);
         self.ui.connected(true);
         self.start_online();
@@ -948,11 +950,17 @@ impl Engine {
         tokio::spawn(async move {
             let mut day = local_day();
             loop {
-                // Shorter than the 300 s refresh margin, so tokens never lapse while idle.
+                // Shorter than the 300 s refresh margin, so tokens never lapse while idle. A
+                // rejected session is not handled here: the client marks it lost, and the app
+                // signs in again (`main::run_engine`).
                 tokio::time::sleep(Duration::from_secs(240)).await;
-                if e.client.ensure_fresh().await.is_ok() {
-                    let cfg = e.cfg.lock().unwrap().clone();
-                    let _ = session::persist(&cfg, &e.client).await;
+                match e.client.ensure_fresh().await {
+                    // Written only when the refresh token changed (`token_save`).
+                    Ok(()) => {
+                        let cfg = e.cfg.lock().unwrap().clone();
+                        e.token_saver.save(&cfg, &e.client).await;
+                    }
+                    Err(err) => tracing::debug!(%err, "periodic token refresh failed"),
                 }
                 // The Activity badge follows what other Teams clients read, even if the push
                 // that says so never reaches us.
@@ -1387,6 +1395,22 @@ impl Engine {
     /// A new sign-in takes over the session every part of the engine uses.
     pub(crate) async fn adopt_sign_in(&self, client: Client) {
         self.client.adopt(client).await;
+    }
+
+    /// True while Microsoft rejects the session the engine runs on (`Client::session_lost`):
+    /// any refresh found it, and nothing asks for tokens until a new sign-in is adopted.
+    pub(crate) fn session_lost(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.client.session_lost()
+    }
+
+    /// Saves the refresh token of a sign-in adopted while the app runs, so a restart does not
+    /// find the rejected one. Demo mode has no session to save.
+    pub(crate) async fn save_session(&self) {
+        if self.offline.load(Ordering::Relaxed) {
+            return;
+        }
+        let cfg = self.cfg.lock().unwrap().clone();
+        self.token_saver.save(&cfg, &self.client).await;
     }
 
     /// Writes the config file. Demo mode has no config of its own, so it never touches the real one.

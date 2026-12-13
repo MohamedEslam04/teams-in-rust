@@ -172,8 +172,87 @@ async fn app_main(
             }
         });
     }
-    while let Some(cmd) = cmds.recv().await {
-        engine.dispatch(cmd);
+    let ui_ref = &ui;
+    run_engine(ui_ref, &engine, &mut cmds, |cfg| async move {
+        sign_in_fresh(ui_ref, &cfg).await
+    })
+    .await;
+}
+
+/// Runs the engine's commands until the app quits. A session Microsoft rejects while the app
+/// runs (a refresh token that expired, a password change, an admin revoke: the client marks it
+/// lost on any refresh) takes the window to the sign-in screen, and the new sign-in takes over
+/// the engine's client, as after a cache-first start (`reconnect`). `sign_in_again` is a
+/// parameter so a test can answer for the network.
+async fn run_engine<S, SF>(
+    ui: &UiHandle,
+    engine: &Arc<Engine>,
+    cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>,
+    sign_in_again: S,
+) where
+    S: Fn(session::Config) -> SF,
+    SF: std::future::Future<Output = anyhow::Result<Client>>,
+{
+    let mut lost = engine.session_lost();
+    loop {
+        tokio::select! {
+            cmd = cmds.recv() => match cmd {
+                Some(cmd) => engine.dispatch(cmd),
+                None => return,
+            },
+            () = until_lost(&mut lost) => {
+                tracing::warn!("session rejected while running, signing in again");
+                if !sign_in_over(ui, engine, cmds, &sign_in_again).await {
+                    return;
+                }
+                engine.save_session().await;
+            }
+        }
+    }
+}
+
+/// Waits until the session is lost (at once when it already is).
+async fn until_lost(lost: &mut tokio::sync::watch::Receiver<bool>) {
+    let gone = lost.wait_for(|lost| *lost).await.is_err();
+    if gone {
+        // The client is gone: nothing can be lost any more.
+        std::future::pending::<()>().await;
+    }
+}
+
+/// The engine's session was rejected: the sign-in screen until a new sign-in (`sign_in_again`
+/// with the engine's config) takes over the engine's client. False when the app quits.
+async fn sign_in_over<S, SF>(
+    ui: &UiHandle,
+    engine: &Arc<Engine>,
+    cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>,
+    sign_in_again: &S,
+) -> bool
+where
+    S: Fn(session::Config) -> SF,
+    SF: std::future::Future<Output = anyhow::Result<Client>>,
+{
+    // The chats give way to the sign-in screen at once, not when the code arrives. The account
+    // is the engine's: no switch to a personal one from here.
+    ui.login_personal_link(false);
+    ui.login_checking();
+    loop {
+        let cfg = engine.config();
+        match sign_in_again(cfg).await {
+            Ok(client) => {
+                engine.adopt_sign_in(client).await;
+                ui.ready(data::initials(engine.my_name()));
+                return true;
+            }
+            Err(err) => {
+                tracing::error!(%err, "sign-in failed");
+                show_sign_in_failure(ui, &err);
+                if !wait_for_retry(cmds).await {
+                    return false;
+                }
+                ui.login_checking();
+            }
+        }
     }
 }
 
@@ -325,28 +404,7 @@ where
             offline_start::OnRefreshError::SignIn => {}
         }
         tracing::warn!(%err, "stored session rejected, signing in again");
-        // The saved chats give way to the sign-in screen at once, not when the code arrives. The
-        // account is the engine's: no switch to a personal one from here.
-        ui.login_personal_link(false);
-        ui.login_checking();
-        loop {
-            let cfg = engine.config();
-            match sign_in_again(cfg).await {
-                Ok(client) => {
-                    engine.adopt_sign_in(client).await;
-                    ui.ready(data::initials(engine.my_name()));
-                    return true;
-                }
-                Err(err) => {
-                    tracing::error!(%err, "sign-in failed");
-                    show_sign_in_failure(ui, &err);
-                    if !wait_for_retry(cmds).await {
-                        return false;
-                    }
-                    ui.login_checking();
-                }
-            }
-        }
+        return sign_in_over(ui, engine, cmds, &sign_in_again).await;
     }
 }
 

@@ -397,12 +397,45 @@ fn short(id: &str) -> String {
     tail.into_iter().rev().collect()
 }
 
-/// Sign-in errors that polling again will not cure: the listener stops.
+/// Sign-in errors that polling again will not cure: the listener stops. The token service's own
+/// "try again later" answers are `Auth` errors too, and pass like any other failed poll.
 fn needs_sign_in(e: &Error) -> bool {
-    matches!(
-        e,
-        Error::Auth(_) | Error::PolicyBlocked { .. } | Error::NotSignedIn
-    )
+    matches!(e, Error::NotSignedIn)
+        || crate::offline_start::on_refresh_error(e, true)
+            == crate::offline_start::OnRefreshError::SignIn
+}
+
+/// Reads the account's stored session with `read`, trying again after `backoff(failures)` (the
+/// poll back-off, [`delay_after`]) while the keyring cannot be read (locked, or its service not
+/// up yet after login). `stop` gives a reason to stop waiting (signed out, quitting). The error is
+/// why the listener stops.
+async fn read_session<R, RF, S>(
+    read: R,
+    stop: S,
+    backoff: fn(u32) -> Duration,
+) -> Result<teams_proto::Session, String>
+where
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = session::Result<Option<teams_proto::Session>>>,
+    S: Fn() -> Option<String>,
+{
+    let mut failures = 0u32;
+    loop {
+        if let Some(why) = stop() {
+            return Err(why);
+        }
+        match read().await {
+            Ok(Some(s)) => return Ok(s),
+            Ok(None) => return Err("not signed in".into()),
+            Err(e) => {
+                failures = failures.saturating_add(1);
+                if failures == 1 {
+                    tracing::info!(error = %e, "other accounts: keyring not readable, trying again");
+                }
+                tokio::time::sleep(backoff(failures)).await;
+            }
+        }
+    }
 }
 
 impl super::Engine {
@@ -509,10 +542,29 @@ async fn run(
     tx: &mpsc::UnboundedSender<Update>,
 ) -> String {
     let (acct, org) = (short(&t.label), t.org.as_deref().map(short));
-    let session = match session::stored_session(cfg) {
-        Ok(Some(s)) => s,
-        Ok(None) => return "not signed in".into(),
-        Err(e) => return format!("keyring: {e}"),
+    let stop = || {
+        if session::tokens_revoked(&t.label) {
+            Some("signed out".to_string())
+        } else if tx.is_closed() {
+            Some("quitting".to_string())
+        } else {
+            None
+        }
+    };
+    let session = match read_session(
+        || {
+            let cfg = cfg.clone();
+            super::token_save::read_keyring(super::token_save::KEYRING_WAIT, move || {
+                session::stored_session(&cfg)
+            })
+        },
+        stop,
+        delay_after,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(why) => return why,
     };
     let client = match Client::restore(session) {
         Ok(c) => c,
@@ -525,6 +577,8 @@ async fn run(
     let mut polls = 0u64;
     let mut last_poll_ms = 0i64;
     let mut last_unread: Option<u32> = None;
+    // The rotated token, written on full polls when it changed.
+    let saver = super::token_save::TokenSaver::default();
     loop {
         if session::tokens_revoked(&t.label) {
             return "signed out".into();
@@ -562,8 +616,8 @@ async fn run(
                 failures = 0;
                 last_poll_ms = started;
                 polls += 1;
-                if full && let Err(e) = session::persist(cfg, &client).await {
-                    tracing::warn!(%acct, ?org, error = %e, "other accounts: token not saved");
+                if full {
+                    saver.save(cfg, &client).await;
                 }
                 if last_unread != Some(unread) {
                     last_unread = Some(unread);
@@ -1146,5 +1200,61 @@ mod tests {
         assert!(needs_sign_in(&Error::NotSignedIn));
         assert!(!needs_sign_in(&Error::Protocol("x".into())));
         assert!(!needs_sign_in(&Error::NotReady));
+        let blocked = teams_proto::auth::parse_token_response(
+            r#"{"error":"invalid_grant","error_description":"AADSTS53003: blocked"}"#,
+        )
+        .unwrap_err();
+        assert!(needs_sign_in(&blocked));
+    }
+
+    #[test]
+    fn the_token_service_saying_try_later_does_not_stop_a_listener() {
+        for msg in [
+            "temporarily_unavailable: AADSTS50196: try again",
+            "server_error: AADSTS90033",
+        ] {
+            assert!(!needs_sign_in(&Error::Auth(msg.into())), "{msg}");
+        }
+        assert!(!needs_sign_in(&Error::status("authz", 503, "")));
+    }
+
+    fn stored() -> teams_proto::Session {
+        teams_proto::Session {
+            tenant: "organizations".into(),
+            refresh_token: "RT".into(),
+            epid: "e".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_keyring_that_cannot_be_read_yet_is_read_again() {
+        let reads = std::sync::atomic::AtomicU32::new(0);
+        let counter = &reads;
+        // Locked until the third read (the user unlocks it after login).
+        let read = move || async move {
+            if counter.fetch_add(1, Ordering::SeqCst) < 2 {
+                Err(session::Error::NoHome)
+            } else {
+                Ok(Some(stored()))
+            }
+        };
+        let got = read_session(read, || None, |_| Duration::ZERO).await;
+        assert_eq!(got.unwrap().refresh_token, "RT");
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn waiting_for_the_keyring_ends_on_sign_out_or_without_a_token() {
+        let locked = || async { Err(session::Error::NoHome) };
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let counter = &tries;
+        let signed_out_later =
+            move || (counter.fetch_add(1, Ordering::SeqCst) >= 3).then(|| "signed out".to_string());
+        let why = read_session(locked, signed_out_later, |_| Duration::ZERO).await;
+        assert_eq!(why.unwrap_err(), "signed out");
+
+        let none = || async { Ok(None) };
+        let why = read_session(none, || None, |_| Duration::ZERO).await;
+        assert_eq!(why.unwrap_err(), "not signed in");
     }
 }
