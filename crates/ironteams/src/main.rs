@@ -92,7 +92,7 @@ async fn app_main(
             tokio::spawn(engine.clone().handle(Cmd::SelectChat(id)));
         }
         while let Some(cmd) = cmds.recv().await {
-            engine.dispatch(cmd);
+            engine.dispatch_guarded(cmd);
         }
         return;
     }
@@ -173,7 +173,7 @@ async fn app_main(
         });
     }
     while let Some(cmd) = cmds.recv().await {
-        engine.dispatch(cmd);
+        engine.dispatch_guarded(cmd);
     }
 }
 
