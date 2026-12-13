@@ -593,6 +593,12 @@ async fn decline_invitation(
     ngc.reject(s, &links).await
 }
 
+/// Applies the callee's media answer to our placed call's media.
+async fn take_answer(media: &MediaSession, answer: &SdpBlob) -> anyhow::Result<()> {
+    media.set_answer(&answer.decode()?).await?;
+    Ok(())
+}
+
 /// Ends a call we placed: its `leave` or `callLeg` link, else the conversation controller.
 async fn hang_up_placed(
     ngc: &NgcClient,
@@ -1305,6 +1311,11 @@ impl Engine {
     }
 
     fn dial(self: &Arc<Self>, mri: String, name: String, with: DialWith) -> anyhow::Result<()> {
+        // A call placed over a running one rang the callee, and its answer had nowhere to go
+        // (the window runs one call): the callee was left in a call with nobody.
+        if self.calls.in_call() {
+            anyhow::bail!("{}", call::ALREADY_IN_CALL);
+        }
         let mut c = self.direct();
         let busy = c.incoming.as_ref().is_some_and(|i| !i.state.is_over())
             || c.outgoing.as_ref().is_some_and(|o| o.state.is_live());
@@ -1516,22 +1527,26 @@ impl Engine {
                         let _ = media.close().await;
                         return Ok(());
                     };
-                    match &ev {
+                    let answer = match &ev {
                         CallEvent::Accepted { answer, links: l, .. } => {
                             links.0.extend(l.0.clone());
-                            if let (Some(a), false) = (answer, answered) {
-                                media.set_answer(&a.decode()?).await?;
-                                answered = true;
-                            }
+                            answer.as_ref()
                         }
                         CallEvent::MediaAnswer { answer, links: l } => {
                             links.0.extend(l.0.clone());
-                            if !answered {
-                                media.set_answer(&answer.decode()?).await?;
-                                answered = true;
-                            }
+                            Some(answer)
                         }
-                        _ => {}
+                        _ => None,
+                    };
+                    if let Some(a) = answer.filter(|_| !answered) {
+                        // The callee may have answered already: a media answer we cannot take
+                        // ends the call on the service too, not only here.
+                        if let Err(err) = take_answer(&media, a).await {
+                            hang_up_placed(&ngc, &s, &links, &conv.controller).await;
+                            let _ = media.close().await;
+                            return Err(err);
+                        }
+                        answered = true;
                     }
                     // A number's call the tenant refused says why (no Teams Phone licence).
                     let refused = callee_pstn.then(|| super::dial::refusal_of_event(&ev)).flatten();
@@ -1576,11 +1591,18 @@ impl Engine {
                                     }
                                 }
                             }
+                            // Kept to end the call with: the window may refuse it (a call
+                            // started meanwhile), and the callee must not stay in a call with
+                            // nobody (the media is closed by `adopt` then).
+                            let placed = (s.clone(), links.clone());
                             let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, early);
-                            if video && adopted.is_err() {
-                                call::camera::take_accept_with_video();
+                            if let Err(err) = adopted {
+                                if video {
+                                    call::camera::take_accept_with_video();
+                                }
+                                hang_up_placed(&ngc, &placed.0, &placed.1, &conv.controller).await;
+                                return Err(err);
                             }
-                            adopted?;
                             if with == DialWith::Share {
                                 m.share_when_ready();
                             }
@@ -1980,6 +2002,14 @@ mod tests {
 
     /// An offline engine (kept with its window) with a 1:1 call ringing from `PEER`.
     fn ringing() -> (Arc<Engine>, crate::AppWindow, u64) {
+        let (e, window) = offline();
+        e.fake_incoming_call(PEER, "Sara Example", false);
+        let id = e.direct().incoming.as_ref().map(|i| i.id).expect("ringing");
+        (e, window, id)
+    }
+
+    /// An offline engine, kept with its window.
+    fn offline() -> (Arc<Engine>, crate::AppWindow) {
         i_slint_backend_testing::init_no_event_loop();
         let window = crate::AppWindow::new().unwrap();
         let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
@@ -1992,9 +2022,7 @@ mod tests {
             "Me".into(),
         );
         e.offline.store(true, Ordering::Relaxed);
-        e.fake_incoming_call(PEER, "Sara Example", false);
-        let id = e.direct().incoming.as_ref().map(|i| i.id).expect("ringing");
-        (e, window, id)
+        (e, window)
     }
 
     const PEER: &str = "8:orgid:00000000-0000-0000-0000-000000000002";
@@ -2051,6 +2079,27 @@ mod tests {
             e.push_outgoing(id);
         });
         assert!(free, "the calls' lock was held over the photo lookup");
+    }
+
+    /// Dialing over a running call is refused before anything rings: the callee's answer
+    /// would have had nowhere to go (the window runs one call), leaving them in a call with
+    /// nobody.
+    #[test]
+    fn dialing_while_in_a_call_is_refused_before_anything_rings() {
+        let (e, _window) = offline();
+        assert!(e.calls.adopt_without_engine(
+            CallKind::Direct {
+                peer_name: "Sara Example".into(),
+                chat_id: String::new(),
+            },
+            None,
+        ));
+        let err = e
+            .dial(PEER.into(), "Sara Example".into(), DialWith::Audio)
+            .unwrap_err();
+        assert_eq!(err.to_string(), call::ALREADY_IN_CALL);
+        assert_eq!(e.outgoing_call_state(), None, "nothing placed");
+        assert!(e.call_log().iter().all(|l| !l.starts_with("dial")));
     }
 
     #[test]
