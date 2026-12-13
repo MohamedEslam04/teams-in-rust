@@ -220,6 +220,17 @@ pub struct OutboxItem {
     pub last_error: Option<String>,
 }
 
+/// The retry bookkeeping of a queued outbox row, from [`crate::Store::outbox_waits`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OutboxWait {
+    /// A send may have reached Teams: read the chat for its echo before sending it again.
+    pub unsure: bool,
+    /// Network errors since it was queued or retried by hand.
+    pub offline_tries: u32,
+    /// Not sent again before this time (ms since the epoch); 0 for at once.
+    pub next_try_ms: i64,
+}
+
 /// How many outbox rows are in each state, from [`crate::Store::outbox_count`]. Used before an
 /// account switch to say what is still unsent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

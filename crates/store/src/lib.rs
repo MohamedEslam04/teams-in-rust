@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 pub use fts::{MARK_END, MARK_START};
 pub use model::{
     ConvFilter, ConvKind, ConversationRow, Draft, HistoryGap, LocalFilters, LocalHit, MessageRow,
-    OutboxCount, OutboxItem, OutboxKind, OutboxState, SavedMessage, TeamRow, UserRow,
+    OutboxCount, OutboxItem, OutboxKind, OutboxState, OutboxWait, SavedMessage, TeamRow, UserRow,
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -299,9 +299,10 @@ impl Store {
         fts::register(&conn)?;
         let mut store = Store { conn };
         migrations::run(&mut store.conn)?;
-        // A row still `sending` means the app died mid-send; send it again.
+        // A row still `sending` means the app died mid-send; send it again, but only after its
+        // chat is read for the echo of that send (`unsure`).
         let requeued = store.conn.execute(
-            "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
+            "UPDATE outbox SET state = 'queued', unsure = 1 WHERE state = 'sending'",
             [],
         )?;
         if requeued > 0 {
@@ -333,11 +334,14 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note and
-    /// unread mark. Queued outbox items are left alone.
+    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note,
+    /// unread mark and outbox items (its thread replies too; their copied files are swept by the
+    /// app, which owns the folders).
     pub fn delete_conversation(&self, id: &str) -> Result<()> {
         for sql in [
             "DELETE FROM messages WHERE conversation_id = ?1",
+            "DELETE FROM outbox WHERE conversation_id = ?1 \
+                 OR substr(conversation_id, 1, length(?1) + 11) = ?1 || ';messageid='",
             "DELETE FROM drafts WHERE conversation_id = ?1",
             "DELETE FROM chat_notes WHERE conversation_id = ?1",
             "DELETE FROM history_gaps WHERE conversation_id = ?1",
@@ -1282,16 +1286,64 @@ impl Store {
         Ok(())
     }
 
-    /// `Sending` back to `Queued` after a network error: the send did not fail, it never
-    /// happened, so the attempt is not counted. Other states are left alone.
-    pub fn requeue(&self, client_message_id: &str) -> Result<()> {
-        self.conn
+    /// `Sending` back to `Queued` after a network error: not a failure, so `attempts` stays.
+    /// `offline_tries` counts it, `next_try_ms` is when the item is due again, and `unsure`
+    /// marks that this send may have reached Teams (the mark stays until
+    /// [`Store::clear_unsure`]). Returns `offline_tries` after the update; a row in another state
+    /// is left alone (0).
+    pub fn requeue(&self, client_message_id: &str, unsure: bool, next_try_ms: i64) -> Result<u32> {
+        let changed = self
+            .conn
             .prepare_cached(
-                "UPDATE outbox SET state = 'queued' \
+                "UPDATE outbox SET state = 'queued', unsure = (unsure OR ?2), \
+                     offline_tries = offline_tries + 1, next_try_ms = ?3 \
                  WHERE client_message_id = ?1 AND state = 'sending'",
             )?
-            .execute([client_message_id])?;
-        tracing::debug!(id = %short_id(client_message_id), "store: outbox item re-queued after a network error");
+            .execute(params![client_message_id, unsure, next_try_ms])?;
+        if changed == 0 {
+            return Ok(0);
+        }
+        let tries: u32 = self
+            .conn
+            .prepare_cached("SELECT offline_tries FROM outbox WHERE client_message_id = ?1")?
+            .query_row([client_message_id], |r| r.get(0))?;
+        tracing::debug!(
+            id = %short_id(client_message_id),
+            unsure,
+            tries,
+            "store: outbox item re-queued after a network error"
+        );
+        Ok(tries)
+    }
+
+    /// The retry bookkeeping of every `Queued` row, by client message id.
+    pub fn outbox_waits(&self) -> Result<std::collections::HashMap<String, OutboxWait>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT client_message_id, unsure, offline_tries, next_try_ms FROM outbox \
+             WHERE state = 'queued'",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                OutboxWait {
+                    unsure: r.get(1)?,
+                    offline_tries: r.get(2)?,
+                    next_try_ms: r.get(3)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Clears the `unsure` mark of the items of `chat` and of its thread replies
+    /// (`<chat>;messageid=<root>`): the chat was read and their echoes are not in it.
+    pub fn clear_unsure(&self, chat: &str) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "UPDATE outbox SET unsure = 0 WHERE unsure = 1 AND (conversation_id = ?1 \
+                     OR substr(conversation_id, 1, length(?1) + 11) = ?1 || ';messageid=')",
+            )?
+            .execute([chat])?;
         Ok(())
     }
 
@@ -1311,16 +1363,37 @@ impl Store {
         Ok(())
     }
 
-    /// `Failed` back to `Queued`; the attempt count and last error are kept.
+    /// `Failed` back to `Queued` and due at once: network errors are counted from zero again;
+    /// the attempt count, the last error and the `unsure` mark are kept.
     pub fn retry(&self, client_message_id: &str) -> Result<()> {
         self.conn
             .prepare_cached(
-                "UPDATE outbox SET state = 'queued' \
+                "UPDATE outbox SET state = 'queued', offline_tries = 0, next_try_ms = 0 \
                  WHERE client_message_id = ?1 AND state = 'failed'",
             )?
             .execute([client_message_id])?;
         tracing::debug!(id = %short_id(client_message_id), "store: outbox item retried");
         Ok(())
+    }
+
+    /// One outbox item, in any state.
+    pub fn outbox_item(&self, client_message_id: &str) -> Result<Option<OutboxItem>> {
+        Ok(self
+            .query_outbox(
+                &format!("SELECT {OUTBOX_COLS} FROM outbox WHERE client_message_id = ?1"),
+                [client_message_id],
+            )?
+            .pop())
+    }
+
+    /// The payload paths of every outbox row, in any state (for sweeping copied files that lost
+    /// their row).
+    pub fn outbox_payload_paths(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT payload_path FROM outbox WHERE payload_path IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Drops an item: it was sent, or the user deleted it.

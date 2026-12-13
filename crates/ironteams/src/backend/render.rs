@@ -1191,7 +1191,7 @@ impl Engine {
                         "chat: pending copies of sent messages left out"
                     );
                     for cmid in &sent {
-                        let _ = st.remove(cmid);
+                        let _ = super::outbox::forget_outbox_item(&st, cmid);
                     }
                     self.view
                         .lock()
