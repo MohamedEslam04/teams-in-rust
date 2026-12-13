@@ -89,12 +89,22 @@ fn backups(data_dir: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
 }
 
 /// Copies the caches and the config to `backup-<version>` and keeps only the newest [`KEEP`].
+/// A copy that fails half way (the disk is full) is removed again: a partial backup must never be
+/// taken for a good one by a later downgrade.
 pub fn back_up(paths: &session::Paths, version: &str) -> io::Result<PathBuf> {
+    let dir = paths.data_dir.join(format!("{PREFIX}{version}"));
+    let copied = copy_backup(paths, &dir);
+    if copied.is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    copied.map(|()| dir)
+}
+
+fn copy_backup(paths: &session::Paths, dir: &Path) -> io::Result<()> {
     let existing = backups(&paths.data_dir)?;
     let seq = existing.first().map_or(1, |(s, _)| s + 1);
-    let dir = paths.data_dir.join(format!("{PREFIX}{version}"));
     if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
+        std::fs::remove_dir_all(dir)?;
     }
     copy_into(&files(&paths.data_dir, is_db_file)?, &dir.join("data"))?;
     copy_into(&files(&paths.config_dir, |_| true)?, &dir.join("config"))?;
@@ -102,7 +112,7 @@ pub fn back_up(paths: &session::Paths, version: &str) -> io::Result<PathBuf> {
     for (_, old) in backups(&paths.data_dir)?.into_iter().skip(KEEP) {
         std::fs::remove_dir_all(old)?;
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// Puts the caches and the config of `backup` back in place of the current ones.
@@ -121,6 +131,11 @@ fn older(a: &str, b: &str) -> bool {
 
 /// Runs at every start, before the store or the config is opened: backs up (or, going back to
 /// an older version, restores) when the version changed, then records `version` as the last.
+///
+/// The marker is written even when the backup failed (the error is returned after it): a disk
+/// that is full or a file that cannot be copied would otherwise fail the same way, and copy the
+/// same files again, at every start before the window shows. The backup stays before the store
+/// opens because the store's schema migrations only go forward.
 pub fn on_start(paths: &session::Paths, version: &str) -> io::Result<Outcome> {
     let marker = paths.data_dir.join(MARKER);
     let last = std::fs::read_to_string(&marker)
@@ -130,23 +145,27 @@ pub fn on_start(paths: &session::Paths, version: &str) -> io::Result<Outcome> {
     let outcome = match last {
         // The first start (or the first of a version that knows about backups): nothing to
         // compare with.
-        None => Outcome::Nothing,
-        Some(last) if last == version => Outcome::Nothing,
-        Some(last) => {
-            let own = paths.data_dir.join(format!("{PREFIX}{version}"));
-            // Going back: keep the newer data first, then put this version's back.
-            let saved = back_up(paths, &last)?;
-            if older(version, &last) && own.is_dir() {
-                restore(paths, &own)?;
-                Outcome::Restored(own)
-            } else {
-                Outcome::BackedUp(saved)
-            }
-        }
+        None => Ok(Outcome::Nothing),
+        Some(last) if last == version => Ok(Outcome::Nothing),
+        Some(last) => switch_version(paths, version, &last),
     };
-    std::fs::create_dir_all(&paths.data_dir)?;
-    std::fs::write(&marker, version)?;
+    let marked =
+        std::fs::create_dir_all(&paths.data_dir).and_then(|()| std::fs::write(&marker, version));
+    let outcome = outcome?;
+    marked?;
     Ok(outcome)
+}
+
+fn switch_version(paths: &session::Paths, version: &str, last: &str) -> io::Result<Outcome> {
+    let own = paths.data_dir.join(format!("{PREFIX}{version}"));
+    // Going back: keep the newer data first, then put this version's back.
+    let saved = back_up(paths, last)?;
+    if older(version, last) && own.is_dir() {
+        restore(paths, &own)?;
+        Ok(Outcome::Restored(own))
+    } else {
+        Ok(Outcome::BackedUp(saved))
+    }
 }
 
 #[cfg(test)]
@@ -314,5 +333,46 @@ mod tests {
         assert!(!newer.join("transcripts.sqlite").exists(), "not backed up");
         assert_eq!(read(p.data_dir.join("transcripts.sqlite")), "made by 1.1.0");
         assert_eq!(read(p.data_dir.join("transcripts.sqlite-wal")), "its wal");
+    }
+
+    #[test]
+    fn a_failed_backup_still_records_the_version_and_is_not_tried_again() {
+        let h = Home::new("fail");
+        let p = h.paths();
+        write(&p.data_dir, "cache.sqlite", "v1 data");
+        on_start(&p, "1.0.0").unwrap();
+        // The config dir cannot be read (a file stands in its place), after the caches were
+        // copied: the backup fails half way.
+        std::fs::write(&p.config_dir, "not a folder").unwrap();
+
+        assert!(on_start(&p, "1.1.0").is_err(), "the failure is reported");
+        assert_eq!(
+            read(p.data_dir.join(MARKER)),
+            "1.1.0",
+            "marker written anyway"
+        );
+        assert!(backup_names(&p).is_empty(), "no partial backup is left");
+
+        // The next start of the same version copies nothing.
+        assert_eq!(on_start(&p, "1.1.0").unwrap(), Outcome::Nothing);
+        assert!(backup_names(&p).is_empty());
+    }
+
+    #[test]
+    fn a_partial_backup_is_not_restored_by_a_later_downgrade() {
+        let h = Home::new("partial");
+        let p = h.paths();
+        write(&p.data_dir, "cache.sqlite", "v2 data");
+        std::fs::write(p.data_dir.join(MARKER), "1.1.0").unwrap();
+        std::fs::write(&p.config_dir, "not a folder").unwrap();
+        // 1.1.0 -> 1.2.0 fails to back up 1.1.0's data.
+        assert!(on_start(&p, "1.2.0").is_err());
+        std::fs::remove_file(&p.config_dir).unwrap();
+        // Back on 1.1.0: there is no backup of it to restore, and the data stays.
+        assert!(matches!(
+            on_start(&p, "1.1.0").unwrap(),
+            Outcome::BackedUp(_)
+        ));
+        assert_eq!(read(p.data_dir.join("cache.sqlite")), "v2 data");
     }
 }

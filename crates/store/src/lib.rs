@@ -232,6 +232,42 @@ fn remember_sender_name(conn: &Connection, mri: &str, name: &str) -> Result<()> 
     Ok(())
 }
 
+/// True for the failures that say the file itself is no good: not a database, malformed, or a
+/// schema this build does not know.
+fn is_unusable_file(err: &Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    match err {
+        Error::SchemaTooNew { .. } => true,
+        Error::Sqlite(rusqlite::Error::SqliteFailure(e, _)) => {
+            matches!(e.code, NotADatabase | DatabaseCorrupt)
+        }
+        _ => false,
+    }
+}
+
+/// Renames the database file and its `-wal` and `-shm` files to `<name>.broken-<stamp>`. The main
+/// file's failure is returned; a side file that cannot be renamed is removed (a stale WAL must not
+/// meet the new database) or, failing that, left.
+fn move_aside(path: &Path, stamp: u128) -> std::io::Result<()> {
+    let with = |suffix: &str| {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(suffix);
+        path.with_file_name(name)
+    };
+    let broken = format!(".broken-{stamp}");
+    std::fs::rename(path, with(&broken))?;
+    for side in ["-wal", "-shm"] {
+        let from = with(side);
+        if from.exists()
+            && std::fs::rename(&from, with(&format!("{side}{broken}"))).is_err()
+            && let Err(err) = std::fs::remove_file(&from)
+        {
+            tracing::warn!(%err, "store: a leftover database side file could not be moved");
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     /// Opens (creating if needed) the database at `path`, creating parent
     /// directories, enabling WAL and foreign keys, and running migrations.
@@ -253,6 +289,29 @@ impl Store {
             ),
         }
         result
+    }
+
+    /// [`Store::open`] for the app's start. The database is only a cache, so a file that cannot
+    /// be used does not stop the app for good: one that is not a database or is malformed, or a
+    /// schema newer than this build (a downgrade without a matching backup), is moved aside
+    /// together with its `-wal` and `-shm` files as `<name>.broken-<unix ms>` (nothing is deleted)
+    /// and a new, empty one is created. Any other failure (the file is locked, the disk is full or
+    /// read-only) is returned as it is: those do not mean the file is bad.
+    pub fn open_or_recover(path: &Path) -> Result<Store> {
+        match Self::open(path) {
+            Err(err) if is_unusable_file(&err) => {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                if let Err(io) = move_aside(path, stamp) {
+                    tracing::warn!(%io, "store: the unusable database could not be moved aside");
+                    return Err(err);
+                }
+                tracing::warn!(%err, "store: unusable database moved aside, starting a new one");
+                Self::open(path)
+            }
+            other => other,
+        }
     }
 
     fn open_file(path: &Path) -> Result<Store> {

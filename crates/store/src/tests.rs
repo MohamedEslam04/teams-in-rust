@@ -2438,3 +2438,143 @@ fn channel_titles_are_corrected_from_the_team_list() {
     assert_eq!(title("g1").as_deref(), Some("Planning"), "only channels");
     assert_eq!(title("missing"), None);
 }
+
+// ---- a database that cannot be used does not stop the app for good ----------------------------
+
+fn files_in(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_file_that_is_not_a_database_is_moved_aside_and_a_new_cache_is_made() {
+    let db = TempDb::new("recover-garbage");
+    std::fs::create_dir_all(db.0.parent().unwrap()).unwrap();
+    std::fs::write(
+        &db.0,
+        b"this is not a database, it is long enough to be read as a header",
+    )
+    .unwrap();
+    assert!(Store::open(&db.0).is_err(), "plain open still fails");
+
+    let s = Store::open_or_recover(&db.0).expect("a new cache is created");
+    s.set_kv("k", "v").unwrap();
+    drop(s);
+
+    let names = files_in(db.0.parent().unwrap());
+    assert_eq!(
+        names
+            .iter()
+            .filter(|n| n.starts_with("cache.sqlite.broken-"))
+            .count(),
+        1,
+        "{names:?}"
+    );
+    let old = names
+        .iter()
+        .find(|n| n.starts_with("cache.sqlite.broken-"))
+        .unwrap();
+    assert!(
+        std::fs::read(db.0.with_file_name(old))
+            .unwrap()
+            .starts_with(b"this is not a database"),
+        "the old bytes are kept"
+    );
+    // The new cache is a real one and opens normally afterwards.
+    assert_eq!(
+        Store::open(&db.0).unwrap().get_kv("k").unwrap().as_deref(),
+        Some("v")
+    );
+}
+
+#[test]
+fn a_database_newer_than_this_build_is_moved_aside_too() {
+    let db = TempDb::new("recover-newer");
+    {
+        let s = Store::open(&db.0).unwrap();
+        s.set_kv("old", "data").unwrap();
+        s.conn.pragma_update(None, "user_version", 999).unwrap();
+    }
+    assert!(matches!(
+        Store::open(&db.0),
+        Err(Error::SchemaTooNew { found: 999, .. })
+    ));
+
+    let s = Store::open_or_recover(&db.0).unwrap();
+    assert_eq!(s.get_kv("old").unwrap(), None, "a new, empty cache");
+    drop(s);
+    let names = files_in(db.0.parent().unwrap());
+    assert!(
+        names.iter().any(|n| n.starts_with("cache.sqlite.broken-")),
+        "{names:?}"
+    );
+    // The set-aside copy is still a readable database of the newer schema.
+    let old = names
+        .iter()
+        .find(|n| n.starts_with("cache.sqlite.broken-"))
+        .unwrap();
+    let conn = rusqlite::Connection::open(db.0.with_file_name(old)).unwrap();
+    let v: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 999);
+}
+
+#[test]
+fn a_good_database_is_never_moved() {
+    let db = TempDb::new("recover-good");
+    Store::open(&db.0).unwrap().set_kv("k", "v").unwrap();
+    let s = Store::open_or_recover(&db.0).unwrap();
+    assert_eq!(s.get_kv("k").unwrap().as_deref(), Some("v"));
+    drop(s);
+    assert!(
+        !files_in(db.0.parent().unwrap())
+            .iter()
+            .any(|n| n.contains(".broken-"))
+    );
+}
+
+#[test]
+fn a_failure_that_is_not_the_files_fault_is_not_recovered() {
+    // The path is a directory: a plain failure to open, not a bad database.
+    let dir = temp_db_dir("recover-dir");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("cache.sqlite")).unwrap();
+    assert!(Store::open_or_recover(&dir.join("cache.sqlite")).is_err());
+    assert!(dir.join("cache.sqlite").is_dir(), "left where it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn moving_a_database_aside_takes_its_wal_and_shm_along() {
+    let dir = temp_db_dir("aside");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, body) in [
+        ("cache.sqlite", "db"),
+        ("cache.sqlite-wal", "wal"),
+        ("cache.sqlite-shm", "shm"),
+        ("cache-other.sqlite", "another account"),
+    ] {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    super::move_aside(&dir.join("cache.sqlite"), 42).unwrap();
+    assert_eq!(
+        files_in(&dir),
+        [
+            "cache-other.sqlite",
+            "cache.sqlite-shm.broken-42",
+            "cache.sqlite-wal.broken-42",
+            "cache.sqlite.broken-42",
+        ]
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("cache.sqlite-wal.broken-42")).unwrap(),
+        "wal"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -92,7 +92,7 @@ async fn app_main(
             tokio::spawn(engine.clone().handle(Cmd::SelectChat(id)));
         }
         while let Some(cmd) = cmds.recv().await {
-            engine.dispatch(cmd);
+            engine.dispatch_guarded(cmd);
         }
         return;
     }
@@ -197,7 +197,7 @@ async fn run_engine<S, SF>(
     loop {
         tokio::select! {
             cmd = cmds.recv() => match cmd {
-                Some(cmd) => engine.dispatch(cmd),
+                Some(cmd) => engine.dispatch_guarded(cmd),
                 None => return,
             },
             () = until_lost(&mut lost) => {
@@ -369,7 +369,7 @@ where
             tokio::select! {
                 r = &mut pending => break r,
                 cmd = cmds.recv() => match cmd {
-                    Some(cmd) => engine.dispatch(cmd),
+                    Some(cmd) => engine.dispatch_guarded(cmd),
                     None => return false,
                 },
             }
@@ -466,7 +466,11 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
         }
         None => sign_in_fresh_or_personal(ui, &cfg).await?,
     };
-    session::persist(&cfg, &client).await?;
+    // A keyring that cannot be written does not undo a sign-in that worked: the app runs this
+    // session and asks again at the next start.
+    if let Err(err) = session::persist(&cfg, &client).await {
+        tracing::warn!(%err, "the sign-in could not be saved, continuing without saving it");
+    }
     let me = match cfg.self_mri.clone() {
         Some(m) => m,
         None => client.self_mri().await?,
@@ -484,7 +488,7 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     cfg.self_mri = Some(me.clone());
     cfg.display_name = Some(my_name.clone());
     paths.save_config(&cfg)?;
-    let store = store::Store::open(&paths.db_path_for(&cfg))?;
+    let store = store::Store::open_or_recover(&paths.db_path_for(&cfg))?;
     ui.ready(data::initials(&my_name));
     Ok(SignedIn::Online(Engine::new(
         client,
@@ -509,7 +513,7 @@ fn saved_engine(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("no saved account"))?;
     let my_name = cfg.display_name.clone().unwrap_or_else(|| "Me".into());
-    let store = store::Store::open(&paths.db_path_for(&cfg))?;
+    let store = store::Store::open_or_recover(&paths.db_path_for(&cfg))?;
     ui.ready(data::initials(&my_name));
     Ok(Engine::new(client, store, cfg, ui.clone(), me, my_name))
 }

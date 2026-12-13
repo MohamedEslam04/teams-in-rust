@@ -4,7 +4,7 @@
 Local SQLite cache for IronTeams (via `rusqlite`, bundled): conversations, messages, users, teams, drafts, private chat notes, an offline outbox, saved messages, history gaps, a key-value table and a full-text search index over message text with Arabic-aware folding. All access goes through `Store`, which owns one `Connection`. The schema is versioned with `PRAGMA user_version` and append-only migrations. `src/tests.rs` is test code and is excluded here.
 
 ## Interface
-- `Store::open(&Path) -> Result<Store>` and `Store::open_in_memory()` [lib.rs:Store].
+- `Store::open(&Path) -> Result<Store>`, `Store::open_or_recover(&Path)` (what the app calls at start) and `Store::open_in_memory()` [lib.rs:Store].
 - `Error {Sqlite, Io, UnknownKind, UnknownOutbox, SchemaTooNew{found, supported}}` and `Result<T>` [lib.rs:Error].
 - Re-exports [lib.rs]: `MARK_START` (`\u{2}`) and `MARK_END` (`\u{3}`) from `fts`; `ConvFilter, ConvKind, ConversationRow, Draft, HistoryGap, LocalFilters, LocalHit, MessageRow, OutboxCount, OutboxItem, OutboxKind, OutboxState, OutboxWait, SavedMessage, TeamRow, UserRow` from `model`. Modules `fts`, `migrations`, `model` are private.
 - Conversations: `upsert_conversation`, `upsert_conversations`, `delete_conversation`, `set_favorite`, `mark_read`, `mark_unread`, `unread_mark`, `conversations(filter, limit)`, `conversation`, `search_conversations`, `touch_conversation`, `channels(team_id)`, `set_channel_titles(&mut self, &[(id, name)])` (overwrites titles of `kind = 'channel'` rows, skips blank names), `refresh_preview(id, activity_ms, preview)` (rewrites `last_preview` only when `last_activity_ms == activity_ms`) [lib.rs].
@@ -28,6 +28,7 @@ Local SQLite cache for IronTeams (via `rusqlite`, bundled): conversations, messa
 - The `kv` table is unencrypted; secrets must never be stored there [lib.rs docs].
 
 ## Side Effects
+- `open_or_recover`: a file SQLite reports as not a database or malformed, or `Error::SchemaTooNew`, is renamed with its `-wal` and `-shm` to `<name>.broken-<unix ms>` (kept, never deleted) and a new empty cache is created; any other open failure (locked, disk full, a directory in the way) is returned unchanged. Only a cache is lost: drafts and an unsent outbox of that file are in the moved copy [lib.rs:open_or_recover, is_unusable_file, move_aside].
 - Disk: `Store::open` creates the parent directory and opens the caller-supplied SQLite file; file databases use `journal_mode = WAL` and `synchronous = NORMAL`; `foreign_keys = true` on every connection [lib.rs:open, init].
 - Registers SQL functions `kelma_fts_body` and `kelma_fts_fold` (deterministic) on each connection before migrations; triggers depend on them [fts.rs:register].
 - Migrations alter the schema and backfill the FTS index; writes fire FTS triggers [migrations.rs].
@@ -35,7 +36,7 @@ Local SQLite cache for IronTeams (via `rusqlite`, bundled): conversations, messa
 - Logs through `tracing` (see Logging); no global state, no locks; callers serialise access to a connection [lib.rs]. Every file connection has a 5 s busy timeout (`BUSY_TIMEOUT`): in WAL mode the first connection keeps reading while a second one runs `clear_cache`/`maintain`, and its writes wait for that connection's write lock instead of failing [lib.rs:BUSY_TIMEOUT].
 
 ## Logging
-- `tracing`, messages prefixed `store:`. INFO: db opened (schema version, `elapsed_ms`), schema migrated (`migrated_from`, `schema`), outbox rows re-queued on open, cache cleared, avatars cleared, weekly maintenance done. WARN: open/migration/clear failure, schema newer than supported, outbox item marked failed, unreadable kv numbers, clock before the epoch. DEBUG: batch upserts (counts), outbox state changes, conversation delete.
+- `tracing`, messages prefixed `store:`. INFO: db opened (schema version, `elapsed_ms`), schema migrated (`migrated_from`, `schema`), outbox rows re-queued on open, cache cleared, avatars cleared, weekly maintenance done. WARN: open/migration/clear failure, schema newer than supported, an unusable database moved aside (or that failing), outbox item marked failed, unreadable kv numbers, clock before the epoch. DEBUG: batch upserts (counts), outbox state changes, conversation delete.
 - Privacy: ids only and shortened (`id` last 6 chars, `conv` first 8 after `19:`); never message text, names, subjects, kv values or the outbox error text (only its length).
 
 ## Verification
