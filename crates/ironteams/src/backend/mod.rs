@@ -588,7 +588,7 @@ pub struct Engine {
     /// `Account.last_unread` when quitting. `u32::MAX` until the first count.
     last_unread: AtomicU32,
     /// My read position per chat, kept back while my status is not Available (`away_reads`).
-    held_reads: Mutex<HashMap<String, teams_proto::model::Message>>,
+    held_reads: Mutex<away_reads::Held>,
     /// Tests: the error the next newest-page read of an opened chat answers with.
     #[cfg(test)]
     history_error: Mutex<Option<teams_proto::Error>>,
@@ -734,7 +734,7 @@ impl Engine {
             offline: AtomicBool::new(false),
             token_saver: token_save::TokenSaver::default(),
             last_unread: AtomicU32::new(u32::MAX),
-            held_reads: Mutex::new(HashMap::new()),
+            held_reads: Mutex::new(away_reads::Held::default()),
             #[cfg(test)]
             history_error: Mutex::new(None),
             #[cfg(test)]

@@ -62,6 +62,81 @@ pub struct HistoryPage {
     pub more: bool,
 }
 
+/// One page of the conversation list.
+#[derive(Debug, Default)]
+pub struct ConversationPage {
+    /// The page's conversations, as the list shows them (the system feeds left out).
+    pub conversations: Vec<Conversation>,
+    /// The link to the next older page (`_metadata.backwardLink`), when there is one.
+    pub older: Option<String>,
+}
+
+/// Reads one page of `GET /v1/users/ME/conversations`.
+pub fn parse_conversation_page(v: &Value) -> ConversationPage {
+    ConversationPage {
+        conversations: v
+            .get("conversations")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(conversation_from_json)
+                    .filter(|c| !c.id.starts_with("48:") || c.id == "48:notes")
+                    .collect()
+            })
+            .unwrap_or_default(),
+        older: v
+            .pointer("/_metadata/backwardLink")
+            .and_then(Value::as_str)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned),
+    }
+}
+
+/// Collects conversations from `first_url` (`fetch` gives a URL's JSON), following
+/// `_metadata.backwardLink`. Stops when there is no older page, after `max_pages` requests, once
+/// `max_chats` were read, or when a page adds nothing new (a link that points back). A page after
+/// the first that fails ends the collection with what was read.
+async fn collect_conversations<F, Fut>(
+    first_url: String,
+    max_pages: usize,
+    max_chats: usize,
+    mut fetch: F,
+) -> Result<Vec<Conversation>>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
+    let mut out: Vec<Conversation> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut url = first_url;
+    for page_no in 0..max_pages.max(1) {
+        let body = match fetch(url).await {
+            Ok(body) => body,
+            Err(e) if page_no == 0 => return Err(e),
+            Err(e) => {
+                tracing::warn!("chat list: an older page failed, keeping what was read: {e}");
+                break;
+            }
+        };
+        let page = parse_conversation_page(&body);
+        let before = out.len();
+        out.extend(
+            page.conversations
+                .into_iter()
+                .filter(|c| seen.insert(c.id.clone())),
+        );
+        if out.len() >= max_chats || out.len() == before {
+            break;
+        }
+        match page.older {
+            Some(next) => url = next,
+            None => break,
+        }
+    }
+    out.truncate(max_chats);
+    Ok(out)
+}
+
 impl Client {
     async fn conv_url(&self, id: &str) -> String {
         format!(
@@ -71,25 +146,39 @@ impl Client {
         )
     }
 
-    /// Lists conversations active since `since_ms` (0 = everything), newest first.
-    pub async fn conversations(&self, since_ms: i64, page_size: u32) -> Result<Vec<Conversation>> {
-        let url = format!(
-            "{}/v1/users/ME/conversations?view=msnp24Equivalent&pageSize={page_size}&startTime={}&targetType={TARGET_TYPES}",
-            self.chat_service().await,
+    fn conversations_url(&self, chat_service: &str, since_ms: i64, page_size: u32) -> String {
+        format!(
+            "{chat_service}/v1/users/ME/conversations?view=msnp24Equivalent&pageSize={page_size}&startTime={}&targetType={TARGET_TYPES}",
             since_ms.max(1)
-        );
+        )
+    }
+
+    /// Lists conversations active since `since_ms` (0 = everything), newest first. One request:
+    /// at most `page_size` of them (see [`Client::conversations_paged`] for the rest).
+    pub async fn conversations(&self, since_ms: i64, page_size: u32) -> Result<Vec<Conversation>> {
+        let url = self.conversations_url(&self.chat_service().await, since_ms, page_size);
         let v = self
             .json(Endpoint::ConversationList, Method::GET, &url, None)
             .await?;
-        Ok(v.get("conversations")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(conversation_from_json)
-                    .filter(|c| !c.id.starts_with("48:") || c.id == "48:notes")
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(parse_conversation_page(&v).conversations)
+    }
+
+    /// Lists the conversations like [`Client::conversations`] from the start, then follows each
+    /// page's `_metadata.backwardLink` to the older ones, until there are none, `max_pages`
+    /// requests were made or `max_chats` conversations were read. A page after the first that
+    /// fails ends the list with what was read; a failing first page is an error.
+    pub async fn conversations_paged(
+        &self,
+        page_size: u32,
+        max_pages: usize,
+        max_chats: usize,
+    ) -> Result<Vec<Conversation>> {
+        let first = self.conversations_url(&self.chat_service().await, 0, page_size);
+        collect_conversations(first, max_pages, max_chats, |url| async move {
+            self.json(Endpoint::ConversationList, Method::GET, &url, None)
+                .await
+        })
+        .await
     }
 
     /// Fetches one page of history ending before `before_ms` (or the newest page).
@@ -394,6 +483,150 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn page(ids: &[&str], older: Option<&str>) -> Value {
+        let mut v = json!({ "conversations": ids.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>() });
+        if let Some(o) = older {
+            v["_metadata"] = json!({ "backwardLink": o, "totalCount": ids.len() });
+        }
+        v
+    }
+
+    #[test]
+    fn a_page_gives_its_chats_without_the_feeds_and_the_link_to_older_ones() {
+        let v = page(
+            &[
+                "19:a@thread.v2",
+                "48:notifications",
+                "48:notes",
+                "19:b@thread.v2",
+            ],
+            Some("https://x/older"),
+        );
+        let p = parse_conversation_page(&v);
+        let ids: Vec<&str> = p.conversations.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["19:a@thread.v2", "48:notes", "19:b@thread.v2"]);
+        assert_eq!(p.older.as_deref(), Some("https://x/older"));
+        assert_eq!(
+            parse_conversation_page(&page(&["19:a@thread.v2"], None)).older,
+            None
+        );
+        // An empty link is no link.
+        let empty = parse_conversation_page(&page(&["19:a@thread.v2"], Some("")));
+        assert_eq!(empty.older, None);
+        assert!(parse_conversation_page(&json!({})).conversations.is_empty());
+    }
+
+    /// The pages a fake service holds by URL; the URLs asked for are recorded.
+    async fn collect(
+        pages: Vec<(&'static str, Result<Value>)>,
+        max_pages: usize,
+        max_chats: usize,
+    ) -> (Result<Vec<String>>, Vec<String>) {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let pages = std::sync::Mutex::new(
+            pages
+                .into_iter()
+                .collect::<std::collections::HashMap<_, _>>(),
+        );
+        let out = collect_conversations("first".into(), max_pages, max_chats, |url| {
+            asked.lock().unwrap().push(url.clone());
+            let page = pages.lock().unwrap().remove(url.as_str());
+            async move { page.unwrap_or_else(|| Err(Error::Protocol("no such page".into()))) }
+        })
+        .await;
+        let ids = out.map(|v| v.into_iter().map(|c| c.id).collect());
+        (ids, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_older_pages_are_followed_until_the_service_has_no_more() {
+        let (ids, asked) = collect(
+            vec![
+                (
+                    "first",
+                    Ok(page(&["19:a@thread.v2", "19:b@thread.v2"], Some("p2"))),
+                ),
+                (
+                    "p2",
+                    Ok(page(&["19:c@thread.v2", "19:b@thread.v2"], Some("p3"))),
+                ),
+                ("p3", Ok(page(&["19:d@thread.v2"], None))),
+            ],
+            5,
+            1000,
+        )
+        .await;
+        assert_eq!(
+            ids.unwrap(),
+            [
+                "19:a@thread.v2",
+                "19:b@thread.v2",
+                "19:c@thread.v2",
+                "19:d@thread.v2"
+            ],
+            "in order, a chat on two pages once"
+        );
+        assert_eq!(asked, ["first", "p2", "p3"]);
+    }
+
+    #[tokio::test]
+    async fn the_page_and_chat_caps_stop_the_following() {
+        let pages = || {
+            vec![
+                (
+                    "first",
+                    Ok(page(&["19:a@thread.v2", "19:b@thread.v2"], Some("p2"))),
+                ),
+                (
+                    "p2",
+                    Ok(page(&["19:c@thread.v2", "19:d@thread.v2"], Some("p3"))),
+                ),
+                ("p3", Ok(page(&["19:e@thread.v2"], None))),
+            ]
+        };
+        let (ids, asked) = collect(pages(), 2, 1000).await;
+        assert_eq!(ids.unwrap().len(), 4, "two pages");
+        assert_eq!(asked, ["first", "p2"]);
+        let (ids, asked) = collect(pages(), 5, 3).await;
+        assert_eq!(ids.unwrap().len(), 3, "cut at the chat cap");
+        assert_eq!(asked, ["first", "p2"], "p3 was not asked for");
+    }
+
+    #[tokio::test]
+    async fn a_link_that_points_back_or_a_page_that_fails_ends_the_list_without_losing_it() {
+        // The same chats again: nothing new, so no further page.
+        let (ids, asked) = collect(
+            vec![
+                ("first", Ok(page(&["19:a@thread.v2"], Some("p2")))),
+                ("p2", Ok(page(&["19:a@thread.v2"], Some("p3")))),
+            ],
+            5,
+            1000,
+        )
+        .await;
+        assert_eq!(ids.unwrap(), ["19:a@thread.v2"]);
+        assert_eq!(asked, ["first", "p2"]);
+        // An older page that fails keeps the newer ones.
+        let (ids, _) = collect(
+            vec![
+                ("first", Ok(page(&["19:a@thread.v2"], Some("p2")))),
+                ("p2", Err(Error::status("conversations", 503, ""))),
+            ],
+            5,
+            1000,
+        )
+        .await;
+        assert_eq!(ids.unwrap(), ["19:a@thread.v2"]);
+        // The first page failing is an error.
+        let (ids, _) = collect(
+            vec![("first", Err(Error::status("conversations", 503, "")))],
+            5,
+            1000,
+        )
+        .await;
+        assert!(ids.is_err());
+    }
 
     #[test]
     fn encodes_ids() {
