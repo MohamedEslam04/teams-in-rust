@@ -912,7 +912,6 @@ impl Engine {
         video: bool,
         current: Option<CurrentCall>,
     ) -> anyhow::Result<()> {
-        call::camera::accept_with_video(video);
         let current = self
             .calls
             .in_call()
@@ -960,9 +959,13 @@ impl Engine {
             }
             return Ok(());
         };
+        // Read once by the call this answer adopts; set only now that a ring is being answered,
+        // and cleared after it whatever happened, so it never reaches a later call.
+        call::camera::accept_with_video(video);
         let e = self.clone();
         self.flow(async move {
             let r = e.accept_live(id, &inv, name, current).await;
+            call::camera::take_accept_with_video();
             if let Err(err) = r {
                 tracing::warn!(%err, "answering a call failed");
                 e.incoming_event(id, IncomingEvent::Failed(answer_failure_text(&err)));
@@ -1349,6 +1352,9 @@ impl Engine {
         if busy {
             anyhow::bail!("Another call is in progress");
         }
+        // A Video call sets it again once it connects; nothing earlier may start this call's
+        // camera.
+        call::camera::take_accept_with_video();
         c.next_id += 1;
         let id = c.next_id;
         let (cancel_tx, cancel_rx) = oneshot::channel();
@@ -2106,6 +2112,30 @@ mod tests {
             e.push_outgoing(id);
         });
         assert!(free, "the calls' lock was held over the photo lookup");
+    }
+
+    /// "Accept with video" reaches only the call it answers: not set without a ringing call or
+    /// for a call answered without the engine, and gone once a call is dialed.
+    #[test]
+    fn accept_with_video_never_reaches_a_later_call() {
+        let (e, _window) = offline();
+        e.accept_incoming(true, None).unwrap();
+        assert!(
+            !call::camera::take_accept_with_video(),
+            "set with nothing ringing"
+        );
+        e.fake_incoming_call(PEER, "Sara Example", true);
+        e.accept_incoming(true, None).unwrap();
+        assert_eq!(e.incoming_call_state(), Some(IncomingState::Connected));
+        assert!(
+            !call::camera::take_accept_with_video(),
+            "left set by a call that never read it"
+        );
+        // Left over from before: an audio call does not start the camera.
+        call::camera::accept_with_video(true);
+        e.dial(PEER.into(), "Sara Example".into(), DialWith::Audio)
+            .unwrap();
+        assert!(!call::camera::take_accept_with_video(), "kept by a dial");
     }
 
     /// A ring the desktop could not show rings in the window instead of on no banner at all.

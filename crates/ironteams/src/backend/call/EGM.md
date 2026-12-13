@@ -128,7 +128,7 @@ Files:
 - `[model_state.rs:CallModel::end]` clears hand/share/camera/presenter/control/recording/captions/held/found/reactions, `invite_status` and `notice`; `inviting`, error cleared only if connected_at is set; `sound_off`, `video_preview`, `head_start` and `meeting_people` are not reset, and `head_start` is not added to the duration shown on the ended screen (our own connected time)
 - `[remote_control.rs:Machine::remote]` Request only accepted in Mode::Off with can_give and from != me; Grant/Deny only count when addressed to `to == me`; Input is injected only in Mode::Controlled
 - `[share.rs:Share::next_request_id]` request_id = max(self.request_id, JOIN_REQUEST_ID)+1, one count per call shared with camera
-- `[camera.rs:ACCEPT_WITH_VIDEO]` static AtomicBool SeqCst; set only if wanted(); take_ is swap(false), so read once
+- `[camera.rs:ACCEPT_WITH_VIDEO]` static AtomicBool SeqCst; set only if wanted(); take_ is swap(false), so read once. `call_direct` sets it only when a real ring is being answered (`accept_incoming`, just before its answer flow) and clears it when that flow ends whatever happened; `dial` clears it (a Video call sets it again right before `adopt`), so it never reaches a later call
 - `[model_state.rs:CallModel::react]` only while Phase::Connected and at least REACTION_EVERY since last send; floating list capped by MAX_FLOATING and REACTION_SHOWN expiry
 - `[remote_control.rs:Machine::context]` Controlled/Incoming end with Revoke sent when can_give is lost; Controlling/Requested end quietly when the presenter changes or leaves
 - `[share.rs:meeting_mid]` a meeting line is switchable only if the join declared its mid AND media server answered it live (not port 0); otherwise server refuses (400/1047) and ends call (410/301999)
