@@ -229,7 +229,9 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
     let Some(src) = c.env.hooks.updates.clone() else {
         return;
     };
-    if let Some(found) = src.pending() {
+    // The version the user went back from is not an update, even when its package is still here.
+    let known = known_versions(c);
+    if let Some(found) = src.pending().filter(|f| known.wanted(&f.version)) {
         c.updater.restore_pending(found);
     } else if c.env.crash_loop.paused {
         let text =
@@ -265,6 +267,14 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
     push_update(w, c);
 }
 
+/// The versions an update check does not need to bring again: the one the user went back from.
+fn known_versions(c: &Ctl) -> updater::Known {
+    updater::Known {
+        skip: updater::guard::skip_in(&c.env.paths.data_dir),
+        ..Default::default()
+    }
+}
+
 /// Checks for an update and downloads it (or, with `back_to`, downloads that older version).
 /// `by_hand`: the user asked for the check, so About says when it fails; an automatic one fails
 /// silently. Runs on a thread; inline in tests.
@@ -283,11 +293,18 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>, 
         return;
     }
     let generation = c.updater.generation();
+    if back_to.is_some() {
+        // Going back from this version: its release stays on the feed, and the next check would
+        // bring it straight back. The rolled-back copy remembers (`guard::skip_in`) until a
+        // newer release appears.
+        updater::guard::set_skip_in(&c.env.paths.data_dir, env!("CARGO_PKG_VERSION"));
+    }
     push_update(w, c);
     let beta = c.local.general.beta_updates;
+    let known = known_versions(c);
     let run = move |send: &dyn Fn(Event)| match &back_to {
         Some(v) => updater::run_rollback(src.clone(), v, send),
-        None => updater::run_cycle(src.clone(), beta, send),
+        None => updater::run_cycle(src.clone(), beta, &known, send),
     };
     if c.env.background {
         let weak = w.as_weak();
@@ -312,8 +329,20 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>, 
 /// One step of update run `generation`; a step of an earlier run is dropped.
 fn update_event_for(w: &AppWindow, c: &mut Ctl, generation: u64, e: Event) {
     let was_ready = c.updater.ready().is_some();
+    let newer_than_skip = match &e {
+        Event::Checked(Ok(Some(f))) if !f.downgrade => Some(f.version.clone()),
+        _ => None,
+    };
     if !c.updater.event_for(generation, e) {
         return;
+    }
+    // A release newer than the one gone back from is out: it is wanted again from here on.
+    if let (Some(v), Some(skip)) = (
+        newer_than_skip,
+        updater::guard::skip_in(&c.env.paths.data_dir),
+    ) && updater::is_newer(&v, &skip)
+    {
+        updater::guard::clear_skip_in(&c.env.paths.data_dir);
     }
     if !was_ready && c.updater.ready().is_some_and(|f| f.downgrade) {
         // The user asked to go back: install the older version now.

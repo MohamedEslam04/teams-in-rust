@@ -290,6 +290,65 @@ impl Core {
     }
 }
 
+/// `a` is a newer version than `b` (semantic versioning, pre-releases included: `1.0.0-beta.2` is
+/// older than `1.0.0-beta.10` and than `1.0.0`). When one cannot be read, any difference counts.
+pub(crate) fn is_newer(a: &str, b: &str) -> bool {
+    use std::cmp::Ordering;
+    fn parse(v: &str) -> Option<([u64; 3], Option<Vec<&str>>)> {
+        let v = v.trim().trim_start_matches('v');
+        let v = v.split('+').next()?;
+        let (core, pre) = match v.split_once('-') {
+            Some((c, p)) => (c, Some(p.split('.').collect())),
+            None => (v, None),
+        };
+        let mut nums = [0u64; 3];
+        for (n, part) in core.split('.').enumerate() {
+            *nums.get_mut(n)? = part.parse().ok()?;
+        }
+        Some((nums, pre))
+    }
+    let (Some((an, ap)), Some((bn, bp))) = (parse(a), parse(b)) else {
+        return a != b;
+    };
+    let order = an.cmp(&bn).then_with(|| match (ap, bp) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(ap), Some(bp)) => {
+            let ident = |x: &str, y: &str| match (x.parse::<u64>(), y.parse::<u64>()) {
+                (Ok(x), Ok(y)) => x.cmp(&y),
+                (Ok(_), Err(_)) => Ordering::Less,
+                (Err(_), Ok(_)) => Ordering::Greater,
+                (Err(_), Err(_)) => x.cmp(y),
+            };
+            ap.iter()
+                .zip(&bp)
+                .map(|(x, y)| ident(x, y))
+                .find(|o| o.is_ne())
+                .unwrap_or_else(|| ap.len().cmp(&bp.len()))
+        }
+    });
+    order == Ordering::Greater
+}
+
+/// Versions that need no download: the one the user went back from (and anything older), and the
+/// update that is downloaded already.
+#[derive(Debug, Clone, Default)]
+pub struct Known {
+    pub skip: Option<String>,
+    pub ready: Option<String>,
+}
+
+impl Known {
+    /// Whether `version` is worth downloading: newer than every known one.
+    pub fn wanted(&self, version: &str) -> bool {
+        [&self.skip, &self.ready]
+            .into_iter()
+            .flatten()
+            .all(|known| is_newer(version, known))
+    }
+}
+
 /// `job` on a thread of its own, given up after `limit`. The abandoned call runs on until the
 /// network gives up; its answer goes nowhere.
 fn within<T: Send + 'static>(
@@ -327,18 +386,27 @@ fn check_within(
 
 /// Check, then download what was found. Blocking; reports every step through `send`. The check
 /// is bounded by [`CHECK_TIMEOUT`], the download by [`DOWNLOAD_STALL`] without progress.
-pub fn run_cycle(source: Arc<dyn Source>, beta: bool, send: &dyn Fn(Event)) {
-    run_cycle_within(source, beta, CHECK_TIMEOUT, DOWNLOAD_STALL, send);
+pub fn run_cycle(source: Arc<dyn Source>, beta: bool, known: &Known, send: &dyn Fn(Event)) {
+    run_cycle_within(source, beta, known, CHECK_TIMEOUT, DOWNLOAD_STALL, send);
 }
 
 fn run_cycle_within(
     source: Arc<dyn Source>,
     beta: bool,
+    known: &Known,
     limit: Duration,
     stall: Duration,
     send: &dyn Fn(Event),
 ) {
-    let checked = check_within(source.clone(), beta, limit);
+    let checked = check_within(source.clone(), beta, limit).map(|found| {
+        found.filter(|f| {
+            let wanted = known.wanted(&f.version);
+            if !wanted {
+                tracing::info!(version = %f.version, ?known, "update: not wanted, nothing to download");
+            }
+            wanted
+        })
+    });
     let next = match &checked {
         Ok(Some(found)) => Some(found.clone()),
         _ => None,
@@ -613,7 +681,7 @@ mod tests {
     #[test]
     fn a_cycle_checks_downloads_with_progress_and_ends_ready() {
         let src = Arc::new(FakeSource::with_latest("9.1.0"));
-        let events = collect(|send| run_cycle(src.clone(), false, send));
+        let events = collect(|send| run_cycle(src.clone(), false, &Known::default(), send));
         assert_eq!(
             events,
             [
@@ -646,7 +714,7 @@ mod tests {
     #[test]
     fn up_to_date_downloads_nothing_and_beta_is_passed_on() {
         let src = Arc::new(FakeSource::default());
-        let events = collect(|send| run_cycle(src.clone(), true, send));
+        let events = collect(|send| run_cycle(src.clone(), true, &Known::default(), send));
         assert_eq!(events, [Event::Checked(Ok(None))]);
         assert_eq!(src.calls(), ["check beta=true"]);
     }
@@ -658,7 +726,10 @@ mod tests {
         *src.fail_download.lock().unwrap() = true;
         let mut c = Core::new(t0);
         assert!(c.begin(t0));
-        drive(&mut c, collect(|send| run_cycle(src.clone(), false, send)));
+        drive(
+            &mut c,
+            collect(|send| run_cycle(src.clone(), false, &Known::default(), send)),
+        );
         assert_eq!(c.phase, Phase::Failed);
         assert_eq!(c.ready(), None, "nothing half-downloaded is kept");
         assert!(c.due(t0 + INTERVAL, true, false), "tried again later");
@@ -666,7 +737,10 @@ mod tests {
         *src.fail_download.lock().unwrap() = false;
         *src.fail_check.lock().unwrap() = true;
         assert!(c.begin(t0 + INTERVAL));
-        drive(&mut c, collect(|send| run_cycle(src.clone(), false, send)));
+        drive(
+            &mut c,
+            collect(|send| run_cycle(src.clone(), false, &Known::default(), send)),
+        );
         assert_eq!(c.phase, Phase::Failed);
         assert!(c.begin(t0 + INTERVAL), "Check now may try again at once");
     }
@@ -723,6 +797,7 @@ mod tests {
             run_cycle_within(
                 src.clone(),
                 false,
+                &Known::default(),
                 Duration::from_millis(30),
                 Duration::from_secs(10),
                 send,
@@ -751,6 +826,7 @@ mod tests {
             run_cycle_within(
                 src.clone(),
                 false,
+                &Known::default(),
                 Duration::from_secs(10),
                 Duration::from_secs(10),
                 send,
@@ -775,6 +851,7 @@ mod tests {
             run_cycle_within(
                 src.clone(),
                 false,
+                &Known::default(),
                 Duration::from_secs(10),
                 Duration::from_millis(40),
                 send,
@@ -811,6 +888,7 @@ mod tests {
             run_cycle_within(
                 src.clone(),
                 false,
+                &Known::default(),
                 Duration::from_secs(10),
                 Duration::from_millis(150),
                 send,
@@ -883,6 +961,54 @@ mod tests {
         assert!(
             !c.check_failed_by_hand(),
             "a failed download is not a failed check"
+        );
+    }
+
+    #[test]
+    fn versions_compare_like_semver() {
+        assert!(is_newer("0.2.23", "0.2.22"));
+        assert!(!is_newer("0.2.22", "0.2.22"));
+        assert!(!is_newer("0.2.9", "0.2.10"));
+        assert!(is_newer("1.0.0", "0.9.9"));
+        assert!(
+            is_newer("1.0.0", "1.0.0-beta.3"),
+            "a release beats its betas"
+        );
+        assert!(is_newer("1.0.0-beta.10", "1.0.0-beta.2"));
+        assert!(!is_newer("1.0.0-beta.2", "1.0.0-beta.10"));
+        assert!(is_newer("1.0.0-beta.2", "1.0.0-alpha.9"));
+        assert!(is_newer("1.0.0-beta.2.1", "1.0.0-beta.2"));
+        assert!(is_newer("v1.1.0", "1.0.0+build5"));
+        assert!(
+            is_newer("garbage", "1.0.0"),
+            "unreadable: any difference counts"
+        );
+        assert!(!is_newer("garbage", "garbage"));
+    }
+
+    #[test]
+    fn a_version_gone_back_from_is_not_downloaded_again() {
+        let src = Arc::new(FakeSource::with_latest("0.2.23"));
+        let known = Known {
+            skip: Some("0.2.23".into()),
+            ..Known::default()
+        };
+        let events = collect(|send| run_cycle(src.clone(), false, &known, send));
+        assert_eq!(
+            events,
+            [Event::Checked(Ok(None))],
+            "up to date, nothing fetched"
+        );
+        assert_eq!(src.calls(), ["check beta=false"]);
+
+        // Anything older than it is skipped too; a newer release is wanted.
+        assert!(!known.wanted("0.2.22"));
+        assert!(known.wanted("0.2.24"));
+        *src.latest.lock().unwrap() = Some("0.2.24".into());
+        let events = collect(|send| run_cycle(src.clone(), false, &known, send));
+        assert_eq!(
+            events.last(),
+            Some(&Event::Downloaded(Found::new("0.2.24"), Ok(())))
         );
     }
 

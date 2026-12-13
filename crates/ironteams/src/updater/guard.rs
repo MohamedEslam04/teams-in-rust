@@ -14,6 +14,9 @@ pub const LIMIT: u32 = 3;
 /// How long a run must last before its start counts as clean.
 pub const HEALTHY_AFTER: Duration = Duration::from_secs(60);
 const FILE_NAME: &str = "launch.json";
+/// The version a rollback went back from. Its own file, so an older version that rewrites
+/// `launch.json` (and drops the fields it does not know) cannot lose it.
+const SKIP_FILE: &str = "skip-version";
 
 /// What the marker file keeps.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +100,28 @@ fn save(data_dir: &Path, g: &Guard) {
     if let Err(e) = r {
         tracing::warn!(error = %e, "could not write the launch marker");
     }
+}
+
+/// The version the user went back from: updates to it or anything older are ignored, or the
+/// next check would bring the broken version straight back.
+pub fn skip_in(data_dir: &Path) -> Option<String> {
+    let v = std::fs::read_to_string(data_dir.join(SKIP_FILE)).ok()?;
+    let v = v.trim();
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+/// Remembers that the user went back from `version`.
+pub fn set_skip_in(data_dir: &Path, version: &str) {
+    let r = std::fs::create_dir_all(data_dir)
+        .and_then(|()| std::fs::write(data_dir.join(SKIP_FILE), version));
+    if let Err(e) = r {
+        tracing::warn!(error = %e, "could not remember the version that was gone back from");
+    }
+}
+
+/// A version newer than the skipped one is out: nothing is skipped any more.
+pub fn clear_skip_in(data_dir: &Path) {
+    let _ = std::fs::remove_file(data_dir.join(SKIP_FILE));
 }
 
 /// Records the start of `version` and returns what it means for this run.
@@ -192,6 +217,22 @@ mod tests {
         // A broken file is a first start, never a crash loop.
         std::fs::write(dir.join(FILE_NAME), b"{{").unwrap();
         assert!(!start_in(&dir, "1.1.0").paused);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[test]
+    fn the_version_gone_back_from_is_remembered_until_cleared() {
+        let dir = tempfile_dir("guard-skip");
+        assert_eq!(skip_in(&dir), None);
+        set_skip_in(&dir, "1.1.0");
+        assert_eq!(skip_in(&dir).as_deref(), Some("1.1.0"));
+        // Runs of other versions rewrite launch.json; the skip is its own file.
+        start_in(&dir, "1.0.0");
+        healthy_in(&dir);
+        assert_eq!(skip_in(&dir).as_deref(), Some("1.1.0"));
+        clear_skip_in(&dir);
+        assert_eq!(skip_in(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
