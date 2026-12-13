@@ -441,8 +441,10 @@ mod pump_tests {
     use super::*;
     use tokio::sync::mpsc;
 
+    /// The size and shade steps `tests/video_h264.rs` sees inter frames at: 64x48 frames 20 shades
+    /// apart all came out as IDR frames (the encoder's own choice: one keyframe was asked for).
     fn frame(shade: u8) -> I420Frame {
-        let (w, h) = (64, 48);
+        let (w, h) = (320, 240);
         let mut data = vec![shade; w * h];
         data.extend(vec![128; w * h / 2]);
         I420Frame::new(w, h, data).unwrap()
@@ -466,7 +468,7 @@ mod pump_tests {
         let first = encoded.blocking_recv().expect("the first frame encoded");
         assert!(h264::is_keyframe(&first.data), "starts with a keyframe");
         for shade in 1..5u8 {
-            frames_tx.blocking_send(frame(16 + shade * 20)).unwrap();
+            frames_tx.blocking_send(frame(20 + shade * 10)).unwrap();
         }
         // Applies to one of the frames still to come (the first is done).
         keys_tx.send(()).unwrap();

@@ -2126,7 +2126,7 @@ mod tests {
         );
         e.fake_incoming_call(PEER, "Sara Example", true);
         e.accept_incoming(true, None).unwrap();
-        assert_eq!(e.incoming_call_state(), Some(IncomingState::Connected));
+        assert_eq!(e.call_log(), ["accept audio (video asked)"], "answered");
         assert!(
             !call::camera::take_accept_with_video(),
             "left set by a call that never read it"
