@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.22
+Version:        0.2.23
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Sun Dec 13 2026 IronTeams contributors - 0.2.23-1
+- 0.2.23: while your status is not Available, reading a chat does not tell others you read it (sent once you are Available again; a switch in Settings > Chats); voice messages, dictation and video clips get noise suppression; reliability fixes across every service (no UI freezes from file writes, sends never posted twice, reads that reach Teams, chat lists past 300 chats, a lost session asks to sign in, damaged settings or chat database set aside, push and calls recover, a stopped microphone is reported); a downloaded update is installed at the next start too, a stalled download times out, and a version you went back from is not downloaded again
+
 * Thu Dec 10 2026 IronTeams contributors - 0.2.22-1
 - 0.2.22: an AI app's drafts take Markdown (links on words such as a ticket id, lists, code, quotes, tables) and can edit, delete and bring back the user's own messages, remove a reaction, forward, pin, save and mark unread, send as Important or Urgent, and schedule chat messages (list and cancel them); a mostly Arabic line that starts with an English word or a mention is sent right to left, so Teams keeps it in order
 

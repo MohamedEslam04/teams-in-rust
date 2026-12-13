@@ -95,6 +95,21 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - Seen (0.2.15): the Seen mark under your message appears as soon as the other person reads the
     chat, from the live read notice Teams sends (before, it waited for the 20-second check, and for
     nothing while the window was hidden). Not yet confirmed live.
+  - read marks while you are away (0.2.23): while your status is anything but Available (Busy, Do
+    not disturb, Be right back, Away, Offline), reading a 1:1, group or meeting chat does not tell
+    the others you read it, here or in Teams. The read is sent when you are Available again; the
+    held reads survive a restart, and "Mark as read" still sends at once. Settings › Chats ›
+    "Hide that I read messages when I'm not Available" (on). Not yet confirmed live.
+  - noise suppression when recording (0.2.23): voice messages, dictation and video clips get the
+    same noise suppression as calls (keyboard and mouse clicks included), following the call setting
+    in Settings › Devices (Auto and High on; Low and Off record the microphone as it is). Not yet
+    confirmed live.
+  - reliability (0.2.23): a check of every service fixed what could stop one or break its normal
+    use: settings, window and log writes off the UI thread; sends that are never posted twice and
+    back off when Teams refuses them; reads that reach Teams after errors and on refocus; chat lists
+    past 300 chats; a lost session asks to sign in instead of failing quietly; a damaged settings
+    file or chat database is set aside and the app starts; the push connection and calls recover
+    from errors and sleep; a microphone that stops mid-recording says so. Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
     changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
     message pinned or unpinned and an app added say so. Not yet confirmed live.
@@ -558,15 +573,20 @@ Copies installed from `Setup.exe`, the `.pkg` or the AppImage update themselves
   delta package) when it can. Velopack checks the size and SHA-256 of every download, and the
   feed is only read over HTTPS from github.com.
 - Nothing is installed while you work: the top bar shows the download ("Updating 45%") and then
-  **Restart to update**; if you don't click it, the update is installed when you quit. If a
-  download or the install fails, the current version keeps running and the next check tries
-  again.
+  **Restart to update**; if you don't click it, the update is installed when you quit, or (since
+  0.2.23) at the next start, so a copy that lives in the tray or is shut down with the computer
+  still updates. A newer release found meanwhile replaces the waiting one. If a download or the
+  install fails, or a download makes no progress for 3 minutes, the current version keeps running
+  and the next check tries again; after 3 failed checks in a row Settings › About › Updates says
+  so. The checks follow the clock, so a computer that slept past a check looks at once.
 - Before a new version first opens its data, the message caches and settings are copied to
   `backup-<old version>` in the data folder (the last two are kept).
 - If a new version fails to start three times in a row, automatic updates pause and a banner
-  offers to go back to the version before (downloaded only when you click).
+  offers to go back to the version before (downloaded only when you click). The version you went
+  back from is not downloaded again; the next newer release is. A normal quit never counts as a
+  failed start.
 - Updates cannot be turned off: a self-updating copy always downloads new versions and installs
-  them when you restart or quit. Settings › About › Updates has **Get beta updates** (off) and
+  them when you restart, quit or start the app. Settings › About › Updates has **Get beta updates** (off) and
   **Check now**.
 
 Copies from the tarball, RPM, Flatpak, AUR or `cargo` never replace themselves. The first
