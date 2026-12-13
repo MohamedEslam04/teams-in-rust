@@ -14,16 +14,46 @@ pub(super) enum SoundFor {
     Ringtone,
 }
 
-/// Asks for a sound file and, when it can be played, makes it the Custom sound of `which`.
+/// Asks for a sound file and, when it can be played, makes it the Custom sound of `which`. In the
+/// app the dialog and the check run on a thread of its own: the dialog waits for the user and the
+/// check reads and decodes up to 25 MB, and the window would stop drawing meanwhile (issue #287).
 pub(super) fn choose_sound_file(shared: &Shared, w: &AppWindow, which: SoundFor) {
-    let pick = shared.borrow().env.hooks.pick_sound_file.clone();
-    let Some(path) = pick() else {
-        return;
+    let (pick, background) = {
+        let c = shared.borrow();
+        (c.env.hooks.pick_sound_file.clone(), c.env.background)
     };
-    if let Err(why) = sounds::check_file(&path) {
-        notice(w, format!("That file can't be used as a sound: {why}"));
+    if !background {
+        use_sound_file(shared, w, which, pick_checked(pick.as_ref()));
         return;
     }
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let picked = pick_checked(pick.as_ref());
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            if let Some(shared) = ctl() {
+                use_sound_file(&shared, &w, which, picked);
+            }
+        });
+    });
+}
+
+/// The file picked (`None`: cancelled), or why it can't be used as a sound.
+type Picked = Option<Result<std::path::PathBuf, String>>;
+
+fn pick_checked(pick: &dyn Fn() -> Option<std::path::PathBuf>) -> Picked {
+    let path = pick()?;
+    Some(sounds::check_file(&path).map(|()| path))
+}
+
+fn use_sound_file(shared: &Shared, w: &AppWindow, which: SoundFor, picked: Picked) {
+    let path = match picked {
+        None => return,
+        Some(Err(why)) => {
+            notice(w, format!("That file can't be used as a sound: {why}"));
+            return;
+        }
+        Some(Ok(path)) => path,
+    };
     let file = path.to_string_lossy().into_owned();
     let mut c = shared.borrow_mut();
     let r = match which {
@@ -197,6 +227,31 @@ pub(super) fn start_mic(w: &AppWindow, c: &mut Ctl) {
 pub(super) fn with_server_note(c: &Ctl) -> Option<(String, NotificationSettings)> {
     let d = c.server.as_ref()?;
     Some((d.chat_service.clone(), d.notifications.clone()?))
+}
+
+/// [`remove_account_cache`] on a thread of its own in the app: the folders can hold thousands of
+/// cached pictures and files, and the window would stop drawing meanwhile (issue #287). Inline
+/// without `env.background` (tests). Nothing on the page waits for it: the removal is already
+/// shown.
+pub(super) fn remove_account_cache_soon(c: &Ctl, removed: session::Account) {
+    let paths = c.env.paths.clone();
+    if !c.env.background {
+        remove_account_cache(&paths, &removed);
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("ironteams-remove-account".into())
+        .spawn(move || {
+            let started = Instant::now();
+            remove_account_cache(&paths, &removed);
+            tracing::info!(
+                ms = started.elapsed().as_millis() as u64,
+                "settings: the removed account's files are deleted"
+            );
+        });
+    if let Err(err) = spawned {
+        tracing::warn!(%err, "settings: the removed account's files were not deleted");
+    }
 }
 
 /// Deletes the cache folders of a removed account (`cache/accounts/<label>` and one per guest

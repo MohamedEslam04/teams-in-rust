@@ -11,9 +11,14 @@
 //!
 //! Started by the UI thread (`ui::install_local`) and by the engine (`Engine::start_local`); not in
 //! tests or demo mode.
+//!
+//! What froze the UI thread is the next question, so the work handed to it marks where it comes
+//! from ([`doing`]: the source line, two atomic stores): the warnings of the UI side name the
+//! work running and the last one that finished.
 
+use std::panic::Location;
 use std::sync::Once;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// How often each side beats and the watchdog looks.
@@ -72,6 +77,82 @@ static RUNTIME: Beat = Beat {
 };
 static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 static MONITOR: Once = Once::new();
+
+/// The UI thread's marks ([`doing`]).
+static UI_MARKS: Marks = Marks::new();
+
+/// Where the work running on a thread was handed to it, and where the last one that finished
+/// was: source lines, so nothing is allocated while marking.
+struct Marks {
+    doing: AtomicPtr<Location<'static>>,
+    done: AtomicPtr<Location<'static>>,
+}
+
+impl Marks {
+    const fn new() -> Marks {
+        Marks {
+            doing: AtomicPtr::new(std::ptr::null_mut()),
+            done: AtomicPtr::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn enter(&'static self, at: &'static Location<'static>) -> Doing {
+        Doing {
+            marks: self,
+            at,
+            before: self
+                .doing
+                .swap(std::ptr::from_ref(at).cast_mut(), Ordering::Relaxed),
+        }
+    }
+
+    /// The work running now as the log shows it: `file:line`, or `-` for none marked.
+    fn doing(&self) -> String {
+        site(&self.doing)
+    }
+
+    /// The last marked work that finished, the same way.
+    fn done(&self) -> String {
+        site(&self.done)
+    }
+}
+
+fn site(mark: &AtomicPtr<Location<'static>>) -> String {
+    // SAFETY: only pointers made from `&'static Location` (or null) are ever stored.
+    match unsafe { mark.load(Ordering::Relaxed).as_ref() } {
+        Some(at) => format!("{}:{}", at.file(), at.line()),
+        None => "-".into(),
+    }
+}
+
+/// Marks the UI thread's work while the returned guard lives: `at` is where the work comes from.
+/// Cheap enough for every closure the engine hands over (two atomic stores, no allocation).
+pub(crate) fn doing(at: &'static Location<'static>) -> Doing {
+    UI_MARKS.enter(at)
+}
+
+/// [`doing`] for the caller's own line.
+#[track_caller]
+pub(crate) fn doing_here() -> Doing {
+    doing(Location::caller())
+}
+
+/// The mark of one piece of work; when it ends, it is the last one done and the work around it
+/// (if any) is marked again.
+pub(crate) struct Doing {
+    marks: &'static Marks,
+    at: &'static Location<'static>,
+    before: *mut Location<'static>,
+}
+
+impl Drop for Doing {
+    fn drop(&mut self) {
+        let m = self.marks;
+        m.done
+            .store(std::ptr::from_ref(self.at).cast_mut(), Ordering::Relaxed);
+        m.doing.store(self.before, Ordering::Relaxed);
+    }
+}
 
 fn now_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
@@ -232,14 +313,32 @@ fn monitor() {
         }
         for (side, long) in [(Side::Ui, &mut ui_long), (Side::Runtime, &mut runtime_long)] {
             let beat = if side == Side::Ui { &UI } else { &RUNTIME };
-            if let Some(freeze) = long.look(beat.last.load(Ordering::Relaxed), now)
-                && let Some(hook) = FREEZE_HOOK.get()
-            {
+            let Some(freeze) = long.look(beat.last.load(Ordering::Relaxed), now) else {
+                continue;
+            };
+            // The local log says what the UI thread was running; the report stays as it is.
+            if side == Side::Ui && freeze == Freeze::Began {
+                tracing::warn!(
+                    doing = %UI_MARKS.doing(),
+                    last_done = %UI_MARKS.done(),
+                    "watchdog: the UI event loop is frozen for a report"
+                );
+            }
+            if let Some(hook) = FREEZE_HOOK.get() {
                 hook(side, freeze);
             }
         }
         for (beat, watch) in [(&UI, &mut ui), (&RUNTIME, &mut runtime)] {
             match watch.look(beat.last.load(Ordering::Relaxed), now) {
+                Some(Report::Frozen(quiet)) if std::ptr::eq(beat, &UI) => tracing::warn!(
+                    side = beat.name,
+                    silent_s = quiet.as_secs(),
+                    doing = %UI_MARKS.doing(),
+                    last_done = %UI_MARKS.done(),
+                    "watchdog: the {} has not run for {} s (frozen?)",
+                    beat.name,
+                    quiet.as_secs()
+                ),
                 Some(Report::Frozen(quiet)) => tracing::warn!(
                     side = beat.name,
                     silent_s = quiet.as_secs(),
@@ -277,6 +376,25 @@ mod tests {
     use super::*;
 
     const S: u64 = 1000;
+
+    #[test]
+    fn a_mark_names_the_work_running_and_the_last_one_done() {
+        static M: Marks = Marks::new();
+        let at = |line: u32| format!("{}:{line}", file!());
+        assert_eq!((M.doing(), M.done()), ("-".into(), "-".into()));
+        let outer_line = line!() + 1;
+        let outer = M.enter(Location::caller());
+        assert_eq!(M.doing(), at(outer_line));
+        let inner_line = line!() + 1;
+        let inner = M.enter(Location::caller());
+        assert_eq!(M.doing(), at(inner_line));
+        drop(inner);
+        assert_eq!(M.done(), at(inner_line));
+        assert_eq!(M.doing(), at(outer_line), "the outer work is marked again");
+        drop(outer);
+        assert_eq!(M.doing(), "-");
+        assert_eq!(M.done(), at(outer_line));
+    }
 
     #[test]
     fn a_side_not_started_is_never_reported() {

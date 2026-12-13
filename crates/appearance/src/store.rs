@@ -1,8 +1,6 @@
 //! Where preferences live and how they are read and written.
 
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
-use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Same app name `session` uses for `directories::ProjectDirs`.
@@ -32,7 +30,8 @@ pub fn config_dir() -> Result<PathBuf, Error> {
 /// Reads a JSON preferences file. A missing or corrupt file gives the defaults.
 pub(crate) fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("prefs");
-    let bytes = match fs::read(path) {
+    // A save not on disk yet is what the file holds (`deferred`).
+    let bytes = match crate::deferred::read_file(path) {
         Ok(bytes) => bytes,
         Err(err) => {
             if err.kind() == std::io::ErrorKind::NotFound {
@@ -58,29 +57,12 @@ pub(crate) fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     }
 }
 
-/// Writes JSON atomically: a temp file in the same directory, flushed, then renamed over the target.
+/// Writes JSON atomically: a temp file in the same directory, flushed, then renamed over the
+/// target; in the app on the writer thread, so the caller never waits for the disk (`deferred`).
 pub(crate) fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(dir)?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("prefs");
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     let mut body = serde_json::to_vec_pretty(value)?;
     body.push(b'\n');
-    let write = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(&body)?;
-        f.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if let Err(err) = &write {
-        tracing::warn!(%err, file = name, "appearance: saving the preferences file failed");
-        if let Err(err) = fs::remove_file(&tmp) {
-            tracing::debug!(%err, "appearance: the temporary preferences file was not removed");
-        }
-    } else {
-        tracing::debug!(file = name, "appearance: preferences saved");
-    }
-    Ok(write?)
+    Ok(crate::deferred::write_file(path, body)?)
 }
 
 /// A field that falls back to its default when the stored value has the wrong shape, so one

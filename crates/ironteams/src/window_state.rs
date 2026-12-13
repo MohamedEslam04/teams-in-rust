@@ -7,16 +7,20 @@
 //! timer ticks every [`SAVE_INTERVAL`], compares the window with the last saved state and writes
 //! at most once per tick, plus a final write when the window closes and when the app quits.
 //! Changes made on other threads (the team toggles) only edit the shared state; the UI timer
-//! writes them.
+//! writes them. The file itself is written on a thread of its own (`appearance::deferred`): a save ends with
+//! an fsync, which a busy disk can hold for seconds, and the UI thread must not wait for it
+//! (issue #287). Only the quit waits, for the last state.
 
 use crate::backend::Cmd;
 use crate::{AppWindow, CallStore, QuickViewsStore};
+use appearance::deferred::Writer;
 use appearance::general::StartPage;
 use session::window_state::WindowState;
 use slint::{ComponentHandle, LogicalSize, Model, PhysicalPosition, Timer, TimerMode};
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// At most one write per this interval.
@@ -240,26 +244,46 @@ struct Shared {
 }
 
 impl Shared {
-    /// Writes when a write is due (or `force`) and the state differs from what is on disk.
-    fn write(&mut self, force: bool) {
+    /// The state to write when a write is due (or `force`) and it differs from what was written
+    /// last. It counts as written from now on: a failed write is only logged.
+    fn due(&mut self, force: bool) -> Option<WindowState> {
         if !self.persist {
-            return;
+            return None;
         }
         let dirty = self.state != self.saved;
         let now = Instant::now();
         if !dirty || !(force || should_write(dirty, self.last_write, now, SAVE_INTERVAL)) {
-            return;
+            return None;
         }
         self.last_write = Some(now);
-        match self.state.save() {
-            Ok(()) => self.saved = self.state.clone(),
-            // Never log the content; the error alone says enough.
-            Err(err) => tracing::warn!(%err, "could not save the window state"),
-        }
+        self.saved = self.state.clone();
+        Some(self.state.clone())
     }
 }
 
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// Hands the shared state to the writer thread when a write is due (or `force`); never waits for
+/// the disk.
+fn write(force: bool) {
+    let Some(state) = with_shared(|s| s.due(force)).flatten() else {
+        return;
+    };
+    match session::Paths::new() {
+        Ok(paths) => DISK.queue(paths.window_state_path(), state),
+        Err(err) => tracing::warn!(%err, "could not save the window state"),
+    }
+}
+
+/// The window state file's writer: newest state only, the quit waits (`appearance::deferred`).
+static DISK: LazyLock<Arc<Writer<WindowState>>> = LazyLock::new(|| Writer::new(save_to_disk));
+
+fn save_to_disk(path: &Path, state: &WindowState) {
+    if let Err(err) = state.save_to(path) {
+        // Never log the content; the error alone says enough.
+        tracing::warn!(%err, "could not save the window state");
+    }
+}
 
 /// The page the window shows is only remembered once the start page was applied: before that it
 /// is the Chat page the window starts on, not what the user was looking at.
@@ -565,8 +589,9 @@ fn install_state(
             if !checked_screen && w.window().is_visible() {
                 checked_screen = ensure_on_screen(w.window());
             }
+            let _doing = crate::support::watchdog::doing_here();
             capture(&w);
-            with_shared(|s| s.write(false));
+            write(false);
         });
     }
     SAVE_TIMER.with(|t| *t.borrow_mut() = Some(save));
@@ -673,13 +698,15 @@ pub fn set_autosave(w: &AppWindow, on: bool) {
 /// on screen, and write.
 pub fn save_on_close(w: &AppWindow) {
     capture(w);
-    with_shared(|s| s.write(true));
+    write(true);
 }
 
-/// Final save on quit. The window may be hidden by now, so it is only read when visible.
+/// Final save on quit, waited for (the event loop has ended). The window may be hidden by now,
+/// so it is only read when visible.
 pub fn finish(w: &AppWindow) {
     capture(w);
-    with_shared(|s| s.write(true));
+    write(true);
+    DISK.flush();
 }
 
 #[cfg(test)]
@@ -888,6 +915,24 @@ mod tests {
         assert_eq!(filmstrip_to_save("auto"), None);
         assert_eq!(filmstrip_to_save(""), None);
         assert_eq!(filmstrip_to_save("sideways"), None);
+    }
+
+    #[test]
+    fn a_due_state_counts_as_written_and_is_handed_out_once() {
+        let mut shared = Shared {
+            state: WindowState::default(),
+            saved: WindowState::default(),
+            last_write: None,
+            persist: true,
+        };
+        assert!(shared.due(true).is_none(), "nothing changed");
+        shared.state.sidebar_width = Some(300);
+        let out = shared.due(false).expect("a change is due");
+        assert_eq!(out.sidebar_width, Some(300));
+        assert!(shared.due(true).is_none(), "handed out once");
+        shared.persist = false;
+        shared.state.sidebar_width = Some(310);
+        assert!(shared.due(true).is_none(), "demo mode writes nothing");
     }
 
     #[test]

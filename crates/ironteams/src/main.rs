@@ -797,6 +797,9 @@ fn main() -> anyhow::Result<()> {
     // Before anything opens the store, the session or the preferences: the first run after the
     // rename from kelma moves the old directories.
     compat::migrate_legacy_dirs();
+    // The preferences are written on a thread of their own from now on, never on the UI thread
+    // (issue #287); the quit waits for them (`flush_files` below).
+    appearance::deferred::write_in_background();
     // After a relaunch the old process named the account to open: apply it to the config before
     // anything reads the config to sign in. Demo mode never touches the real data.
     if compat::var_os("IRONTEAMS_DEMO").is_none()
@@ -1438,6 +1441,8 @@ fn main() -> anyhow::Result<()> {
     // The shapes drift detection saw since the last save (a blocking call, small files).
     backend::drift_store::save_now();
     rt.shutdown_timeout(std::time::Duration::from_millis(500));
+    // The preferences saved last (Settings, the tray's Focus) are on disk before the exit.
+    appearance::deferred::flush_files();
     // Just before the clean exit line: a crash report of this run is not fatal.
     backend::reports::crash::clean_exit();
     logging::log_exit();

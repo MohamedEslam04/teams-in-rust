@@ -17,6 +17,8 @@ fn log_action(name: &str, arg: &str) {
 
 /// One command from the page. Runs on the UI thread.
 pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
+    // Settings writes its files here, on the UI thread: a freeze names this line.
+    let _doing = crate::support::watchdog::doing_here();
     if super::themes::command(shared, w, name, arg) {
         return;
     }
@@ -1292,7 +1294,7 @@ fn account_removed(
     let r = forgotten.and_then(|()| c.env.paths.update_config(|cfg| cfg.remove_account(arg)));
     match r {
         Ok(()) => {
-            remove_account_cache(&c.env.paths, acct);
+            remove_account_cache_soon(&c, acct.clone());
             // Its AI access settings go with it: a later account of the same name starts
             // Blocked.
             crate::backend::purge_ai_access(&c.env.paths, arg);
