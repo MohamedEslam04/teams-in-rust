@@ -10,11 +10,9 @@
 //! keeps it private; the frame helpers are reused from it.
 
 use crate::signaling::CallbackLinks;
-use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::time::Duration;
 use teams_proto::Client;
 use teams_proto::client_info::{CLIENT_VERSION, TROUTER_TCCV, USER_AGENT};
@@ -42,8 +40,6 @@ pub const REGISTRATION_TTL: u64 = 86400;
 const REGISTRAR_URL: &str = "https://teams.microsoft.com/registrar/prod/V2/registrations";
 /// Pushed bodies (a 1000-person roster is ~4.5 MB) are capped when inflated.
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
-/// Base64 of gzip's magic and method (1f 8b 08). No JSON starts with `H`.
-const GZIP_BASE64_MAGIC: &str = "H4sI";
 
 /// The registration body for our calling endpoint.
 pub fn registration(surl: &str, registration_id: &str) -> Value {
@@ -64,50 +60,6 @@ pub struct CallPush {
     /// The JSON body: plain, gzip+base64 (with or without the content-encoding header), with any
     /// `cp` (deflated) / `gp` (base64) wrapper unpacked. `Null` when empty or unreadable.
     pub body: Value,
-}
-
-fn b64(s: &str) -> Option<Vec<u8>> {
-    base64::engine::general_purpose::STANDARD
-        .decode(s.trim())
-        .ok()
-}
-
-fn read_capped(r: impl Read) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    r.take(MAX_BODY_BYTES + 1).read_to_end(&mut out).ok()?;
-    (out.len() as u64 <= MAX_BODY_BYTES).then_some(out)
-}
-
-fn gunzip(data: &[u8]) -> Option<Vec<u8>> {
-    read_capped(flate2::read::GzDecoder::new(data))
-}
-
-// Adapted from rusty-teams (MIT), crates/calling/src/push.rs `inflated_json`.
-/// `cp` has been seen as zlib, raw deflate and gzip.
-fn inflate_json(data: &[u8]) -> Option<Value> {
-    let parse = |bytes: Option<Vec<u8>>| serde_json::from_slice::<Value>(&bytes?).ok();
-    parse(read_capped(flate2::read::ZlibDecoder::new(data)))
-        .or_else(|| parse(read_capped(flate2::read::DeflateDecoder::new(data))))
-        .or_else(|| parse(gunzip(data)))
-}
-
-fn decode_body(raw: &str, gzip_header: bool) -> Option<Value> {
-    let text = if gzip_header || raw.starts_with(GZIP_BASE64_MAGIC) {
-        String::from_utf8(gunzip(&b64(raw)?)?).ok()?
-    } else {
-        raw.to_owned()
-    };
-    if text.trim().is_empty() {
-        return Some(Value::Null);
-    }
-    let body: Value = serde_json::from_str(&text).ok()?;
-    if let Some(cp) = body.get("cp").and_then(Value::as_str) {
-        return inflate_json(&b64(cp)?);
-    }
-    if let Some(gp) = body.get("gp").and_then(Value::as_str) {
-        return serde_json::from_slice(&b64(gp)?).ok();
-    }
-    Some(body)
 }
 
 /// Decodes a `3:::` frame's JSON. `None` only when it has no request id (nothing to ack).
@@ -136,7 +88,7 @@ pub fn decode_call_push(data: &str) -> Option<CallPush> {
             && v.eq_ignore_ascii_case("gzip")
     });
     let raw = v.get("body").and_then(Value::as_str).unwrap_or_default();
-    let body = decode_body(raw, gzip).unwrap_or_else(|| {
+    let body = teams_proto::trouter::decode_body(raw, gzip, MAX_BODY_BYTES).unwrap_or_else(|| {
         tracing::warn!(url = %teams_proto::logsafe::url(&url), "calling push body could not be decoded");
         Value::Null
     });

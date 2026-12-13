@@ -105,14 +105,10 @@ pub struct PushRequest {
     pub body: Value,
 }
 
-fn gunzip(data: &[u8]) -> Option<Vec<u8>> {
-    let mut out = vec![];
-    flate2::read::GzDecoder::new(data)
-        .take(32 * 1024 * 1024)
-        .read_to_end(&mut out)
-        .ok()?;
-    Some(out)
-}
+/// How large a pushed chat body may get when inflated.
+const MAX_PUSH_BYTES: u64 = 32 * 1024 * 1024;
+/// Base64 of gzip's magic and method (1f 8b 08). No JSON starts with `H`.
+const GZIP_BASE64_MAGIC: &str = "H4sI";
 
 fn b64(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
@@ -120,7 +116,56 @@ fn b64(s: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// Decodes a `3:::` frame's JSON. Handles gzip content encoding and `cp`/`gp` wrapped bodies.
+fn read_capped(r: impl Read, max_bytes: u64) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    r.take(max_bytes + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= max_bytes).then_some(out)
+}
+
+fn gunzip(data: &[u8], max_bytes: u64) -> Option<Vec<u8>> {
+    read_capped(flate2::read::GzDecoder::new(data), max_bytes)
+}
+
+// Adapted from rusty-teams (MIT), crates/calling/src/push.rs `inflated_json`.
+/// `cp` has been seen as zlib, raw deflate and gzip.
+fn inflate_json(data: &[u8], max_bytes: u64) -> Option<Value> {
+    let parse = |bytes: Option<Vec<u8>>| serde_json::from_slice::<Value>(&bytes?).ok();
+    parse(read_capped(flate2::read::ZlibDecoder::new(data), max_bytes))
+        .or_else(|| {
+            parse(read_capped(
+                flate2::read::DeflateDecoder::new(data),
+                max_bytes,
+            ))
+        })
+        .or_else(|| parse(gunzip(data, max_bytes)))
+}
+
+/// The JSON body of a pushed request: plain, or gzip+base64 (with or without the
+/// `X-Microsoft-Skype-Content-Encoding: gzip` header, `gzip_header`), with a `cp` (zlib, raw
+/// deflate or gzip) or `gp` (base64) wrapper unpacked, inflated to at most `max_bytes`. `Null`
+/// when empty, `None` when unreadable. The calling trouter decodes its pushes with it too.
+pub fn decode_body(raw: &str, gzip_header: bool, max_bytes: u64) -> Option<Value> {
+    let text = if gzip_header || raw.starts_with(GZIP_BASE64_MAGIC) {
+        String::from_utf8(gunzip(&b64(raw)?, max_bytes)?).ok()?
+    } else {
+        raw.to_owned()
+    };
+    if text.trim().is_empty() {
+        return Some(Value::Null);
+    }
+    let body: Value = serde_json::from_str(&text).ok()?;
+    if let Some(cp) = body.get("cp").and_then(Value::as_str) {
+        return inflate_json(&b64(cp)?, max_bytes);
+    }
+    if let Some(gp) = body.get("gp").and_then(Value::as_str) {
+        return serde_json::from_slice(&b64(gp)?).ok();
+    }
+    Some(body)
+}
+
+/// Decodes a `3:::` frame's JSON ([`decode_body`]). `None` only when it has no request id
+/// (nothing to ack): a body that cannot be read is `Null`, so the push is still acked and the
+/// server does not redeliver it.
 pub fn decode_push(data: &str) -> Option<PushRequest> {
     let v: Value = serde_json::from_str(data).ok()?;
     let id = v.get("id")?.as_i64()?;
@@ -139,21 +184,10 @@ pub fn decode_push(data: &str) -> Option<PushRequest> {
         })
         .and_then(|(_, val)| val.as_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("gzip"));
-    let text = if gz {
-        String::from_utf8(gunzip(&b64(raw)?)?).ok()?
-    } else {
-        raw.to_string()
-    };
-    let mut body: Value = if text.trim().is_empty() {
+    let body = decode_body(raw, gz, MAX_PUSH_BYTES).unwrap_or_else(|| {
+        tracing::warn!(url = %crate::logsafe::url(&url), "trouter push body could not be decoded");
         Value::Null
-    } else {
-        serde_json::from_str(&text).ok()?
-    };
-    if let Some(cp) = body.get("cp").and_then(Value::as_str) {
-        body = serde_json::from_slice(&gunzip(&b64(cp)?)?).ok()?;
-    } else if let Some(gp) = body.get("gp").and_then(Value::as_str) {
-        body = serde_json::from_slice(&b64(gp)?).ok()?;
-    }
+    });
     Some(PushRequest { id, url, body })
 }
 
@@ -780,10 +814,36 @@ mod tests {
         );
     }
 
+    // A push whose body could not be read was dropped without an ack, so the server
+    // redelivered it; and a zlib `cp` body (seen by the calling trouter) was never read.
     #[test]
-    fn garbage_push_is_ignored() {
+    fn an_unreadable_push_is_still_acked_and_carries_nothing() {
         assert!(decode_push("not json").is_none());
-        assert!(decode_push(r#"{"id":1,"url":"u","headers":{"X-Microsoft-Skype-Content-Encoding":"gzip"},"body":"!!!"}"#).is_none());
+        assert!(decode_push(r#"{"url":"u","body":""}"#).is_none());
+        let p = decode_push(r#"{"id":1,"url":"https://t/messaging","headers":{"X-Microsoft-Skype-Content-Encoding":"gzip"},"body":"!!!"}"#).unwrap();
+        assert_eq!((p.id, &p.body), (1, &Value::Null));
+        assert!(events_from_push(&p).is_empty());
+        let p =
+            decode_push(r#"{"id":2,"url":"https://t/messaging","headers":{},"body":"{not json"}"#)
+                .unwrap();
+        assert_eq!((p.id, &p.body), (2, &Value::Null));
+    }
+
+    #[test]
+    fn decodes_zlib_and_raw_deflate_cp_bodies() {
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(PAYLOAD.as_bytes()).unwrap();
+        let zlib = base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap());
+        let mut d = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        d.write_all(PAYLOAD.as_bytes()).unwrap();
+        let deflate = base64::engine::general_purpose::STANDARD.encode(d.finish().unwrap());
+        for (id, cp) in [(5, zlib), (6, deflate)] {
+            let body = json!({"cp": cp}).to_string();
+            let frame =
+                json!({"id": id, "url": "https://t/messaging", "headers": {}, "body": body})
+                    .to_string();
+            assert_eq!(events_from_push(&decode_push(&frame).unwrap()).len(), 1);
+        }
     }
 
     #[test]
