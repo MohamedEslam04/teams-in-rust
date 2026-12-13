@@ -32,6 +32,7 @@ export component NoticeBanner inherits Rectangle {
         : root.banner == "This voicemail doesn't say who called." ? @tr("This voicemail doesn't say who called.")
         : root.banner == "Couldn't find the person who left this voicemail." ? @tr("Couldn't find the person who left this voicemail.")
         : root.banner == "This needs a connection to OneDrive or SharePoint" ? @tr("This needs a connection to OneDrive or SharePoint")
+        : root.banner == "Your microphone stopped. What was recorded so far is kept." ? @tr("Your microphone stopped. What was recorded so far is kept.")
         : root.banner == "Couldn't convert this file. Save the original instead." ? @tr("Couldn't convert this file. Save the original instead.")
         : root.banner;
     property <length> folder-width: max(100px, folder-measure.preferred-width + 16px);
