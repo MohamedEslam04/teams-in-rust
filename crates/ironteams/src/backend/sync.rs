@@ -230,6 +230,12 @@ impl Engine {
         let cur = self.view.lock().unwrap().current.clone();
         if let Some(id) = cur {
             self.fetch_latest(&id).await;
+            // A chat opened before the session was refreshed read nothing then; with the window
+            // in focus its newest page is read here. Out of focus it waits for the focus
+            // (`window_changed`): the messages were not seen yet.
+            if self.focused.load(std::sync::atomic::Ordering::Relaxed) {
+                self.read_open_chat(&id);
+            }
         }
         Ok(())
     }
@@ -781,6 +787,8 @@ impl Engine {
                             d.messages = true;
                             d.scroll = true;
                         });
+                        // The open that failed never read the chat.
+                        e.read_open_chat(&id);
                         return;
                     }
                     Err(err) => tracing::warn!(%err, "chat history retry failed"),
@@ -1728,6 +1736,20 @@ mod read_tests {
             .unwrap()
             .unwrap()
             .unread
+    }
+
+    #[tokio::test]
+    async fn a_chat_opened_while_the_service_did_not_answer_is_read_when_it_loads() {
+        let e = engine("8:orgid:retry-read");
+        e.test_fail_history(teams_proto::Error::NotReady);
+        e.view.lock().unwrap().current = None;
+        e.open(CHAT.into(), None).await.unwrap();
+        // The cache is shown and nothing was read: the page did not arrive.
+        assert!(unread(&e));
+        // The page arrives later (a retry or the sync once online): storing it reads the chat.
+        e.read_open_chat(CHAT);
+        settle().await;
+        assert!(!unread(&e));
     }
 
     async fn settle() {
