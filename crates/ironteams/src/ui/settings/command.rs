@@ -992,7 +992,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 .and_then(|()| c.env.paths.update_config(|cfg| cfg.remove_account(arg)));
             match r {
                 Ok(()) => {
-                    remove_account_cache(&c.env.paths, &acct);
+                    remove_account_cache_soon(&c, acct.clone());
                     // Its AI access settings go with it: a later account of the same name starts
                     // Blocked.
                     crate::backend::purge_ai_access(&c.env.paths, arg);

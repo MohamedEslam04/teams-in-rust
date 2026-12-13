@@ -229,6 +229,31 @@ pub(super) fn with_server_note(c: &Ctl) -> Option<(String, NotificationSettings)
     Some((d.chat_service.clone(), d.notifications.clone()?))
 }
 
+/// [`remove_account_cache`] on a thread of its own in the app: the folders can hold thousands of
+/// cached pictures and files, and the window would stop drawing meanwhile (issue #287). Inline
+/// without `env.background` (tests). Nothing on the page waits for it: the removal is already
+/// shown.
+pub(super) fn remove_account_cache_soon(c: &Ctl, removed: session::Account) {
+    let paths = c.env.paths.clone();
+    if !c.env.background {
+        remove_account_cache(&paths, &removed);
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("ironteams-remove-account".into())
+        .spawn(move || {
+            let started = Instant::now();
+            remove_account_cache(&paths, &removed);
+            tracing::info!(
+                ms = started.elapsed().as_millis() as u64,
+                "settings: the removed account's files are deleted"
+            );
+        });
+    if let Err(err) = spawned {
+        tracing::warn!(%err, "settings: the removed account's files were not deleted");
+    }
+}
+
 /// Deletes the cache folders of a removed account (`cache/accounts/<label>` and one per guest
 /// organisation), its transcripts files, and its message cache, each unless the account that is
 /// active afterwards uses the same file (removing the only account leaves a fresh `default`).

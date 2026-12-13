@@ -2934,6 +2934,32 @@ fn removing_an_account_asks_first_and_forgets_its_tokens_and_entry() {
 }
 
 #[test]
+fn a_removed_accounts_files_are_deleted_off_the_window_thread() {
+    // Issue #287: the cache folders can hold thousands of files; the window does not wait.
+    let home = Home::new("remove-files").with_accounts();
+    let paths = home.paths();
+    let cache = paths.cache_dir.join("accounts").join("second");
+    std::fs::create_dir_all(cache.join("images")).unwrap();
+    for i in 0..50 {
+        std::fs::write(cache.join("images").join(format!("{i}.png")), b"x").unwrap();
+    }
+    let ui = window_tweaked(home, |env| env.background = true);
+    let app = &ui.app;
+    open_page(app, "accounts");
+    press(app, "Remove second");
+    press(app, "Yes, remove the account");
+    assert!(store(app).get_accounts_status().contains("Removed"));
+    let started = std::time::Instant::now();
+    while cache.exists() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the files stayed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn removing_the_active_account_switches_and_asks_for_a_restart() {
     use session::TokenStore;
     let home = Home::new("remove-active").with_accounts();
