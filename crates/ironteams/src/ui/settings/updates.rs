@@ -152,10 +152,15 @@ pub(super) fn push_update(w: &AppWindow, c: &mut Ctl) {
     // an automatic one stays silent until the checks keep failing.
     let failed = c.updater.check_failed_by_hand() || c.updater.checks_keep_failing();
     g.set_update_check_failed(failed);
+    // A ready update stays the line while the schedule looks for a newer one behind it.
+    let phase = match c.updater.ready() {
+        Some(f) if !f.downgrade => Phase::Ready(f.version.clone()),
+        _ => c.updater.phase.clone(),
+    };
     g.set_update_status(s(if failed {
         String::new()
     } else {
-        update_line(&c.updater.phase)
+        update_line(&phase)
     }));
     push_update_chip(w, c);
 }
@@ -267,11 +272,12 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
     push_update(w, c);
 }
 
-/// The versions an update check does not need to bring again: the one the user went back from.
+/// The versions an update check does not need to bring again: the one the user went back from,
+/// and the update that is downloaded already.
 fn known_versions(c: &Ctl) -> updater::Known {
     updater::Known {
         skip: updater::guard::skip_in(&c.env.paths.data_dir),
-        ..Default::default()
+        ready: c.updater.ready().map(|f| f.version.clone()),
     }
 }
 
@@ -350,6 +356,39 @@ fn update_event_for(w: &AppWindow, c: &mut Ctl, generation: u64, e: Event) {
         return;
     }
     push_update(w, c);
+    if c.env.background
+        && let Some(f) = c.updater.ready().filter(|f| !f.downgrade)
+    {
+        notify_ready_once(&f.version);
+    }
+}
+
+/// The version a desktop notification said was ready: once per version and run.
+static NOTIFIED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// A tray-resident copy may never be looked at, and an update applies only at a restart: one
+/// desktop notification per downloaded version says it is waiting. (The top bar chip and
+/// About say it too, but only to someone who has the window open.)
+fn notify_ready_once(version: &str) {
+    {
+        let mut last = NOTIFIED.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_deref() == Some(version) {
+            return;
+        }
+        *last = Some(version.to_string());
+    }
+    let summary = format!("IronTeams {version} is ready");
+    std::thread::spawn(move || {
+        let shown = notify_rust::Notification::new()
+            .appname("IronTeams")
+            .summary(&summary)
+            .body("Restart IronTeams to update. It also installs when you quit.")
+            .icon("software-update-available")
+            .show();
+        if let Err(e) = shown {
+            tracing::debug!(error = %e, "could not show the update notice");
+        }
+    });
 }
 
 /// "Restart to update": the updater waits for IronTeams to quit, installs the update and starts

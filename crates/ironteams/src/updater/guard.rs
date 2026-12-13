@@ -142,6 +142,12 @@ pub fn start_in(data_dir: &Path, version: &str) -> Verdict {
     v
 }
 
+/// Whether a start of `version` now would be a crash loop (updates paused), without writing the
+/// marker: the start has not begun yet (`apply_at_start`).
+pub fn would_pause_in(data_dir: &Path, version: &str) -> bool {
+    load(data_dir).launch(version).crash_loop()
+}
+
 /// Clears the marker: this run is healthy.
 pub fn healthy_in(data_dir: &Path) {
     let g = load(data_dir).healthy();
@@ -221,6 +227,27 @@ mod tests {
     }
 
     #[test]
+    fn a_start_that_has_not_begun_can_be_judged_without_marking_it() {
+        let dir = tempfile_dir("guard-would");
+        for _ in 0..2 {
+            start_in(&dir, "1.0.0");
+        }
+        assert!(
+            !would_pause_in(&dir, "1.0.0"),
+            "the third start is the second unclean one"
+        );
+        start_in(&dir, "1.0.0");
+        assert!(
+            would_pause_in(&dir, "1.0.0"),
+            "the fourth would be the third"
+        );
+        assert!(would_pause_in(&dir, "1.0.0"), "asking changes nothing");
+        assert!(!would_pause_in(&dir, "1.1.0"), "a new version starts clean");
+        healthy_in(&dir);
+        assert!(!would_pause_in(&dir, "1.0.0"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_version_gone_back_from_is_remembered_until_cleared() {
         let dir = tempfile_dir("guard-skip");

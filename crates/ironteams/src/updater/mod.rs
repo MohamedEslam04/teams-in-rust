@@ -10,9 +10,11 @@
 //! - A newer version is downloaded in the background: the delta packages from the installed version
 //!   when the feed has them (only the changed bytes), else the full package. Velopack checks the
 //!   size and SHA-256 of what it downloaded before it keeps it.
-//! - It is never applied while IronTeams is in use: only when the user clicks "Restart to update",
-//!   or when IronTeams quits. A failure at any step is logged, the current version keeps running and
-//!   the next check tries again.
+//! - It is never applied while IronTeams is in use: when the user clicks "Restart to update", when
+//!   IronTeams quits, or at the next start (`apply_at_start`: a copy that stays in the tray for
+//!   weeks, or is killed at a logoff, still gets there). A failure at any step is logged, the
+//!   current version keeps running and the next check tries again. The checks go on while an
+//!   update is ready: a newer release replaces it.
 //!
 //! A check that gets no answer within [`CHECK_TIMEOUT`] is a failed check ("timed out"), so the
 //! button works again; its late answer is dropped and never starts a download. A download that
@@ -21,11 +23,13 @@
 //! [`Core`] is the state and the schedule, [`run_cycle`] and [`run_rollback`] the blocking steps
 //! (run on a thread), both pure over the small [`Source`] trait so tests use a fake one.
 
+mod at_start;
 pub mod backup;
 pub mod guard;
 mod installed;
 pub mod self_check;
 
+pub use at_start::apply_at_start;
 pub use installed::system;
 
 use std::sync::Arc;
@@ -123,7 +127,7 @@ pub enum Phase {
     Checking,
     UpToDate,
     Downloading(u8),
-    /// Downloaded and verified: applied on restart or quit.
+    /// Downloaded and verified: applied on restart, quit or the next start.
     Ready(String),
     /// The last check, download or apply failed; the next check tries again.
     Failed,
@@ -171,12 +175,13 @@ impl Core {
     }
 
     /// Whether the automatic check is due: automatic updates on, not paused by the crash-loop
-    /// guard, nothing running or waiting, and 45 s after the start or 6 h after the last check.
+    /// guard, nothing running or being applied, and 45 s after the start or 6 h after the last
+    /// check. It is due while an update is ready too: a newer release replaces it.
     /// The times are wall-clock ones: a monotonic clock stops while the computer sleeps, so a
     /// laptop closed overnight would wait another 6 h after waking. A clock set back counts as
     /// due (never a wait of days).
     pub fn due(&self, now: SystemTime, auto: bool, paused: bool) -> bool {
-        if !auto || paused || self.busy() || self.ready.is_some() || self.applying {
+        if !auto || paused || self.busy() || self.applying {
             return false;
         }
         match self.last_check {
@@ -189,19 +194,20 @@ impl Core {
         matches!(self.phase, Phase::Checking | Phase::Downloading(_))
     }
 
-    /// Starts a check (automatic or "Check now"). `false` when one is running, an update is ready
-    /// or being applied.
+    /// Starts a check (automatic or "Check now"). `false` when one is running or an update is being
+    /// applied.
     pub fn begin(&mut self, now: SystemTime) -> bool {
         self.begin_as(now, false)
     }
 
-    /// [`Core::begin`] for a check the user asked for: if it fails, About says so.
+    /// [`Core::begin`] for a check the user asked for: if it fails, About says so. `false` too
+    /// when an update is ready already: "Restart to update" is what the button offers then.
     pub fn begin_by_hand(&mut self, now: SystemTime) -> bool {
         self.begin_as(now, true)
     }
 
     fn begin_as(&mut self, now: SystemTime, by_hand: bool) -> bool {
-        if self.busy() || self.ready.is_some() || self.applying {
+        if self.busy() || self.applying || (by_hand && self.ready.is_some()) {
             return false;
         }
         self.last_check = Some(now);
@@ -252,7 +258,7 @@ impl Core {
             Event::Checked(Ok(None)) => {
                 self.check_failures = 0;
                 tracing::info!("update: up to date");
-                self.phase = Phase::UpToDate;
+                self.phase = self.resting(Phase::UpToDate);
             }
             Event::Checked(Err(err)) => {
                 self.check_failures += 1;
@@ -262,7 +268,7 @@ impl Core {
                         "update checks keep failing: Settings now says so (a 403 means GitHub refused this address for too many requests)"
                     );
                 }
-                self.phase = Phase::Failed;
+                self.phase = self.resting(Phase::Failed);
                 self.failed_by_hand = self.by_hand;
             }
             Event::Progress(p) => {
@@ -277,8 +283,17 @@ impl Core {
             }
             Event::Downloaded(found, Err(err)) => {
                 tracing::warn!(error = %err, version = %found.version, "update download failed");
-                self.phase = Phase::Failed;
+                self.phase = self.resting(Phase::Failed);
             }
+        }
+    }
+
+    /// Where the phase settles after a step that found nothing to do or failed: an update that is
+    /// ready stays ready (a refresh of the feed does not take it away), else `otherwise`.
+    fn resting(&self, otherwise: Phase) -> Phase {
+        match &self.ready {
+            Some(f) => Phase::Ready(f.version.clone()),
+            None => otherwise,
         }
     }
 
@@ -695,10 +710,69 @@ mod tests {
         assert!(!c.due(later + INTERVAL, true, false), "downloading");
         c.event(Event::Downloaded(Found::new("9.0.0"), Ok(())));
         assert!(
-            !c.due(later + INTERVAL, true, false),
-            "ready: nothing more to fetch"
+            c.due(later + INTERVAL, true, false),
+            "ready: a newer release may still replace it"
         );
-        assert!(!c.begin(later), "Check now has nothing to do either");
+        assert!(
+            !c.begin_by_hand(later),
+            "Check now has nothing to do: Restart to update is what is offered"
+        );
+        assert!(c.begin(later), "the schedule's own check goes on");
+    }
+
+    #[test]
+    fn a_newer_release_replaces_the_ready_update_and_a_failed_refresh_keeps_it() {
+        let t0 = SystemTime::now();
+        let mut c = Core::new(t0);
+        c.restore_pending(Found::new("9.1.0"));
+        assert!(c.due(t0 + INTERVAL, true, false));
+
+        // Nothing newer, or no answer: the ready update stays ready.
+        assert!(c.begin(t0));
+        c.event(Event::Checked(Ok(None)));
+        assert_eq!(c.phase, Phase::Ready("9.1.0".into()));
+        assert!(c.begin(t0));
+        c.event(Event::Checked(Err("offline".into())));
+        assert_eq!(c.phase, Phase::Ready("9.1.0".into()));
+        assert_eq!(c.ready(), Some(&Found::new("9.1.0")));
+
+        // A newer one is downloaded; if that fails the old one is still there.
+        assert!(c.begin(t0));
+        c.event(Event::Checked(Ok(Some(Found::new("9.2.0")))));
+        assert_eq!(c.phase, Phase::Downloading(0));
+        assert_eq!(
+            c.ready(),
+            Some(&Found::new("9.1.0")),
+            "until it has arrived"
+        );
+        c.event(Event::Downloaded(
+            Found::new("9.2.0"),
+            Err("stalled".into()),
+        ));
+        assert_eq!(c.phase, Phase::Ready("9.1.0".into()));
+        assert!(c.begin(t0));
+        c.event(Event::Checked(Ok(Some(Found::new("9.2.0")))));
+        c.event(Event::Downloaded(Found::new("9.2.0"), Ok(())));
+        assert_eq!(c.phase, Phase::Ready("9.2.0".into()));
+        assert_eq!(c.take_for_apply(), Some(Found::new("9.2.0")));
+    }
+
+    #[test]
+    fn the_update_that_is_ready_is_not_downloaded_again() {
+        let src = Arc::new(FakeSource::with_latest("9.1.0"));
+        let known = Known {
+            ready: Some("9.1.0".into()),
+            ..Known::default()
+        };
+        let events = collect(|send| run_cycle(src.clone(), false, &known, send));
+        assert_eq!(events, [Event::Checked(Ok(None))]);
+        assert_eq!(src.calls(), ["check beta=false"]);
+        *src.latest.lock().unwrap() = Some("9.2.0".into());
+        let events = collect(|send| run_cycle(src.clone(), false, &known, send));
+        assert_eq!(
+            events.last(),
+            Some(&Event::Downloaded(Found::new("9.2.0"), Ok(())))
+        );
     }
 
     #[test]

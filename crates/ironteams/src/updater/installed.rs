@@ -34,6 +34,14 @@ pub fn system() -> Option<Arc<dyn Source>> {
     }
 }
 
+/// The version of an update an earlier run downloaded and did not apply (the newest full package
+/// in Velopack's packages folder that is newer than this install), without a source or network.
+/// `None` for a copy that cannot update itself.
+pub fn pending_version() -> Option<String> {
+    let m = UpdateManager::new(NoneSource {}, None, None).ok()?;
+    m.get_update_pending_restart().map(|a| a.Version)
+}
+
 /// The installed version, app id and portability as Velopack sees them (`--self-check`).
 pub fn status() -> Result<String, String> {
     let m = UpdateManager::new(NoneSource {}, None, None).map_err(|e| e.to_string())?;
