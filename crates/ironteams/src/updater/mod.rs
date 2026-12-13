@@ -48,6 +48,12 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// the updater busy for ever.
 pub const DOWNLOAD_STALL: Duration = Duration::from_secs(3 * 60);
 
+/// Automatic checks that fail in a row before Settings says so (about 18 h at the 6 h interval).
+/// The Velopack source reads the GitHub API without a token (60 requests an hour for an address,
+/// so an office behind one NAT can be refused); one failure is a bad moment, not a reason to
+/// tell the user.
+pub const FAILING_AFTER: u32 = 3;
+
 /// Feeds are only read over HTTPS from GitHub; anything else is refused before any request.
 pub fn checked_feed_url(url: &str) -> Result<&str, String> {
     let rest = url
@@ -145,6 +151,8 @@ pub struct Core {
     by_hand: bool,
     /// The last check failed and the user had started it: About says so.
     failed_by_hand: bool,
+    /// Checks that failed in a row since the last one that got an answer.
+    check_failures: u32,
 }
 
 impl Core {
@@ -158,6 +166,7 @@ impl Core {
             generation: 0,
             by_hand: false,
             failed_by_hand: false,
+            check_failures: 0,
         }
     }
 
@@ -214,6 +223,12 @@ impl Core {
         self.phase == Phase::Failed && self.failed_by_hand
     }
 
+    /// Whether the checks keep failing: [`FAILING_AFTER`] in a row, the last one still the state.
+    /// Settings says so then, whoever started the check.
+    pub fn checks_keep_failing(&self) -> bool {
+        self.check_failures >= FAILING_AFTER && self.phase == Phase::Failed
+    }
+
     /// [`Core::event`] for an event of run `generation`; one of an earlier run (an abandoned
     /// check answering late) is dropped. `false` when dropped.
     pub fn event_for(&mut self, generation: u64, e: Event) -> bool {
@@ -230,15 +245,23 @@ impl Core {
         self.failed_by_hand = false;
         match e {
             Event::Checked(Ok(Some(found))) => {
+                self.check_failures = 0;
                 tracing::info!(version = %found.version, downgrade = found.downgrade, "update: found, downloading");
                 self.phase = Phase::Downloading(0);
             }
             Event::Checked(Ok(None)) => {
+                self.check_failures = 0;
                 tracing::info!("update: up to date");
                 self.phase = Phase::UpToDate;
             }
             Event::Checked(Err(err)) => {
-                tracing::warn!(error = %err, "update check failed");
+                self.check_failures += 1;
+                tracing::warn!(error = %err, in_a_row = self.check_failures, "update check failed");
+                if self.check_failures == FAILING_AFTER {
+                    tracing::warn!(
+                        "update checks keep failing: Settings now says so (a 403 means GitHub refused this address for too many requests)"
+                    );
+                }
                 self.phase = Phase::Failed;
                 self.failed_by_hand = self.by_hand;
             }
@@ -934,6 +957,32 @@ mod tests {
         assert_eq!(c.phase, Phase::Checking, "the new check is untouched");
         assert!(c.event_for(c.generation(), Event::Checked(Ok(None))));
         assert_eq!(c.phase, Phase::UpToDate);
+    }
+
+    #[test]
+    fn checks_that_keep_failing_are_reported_and_an_answer_ends_it() {
+        let t0 = SystemTime::now();
+        let mut c = Core::new(t0);
+        for n in 1..=FAILING_AFTER {
+            assert!(!c.checks_keep_failing(), "{n} in a row is a bad moment");
+            assert!(c.begin(t0));
+            c.event(Event::Checked(Err("403".into())));
+            assert_eq!(c.phase, Phase::Failed);
+        }
+        assert!(
+            c.checks_keep_failing(),
+            "automatic checks too, not only by hand"
+        );
+        assert!(!c.check_failed_by_hand());
+        // One that gets an answer starts the count over.
+        assert!(c.begin(t0));
+        c.event(Event::Checked(Ok(None)));
+        assert!(!c.checks_keep_failing());
+        for _ in 0..FAILING_AFTER - 1 {
+            assert!(c.begin(t0));
+            c.event(Event::Checked(Err("403".into())));
+        }
+        assert!(!c.checks_keep_failing(), "the count started over");
     }
 
     #[test]

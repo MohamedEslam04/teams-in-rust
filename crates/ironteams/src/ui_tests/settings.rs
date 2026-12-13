@@ -3819,6 +3819,28 @@ fn an_automatic_check_that_fails_stays_silent() {
 }
 
 #[test]
+fn automatic_checks_that_keep_failing_say_so_in_settings() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-check-failed-repeated"), &src);
+    let app = &ui.app;
+    let fail = || {
+        crate::ui::settings::report_update_event(
+            app,
+            crate::updater::Event::Checked(Err("403".into())),
+        )
+    };
+    for _ in 1..crate::updater::FAILING_AFTER {
+        fail();
+        assert!(!store(app).get_update_check_failed(), "still silent");
+    }
+    fail();
+    assert!(store(app).get_update_check_failed());
+    assert_eq!(update_chips(app), 0, "Settings only, not the top bar");
+    crate::ui::settings::report_update_event(app, crate::updater::Event::Checked(Ok(None)));
+    assert!(!store(app).get_update_check_failed(), "an answer ends it");
+}
+
+#[test]
 fn a_failed_apply_shows_update_failed() {
     let src = Arc::new(FakeSource::with_latest("999.1.0"));
     *src.fail_apply.lock().unwrap() = true;

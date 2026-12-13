@@ -149,8 +149,8 @@ pub(super) fn push_update(w: &AppWindow, c: &mut Ctl) {
     g.set_update_checking(c.updater.busy());
     g.set_update_ready(c.updater.ready().is_some());
     // A check the user started that failed or timed out says so (translated in the page, not here);
-    // an automatic one shows nothing.
-    let failed = c.updater.check_failed_by_hand();
+    // an automatic one stays silent until the checks keep failing.
+    let failed = c.updater.check_failed_by_hand() || c.updater.checks_keep_failing();
     g.set_update_check_failed(failed);
     g.set_update_status(s(if failed {
         String::new()
