@@ -442,26 +442,47 @@ pub async fn run(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>) {
 /// How often a personal account polls the chat service.
 pub const POLL_EVERY: Duration = Duration::from_secs(20);
 
-/// What one poll changes: whether the chat service answered `ok` and whether it answered last
-/// time (`connected`) give the event to report and the new state. A first answer says
-/// [`TrouterEvent::Connected`], every later one [`TrouterEvent::Resync`] (the app reads the chat
-/// list and the open chat again), and the first failure after an answer
-/// [`TrouterEvent::Disconnected`].
+/// What one poll of the chat service got.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PollOutcome {
+    /// It answered.
+    Answered,
+    /// It refused for its quota (429) and asked to wait this long: it is reachable.
+    Throttled(Duration),
+    /// No answer, or an error answer.
+    Failed(String),
+}
+
+/// What one poll changes: its outcome and whether the service answered last time (`connected`)
+/// give the new state, the event to report and the wait before the next poll. A first answer
+/// says [`TrouterEvent::Connected`], every later one [`TrouterEvent::Resync`] (the app reads the
+/// chat list and the open chat again), and the first failure after an answer
+/// [`TrouterEvent::Disconnected`]. A throttled poll changes nothing (the service is there, it
+/// just asks for less) and waits as long as it was asked to, at least `every`.
 pub fn poll_step(
     connected: bool,
-    ok: std::result::Result<(), String>,
-) -> (bool, Option<TrouterEvent>) {
-    match (ok, connected) {
-        (Ok(()), false) => (true, Some(TrouterEvent::Connected)),
-        (Ok(()), true) => (true, Some(TrouterEvent::Resync)),
-        (Err(reason), true) => (false, Some(TrouterEvent::Disconnected(reason))),
-        (Err(_), false) => (false, None),
+    got: PollOutcome,
+    every: Duration,
+) -> (bool, Option<TrouterEvent>, Duration) {
+    match (got, connected) {
+        (PollOutcome::Answered, false) => (true, Some(TrouterEvent::Connected), every),
+        (PollOutcome::Answered, true) => (true, Some(TrouterEvent::Resync), every),
+        (PollOutcome::Throttled(wait), c) => (c, None, wait.max(every)),
+        (PollOutcome::Failed(reason), true) => {
+            (false, Some(TrouterEvent::Disconnected(reason)), every)
+        }
+        (PollOutcome::Failed(_), false) => (false, None, every),
     }
 }
 
+/// The wait a throttled poll is asked for when the answer names none.
+const POLL_THROTTLED_WAIT: Duration = Duration::from_secs(60);
+
 /// The real-time stand-in of a personal account until its push channel is known: asks the chat
-/// service for the user's properties every `every` (a cheap read) and reports the result as
-/// [`poll_step`] says. New messages then come from the resync the app does on
+/// service for its newest conversation every `every` and reports the result as [`poll_step`]
+/// says. The probe is never answered from a cache (the property bag the own MRI comes from is
+/// cached five minutes, which kept an offline account "connected", and its read quota of ten per
+/// 30 minutes made false disconnects). New messages then come from the resync the app does on
 /// [`TrouterEvent::Resync`], up to `every` late; typing and incoming calls do not come at all.
 /// Ends when the receiver is dropped.
 pub async fn poll(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>, every: Duration) {
@@ -471,22 +492,27 @@ pub async fn poll(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>, every
     );
     let mut connected = false;
     loop {
-        let ok = client
-            .self_mri()
-            .await
-            .map(|_| ())
-            .map_err(|e| e.to_string());
-        if let Err(reason) = &ok {
-            tracing::debug!(reason = %crate::logsafe::text(reason), "personal poll failed");
-        }
-        let (now, ev) = poll_step(connected, ok);
+        let got = match client.conversations(0, 1).await {
+            Ok(_) => PollOutcome::Answered,
+            Err(e @ Error::Status { status: 429, .. }) => {
+                let wait = e.retry_after().unwrap_or(POLL_THROTTLED_WAIT);
+                tracing::info!(wait_s = wait.as_secs(), "personal poll throttled");
+                PollOutcome::Throttled(wait)
+            }
+            Err(e) => {
+                let reason = e.to_string();
+                tracing::debug!(reason = %crate::logsafe::text(&reason), "personal poll failed");
+                PollOutcome::Failed(reason)
+            }
+        };
+        let (now, ev, wait) = poll_step(connected, got, every);
         connected = now;
         if let Some(ev) = ev
             && tx.send(ev).is_err()
         {
             return;
         }
-        tokio::time::sleep(every).await;
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -671,17 +697,50 @@ mod tests {
 
     #[test]
     fn a_personal_poll_connects_resyncs_and_disconnects() {
+        let every = POLL_EVERY;
         assert_eq!(
-            poll_step(false, Ok(())),
-            (true, Some(TrouterEvent::Connected))
+            poll_step(false, PollOutcome::Answered, every),
+            (true, Some(TrouterEvent::Connected), every)
         );
-        assert_eq!(poll_step(true, Ok(())), (true, Some(TrouterEvent::Resync)));
         assert_eq!(
-            poll_step(true, Err("offline".into())),
-            (false, Some(TrouterEvent::Disconnected("offline".into())))
+            poll_step(true, PollOutcome::Answered, every),
+            (true, Some(TrouterEvent::Resync), every)
+        );
+        assert_eq!(
+            poll_step(true, PollOutcome::Failed("offline".into()), every),
+            (
+                false,
+                Some(TrouterEvent::Disconnected("offline".into())),
+                every
+            )
         );
         // Still failing: nothing new to say.
-        assert_eq!(poll_step(false, Err("offline".into())), (false, None));
+        assert_eq!(
+            poll_step(false, PollOutcome::Failed("offline".into()), every),
+            (false, None, every)
+        );
+    }
+
+    // A Teams free account's 429 "10Per30Minutes" was taken for an outage: the app flapped to
+    // Disconnected and polled on at once. A throttled service is reachable: nothing changes and
+    // the next poll waits as asked.
+    #[test]
+    fn a_throttled_poll_keeps_the_state_and_waits_as_asked() {
+        let every = POLL_EVERY;
+        let asked = Duration::from_secs(300);
+        assert_eq!(
+            poll_step(true, PollOutcome::Throttled(asked), every),
+            (true, None, asked)
+        );
+        assert_eq!(
+            poll_step(false, PollOutcome::Throttled(asked), every),
+            (false, None, asked)
+        );
+        // Asked for less than the usual interval: the usual interval.
+        assert_eq!(
+            poll_step(true, PollOutcome::Throttled(Duration::from_secs(1)), every),
+            (true, None, every)
+        );
     }
     // A failed registration reported Connected at once and its later success said nothing, so
     // messages pushed in the gap waited up to 20 minutes for the periodic sync.

@@ -46,10 +46,12 @@ impl Engine {
                     was_disconnected = false;
                 }
                 TrouterEvent::Resync => {
+                    // A personal account resyncs every poll: one sync at a time (pushes and
+                    // resyncs meanwhile share one more run), its failure logged.
                     let e = self.clone();
                     tokio::spawn(async move {
                         e.flush_outbox(true).await;
-                        let _ = e.sync().await;
+                        e.sync_pushed(None).await;
                     });
                 }
                 TrouterEvent::Disconnected(_) => {
