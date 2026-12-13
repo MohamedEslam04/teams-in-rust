@@ -36,7 +36,7 @@ impl Denoiser {
         self.pending.extend_from_slice(mono);
         let frames = self.pending.len() / FRAME;
         let mut out = Vec::with_capacity(frames * FRAME);
-        for frame in self.pending.chunks_exact(FRAME) {
+        for frame in self.pending.as_chunks::<FRAME>().0 {
             run(&mut self.state, frame, &mut out);
         }
         self.pending.drain(..frames * FRAME);
