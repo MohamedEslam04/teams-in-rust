@@ -263,6 +263,43 @@ async fn register_or_retry(client: &Client, surl: &str) -> Option<Duration> {
     }
 }
 
+/// What one connection's registrations tell the app. The connection counts as up only once a
+/// registration went through: until then nothing is pushed to it, so a `Connected` before that
+/// would show the user online while their messages wait for the periodic sync. A registration
+/// that failed, or a `trouter.message_loss`, leaves a gap that the next successful registration
+/// closes with a [`TrouterEvent::Resync`].
+#[derive(Debug, Default)]
+pub struct RegState {
+    registered: bool,
+    catch_up: bool,
+}
+
+impl RegState {
+    /// The server said it dropped events: catch up once registered again.
+    pub fn message_loss(&mut self) {
+        self.catch_up = true;
+    }
+
+    /// The events one registration attempt's result (`ok`) gives: the first success
+    /// [`TrouterEvent::Connected`], a success after a failure or a message loss
+    /// [`TrouterEvent::Resync`] too; a failure nothing.
+    pub fn outcome(&mut self, ok: bool) -> Vec<TrouterEvent> {
+        if !ok {
+            self.catch_up = true;
+            return vec![];
+        }
+        let mut events = vec![];
+        if !self.registered {
+            self.registered = true;
+            events.push(TrouterEvent::Connected);
+        }
+        if std::mem::take(&mut self.catch_up) {
+            events.push(TrouterEvent::Resync);
+        }
+        events
+    }
+}
+
 async fn register(client: &Client, surl: &str) -> Result<()> {
     let regs = [
         (
@@ -472,6 +509,7 @@ async fn connect_once(
     // Activity goes out once authenticated; a change before then is sent with the connect.
     let mut ready = false;
     let mut last_loss_register: Option<tokio::time::Instant> = None;
+    let mut reg = RegState::default();
     let reregister = tokio::time::sleep(Duration::from_secs(86400 - 600));
     tokio::pin!(reregister);
     loop {
@@ -508,10 +546,12 @@ async fn connect_once(
                         link.step("socketio");
                         link.up();
                         tracing::info!(active = now, "trouter: connected, user activity sent");
-                        let wait = register_or_retry(client, &alloc.surl).await.unwrap_or(Duration::from_secs(86400 - 600));
+                        let retry = register_or_retry(client, &alloc.surl).await;
                         link.step("register");
-                        reregister.as_mut().reset(tokio::time::Instant::now() + wait);
-                        if tx.send(TrouterEvent::Connected).is_err() { return Ok(()); }
+                        reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(Duration::from_secs(86400 - 600)));
+                        for ev in reg.outcome(retry.is_none()) {
+                            if tx.send(ev).is_err() { return Ok(()); }
+                        }
                     }
                     Some(Frame::Message(data)) => {
                         link.message();
@@ -527,9 +567,12 @@ async fn connect_once(
                         // the registrar's throttling) and ask the app to catch up.
                         if last_loss_register.is_none_or(|t: tokio::time::Instant| t.elapsed() > Duration::from_secs(60)) {
                             last_loss_register = Some(tokio::time::Instant::now());
-                            let wait = register_or_retry(client, &alloc.surl).await.unwrap_or(Duration::from_secs(86400 - 600));
-                            reregister.as_mut().reset(tokio::time::Instant::now() + wait);
-                            if tx.send(TrouterEvent::Resync).is_err() { return Ok(()); }
+                            reg.message_loss();
+                            let retry = register_or_retry(client, &alloc.surl).await;
+                            reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(Duration::from_secs(86400 - 600)));
+                            for ev in reg.outcome(retry.is_none()) {
+                                if tx.send(ev).is_err() { return Ok(()); }
+                            }
                         }
                     }
                     Some(Frame::Disconnect) => {
@@ -552,8 +595,11 @@ async fn connect_once(
                 tracing::info!(active = now, "trouter: user activity sent");
             }
             _ = &mut reregister => {
-                let wait = register_or_retry(client, &alloc.surl).await.unwrap_or(Duration::from_secs(86400 - 600));
-                reregister.as_mut().reset(tokio::time::Instant::now() + wait);
+                let retry = register_or_retry(client, &alloc.surl).await;
+                reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(Duration::from_secs(86400 - 600)));
+                for ev in reg.outcome(retry.is_none()) {
+                    if tx.send(ev).is_err() { return Ok(()); }
+                }
             }
         }
     }
@@ -576,6 +622,27 @@ mod tests {
         );
         // Still failing: nothing new to say.
         assert_eq!(poll_step(false, Err("offline".into())), (false, None));
+    }
+    // A failed registration reported Connected at once and its later success said nothing, so
+    // messages pushed in the gap waited up to 20 minutes for the periodic sync.
+    #[test]
+    fn connected_waits_for_a_registration_and_a_late_one_catches_up() {
+        let mut reg = RegState::default();
+        assert_eq!(reg.outcome(false), vec![]);
+        assert_eq!(
+            reg.outcome(true),
+            vec![TrouterEvent::Connected, TrouterEvent::Resync]
+        );
+        // Renewed while registered: nothing to say.
+        assert_eq!(reg.outcome(true), vec![]);
+        // The server dropped events: catch up once registered again.
+        reg.message_loss();
+        assert_eq!(reg.outcome(true), vec![TrouterEvent::Resync]);
+        // A first registration that goes through at once: just Connected.
+        assert_eq!(
+            RegState::default().outcome(true),
+            vec![TrouterEvent::Connected]
+        );
     }
     use std::io::Write;
 

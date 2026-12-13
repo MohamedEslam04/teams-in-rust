@@ -21,8 +21,8 @@ use teams_proto::client_info::{CLIENT_VERSION, TROUTER_TCCV, USER_AGENT};
 use teams_proto::endpoints::Endpoint;
 use teams_proto::linklog::{Link, close_note};
 use teams_proto::trouter::{
-    CONNECT_TIMEOUT, Frame, PING_EVERY, activity_event, heartbeat_reply, is_silent, parse_frame,
-    registration_body, retry_after,
+    CONNECT_TIMEOUT, Frame, PING_EVERY, RegState, TrouterEvent, activity_event, heartbeat_reply,
+    is_silent, parse_frame, registration_body, retry_after,
 };
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::{
@@ -444,6 +444,9 @@ async fn connect_once(
     let mut ready = false;
     let renew = Duration::from_secs(REGISTRATION_TTL - 600);
     let mut last_loss_register: Option<tokio::time::Instant> = None;
+    // Invitations reach this connection only once registered: the surl is published (and
+    // Connected sent) on the first registration that goes through, not before.
+    let mut reg = RegState::default();
     let reregister = tokio::time::sleep(renew);
     tokio::pin!(reregister);
     loop {
@@ -481,11 +484,13 @@ async fn connect_once(
                         ready = true;
                         link.step("socketio");
                         link.up();
-                        let wait = register_or_retry(client, &alloc.surl, &registration_id).await.unwrap_or(renew);
+                        let retry = register_or_retry(client, &alloc.surl, &registration_id).await;
                         link.step("register");
-                        reregister.as_mut().reset(tokio::time::Instant::now() + wait);
-                        surl_tx.send_replace(Some(alloc.surl.clone()));
-                        if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
+                        reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(renew));
+                        if reg.outcome(retry.is_none()).contains(&TrouterEvent::Connected) {
+                            surl_tx.send_replace(Some(alloc.surl.clone()));
+                            if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
+                        }
                     }
                     Some(Frame::Message(data)) => {
                         link.message();
@@ -503,8 +508,12 @@ async fn connect_once(
                             && last_loss_register.is_none_or(|t| t.elapsed() > Duration::from_secs(60))
                         {
                             last_loss_register = Some(tokio::time::Instant::now());
-                            let wait = register_or_retry(client, &alloc.surl, &registration_id).await.unwrap_or(renew);
-                            reregister.as_mut().reset(tokio::time::Instant::now() + wait);
+                            let retry = register_or_retry(client, &alloc.surl, &registration_id).await;
+                            reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(renew));
+                            if reg.outcome(retry.is_none()).contains(&TrouterEvent::Connected) {
+                                surl_tx.send_replace(Some(alloc.surl.clone()));
+                                if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
+                            }
                         }
                     }
                     Some(Frame::Disconnect) => {
@@ -527,8 +536,12 @@ async fn connect_once(
                 tracing::debug!(active = now, "calling trouter: user activity sent");
             }
             _ = &mut reregister => {
-                let wait = register_or_retry(client, &alloc.surl, &registration_id).await.unwrap_or(renew);
-                reregister.as_mut().reset(tokio::time::Instant::now() + wait);
+                let retry = register_or_retry(client, &alloc.surl, &registration_id).await;
+                reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(renew));
+                if reg.outcome(retry.is_none()).contains(&TrouterEvent::Connected) {
+                    surl_tx.send_replace(Some(alloc.surl.clone()));
+                    if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
+                }
             }
         }
     }
