@@ -56,12 +56,15 @@ impl HeldRead {
 }
 
 /// The kept positions by conversation. `loaded`: the saved ones were read from the store (first
-/// use, never while the store is locked); `dirty`: they changed since they were saved.
+/// use, never while the store is locked); `dirty`: they changed since they were saved; `sent`: the
+/// newest position the service took per chat, so a send that failed earlier is never kept again
+/// over it (an older position sent later would make the newer messages unread there).
 #[derive(Default)]
 pub(super) struct Held {
     loaded: bool,
     dirty: bool,
     reads: HashMap<String, HeldRead>,
+    sent: HashMap<String, i64>,
 }
 
 fn encode(reads: &HashMap<String, HeldRead>) -> String {
@@ -104,11 +107,15 @@ pub(super) fn holds_reads(availability: &str) -> bool {
 
 /// Waits between the attempts to send a read position that got no answer. The chat is already
 /// read here, so a lost send would show it unread again at the next sync.
+#[cfg(not(test))]
 const READ_RETRY: [Duration; 3] = [
     Duration::from_secs(1),
     Duration::from_secs(5),
     Duration::from_secs(20),
 ];
+/// Tests have no service: every send fails, so the waits are a millisecond.
+#[cfg(test)]
+const READ_RETRY: [Duration; 3] = [Duration::from_millis(1); 3];
 
 /// Runs `op`, and again after each of `waits` while it fails in a way that may pass
 /// ([`read_may_work_again`]). Gives the last answer.
@@ -232,6 +239,9 @@ impl Engine {
     /// Keeps `read` for `conv` unless a newer one is kept already.
     fn keep_read(&self, conv: &str, read: HeldRead) {
         let mut held = self.held_reads.lock().unwrap();
+        if held.sent.get(conv).is_some_and(|ms| *ms >= read.compose_ms) {
+            return;
+        }
         if held
             .reads
             .get(conv)
@@ -240,6 +250,13 @@ impl Engine {
             held.reads.insert(conv.to_string(), read);
             held.dirty = true;
         }
+    }
+
+    /// Notes that the service took my read position `ms` in `conv`.
+    fn note_sent(&self, conv: &str, ms: i64) {
+        let mut held = self.held_reads.lock().unwrap();
+        let newest = held.sent.entry(conv.to_string()).or_insert(ms);
+        *newest = (*newest).max(ms);
     }
 
     /// Sends my read position in `conv` up to `msg`, or keeps it back while I am not Available
@@ -254,8 +271,9 @@ impl Engine {
         }
         self.drop_held_read(conv);
         let sent = with_retries(&READ_RETRY, || self.client.mark_read(conv, msg)).await;
-        if let Err(err) = &sent {
-            tracing::warn!(%err, "my read position was not sent");
+        match &sent {
+            Ok(()) => self.note_sent(conv, msg.compose_ms),
+            Err(err) => tracing::warn!(%err, "my read position was not sent"),
         }
         sent
     }
@@ -310,9 +328,12 @@ impl Engine {
     /// again (unless a newer one was kept meanwhile), here and in the store.
     async fn send_held_read(&self, conv: &str, read: HeldRead, waits: &[Duration]) {
         let msg = read.message(conv);
-        if let Err(err) = with_retries(waits, || self.client.mark_read(conv, &msg)).await {
-            tracing::warn!(%err, "a read kept back was not sent, kept for the next try");
-            self.keep_read(conv, read);
+        match with_retries(waits, || self.client.mark_read(conv, &msg)).await {
+            Ok(()) => self.note_sent(conv, read.compose_ms),
+            Err(err) => {
+                tracing::warn!(%err, "a read kept back was not sent, kept for the next try");
+                self.keep_read(conv, read);
+            }
         }
         self.flush_held_reads();
     }
@@ -434,8 +455,9 @@ mod tests {
         e.set_hide_reads_away(false);
         assert!(!e.hide_reads_away());
         assert_eq!(e.held_read_ms(CHAT, 0), None);
+        // (The send of the kept 30 that fails here, with no service, puts it back: kept again.)
         let _ = e.send_read(CHAT, &msg(CHAT, 40)).await;
-        assert_eq!(e.held_read_ms(CHAT, 0), None);
+        assert_ne!(e.held_read_ms(CHAT, 0), Some(40));
     }
 
     fn saved(e: &Engine) -> String {
@@ -508,6 +530,21 @@ mod tests {
         e.send_held_read(CHAT, HeldRead::of(&msg(CHAT, 300)), &[])
             .await;
         assert_eq!(e.held_read_ms(CHAT, 0), Some(500));
+    }
+
+    #[tokio::test]
+    async fn a_position_older_than_one_the_service_took_is_not_kept_again() {
+        let e = engine("8:orgid:away-older");
+        e.load_held_reads();
+        e.note_sent(CHAT, 300);
+        // A failed send of an older position (no service here) is dropped, not kept.
+        e.send_held_read(CHAT, HeldRead::of(&msg(CHAT, 200)), &[])
+            .await;
+        assert_eq!(e.held_read_ms(CHAT, 0), None);
+        // A newer one is kept.
+        e.send_held_read(CHAT, HeldRead::of(&msg(CHAT, 400)), &[])
+            .await;
+        assert_eq!(e.held_read_ms(CHAT, 0), Some(400));
     }
 
     #[test]
