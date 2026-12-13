@@ -168,10 +168,14 @@ pub(crate) const MIGRATIONS: &[&str] = &[
          text            TEXT NOT NULL,
          updated_ms      INTEGER NOT NULL
      );",
-    // v10: `unsure` marks an outbox row a send of which may have reached Teams (the answer was
-    // lost, or the app died mid-send). Teams posts a repeated client message id twice, so the
-    // chat is read for the echo before the row is sent again.
-    "ALTER TABLE outbox ADD COLUMN unsure INTEGER NOT NULL DEFAULT 0;",
+    // v10: outbox retry bookkeeping. `unsure` marks a row a send of which may have reached Teams
+    // (the answer was lost, or the app died mid-send): Teams posts a repeated client message id
+    // twice, so the chat is read for the echo before the row is sent again. `offline_tries`
+    // counts network errors since it was queued or retried by hand; `next_try_ms` is when it is
+    // due again.
+    "ALTER TABLE outbox ADD COLUMN unsure INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE outbox ADD COLUMN offline_tries INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE outbox ADD COLUMN next_try_ms INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub(crate) fn run(conn: &mut Connection) -> Result<()> {

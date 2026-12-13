@@ -1260,31 +1260,51 @@ impl Store {
         Ok(())
     }
 
-    /// `Sending` back to `Queued` after a network error: not a failure, so the attempt is not
-    /// counted. `unsure` marks that this send may have reached Teams; the mark stays until
-    /// [`Store::clear_unsure`]. Other states are left alone.
-    pub fn requeue(&self, client_message_id: &str, unsure: bool) -> Result<()> {
-        self.conn
+    /// `Sending` back to `Queued` after a network error: not a failure, so `attempts` stays.
+    /// `offline_tries` counts it, `next_try_ms` is when the item is due again, and `unsure`
+    /// marks that this send may have reached Teams (the mark stays until
+    /// [`Store::clear_unsure`]). Returns `offline_tries` after the update; a row in another state
+    /// is left alone (0).
+    pub fn requeue(&self, client_message_id: &str, unsure: bool, next_try_ms: i64) -> Result<u32> {
+        let changed = self
+            .conn
             .prepare_cached(
-                "UPDATE outbox SET state = 'queued', unsure = (unsure OR ?2) \
+                "UPDATE outbox SET state = 'queued', unsure = (unsure OR ?2), \
+                     offline_tries = offline_tries + 1, next_try_ms = ?3 \
                  WHERE client_message_id = ?1 AND state = 'sending'",
             )?
-            .execute(params![client_message_id, unsure])?;
+            .execute(params![client_message_id, unsure, next_try_ms])?;
+        if changed == 0 {
+            return Ok(0);
+        }
+        let tries: u32 = self
+            .conn
+            .prepare_cached("SELECT offline_tries FROM outbox WHERE client_message_id = ?1")?
+            .query_row([client_message_id], |r| r.get(0))?;
         tracing::debug!(
             id = %short_id(client_message_id),
             unsure,
+            tries,
             "store: outbox item re-queued after a network error"
         );
-        Ok(())
+        Ok(tries)
     }
 
     /// The retry bookkeeping of every `Queued` row, by client message id.
     pub fn outbox_waits(&self) -> Result<std::collections::HashMap<String, OutboxWait>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT client_message_id, unsure FROM outbox WHERE state = 'queued'",
+            "SELECT client_message_id, unsure, offline_tries, next_try_ms FROM outbox \
+             WHERE state = 'queued'",
         )?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, OutboxWait { unsure: r.get(1)? }))
+            Ok((
+                r.get::<_, String>(0)?,
+                OutboxWait {
+                    unsure: r.get(1)?,
+                    offline_tries: r.get(2)?,
+                    next_try_ms: r.get(3)?,
+                },
+            ))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -1317,11 +1337,12 @@ impl Store {
         Ok(())
     }
 
-    /// `Failed` back to `Queued`; the attempt count and last error are kept.
+    /// `Failed` back to `Queued` and due at once: network errors are counted from zero again;
+    /// the attempt count, the last error and the `unsure` mark are kept.
     pub fn retry(&self, client_message_id: &str) -> Result<()> {
         self.conn
             .prepare_cached(
-                "UPDATE outbox SET state = 'queued' \
+                "UPDATE outbox SET state = 'queued', offline_tries = 0, next_try_ms = 0 \
                  WHERE client_message_id = ?1 AND state = 'failed'",
             )?
             .execute([client_message_id])?;

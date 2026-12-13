@@ -1095,7 +1095,7 @@ fn outbox_requeue_returns_a_sending_item_without_counting_an_attempt() {
     s.mark_sending("a").unwrap();
     assert_eq!(outbox_ids(&s.outbox_due().unwrap()), ["b"]);
 
-    s.requeue("a", false).unwrap();
+    s.requeue("a", false, 0).unwrap();
     assert_eq!(
         outbox_ids(&s.outbox_due().unwrap()),
         ["a", "b"],
@@ -1105,39 +1105,62 @@ fn outbox_requeue_returns_a_sending_item_without_counting_an_attempt() {
 
     // Failed items stay failed: only Retry brings them back.
     s.mark_failed("b", "boom").unwrap();
-    s.requeue("b", false).unwrap();
+    s.requeue("b", false, 0).unwrap();
     assert_eq!(s.outbox_for("c").unwrap()[1].state, OutboxState::Failed);
 }
 
 #[test]
-fn outbox_requeue_keeps_the_unsure_mark_until_the_chat_is_read() {
+fn outbox_requeue_counts_network_errors_and_keeps_the_unsure_mark() {
     let s = Store::open_in_memory().unwrap();
     s.enqueue(&item("a", "c", 1)).unwrap();
     assert_eq!(s.outbox_waits().unwrap()["a"], OutboxWait::default());
     s.mark_sending("a").unwrap();
-    s.requeue("a", true).unwrap();
+    assert_eq!(s.requeue("a", true, 500).unwrap(), 1);
     s.mark_sending("a").unwrap();
     // A send that surely did not reach Teams does not clear the mark of an earlier one.
-    s.requeue("a", false).unwrap();
-    assert!(s.outbox_waits().unwrap()["a"].unsure);
+    assert_eq!(s.requeue("a", false, 900).unwrap(), 2);
+    assert_eq!(
+        s.outbox_waits().unwrap()["a"],
+        OutboxWait {
+            unsure: true,
+            offline_tries: 2,
+            next_try_ms: 900
+        }
+    );
+    assert_eq!(s.outbox_for("c").unwrap()[0].attempts, 0, "not a failure");
+    assert_eq!(
+        s.requeue("a", true, 1).unwrap(),
+        0,
+        "not sending: unchanged"
+    );
 
     // Read the chat, no echo: the mark goes, for its thread replies too, not for other chats.
     s.enqueue(&item("r", "c;messageid=7", 2)).unwrap();
     s.enqueue(&item("o", "cc", 3)).unwrap();
     for id in ["r", "o"] {
         s.mark_sending(id).unwrap();
-        s.requeue(id, true).unwrap();
+        s.requeue(id, true, 0).unwrap();
     }
     s.clear_unsure("c").unwrap();
     let waits = s.outbox_waits().unwrap();
     assert!(!waits["a"].unsure && !waits["r"].unsure);
     assert!(waits["o"].unsure, "chat cc was not read");
 
-    // A failed row is not due; Retry keeps its mark.
+    // A failed row is not due; Retry makes it due at once, counts network errors from zero
+    // and keeps its mark.
+    s.mark_sending("o").unwrap();
+    s.requeue("o", false, 5000).unwrap();
     s.mark_failed("o", "no connection").unwrap();
     assert!(!s.outbox_waits().unwrap().contains_key("o"));
     s.retry("o").unwrap();
-    assert!(s.outbox_waits().unwrap()["o"].unsure);
+    assert_eq!(
+        s.outbox_waits().unwrap()["o"],
+        OutboxWait {
+            unsure: true,
+            offline_tries: 0,
+            next_try_ms: 0
+        }
+    );
 }
 
 #[test]
@@ -1344,7 +1367,7 @@ fn outbox_keeps_the_importance_through_failure_and_retry() {
     s.mark_failed("i", "no").unwrap();
     s.retry("i").unwrap();
     s.mark_sending("i").unwrap();
-    s.requeue("i", false).unwrap();
+    s.requeue("i", false, 0).unwrap();
     let again = s.outbox_for("c1").unwrap();
     let i = again.iter().find(|x| x.client_message_id == "i").unwrap();
     assert_eq!(i.importance, "high");

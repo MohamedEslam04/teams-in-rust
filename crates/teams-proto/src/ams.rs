@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use url::Url;
 
 /// Host of the media service URLs messages point at (`…/v1/objects/<id>/views/<view>`).
@@ -23,6 +24,16 @@ const AUDIO_CONTENT: &str = "audio";
 /// so later downloads go to the twin first instead of waiting for the first address to fail
 /// again. Per process: it is a property of the network the app runs on.
 static PREFER_ASYNCGW: AtomicBool = AtomicBool::new(false);
+
+/// The time an upload of `bytes` may take: the client's usual minute, plus the bytes at 50 KB/s
+/// (a slow uplink), at most half an hour. The shared client gives up on any request after a
+/// minute, so a large voice message, clip or picture on a slow line would time out every time.
+pub fn upload_timeout(bytes: usize) -> Duration {
+    const BASE: Duration = Duration::from_secs(60);
+    const SLOW_BYTES_PER_SEC: u64 = 50 * 1024;
+    const MAX: Duration = Duration::from_secs(30 * 60);
+    (BASE + Duration::from_secs(bytes as u64 / SLOW_BYTES_PER_SEC)).min(MAX)
+}
 
 /// Largest image we download.
 pub const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
@@ -244,6 +255,7 @@ impl Client {
         let req = self
             .http()
             .put(&url)
+            .timeout(upload_timeout(data.len()))
             .header("Authorization", format!("skype_token {skype}"))
             .header("Content-Type", "application/octet-stream")
             .body(data);
@@ -261,6 +273,26 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_upload_gets_time_for_its_size_on_a_slow_line() {
+        assert_eq!(
+            upload_timeout(0),
+            Duration::from_secs(60),
+            "small: the usual minute"
+        );
+        assert_eq!(upload_timeout(50 * 1024), Duration::from_secs(61));
+        // A 15 MB voice message or clip: five more minutes at 50 KB/s.
+        assert_eq!(
+            upload_timeout(15 * 1024 * 1024),
+            Duration::from_secs(60 + 307)
+        );
+        assert_eq!(
+            upload_timeout(1024 * 1024 * 1024),
+            Duration::from_secs(30 * 60),
+            "capped"
+        );
+    }
 
     #[test]
     fn ams_host_allowlist() {
