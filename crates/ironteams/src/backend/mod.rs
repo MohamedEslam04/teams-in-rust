@@ -23,6 +23,7 @@ mod ai_app_setup;
 pub(crate) mod appstore;
 mod attach;
 mod avatar_placeholder;
+mod away_reads;
 mod banner;
 #[cfg(target_os = "linux")]
 mod banner_reply;
@@ -71,7 +72,6 @@ mod mentions;
 mod msg_memo;
 mod my_presence;
 mod notify_available;
-mod away_reads;
 mod ongoing_call;
 mod open_url;
 pub(crate) mod other_accounts;
