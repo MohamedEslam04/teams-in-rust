@@ -205,7 +205,8 @@ pub fn compose(sender: &str, title: &str, line: &str, markup: bool) -> Banner {
     Banner { summary, body }
 }
 
-/// What the notification server supports, asked once.
+/// What the notification server supports, asked until the server answers once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Caps {
     markup: bool,
     actions: bool,
@@ -259,23 +260,45 @@ fn offer(caps: &Caps, buttons: bool) -> Offer {
 }
 
 #[cfg(target_os = "linux")]
-fn caps() -> &'static Caps {
-    static CAPS: std::sync::OnceLock<Caps> = std::sync::OnceLock::new();
-    CAPS.get_or_init(|| {
-        let c = notify_rust::get_capabilities().unwrap_or_default();
-        Caps {
-            markup: c.iter().any(|x| x == "body-markup"),
-            actions: c.iter().any(|x| x == "actions"),
-            inline_reply: c.iter().any(|x| x == "inline-reply"),
-        }
-    })
+fn caps() -> Caps {
+    static CAPS: std::sync::Mutex<Option<Caps>> = std::sync::Mutex::new(None);
+    caps_cached(&CAPS, || notify_rust::get_capabilities().ok())
+}
+
+/// The cached answer, or a fresh probe. Only an answer from the server is kept: a probe that
+/// failed (the notification daemon was not up yet) is asked again on the next notification, and
+/// meanwhile gives no actions, no markup and no inline reply.
+#[cfg(target_os = "linux")]
+fn caps_cached(
+    cache: &std::sync::Mutex<Option<Caps>>,
+    probe: impl FnOnce() -> Option<Vec<String>>,
+) -> Caps {
+    let mut cached = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(c) = *cached {
+        return c;
+    }
+    let Some(list) = probe() else {
+        tracing::debug!("notification: server capabilities not known yet, asking again next time");
+        return Caps {
+            markup: false,
+            actions: false,
+            inline_reply: false,
+        };
+    };
+    let c = Caps {
+        markup: list.iter().any(|x| x == "body-markup"),
+        actions: list.iter().any(|x| x == "actions"),
+        inline_reply: list.iter().any(|x| x == "inline-reply"),
+    };
+    *cached = Some(c);
+    c
 }
 
 /// Windows toasts take buttons but no markup; macOS notifications neither (as notify-rust shows
 /// them).
 #[cfg(not(target_os = "linux"))]
-fn caps() -> &'static Caps {
-    &Caps {
+fn caps() -> Caps {
+    Caps {
         markup: false,
         actions: cfg!(windows),
         inline_reply: false,
@@ -416,7 +439,7 @@ impl Engine {
             {
                 n.image_path(&path.to_string_lossy());
             }
-            let offer = offer(caps, prefs.banner_actions);
+            let offer = offer(&caps, prefs.banner_actions);
             for (id, label) in &offer.actions {
                 n.action(id, label);
             }
@@ -480,6 +503,24 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_capability_probe_is_asked_again_and_only_an_answer_is_kept() {
+        let cache = std::sync::Mutex::new(None);
+        // The daemon is not up yet: nothing is offered, nothing is remembered.
+        let c = caps_cached(&cache, || None);
+        assert!(!c.actions && !c.markup && !c.inline_reply);
+        assert!(cache.lock().unwrap().is_none());
+        // The next notification asks again and the daemon answers.
+        let c = caps_cached(&cache, || {
+            Some(vec!["actions".into(), "inline-reply".into()])
+        });
+        assert!(c.actions && c.inline_reply && !c.markup);
+        // Kept: a later probe is not even run.
+        let again = caps_cached(&cache, || panic!("asked a server that already answered"));
+        assert_eq!(again, c);
+    }
 
     #[test]
     fn pictures_and_empty_messages_read_like_teams() {

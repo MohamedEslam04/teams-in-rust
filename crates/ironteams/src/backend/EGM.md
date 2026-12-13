@@ -261,7 +261,7 @@ Files:
 - `[voice_messages.rs:State.rec_state]` states are the strings idle/starting/recording/paused/sending; record_start only proceeds from "idle"; microphone_opened ignores the result unless state is "starting" (a discard during open drops the recorder)
 - `[mod.rs:Engine::mark]` closure only sets parts; run on blank Dirty then merged under lock, then render_wake.notify_one (permit kept so no wake is lost)
 - `[activity.rs:State::mark_all_read]` clears all overrides and sets all_read_until; items newer than that time stay unread after merge
-- `[banner.rs:Caps/caps]` notification server capabilities queried once via OnceLock on Linux; non-Linux static (actions only on Windows, no markup, no inline reply)
+- `[banner.rs:Caps/caps]` notification server capabilities queried on Linux until the server answers once (`caps_cached`: a failed probe gives no actions/markup/inline reply and is asked again on the next notification, only an answer is kept); non-Linux static (actions only on Windows, no markup, no inline reply)
 - `[cache_ops.rs:SWEEP_EVERY]` media_written starts a sweep only if total > budget AND last_sweep is None or at least 60s ago, so an unmeetable budget does not walk the folder per picture
 - `[cal.rs:Inner.window]` Delta window [start,end) is None until the saved calendar loads (`load_saved_calendar` seeds `cache` and `window` from store key `calendar.events.v1`, before any network) or the first delta succeeds; sync resets window and delta_link when window start drifts >7 days from today-35d/+90d or the delta link expired (`delta_link_expired`); calendar UI pushes are skipped while the window is not visible
 - `[call.rs:module doc]` CallManager pushes state to the CallStore global after every change
