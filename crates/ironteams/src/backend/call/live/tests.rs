@@ -1183,3 +1183,37 @@ fn a_dropped_join_leaves_no_callback_session_behind() {
         "kept by the call"
     );
 }
+
+/// Leave goes at once while a control's requests still run, and the window closing too; the
+/// other controls that come meanwhile wait, in order.
+#[tokio::test]
+async fn leave_is_not_held_up_by_a_control_in_flight() {
+    use std::collections::VecDeque;
+    let (tx, mut ctl) = mpsc::unbounded_channel();
+    let mut later = VecDeque::new();
+    tx.send(Control::Mute(true)).unwrap();
+    tx.send(Control::Leave).unwrap();
+    let r = super::run::unless_left(std::future::pending::<()>(), &mut ctl, &mut later).await;
+    assert_eq!(r, None, "left while the request hung");
+    assert_eq!(later, [Control::Mute(true)]);
+
+    later.clear();
+    drop(tx);
+    let r = super::run::unless_left(std::future::pending::<()>(), &mut ctl, &mut later).await;
+    assert_eq!(r, None, "the window went away");
+
+    let (tx, mut ctl) = mpsc::unbounded_channel();
+    tx.send(Control::Mute(true)).unwrap();
+    tx.send(Control::RaiseHand).unwrap();
+    let work = async {
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
+        7
+    };
+    assert_eq!(
+        super::run::unless_left(work, &mut ctl, &mut later).await,
+        Some(7)
+    );
+    assert_eq!(later, [Control::Mute(true), Control::RaiseHand]);
+}

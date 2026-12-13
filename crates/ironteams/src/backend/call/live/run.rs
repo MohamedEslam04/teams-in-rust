@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::VecDeque;
 
 impl Call {
     /// The rest of `call join`: audio, then controls, media state and callbacks until the call
@@ -47,12 +48,20 @@ impl Call {
         let mut speakers_open = true;
         // The current session's state channel; shut once it failed while a restarted one connects.
         let mut state_open = true;
-        if !opts.mic_on {
-            self.control(Control::Mute(true), &mut audio, &sink).await;
-        }
-        for c in early {
+        // Controls that came while an earlier one's requests ran, in order: the loop takes them
+        // before the channel.
+        let mut later: VecDeque<Control> = VecDeque::new();
+        let mute = (!opts.mic_on).then_some(Control::Mute(true));
+        for c in mute.into_iter().chain(early) {
             follow(&mut opts, &c);
-            self.control(c, &mut audio, &sink).await;
+            if unless_left(self.control(c, &mut audio, &sink), ctl, &mut later)
+                .await
+                .is_none()
+            {
+                // The loop leaves at once.
+                later.push_front(Control::Leave);
+                break;
+            }
         }
         let me = self.s.me.mri.clone();
         // Ours, to tell who is from another organization (the call's own roster entry names it
@@ -107,14 +116,14 @@ impl Call {
             let mut view_changed = false;
             let move_at = self.rooms.deadline();
             tokio::select! {
-                c = ctl.recv() => match c {
+                c = next_control(&mut later, ctl) => match c {
                     None | Some(Control::Leave) => break None,
                     Some(Control::Share(options)) => self.share_control(options, &share_tx, &sink).await,
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
                     Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),
                     Some(Control::Moderate(m @ Moderate::EndForAll)) => {
-                        if self.moderate(m, &sink).await {
+                        if unless_left(self.moderate(m, &sink), ctl, &mut later).await != Some(false) {
                             break None;
                         }
                     }
@@ -123,9 +132,13 @@ impl Call {
                             break None;
                         }
                     }
+                    // Its requests (mute, hand, reactions, admit, add, the recorder bot...) can
+                    // take a minute and more on a bad network: Leave still goes at once.
                     Some(c) => {
                         follow(&mut opts, &c);
-                        self.control(c, &mut audio, &sink).await
+                        if unless_left(self.control(c, &mut audio, &sink), ctl, &mut later).await.is_none() {
+                            break None;
+                        }
                     }
                 },
                 // A breakout move's countdown is over: we leave, and the join loop joins next.
@@ -754,6 +767,39 @@ impl Call {
                 sink.send(Event::Ended(ending.text().to_owned()));
                 Outcome::Over
             }
+        }
+    }
+}
+
+/// The next control: those that came while an earlier one ran first, then the channel's.
+async fn next_control(
+    later: &mut VecDeque<Control>,
+    ctl: &mut mpsc::UnboundedReceiver<Control>,
+) -> Option<Control> {
+    match later.pop_front() {
+        Some(c) => Some(c),
+        None => ctl.recv().await,
+    }
+}
+
+/// Runs `work` (a control's requests) while still reading the controls: Leave, or the window
+/// gone (the channel closed), drops the work at once and gives `None`; any other control waits
+/// in `later`, in order, for the loop. The loop awaited each control's requests before reading
+/// the next control, so Leave waited up to a minute and more behind a mute on a bad network.
+pub(super) async fn unless_left<T>(
+    work: impl Future<Output = T>,
+    ctl: &mut mpsc::UnboundedReceiver<Control>,
+    later: &mut VecDeque<Control>,
+) -> Option<T> {
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            out = &mut work => return Some(out),
+            c = ctl.recv() => match c {
+                None | Some(Control::Leave) => return None,
+                Some(c) => later.push_back(c),
+            },
         }
     }
 }
