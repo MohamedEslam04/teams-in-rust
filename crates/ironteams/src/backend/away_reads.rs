@@ -10,7 +10,10 @@
 //! An unknown status (none read yet, or an account with no presence) holds nothing.
 
 use super::Engine;
+use super::sync::read_may_work_again;
+use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 use store::ConvKind;
 use teams_proto::model::Message;
 
@@ -20,6 +23,32 @@ pub(super) const KEY: &str = "hide_reads_away";
 /// Whether my `availability` (as the presence service names it) keeps my reads back.
 pub(super) fn holds_reads(availability: &str) -> bool {
     !matches!(availability, "" | "Available" | "PresenceUnknown")
+}
+
+/// Waits between the attempts to send a read position that got no answer. The chat is already
+/// read here, so a lost send would show it unread again at the next sync.
+const READ_RETRY: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(5),
+    Duration::from_secs(20),
+];
+
+/// Runs `op`, and again after each of `waits` while it fails in a way that may pass
+/// ([`read_may_work_again`]). Gives the last answer.
+async fn with_retries<T, F, Fut>(waits: &[Duration], mut op: F) -> teams_proto::Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = teams_proto::Result<T>>,
+{
+    let mut result = op().await;
+    for wait in waits {
+        if !matches!(&result, Err(e) if read_may_work_again(e)) {
+            break;
+        }
+        tokio::time::sleep(*wait).await;
+        result = op().await;
+    }
+    result
 }
 
 /// The message a read position is sent for. The service takes only its id, time and client id
@@ -107,7 +136,11 @@ impl Engine {
             return Ok(());
         }
         self.drop_held_read(conv);
-        self.client.mark_read(conv, msg).await
+        let sent = with_retries(&READ_RETRY, || self.client.mark_read(conv, msg)).await;
+        if let Err(err) = &sent {
+            tracing::warn!(%err, "my read position was not sent");
+        }
+        sent
     }
 
     /// A read position sent another way ("Mark as read"): the kept one is older, so it never goes.
@@ -253,6 +286,50 @@ mod tests {
         assert_eq!(e.held_read_ms(CHAT, 0), None);
         let _ = e.send_read(CHAT, &msg(CHAT, 40)).await;
         assert_eq!(e.held_read_ms(CHAT, 0), None);
+    }
+
+    /// An op that fails `fails` times with `err` (counting its calls), then answers.
+    async fn run_retries(
+        waits: &[Duration],
+        fails: usize,
+        err: fn() -> teams_proto::Error,
+    ) -> (teams_proto::Result<&'static str>, usize) {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let result = with_retries(waits, || {
+            let n = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move { if n < fails { Err(err()) } else { Ok("sent") } }
+        })
+        .await;
+        (result, calls.into_inner())
+    }
+
+    /// The waits of the tests: the same count as [`READ_RETRY`], a millisecond each.
+    const QUICK: [Duration; 3] = [Duration::from_millis(1); 3];
+
+    fn hiccup() -> teams_proto::Error {
+        teams_proto::Error::status("consumptionhorizon", 503, "")
+    }
+
+    #[tokio::test]
+    async fn a_read_that_fails_a_few_times_is_sent_again_until_it_goes() {
+        let (result, calls) = run_retries(&QUICK, 2, hiccup).await;
+        assert_eq!(result.unwrap(), "sent");
+        assert_eq!(calls, 3);
+    }
+
+    #[tokio::test]
+    async fn a_read_that_keeps_failing_gives_up_after_the_last_wait() {
+        let (result, calls) = run_retries(&QUICK, usize::MAX, hiccup).await;
+        assert!(result.is_err());
+        assert_eq!(calls, 1 + QUICK.len());
+    }
+
+    #[tokio::test]
+    async fn a_refused_read_is_not_sent_again() {
+        let refused = || teams_proto::Error::status("consumptionhorizon", 403, "");
+        let (result, calls) = run_retries(&QUICK, usize::MAX, refused).await;
+        assert!(result.is_err());
+        assert_eq!(calls, 1);
     }
 
     #[test]
