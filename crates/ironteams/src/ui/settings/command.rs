@@ -17,6 +17,8 @@ fn log_action(name: &str, arg: &str) {
 
 /// One command from the page. Runs on the UI thread.
 pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
+    // Settings writes its files here, on the UI thread: a freeze names this line.
+    let _doing = crate::support::watchdog::doing_here();
     if super::themes::command(shared, w, name, arg) {
         return;
     }

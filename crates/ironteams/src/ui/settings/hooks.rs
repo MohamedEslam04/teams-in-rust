@@ -119,9 +119,9 @@ pub struct Hooks {
     /// The Play buttons of the message sound and the ringtone: what to play, which choice, and
     /// the sound file of a Custom one.
     pub play_sound: Box<dyn Fn(SoundKind, RingtoneChoice, Option<String>)>,
-    /// The "Choose a file…" buttons: asks for a sound file (`None`: cancelled). Shared, so the
-    /// dialog can run with no borrow of the settings held.
-    pub pick_sound_file: Rc<dyn Fn() -> Option<std::path::PathBuf>>,
+    /// The "Choose a file…" buttons: asks for a sound file (`None`: cancelled). Blocks until the
+    /// user answers, so the app calls it on a thread of its own.
+    pub pick_sound_file: Arc<dyn Fn() -> Option<std::path::PathBuf> + Send + Sync>,
     pub mic_level: OpenMic,
     /// Asks for the latest release (blocking, runs on a thread). Only called when the user has
     /// turned the update check on, in copies that cannot update themselves.
@@ -308,7 +308,7 @@ impl SettingsEnv {
                 play_sound: Box::new(|kind, choice, file| {
                     sounds::preview(kind, choice, file.as_deref());
                 }),
-                pick_sound_file: Rc::new(|| {
+                pick_sound_file: Arc::new(|| {
                     rfd::FileDialog::new()
                         .set_title("Choose a sound")
                         .add_filter("Sound files", &["wav", "mp3", "m4a", "aac"])

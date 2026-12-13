@@ -55,7 +55,7 @@ Files:
 - `[push.rs:show_my_status]` pub(in super::super) fn(&SettingsStore, presence, activity); sets status label/activity/presence
 - `[misc.rs:SoundFor]` pub(super) enum { Message, Ringtone }
 - `[push.rs:push_profile]` pub(super) fn(&AppWindow, &Ctl); name/email/status/presence/work location/initials
-- `[misc.rs:choose_sound_file]` pub(super) fn(&Shared,&AppWindow,SoundFor); picker, validates with sounds::check_file, saves Custom choice
+- `[misc.rs:choose_sound_file]` pub(super) fn(&Shared,&AppWindow,SoundFor); picker, validates with sounds::check_file, saves Custom choice; with env.background the picker and the check run on a thread of their own and the result comes back through `upgrade_in_event_loop` (issue #287: the dialog waits for the user, the check decodes up to 25 MB)
 - `[push.rs:push_accounts]` pub(super) fn(&AppWindow, &Ctl); accounts (SAccount with `unread`: a listener's live count from `Ctl.others` (`other_accounts::account_unread`), else `Account.last_unread`; and `initials`; Unknown-kind accounts left out by `account_rows`), orgs (SOrg `unread` from `other_accounts::org_unread`, 0 without a listener) and `others-unread` (`other_accounts::total`, the dot on my photo in the top bar), or error status if config unreadable; also run by the "profile" command so the menu's Accounts section is fresh
 - `[switch.rs:start]` pub(super) fn(&Shared, &AppWindow, label: Option<&str>, tenant: Option<&str>); "switch-account" (label) and "switch-org" (tenant in the active account). Ignored while a switch is pending or when the choice is already active; an unlisted/Unknown-kind label sets accounts_status. Sets switch_busy, then sends `Cmd::InFlight` (no tx: goes on at once) and starts a 2 s single-shot timer (`ANSWER_WITHIN`) after which nothing counts as in flight
 - `[push.rs:UiHandle::other_unread]` pub fn(&self, Vec<other_accounts::Badge>); stores the live counts in `Ctl.others` and runs push_accounts
@@ -144,7 +144,7 @@ Files:
 - `[push.rs:look_changed]` Writes Theme and SettingsStore Slint globals (UI state) of the main window and the popout and sets the process-global mention colour with crate::markdown::set_mention_color; a changed mention colour sends SettingsCmd::Redraw so the engine draws the loaded rows again (its message memo version includes the mention colour)
 - `[hooks.rs:SettingsEnv::system open_url]` Opens URLs via crate::external::open; [command.rs:"view-account"] opens myaccount.microsoft.com
 - `[push.rs:apply_general]` Sets global state: appearance::formats, language, tray keep_running, link previews, crash reports hook flag
-- `[hooks.rs:SettingsEnv::system pick_sound_file]` Blocking rfd native file dialog
+- `[hooks.rs:SettingsEnv::system pick_sound_file]` Blocking rfd native file dialog (`Arc<dyn Fn + Send + Sync>`, called off the UI thread by `choose_sound_file`)
 - `[push.rs:push_local]` Calls iana_time_zone::get_timezone, reads system language, may load spell dictionaries; also pushes renderer state (renderer, renderer_running, renderer_fallback, renderer_restart from crate::renderer), wheel_speed, speaker_volume, urgent and Teams-original sound choices, and mic/speaker defaults via find_microphone/find_speaker
 - `[hooks.rs:SettingsEnv::system]` Audio/camera device enumeration, test sound playback, microphone level capture (devices, sounds crates); report_problem writes a diagnostics file via diag::report_from_args (nothing uploaded)
 - `[push.rs:config]` Reads config file from disk via env.paths.load_config; tracing warn on failure

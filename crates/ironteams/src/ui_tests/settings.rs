@@ -163,7 +163,7 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
                     file.unwrap_or_default()
                 ));
             }),
-            pick_sound_file: std::rc::Rc::new(|| None),
+            pick_sound_file: Arc::new(|| None),
             mic_level: Arc::new(|_| Ok(Box::new(|| Some(0.5_f32)) as MicPoll)),
             // Never the network: a check that was not given a fake answer fails.
             check_update: Arc::new(|| Err("no network in tests".into())),
@@ -4138,14 +4138,44 @@ fn write_wav(path: &std::path::Path) {
 }
 
 /// What the "Choose a file…" dialog answers in a test.
-type NextFile = std::rc::Rc<std::cell::RefCell<Option<PathBuf>>>;
+type NextFile = Arc<std::sync::Mutex<Option<PathBuf>>>;
 
 /// A window whose "Choose a file…" dialog answers with whatever `next` holds.
 fn window_picking(home: Home, next: &NextFile) -> Ui {
     let answer = next.clone();
     window_tweaked(home, move |env| {
-        env.hooks.pick_sound_file = std::rc::Rc::new(move || answer.borrow().clone());
+        env.hooks.pick_sound_file = Arc::new(move || answer.lock().unwrap().clone());
     })
+}
+
+#[test]
+fn the_file_dialog_never_holds_the_window() {
+    // Issue #287: the dialog waits for the user, and the check reads the whole file. In the app
+    // both ran on the UI thread, which drew nothing meanwhile.
+    let home = Home::new("sound-dialog-thread");
+    let (answer, waiting) = std::sync::mpsc::channel::<()>();
+    let waiting = std::sync::Mutex::new(waiting);
+    let ui = window_tweaked(home, move |env| {
+        env.background = true;
+        env.hooks.pick_sound_file = Arc::new(move || {
+            // The user takes their time (at most 10 s here), then cancels.
+            let _ = waiting
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(10));
+            None
+        });
+    });
+    let app = &ui.app;
+    open_page(app, "notifications");
+    tall_window(app);
+    let started = std::time::Instant::now();
+    press(app, "Message sound: Custom file");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "the window waited for the dialog"
+    );
+    let _ = answer.send(());
 }
 
 #[test]
@@ -4288,7 +4318,7 @@ fn a_sound_file_becomes_the_custom_message_sound_and_a_bad_one_is_refused() {
     assert_eq!(Local::load(&dir).sounds.message, RingtoneChoice::Custom);
     assert_eq!(Local::load(&dir).sounds.message_file, None);
 
-    *next.borrow_mut() = Some(bad.clone());
+    *next.lock().unwrap() = Some(bad.clone());
     press(app, "Choose a file…");
     assert!(
         store(app).get_notice().contains("can't be used as a sound"),
@@ -4297,7 +4327,7 @@ fn a_sound_file_becomes_the_custom_message_sound_and_a_bad_one_is_refused() {
     );
     assert_eq!(Local::load(&dir).sounds.message_file, None);
 
-    *next.borrow_mut() = Some(good.clone());
+    *next.lock().unwrap() = Some(good.clone());
     press(app, "Choose a file…");
     let saved = Local::load(&dir).sounds;
     assert_eq!(saved.message, RingtoneChoice::Custom);
@@ -4329,7 +4359,7 @@ fn a_sound_file_becomes_the_custom_ringtone() {
     press(app, "Calls");
     tall_window(app);
 
-    *next.borrow_mut() = Some(good.clone());
+    *next.lock().unwrap() = Some(good.clone());
     press(app, "Choose a file…");
     let saved = Local::load(&dir).calls;
     assert_eq!(saved.ringtone, RingtoneChoice::Custom);

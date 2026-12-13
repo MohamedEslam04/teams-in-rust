@@ -19,13 +19,20 @@ impl UiHandle {
         UiHandle { weak }
     }
 
+    /// Runs `f` on the UI thread. The freeze watchdog knows it by the line that called this
+    /// (`support::watchdog::doing`) while it runs.
+    #[track_caller]
     pub(crate) fn run(&self, f: impl FnOnce(AppWindow) + Send + 'static) {
         // Tests drive the window on their own thread without an event loop.
         #[cfg(test)]
         if let Some(w) = self.weak.upgrade() {
             return f(w);
         }
-        let _ = self.weak.upgrade_in_event_loop(f);
+        let at = std::panic::Location::caller();
+        let _ = self.weak.upgrade_in_event_loop(move |w| {
+            let _doing = crate::support::watchdog::doing(at);
+            f(w)
+        });
     }
 }
 
