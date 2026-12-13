@@ -90,25 +90,20 @@ pub fn set_link_previews(on: bool) {
     LINK_PREVIEWS.store(on, Ordering::Relaxed);
 }
 
+/// A save not on disk yet is what the file holds (`appearance::deferred`).
 pub(crate) fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    std::fs::read(path)
+    appearance::deferred::read_file(path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
 }
 
-/// Writes JSON atomically (temp file in the same directory, then rename).
+/// Writes JSON atomically (temp file in the same directory, fsynced, then rename); in the app on
+/// the writer thread, so Settings never waits for the disk (`appearance::deferred`, issue #287).
 pub(crate) fn write_json(path: &Path, value: &serde_json::Value) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("prefs");
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     let mut body = serde_json::to_vec_pretty(value)?;
     body.push(b'\n');
-    std::fs::write(&tmp, body)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    appearance::deferred::write_file(path, body)
 }
 
 /// Every local preference, loaded from and saved to one config directory.

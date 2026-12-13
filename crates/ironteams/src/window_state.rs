@@ -7,18 +7,20 @@
 //! timer ticks every [`SAVE_INTERVAL`], compares the window with the last saved state and writes
 //! at most once per tick, plus a final write when the window closes and when the app quits.
 //! Changes made on other threads (the team toggles) only edit the shared state; the UI timer
-//! writes them. The file itself is written on a thread of its own ([`Writer`]): a save ends with
+//! writes them. The file itself is written on a thread of its own (`appearance::deferred`): a save ends with
 //! an fsync, which a busy disk can hold for seconds, and the UI thread must not wait for it
 //! (issue #287). Only the quit waits, for the last state.
 
 use crate::backend::Cmd;
 use crate::{AppWindow, CallStore, QuickViewsStore};
+use appearance::deferred::Writer;
 use appearance::general::StartPage;
 use session::window_state::WindowState;
 use slint::{ComponentHandle, LogicalSize, Model, PhysicalPosition, Timer, TimerMode};
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// At most one write per this interval.
@@ -261,94 +263,25 @@ impl Shared {
 
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
 
-/// Hands the shared state to the [`Writer`] when a write is due (or `force`); never waits for
+/// Hands the shared state to the writer thread when a write is due (or `force`); never waits for
 /// the disk.
 fn write(force: bool) {
-    if let Some(state) = with_shared(|s| s.due(force)).flatten() {
-        DISK.queue(state);
+    let Some(state) = with_shared(|s| s.due(force)).flatten() else {
+        return;
+    };
+    match session::Paths::new() {
+        Ok(paths) => DISK.queue(paths.window_state_path(), state),
+        Err(err) => tracing::warn!(%err, "could not save the window state"),
     }
 }
 
-/// The window state file's writer.
-static DISK: LazyLock<Arc<Writer>> = LazyLock::new(|| Writer::new(save_to_disk));
+/// The window state file's writer: newest state only, the quit waits (`appearance::deferred`).
+static DISK: LazyLock<Arc<Writer<WindowState>>> = LazyLock::new(|| Writer::new(save_to_disk));
 
-fn save_to_disk(state: &WindowState) {
-    if let Err(err) = state.save() {
+fn save_to_disk(path: &Path, state: &WindowState) {
+    if let Err(err) = state.save_to(path) {
         // Never log the content; the error alone says enough.
         tracing::warn!(%err, "could not save the window state");
-    }
-}
-
-/// Writes states on a thread of its own, one at a time and the newest only: a state queued while
-/// another is written replaces any older one still waiting.
-struct Writer {
-    save: Box<dyn Fn(&WindowState) + Send + Sync>,
-    /// The newest state not written yet.
-    pending: Mutex<Option<WindowState>>,
-    /// Held while a state is taken and written: writes never overlap (they share a temp file)
-    /// and [`Writer::flush`] waits for the one under way.
-    disk: Mutex<()>,
-    /// A writing thread runs (or is starting).
-    running: AtomicBool,
-}
-
-impl Writer {
-    fn new(save: impl Fn(&WindowState) + Send + Sync + 'static) -> Arc<Writer> {
-        Arc::new(Writer {
-            save: Box::new(save),
-            pending: Mutex::new(None),
-            disk: Mutex::new(()),
-            running: AtomicBool::new(false),
-        })
-    }
-
-    /// Writes `state` soon, on the writing thread; returns at once.
-    fn queue(self: &Arc<Self>, state: WindowState) {
-        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
-        if self.running.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let me = self.clone();
-        let spawned = std::thread::Builder::new()
-            .name("ironteams-window-state".into())
-            .spawn(move || me.drain());
-        if let Err(err) = spawned {
-            tracing::warn!(%err, "window state: no writing thread, written here");
-            self.running.store(false, Ordering::Release);
-            self.flush();
-        }
-    }
-
-    /// The writing thread: writes until nothing waits.
-    fn drain(&self) {
-        loop {
-            self.flush();
-            self.running.store(false, Ordering::Release);
-            // A state queued after the flush, while `running` was still set, started no thread:
-            // this one writes it, unless a new thread already took over.
-            let waiting = self
-                .pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_some();
-            if !waiting || self.running.swap(true, Ordering::AcqRel) {
-                return;
-            }
-        }
-    }
-
-    /// Writes the waiting state here, after the write under way: once it returns, every state
-    /// queued before is on disk (or failed).
-    fn flush(&self) {
-        let _disk = self.disk.lock().unwrap_or_else(PoisonError::into_inner);
-        let next = self
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(state) = next {
-            (self.save)(&state);
-        }
     }
 }
 
@@ -984,72 +917,22 @@ mod tests {
         assert_eq!(filmstrip_to_save("sideways"), None);
     }
 
-    /// A disk that holds every write until the test lets it go, and what reached it.
-    struct SlowDisk {
-        open: Mutex<bool>,
-        opened: std::sync::Condvar,
-        written: Mutex<Vec<Option<u32>>>,
-    }
-
-    impl SlowDisk {
-        fn new() -> Arc<SlowDisk> {
-            Arc::new(SlowDisk {
-                open: Mutex::new(false),
-                opened: std::sync::Condvar::new(),
-                written: Mutex::new(Vec::new()),
-            })
-        }
-
-        fn save(&self, s: &WindowState) {
-            let open = self.open.lock().unwrap();
-            let _open = self
-                .opened
-                .wait_timeout_while(open, Duration::from_secs(10), |o| !*o)
-                .unwrap();
-            self.written.lock().unwrap().push(s.sidebar_width);
-        }
-
-        fn open(&self) {
-            *self.open.lock().unwrap() = true;
-            self.opened.notify_all();
-        }
-    }
-
-    fn width(w: u32) -> WindowState {
-        let mut s = WindowState::default();
-        s.sidebar_width = Some(w);
-        s
-    }
-
     #[test]
-    fn a_slow_disk_never_holds_the_saver_and_the_newest_state_is_written_last() {
-        let disk = SlowDisk::new();
-        let d = disk.clone();
-        let writer = Writer::new(move |s| d.save(s));
-        // The UI timer's saves return while the disk holds the first write (issue #287: the save
-        // ends with an fsync, and a busy disk can hold the UI thread with it for seconds).
-        let started = Instant::now();
-        writer.queue(width(300));
-        // The writing thread has taken it and waits on the disk.
-        while writer.pending.lock().unwrap().is_some() {
-            assert!(started.elapsed() < Duration::from_secs(5), "never taken");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        writer.queue(width(310));
-        writer.queue(width(320));
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "queueing waited for the disk"
-        );
-        assert!(disk.written.lock().unwrap().is_empty());
-        disk.open();
-        // The quit waits for the write under way and the newest state.
-        writer.flush();
-        assert_eq!(
-            *disk.written.lock().unwrap(),
-            [Some(300), Some(320)],
-            "310 was replaced before it was written"
-        );
+    fn a_due_state_counts_as_written_and_is_handed_out_once() {
+        let mut shared = Shared {
+            state: WindowState::default(),
+            saved: WindowState::default(),
+            last_write: None,
+            persist: true,
+        };
+        assert!(shared.due(true).is_none(), "nothing changed");
+        shared.state.sidebar_width = Some(300);
+        let out = shared.due(false).expect("a change is due");
+        assert_eq!(out.sidebar_width, Some(300));
+        assert!(shared.due(true).is_none(), "handed out once");
+        shared.persist = false;
+        shared.state.sidebar_width = Some(310);
+        assert!(shared.due(true).is_none(), "demo mode writes nothing");
     }
 
     #[test]
