@@ -16,6 +16,7 @@ use std::io::Read;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::{
     Message as WsMessage, client::IntoClientRequest, http::HeaderValue,
 };
@@ -510,6 +511,14 @@ async fn connect_once(
     let mut ready = false;
     let mut last_loss_register: Option<tokio::time::Instant> = None;
     let mut reg = RegState::default();
+    // Registration runs beside the read loop: its up to three requests of up to 60 s each would
+    // otherwise leave frames, heartbeats and pings unanswered past the server's 40 s tolerance.
+    // One at a time; dropping the set (the connection ends) aborts it.
+    let mut registrations: JoinSet<Option<Duration>> = JoinSet::new();
+    let register_beside = |set: &mut JoinSet<Option<Duration>>| {
+        let (client, surl) = (client.clone(), alloc.surl.clone());
+        set.spawn(async move { register_or_retry(&client, &surl).await });
+    };
     let reregister = tokio::time::sleep(Duration::from_secs(86400 - 600));
     tokio::pin!(reregister);
     loop {
@@ -546,11 +555,8 @@ async fn connect_once(
                         link.step("socketio");
                         link.up();
                         tracing::info!(active = now, "trouter: connected, user activity sent");
-                        let retry = register_or_retry(client, &alloc.surl).await;
-                        link.step("register");
-                        reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(Duration::from_secs(86400 - 600)));
-                        for ev in reg.outcome(retry.is_none()) {
-                            if tx.send(ev).is_err() { return Ok(()); }
+                        if registrations.is_empty() {
+                            register_beside(&mut registrations);
                         }
                     }
                     Some(Frame::Message(data)) => {
@@ -568,10 +574,8 @@ async fn connect_once(
                         if last_loss_register.is_none_or(|t: tokio::time::Instant| t.elapsed() > Duration::from_secs(60)) {
                             last_loss_register = Some(tokio::time::Instant::now());
                             reg.message_loss();
-                            let retry = register_or_retry(client, &alloc.surl).await;
-                            reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(Duration::from_secs(86400 - 600)));
-                            for ev in reg.outcome(retry.is_none()) {
-                                if tx.send(ev).is_err() { return Ok(()); }
+                            if registrations.is_empty() {
+                                register_beside(&mut registrations);
                             }
                         }
                     }
@@ -594,12 +598,17 @@ async fn connect_once(
                 sink.send(WsMessage::text(next(activity_event(now)))).await.map_err(|e| Error::Ws(Box::new(e)))?;
                 tracing::info!(active = now, "trouter: user activity sent");
             }
-            _ = &mut reregister => {
-                let retry = register_or_retry(client, &alloc.surl).await;
+            Some(done) = registrations.join_next() => {
+                link.step("register");
+                // A registration task that panicked is a failed one.
+                let retry = done.unwrap_or(Some(Duration::from_secs(60)));
                 reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(Duration::from_secs(86400 - 600)));
                 for ev in reg.outcome(retry.is_none()) {
                     if tx.send(ev).is_err() { return Ok(()); }
                 }
+            }
+            _ = &mut reregister, if registrations.is_empty() => {
+                register_beside(&mut registrations);
             }
         }
     }

@@ -25,6 +25,7 @@ use teams_proto::trouter::{
     is_silent, parse_frame, registration_body, retry_after,
 };
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::{
     Message as WsMessage, client::IntoClientRequest, http::HeaderValue,
 };
@@ -447,6 +448,13 @@ async fn connect_once(
     // Invitations reach this connection only once registered: the surl is published (and
     // Connected sent) on the first registration that goes through, not before.
     let mut reg = RegState::default();
+    // Registration runs beside the read loop, so frames, heartbeats and pings are still served
+    // while it waits on the registrar. One at a time; dropping the set aborts it.
+    let mut registrations: JoinSet<Option<Duration>> = JoinSet::new();
+    let register_beside = |set: &mut JoinSet<Option<Duration>>| {
+        let (client, surl, id) = (client.clone(), alloc.surl.clone(), registration_id.clone());
+        set.spawn(async move { register_or_retry(&client, &surl, &id).await });
+    };
     let reregister = tokio::time::sleep(renew);
     tokio::pin!(reregister);
     loop {
@@ -484,12 +492,8 @@ async fn connect_once(
                         ready = true;
                         link.step("socketio");
                         link.up();
-                        let retry = register_or_retry(client, &alloc.surl, &registration_id).await;
-                        link.step("register");
-                        reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(renew));
-                        if reg.outcome(retry.is_none()).contains(&TrouterEvent::Connected) {
-                            surl_tx.send_replace(Some(alloc.surl.clone()));
-                            if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
+                        if registrations.is_empty() {
+                            register_beside(&mut registrations);
                         }
                     }
                     Some(Frame::Message(data)) => {
@@ -508,11 +512,8 @@ async fn connect_once(
                             && last_loss_register.is_none_or(|t| t.elapsed() > Duration::from_secs(60))
                         {
                             last_loss_register = Some(tokio::time::Instant::now());
-                            let retry = register_or_retry(client, &alloc.surl, &registration_id).await;
-                            reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(renew));
-                            if reg.outcome(retry.is_none()).contains(&TrouterEvent::Connected) {
-                                surl_tx.send_replace(Some(alloc.surl.clone()));
-                                if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
+                            if registrations.is_empty() {
+                                register_beside(&mut registrations);
                             }
                         }
                     }
@@ -535,13 +536,18 @@ async fn connect_once(
                 sink.send(WsMessage::text(next(activity_event(now)))).await.map_err(ws_err)?;
                 tracing::debug!(active = now, "calling trouter: user activity sent");
             }
-            _ = &mut reregister => {
-                let retry = register_or_retry(client, &alloc.surl, &registration_id).await;
+            Some(done) = registrations.join_next() => {
+                link.step("register");
+                // A registration task that panicked is a failed one.
+                let retry = done.unwrap_or(Some(Duration::from_secs(60)));
                 reregister.as_mut().reset(tokio::time::Instant::now() + retry.unwrap_or(renew));
                 if reg.outcome(retry.is_none()).contains(&TrouterEvent::Connected) {
                     surl_tx.send_replace(Some(alloc.surl.clone()));
                     if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
                 }
+            }
+            _ = &mut reregister, if registrations.is_empty() => {
+                register_beside(&mut registrations);
             }
         }
     }
