@@ -22,6 +22,40 @@ pub(super) fn holds_reads(availability: &str) -> bool {
     !matches!(availability, "" | "Available" | "PresenceUnknown")
 }
 
+/// The message a read position is sent for. The service takes only its id, time and client id
+/// (`Client::mark_read`), so a read from the store's rows or from the kept positions needs no
+/// more than that.
+pub(super) fn read_point(
+    conv: &str,
+    id: &str,
+    compose_ms: i64,
+    client_message_id: Option<String>,
+) -> Message {
+    Message {
+        id: id.to_string(),
+        conversation_id: conv.to_string(),
+        parent_id: None,
+        sender_mri: String::new(),
+        sender_name: String::new(),
+        compose_ms,
+        edited_ms: None,
+        deleted: false,
+        message_type: "RichText/Html".into(),
+        content: String::new(),
+        client_message_id,
+        reactions: vec![],
+        files: vec![],
+        subject: None,
+        mentions: vec![],
+        card: None,
+        importance: Default::default(),
+        announcement: None,
+        language_stamp: None,
+        acknowledged_by: Vec::new(),
+        links: vec![],
+    }
+}
+
 /// Whether reading in a conversation of `kind` can show as "Seen" to someone.
 fn shows_reads(kind: Option<ConvKind>) -> bool {
     matches!(
