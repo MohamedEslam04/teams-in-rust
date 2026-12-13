@@ -2278,8 +2278,6 @@ fn a_file_that_is_not_a_database_is_moved_aside_and_a_new_cache_is_made() {
         b"this is not a database, it is long enough to be read as a header",
     )
     .unwrap();
-    std::fs::write(db.0.with_file_name("cache.sqlite-wal"), b"stale wal").unwrap();
-    std::fs::write(db.0.with_file_name("cache.sqlite-shm"), b"stale shm").unwrap();
     assert!(Store::open(&db.0).is_err(), "plain open still fails");
 
     let s = Store::open_or_recover(&db.0).expect("a new cache is created");
@@ -2287,10 +2285,14 @@ fn a_file_that_is_not_a_database_is_moved_aside_and_a_new_cache_is_made() {
     drop(s);
 
     let names = files_in(db.0.parent().unwrap());
-    let kept = |prefix: &str| names.iter().filter(|n| n.starts_with(prefix)).count();
-    assert_eq!(kept("cache.sqlite.broken-"), 1, "{names:?}");
-    assert_eq!(kept("cache.sqlite-wal.broken-"), 1, "{names:?}");
-    assert_eq!(kept("cache.sqlite-shm.broken-"), 1, "{names:?}");
+    assert_eq!(
+        names
+            .iter()
+            .filter(|n| n.starts_with("cache.sqlite.broken-"))
+            .count(),
+        1,
+        "{names:?}"
+    );
     let old = names
         .iter()
         .find(|n| n.starts_with("cache.sqlite.broken-"))
@@ -2363,5 +2365,35 @@ fn a_failure_that_is_not_the_files_fault_is_not_recovered() {
     std::fs::create_dir_all(dir.join("cache.sqlite")).unwrap();
     assert!(Store::open_or_recover(&dir.join("cache.sqlite")).is_err());
     assert!(dir.join("cache.sqlite").is_dir(), "left where it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn moving_a_database_aside_takes_its_wal_and_shm_along() {
+    let dir = temp_db_dir("aside");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, body) in [
+        ("cache.sqlite", "db"),
+        ("cache.sqlite-wal", "wal"),
+        ("cache.sqlite-shm", "shm"),
+        ("cache-other.sqlite", "another account"),
+    ] {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    super::move_aside(&dir.join("cache.sqlite"), 42).unwrap();
+    assert_eq!(
+        files_in(&dir),
+        [
+            "cache-other.sqlite",
+            "cache.sqlite-shm.broken-42",
+            "cache.sqlite-wal.broken-42",
+            "cache.sqlite.broken-42",
+        ]
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("cache.sqlite-wal.broken-42")).unwrap(),
+        "wal"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
