@@ -190,6 +190,9 @@ impl Engine {
 
     async fn sync_with(self: &Arc<Self>, wanted: &[String], reads: Reads) -> anyhow::Result<()> {
         let personal = self.client.is_personal();
+        // The reads kept back by an earlier run, and the forgetting since the last sync, saved.
+        self.load_held_reads();
+        self.flush_held_reads();
         let convs = self.client.conversations(0, 200).await?;
         let snap = self.read_snapshot(wanted, reads).await;
         self.remember_members(&snap.chats);
@@ -252,6 +255,8 @@ impl Engine {
                 self.read_open_chat(&id);
             }
         }
+        // A read that did not go earlier is sent again now that the service answers.
+        self.retry_held_reads();
         Ok(())
     }
 
