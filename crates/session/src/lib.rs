@@ -11,6 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -437,6 +438,38 @@ impl Config {
         }
     }
 
+    /// The defaults with whatever can still be read from a `config.json` that does not parse as
+    /// a whole: the accounts that parse one by one and the active account's label, tenant and
+    /// endpoint id. Nothing for a file that is not even JSON (an empty or cut-short one).
+    fn salvage(bytes: &[u8]) -> Config {
+        let mut c = Config::default();
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(bytes) else {
+            return c;
+        };
+        let text = |key: &str| map.get(key).and_then(|v| v.as_str()).map(str::to_owned);
+        if let Some(serde_json::Value::Array(list)) = map.get("accounts") {
+            c.accounts = list
+                .iter()
+                .filter_map(|v| serde_json::from_value::<Account>(v.clone()).ok())
+                .filter(|a| valid_label(&a.label))
+                .collect();
+        }
+        if let Some(label) = text("account").filter(|l| valid_label(l)) {
+            c.account = label;
+            if let Some(a) = c.account_by_label(&c.account).cloned() {
+                c.tenant = a.tenant;
+                c.epid = a.epid;
+            } else {
+                c.tenant = text("tenant").unwrap_or(c.tenant);
+                c.epid = text("epid").unwrap_or(c.epid);
+            }
+        } else if let Some(label) = c.accounts.iter().map(|a| a.label.clone()).next() {
+            c.account = label;
+        }
+        c.load_active(&c.account.clone());
+        c
+    }
+
     /// The accounts this build can sign in to: every one except those of an unknown kind.
     pub fn usable_accounts(&self) -> impl Iterator<Item = &Account> {
         self.accounts.iter().filter(|a| a.is_usable())
@@ -817,20 +850,23 @@ impl Paths {
     }
 
     fn read_config(&self) -> Result<Config> {
-        match std::fs::read_to_string(self.config_path()) {
-            Ok(s) => {
-                // Only the category: the message can quote a value of the file.
-                let mut c: Config = serde_json::from_str(&s).inspect_err(|err| {
+        match std::fs::read(self.config_path()) {
+            Ok(bytes) => match serde_json::from_slice::<Config>(&bytes) {
+                Ok(mut c) => {
+                    c.normalize();
+                    Ok(c)
+                }
+                Err(err) => {
+                    // Only the category: the message can quote a value of the file.
                     tracing::warn!(
                         category = ?err.classify(),
                         line = err.line(),
                         column = err.column(),
                         "session: config.json could not be parsed"
                     );
-                })?;
-                c.normalize();
-                Ok(c)
-            }
+                    self.recover_config(&bytes)
+                }
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 tracing::info!("session: no config.json yet, creating the defaults");
                 let mut c = Config::default();
@@ -843,6 +879,37 @@ impl Paths {
                 Err(e.into())
             }
         }
+    }
+
+    /// `config.json` is empty, cut short or garbled (a power loss between the write and the disk
+    /// has left such files). Sign-in would fail on it at every start and every "Try again", so
+    /// the file is set aside as `config.json.corrupt-<ms>` (nothing is deleted) and the app goes
+    /// on with what can be read from it (see [`Config::salvage`]) on top of the defaults. The
+    /// refresh tokens are in the keyring under the account labels, so an account whose label
+    /// survived still signs in.
+    fn recover_config(&self, bytes: &[u8]) -> Result<Config> {
+        let path = self.config_path();
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".corrupt-{}", now_ms()));
+        let aside = path.with_file_name(name);
+        // Another process may have recovered the file in the meantime: never move a good one.
+        if std::fs::read(&path).is_ok_and(|now| now == bytes) {
+            match std::fs::rename(&path, &aside) {
+                Ok(()) => tracing::warn!(
+                    bytes = bytes.len(),
+                    "session: config.json set aside as config.json.corrupt-<time>"
+                ),
+                Err(err) => tracing::warn!(%err, "session: config.json could not be set aside"),
+            }
+        }
+        let mut c = Config::salvage(bytes);
+        c.normalize();
+        self.save_config(&c)?;
+        tracing::info!(
+            accounts = c.accounts.len(),
+            "session: continuing with a config rebuilt from the readable part of the old file"
+        );
+        Ok(c)
     }
 
     /// The message cache of the account (and organization) `c` is on.
@@ -936,7 +1003,12 @@ impl Paths {
         }
         std::fs::create_dir_all(&self.config_dir)?;
         let tmp = self.config_path().with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(&c)?)?;
+        // Synced before the rename: otherwise a power loss can leave the new name on an empty or
+        // half-written file (NTFS commits the rename first).
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(serde_json::to_string_pretty(&c)?.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
         std::fs::rename(tmp, self.config_path())?;
         Ok(())
     }
@@ -2003,6 +2075,99 @@ mod tests {
         });
         assert!(r.is_err());
         assert_eq!(std::fs::read_to_string(p.config_path()).unwrap(), before);
+    }
+
+    fn corrupt_files(p: &Paths) -> Vec<std::path::PathBuf> {
+        let mut v: Vec<_> = std::fs::read_dir(&p.config_dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|f| {
+                f.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("config.json.corrupt-")
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn an_unparsable_config_is_set_aside_and_the_app_goes_on_with_defaults() {
+        for (tag, junk) in [
+            ("empty", &b""[..]),
+            ("cut", &br#"{"account":"work","tenant":"organiz"#[..]),
+            ("nuls", &[0u8; 64][..]),
+            ("not-utf8", &[0xff, 0xfe, 0x7b, 0xc3][..]),
+        ] {
+            let (_dir, p) = temp_paths(tag);
+            std::fs::create_dir_all(&p.config_dir).unwrap();
+            std::fs::write(p.config_path(), junk).unwrap();
+
+            let c = p.load_config_as(None).expect("recovers instead of failing");
+            assert_eq!(c.account, "default", "{tag}");
+            let aside = corrupt_files(&p);
+            assert_eq!(aside.len(), 1, "{tag}: the old file is kept");
+            assert_eq!(std::fs::read(&aside[0]).unwrap(), junk, "{tag}");
+            // The next load reads a good file and leaves nothing more behind.
+            assert_eq!(p.load_config_as(None).unwrap().epid, c.epid, "{tag}");
+            assert_eq!(corrupt_files(&p).len(), 1, "{tag}");
+        }
+    }
+
+    #[test]
+    fn a_config_that_is_json_but_not_a_config_keeps_its_readable_accounts() {
+        let (_dir, p) = temp_paths("salvage");
+        std::fs::create_dir_all(&p.config_dir).unwrap();
+        // `epid` is missing and `enter_sends` has the wrong type: the whole file is rejected;
+        // `work` parses by itself, `second` has no tenant and is dropped.
+        std::fs::write(
+            p.config_path(),
+            r#"{"account":"work","tenant":"organizations","enter_sends":"yes",
+                "accounts":[
+                  {"label":"work","tenant":"organizations","epid":"e-1","self_mri":"8:orgid:me"},
+                  {"label":"second","epid":"e-2"}]}"#,
+        )
+        .unwrap();
+        let c = p.load_config_as(None).unwrap();
+        assert_eq!(c.account, "work");
+        assert_eq!(c.epid, "e-1");
+        assert_eq!(c.self_mri.as_deref(), Some("8:orgid:me"));
+        assert_eq!(
+            c.accounts
+                .iter()
+                .map(|a| a.label.as_str())
+                .collect::<Vec<_>>(),
+            ["work"]
+        );
+        assert_eq!(corrupt_files(&p).len(), 1);
+
+        // The token is in the keyring under the label: the account still signs in.
+        let keyring = MemoryStore::default();
+        save_token_in(&keyring, "work", "organizations", None, "refresh-token").unwrap();
+        let s = stored_session_in(&keyring, &c).unwrap().expect("signs in");
+        assert_eq!(s.refresh_token, "refresh-token");
+    }
+
+    #[test]
+    fn a_default_account_still_signs_in_from_the_keyring_after_a_recovery() {
+        let (_dir, p) = temp_paths("keyring");
+        std::fs::create_dir_all(&p.config_dir).unwrap();
+        std::fs::write(p.config_path(), b"").unwrap();
+        let keyring = MemoryStore::default();
+        save_token_in(&keyring, "default", "organizations", None, "rt").unwrap();
+        let c = p.load_config_as(None).unwrap();
+        assert!(stored_session_in(&keyring, &c).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_saved_config_leaves_no_temp_file_and_reads_back() {
+        let (_dir, p) = temp_paths("atomic");
+        let mut c = p.load_config().unwrap();
+        c.skin_tone = 3;
+        p.save_config(&c).unwrap();
+        assert!(!p.config_path().with_extension("json.tmp").exists());
+        assert_eq!(p.load_config().unwrap().skin_tone, 3);
     }
 
     #[test]
