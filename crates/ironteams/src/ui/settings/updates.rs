@@ -255,7 +255,7 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
                 };
                 let mut c = shared.borrow_mut();
                 let (auto, paused) = (c.local.general.auto_update, c.env.crash_loop.paused);
-                if c.updater.due(Instant::now(), auto, paused) {
+                if c.updater.due(std::time::SystemTime::now(), auto, paused) {
                     start_update(&w, &mut c, None, false);
                 }
             },
@@ -272,7 +272,7 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>, 
     let Some(src) = c.env.hooks.updates.clone() else {
         return;
     };
-    let now = Instant::now();
+    let now = std::time::SystemTime::now();
     let begun = if by_hand {
         c.updater.begin_by_hand(now)
     } else {

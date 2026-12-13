@@ -29,7 +29,7 @@ pub use installed::system;
 
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 /// The repository whose releases carry the update feeds. GitHub redirects the old name.
 pub const REPO_URL: &str = "https://github.com/MohamedEslam04/teams-in-rust";
@@ -130,8 +130,8 @@ pub enum Event {
 pub struct Core {
     pub phase: Phase,
     ready: Option<Found>,
-    started: Instant,
-    last_check: Option<Instant>,
+    started: SystemTime,
+    last_check: Option<SystemTime>,
     /// The ready update was handed to the updater (restart or quit): never twice.
     applying: bool,
     /// Counts the runs [`Core::begin`] started: an event of an earlier run is stale.
@@ -143,7 +143,7 @@ pub struct Core {
 }
 
 impl Core {
-    pub fn new(now: Instant) -> Core {
+    pub fn new(now: SystemTime) -> Core {
         Core {
             phase: Phase::Idle,
             ready: None,
@@ -158,13 +158,16 @@ impl Core {
 
     /// Whether the automatic check is due: automatic updates on, not paused by the crash-loop
     /// guard, nothing running or waiting, and 45 s after the start or 6 h after the last check.
-    pub fn due(&self, now: Instant, auto: bool, paused: bool) -> bool {
+    /// The times are wall-clock ones: a monotonic clock stops while the computer sleeps, so a
+    /// laptop closed overnight would wait another 6 h after waking. A clock set back counts as
+    /// due (never a wait of days).
+    pub fn due(&self, now: SystemTime, auto: bool, paused: bool) -> bool {
         if !auto || paused || self.busy() || self.ready.is_some() || self.applying {
             return false;
         }
         match self.last_check {
-            None => now.saturating_duration_since(self.started) >= FIRST_CHECK,
-            Some(t) => now.saturating_duration_since(t) >= INTERVAL,
+            None => now.duration_since(self.started).unwrap_or(FIRST_CHECK) >= FIRST_CHECK,
+            Some(t) => now.duration_since(t).unwrap_or(INTERVAL) >= INTERVAL,
         }
     }
 
@@ -174,16 +177,16 @@ impl Core {
 
     /// Starts a check (automatic or "Check now"). `false` when one is running, an update is ready
     /// or being applied.
-    pub fn begin(&mut self, now: Instant) -> bool {
+    pub fn begin(&mut self, now: SystemTime) -> bool {
         self.begin_as(now, false)
     }
 
     /// [`Core::begin`] for a check the user asked for: if it fails, About says so.
-    pub fn begin_by_hand(&mut self, now: Instant) -> bool {
+    pub fn begin_by_hand(&mut self, now: SystemTime) -> bool {
         self.begin_as(now, true)
     }
 
-    fn begin_as(&mut self, now: Instant, by_hand: bool) -> bool {
+    fn begin_as(&mut self, now: SystemTime, by_hand: bool) -> bool {
         if self.busy() || self.ready.is_some() || self.applying {
             return false;
         }
@@ -456,7 +459,7 @@ mod tests {
 
     #[test]
     fn the_first_check_is_45_seconds_after_the_start_then_every_6_hours() {
-        let t0 = Instant::now();
+        let t0 = SystemTime::now();
         let mut c = Core::new(t0);
         assert!(!c.due(t0, true, false));
         assert!(!c.due(t0 + Duration::from_secs(44), true, false));
@@ -471,8 +474,23 @@ mod tests {
     }
 
     #[test]
+    fn the_schedule_follows_the_wall_clock_across_a_sleep() {
+        // A laptop closed for 7 h: the clock moved on while a monotonic timer stood still.
+        let t0 = SystemTime::now();
+        let mut c = Core::new(t0);
+        assert!(c.begin(t0));
+        c.event(Event::Checked(Ok(None)));
+        let woke = t0 + Duration::from_secs(7 * 60 * 60);
+        assert!(c.due(woke, true, false), "6 h passed on the clock");
+        // A clock set back before the last check never waits days for the next one.
+        assert!(c.due(t0 - Duration::from_secs(3600), true, false));
+        let fresh = Core::new(t0);
+        assert!(fresh.due(t0 - Duration::from_secs(3600), true, false));
+    }
+
+    #[test]
     fn nothing_is_due_when_off_paused_busy_or_ready() {
-        let t0 = Instant::now();
+        let t0 = SystemTime::now();
         let later = t0 + INTERVAL;
         let mut c = Core::new(t0);
         assert!(!c.due(later, false, false), "automatic updates off");
@@ -505,8 +523,8 @@ mod tests {
             ]
         );
         assert_eq!(src.calls(), ["check beta=false", "download 9.1.0"]);
-        let mut c = Core::new(Instant::now());
-        assert!(c.begin(Instant::now()));
+        let mut c = Core::new(SystemTime::now());
+        assert!(c.begin(SystemTime::now()));
         let mut phases = vec![];
         for e in events {
             c.event(e);
@@ -534,7 +552,7 @@ mod tests {
 
     #[test]
     fn a_failed_check_or_download_keeps_this_version_and_retries_at_the_next_check() {
-        let t0 = Instant::now();
+        let t0 = SystemTime::now();
         let src = Arc::new(FakeSource::with_latest("9.1.0"));
         *src.fail_download.lock().unwrap() = true;
         let mut c = Core::new(t0);
@@ -554,21 +572,21 @@ mod tests {
 
     #[test]
     fn the_ready_update_is_applied_once_and_a_failed_apply_keeps_running() {
-        let mut c = Core::new(Instant::now());
+        let mut c = Core::new(SystemTime::now());
         assert_eq!(c.take_for_apply(), None, "nothing ready");
         c.restore_pending(Found::new("9.2.0"));
         assert_eq!(c.phase, Phase::Ready("9.2.0".into()));
         assert_eq!(c.take_for_apply(), Some(Found::new("9.2.0")));
         assert_eq!(c.take_for_apply(), None, "restart then quit: applied once");
-        assert!(!c.begin(Instant::now()), "no checks while applying");
+        assert!(!c.begin(SystemTime::now()), "no checks while applying");
 
-        let mut c = Core::new(Instant::now());
+        let mut c = Core::new(SystemTime::now());
         c.restore_pending(Found::new("9.2.0"));
         assert!(c.take_for_apply().is_some());
         c.apply_failed("no updater");
         assert_eq!(c.phase, Phase::Failed);
         assert_eq!(c.take_for_apply(), None);
-        assert!(c.begin(Instant::now()), "the next check starts over");
+        assert!(c.begin(SystemTime::now()), "the next check starts over");
     }
 
     #[test]
@@ -595,11 +613,11 @@ mod tests {
 
     #[test]
     fn a_check_with_no_answer_times_out_and_the_next_check_can_start() {
-        let t0 = Instant::now();
+        let t0 = SystemTime::now();
         let src = hanging(400, "9.1.0");
         let mut c = Core::new(t0);
         assert!(c.begin(t0));
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         let events =
             collect(|send| run_cycle_within(src.clone(), false, Duration::from_millis(30), send));
         assert!(
@@ -632,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_late_event_of_an_abandoned_check_is_ignored() {
-        let t0 = Instant::now();
+        let t0 = SystemTime::now();
         let mut c = Core::new(t0);
         assert!(c.begin_by_hand(t0));
         let old = c.generation();
@@ -650,7 +668,7 @@ mod tests {
 
     #[test]
     fn only_a_check_the_user_started_reports_its_failure() {
-        let t0 = Instant::now();
+        let t0 = SystemTime::now();
         let mut c = Core::new(t0);
         assert!(c.begin(t0));
         c.event(Event::Checked(Err("timed out".into())));
