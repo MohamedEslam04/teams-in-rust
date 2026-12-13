@@ -64,6 +64,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "enter send new line composer return",
     ),
     ("chats", "Read receipts", "seen read"),
+    (
+        "chats",
+        "Hide that I read messages when I'm not Available",
+        "seen read receipts away busy status privacy",
+    ),
     ("chats", "Link previews", "url cards preview website"),
     (
         "chats",

@@ -204,4 +204,9 @@ impl UiHandle {
             super::popout::mirror(&w);
         });
     }
+
+    /// The Settings switch that keeps my reads back while I am not Available.
+    pub fn hide_reads_away(&self, on: bool) {
+        self.run(move |w: AppWindow| w.global::<PeopleStore>().set_hide_reads_away(on));
+    }
 }

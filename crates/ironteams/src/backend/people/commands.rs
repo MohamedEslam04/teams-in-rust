@@ -98,6 +98,10 @@ impl Engine {
                 self.set_receipts(on).await;
                 Ok(())
             }
+            PeopleCmd::HideReadsAway(on) => {
+                self.set_hide_reads_away(on);
+                Ok(())
+            }
             PeopleCmd::JumpFirst => self.jump_to_first().await,
             PeopleCmd::JumpDate(day) => self.jump_to_date(&day).await,
             PeopleCmd::QuoteJump(id) => self.jump_to_quote(&id).await,
@@ -193,6 +197,7 @@ impl Engine {
     /// Background work of the people pieces: the receipt setting and the receipt poll.
     pub(in super::super) fn start_people(self: &Arc<Self>) {
         self.ui.receipts_on(self.receipts_enabled());
+        self.ui.hide_reads_away(self.hide_reads_away());
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }

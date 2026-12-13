@@ -76,6 +76,10 @@ impl Engine {
                 let turn = self.settings_writes.lock().await;
                 let r = self.set_my_presence(&cmd).await;
                 drop(turn);
+                // My status decides whether my reads are kept back: read it again now.
+                if r.is_ok() && matches!(cmd, SettingsCmd::SetStatus(..)) {
+                    crate::backend::people_presence::refresh_mine();
+                }
                 if let Err(e) = r {
                     tracing::warn!(%e, "could not change my status");
                     let why = format!("Could not change your status: {e}");

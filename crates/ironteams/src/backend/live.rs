@@ -212,7 +212,7 @@ impl Engine {
             let e = self.clone();
             let msg = m.clone();
             tokio::spawn(async move {
-                let _ = e.client.mark_read(&msg.conversation_id, &msg).await;
+                let _ = e.send_read(&msg.conversation_id, &msg).await;
             });
         }
         if !known {
