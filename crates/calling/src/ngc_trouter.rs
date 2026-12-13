@@ -22,7 +22,7 @@ use teams_proto::endpoints::Endpoint;
 use teams_proto::linklog::{Link, close_note};
 use teams_proto::trouter::{
     CONNECT_TIMEOUT, Frame, PING_EVERY, RegState, TrouterEvent, activity_event, heartbeat_reply,
-    is_silent, parse_frame, registration_body, retry_after,
+    is_silent, parse_frame, registration_body, retry_after, slept_between,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -441,6 +441,8 @@ async fn connect_once(
     // gave up ("Connection timed out (os error 110)", live 2026-12-01), and a call's callbacks
     // meanwhile went nowhere: its silence is what tells.
     let mut heard = tokio::time::Instant::now();
+    // tokio's clock stops in a suspend; the wall clock does not (`slept_between`).
+    let mut last_tick = std::time::SystemTime::now();
     let mut active = teams_proto::trouter::user_activity();
     let mut ready = false;
     let renew = Duration::from_secs(REGISTRATION_TTL - 600);
@@ -526,6 +528,11 @@ async fn connect_once(
             }
             _ = ping.tick() => {
                 link.tick();
+                let wall = std::time::SystemTime::now();
+                if slept_between(last_tick, wall) {
+                    return Err(teams_proto::Error::Protocol("calling trouter: the machine slept, reconnecting".into()));
+                }
+                last_tick = wall;
                 if is_silent(heard.elapsed()) {
                     return Err(teams_proto::Error::Protocol(format!("calling trouter silent for {} s", heard.elapsed().as_secs())));
                 }

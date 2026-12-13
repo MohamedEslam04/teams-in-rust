@@ -87,6 +87,16 @@ pub fn is_silent(quiet: Duration) -> bool {
     quiet > SILENCE_LIMIT
 }
 
+/// Whether the machine slept between two ping ticks, from the wall clock read at each (`prev`,
+/// `now`): tokio's clock stops while suspended, so after a resume neither the silence limit nor
+/// the ping timer sees the time asleep, and the dead socket would be kept for another
+/// [`SILENCE_LIMIT`] of awake time. A gap past two ping intervals means a resume (or a runtime
+/// frozen that long): reconnect at once. A clock set back says nothing.
+pub fn slept_between(prev: std::time::SystemTime, now: std::time::SystemTime) -> bool {
+    now.duration_since(prev)
+        .is_ok_and(|gap| gap > 2 * PING_EVERY)
+}
+
 /// A pushed request after decoding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PushRequest {
@@ -506,6 +516,8 @@ async fn connect_once(
     ping.tick().await;
     // When the server was last heard from: a half-open socket is only noticed by its silence.
     let mut heard = tokio::time::Instant::now();
+    // The wall clock at the last ping tick: it runs on through a suspend ([`slept_between`]).
+    let mut last_tick = std::time::SystemTime::now();
     let mut active = user_activity();
     // Activity goes out once authenticated; a change before then is sent with the connect.
     let mut ready = false;
@@ -588,6 +600,11 @@ async fn connect_once(
             }
             _ = ping.tick() => {
                 link.tick();
+                let wall = std::time::SystemTime::now();
+                if slept_between(last_tick, wall) {
+                    return Err(Error::Protocol("trouter: the machine slept, reconnecting".into()));
+                }
+                last_tick = wall;
                 if is_silent(heard.elapsed()) {
                     return Err(Error::Protocol(format!("trouter silent for {} s", heard.elapsed().as_secs())));
                 }
@@ -690,6 +707,22 @@ mod tests {
         assert!(!is_silent(SILENCE_LIMIT));
         assert!(is_silent(SILENCE_LIMIT + Duration::from_secs(1)));
         assert!(!is_silent(3 * PING_EVERY));
+    }
+
+    // After a suspend tokio's clock had not moved, so a dead socket was kept for another 100 s
+    // of awake time; the wall clock shows the sleep.
+    #[test]
+    fn a_wall_clock_gap_past_two_pings_is_a_resume() {
+        let t = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        assert!(!slept_between(t, t + PING_EVERY));
+        assert!(!slept_between(t, t + 2 * PING_EVERY));
+        assert!(slept_between(
+            t,
+            t + 2 * PING_EVERY + Duration::from_secs(1)
+        ));
+        assert!(slept_between(t, t + Duration::from_secs(3600)));
+        // The clock was set back: no sleep to see.
+        assert!(!slept_between(t, t - Duration::from_secs(3600)));
     }
 
     fn gz(s: &str) -> String {
