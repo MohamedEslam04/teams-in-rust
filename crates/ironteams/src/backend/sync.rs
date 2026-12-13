@@ -21,6 +21,21 @@ const HISTORY_RETRY: [std::time::Duration; 3] = [
     std::time::Duration::from_secs(60),
 ];
 
+/// Whether reading again may work after `e` failed: no answer (`Error::is_transient`), a 500 (the
+/// chat service fails on a read now and then), or an answer that broke off or did not parse.
+/// Local to the reads of a chat: `is_transient` also decides what a send does, so it stays as it
+/// is.
+pub(super) fn read_may_work_again(e: &teams_proto::Error) -> bool {
+    use teams_proto::Error;
+    e.is_transient()
+        || match e {
+            Error::Status { status, .. } => *status == 500,
+            Error::Http(h) => h.is_body() || h.is_decode(),
+            Error::Json(_) => true,
+            _ => false,
+        }
+}
+
 /// How many untitled group chats of a Teams free account get their members read per sync.
 const PERSONAL_MEMBER_READS: usize = 20;
 
@@ -704,7 +719,7 @@ impl Engine {
             }
             // No answer (a dropped connection, a suspend, no network): the saved messages are
             // already on screen, so say so quietly and try again instead of a red error.
-            Err(e) if e.is_transient() => {
+            Err(e) if read_may_work_again(&e) => {
                 tracing::warn!(err = %e, "chat history fetch failed, showing the cache");
                 self.view.lock().unwrap().loaded = true;
                 self.mark(|d| d.messages = true);
@@ -1750,6 +1765,62 @@ mod read_tests {
         e.read_open_chat(CHAT);
         settle().await;
         assert!(!unread(&e));
+    }
+
+    #[test]
+    fn a_500_and_a_broken_answer_are_worth_reading_again_but_a_refusal_is_not() {
+        use teams_proto::Error;
+        assert!(read_may_work_again(&Error::status("messages", 500, "")));
+        assert!(read_may_work_again(&Error::status("messages", 503, "")));
+        assert!(read_may_work_again(&Error::NotReady));
+        assert!(read_may_work_again(&Error::Json(
+            serde_json::from_str::<serde_json::Value>("{").unwrap_err()
+        )));
+        for refused in [400, 401, 403, 404] {
+            assert!(!read_may_work_again(&Error::status(
+                "messages", refused, ""
+            )));
+        }
+        assert!(!read_may_work_again(&Error::NotMember {
+            context: "messages"
+        }));
+        // The send path keeps its own rule: a 500 is no retry there.
+        assert!(!Error::status("messages", 500, "").is_transient());
+    }
+
+    /// Answers one request with `reply`, then closes: what a read sees of a broken answer.
+    async fn reqwest_error_for(reply: &'static str) -> teams_proto::Error {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // Building a client installs the TLS provider reqwest needs.
+        let _client = teams_proto::Client::offline("test").unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock.write_all(reply.as_bytes()).await;
+        });
+        let resp = reqwest::get(format!("http://{addr}/")).await.unwrap();
+        resp.json::<serde_json::Value>().await.unwrap_err().into()
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_does_not_parse_or_breaks_off_is_worth_reading_again() {
+        let decode = reqwest_error_for("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").await;
+        assert!(read_may_work_again(&decode), "{decode}");
+        let cut = reqwest_error_for("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc").await;
+        assert!(read_may_work_again(&cut), "{cut}");
+    }
+
+    #[tokio::test]
+    async fn a_500_on_the_newest_page_shows_the_cache_and_reads_again_not_a_blank_chat() {
+        let e = engine("8:orgid:read-500");
+        e.view.lock().unwrap().current = None;
+        e.test_fail_history(teams_proto::Error::status("messages", 500, "boom"));
+        // No error to show: it is handled like a missing connection (the cache stays, retried).
+        e.open(CHAT.into(), None).await.unwrap();
+        assert!(e.view.lock().unwrap().loaded);
     }
 
     async fn settle() {
