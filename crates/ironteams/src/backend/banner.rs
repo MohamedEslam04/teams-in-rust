@@ -294,6 +294,25 @@ fn caps_cached(
     c
 }
 
+/// Logs a notification the server refused, at warn, the first time for each kind in a session
+/// (a daemon that is down would otherwise log on every message).
+pub(super) fn show_failed(kind: &'static str, err: &dyn std::fmt::Display) {
+    static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    if first_failure(&SEEN, kind) {
+        tracing::warn!(%err, kind, "notification: could not show it (later ones of this kind are not logged)");
+    }
+}
+
+/// True the first time `kind` is seen in `seen`.
+fn first_failure(seen: &std::sync::Mutex<Vec<&'static str>>, kind: &'static str) -> bool {
+    let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.contains(&kind) {
+        return false;
+    }
+    seen.push(kind);
+    true
+}
+
 /// Windows toasts take buttons but no markup; macOS notifications neither (as notify-rust shows
 /// them).
 #[cfg(not(target_os = "linux"))]
@@ -449,7 +468,10 @@ impl Engine {
                     n.hint(notify_rust::Hint::Custom((*key).into(), (*value).into()));
                 }
             }
-            let Ok(handle) = n.show() else { return };
+            let handle = match n.show() {
+                Ok(h) => h,
+                Err(err) => return show_failed("message", &err),
+            };
             if offer.actions.is_empty() {
                 return;
             }
@@ -503,6 +525,15 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_notification_is_logged_once_per_kind() {
+        let seen = std::sync::Mutex::new(Vec::new());
+        assert!(first_failure(&seen, "message"));
+        assert!(!first_failure(&seen, "message"));
+        assert!(first_failure(&seen, "available"));
+        assert!(!first_failure(&seen, "available"));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
