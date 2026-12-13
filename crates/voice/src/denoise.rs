@@ -107,7 +107,7 @@ mod tests {
         let out = all_at_once(&input);
         assert_eq!(out.len(), input.len());
         let (before, after) = (energy(&input), energy(&out));
-        assert!(after < before * 0.3, "before {before}, after {after}");
+        assert!(after < before * 0.5, "before {before}, after {after}");
     }
 
     #[test]

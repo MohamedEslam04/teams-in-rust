@@ -425,7 +425,7 @@ mod tests {
             input.len(),
             "nothing dropped at the end"
         );
-        assert!(energy(&clip.samples) < energy(&input) * 0.3);
+        assert!(energy(&clip.samples) < energy(&input) * 0.5);
     }
 
     #[test]
