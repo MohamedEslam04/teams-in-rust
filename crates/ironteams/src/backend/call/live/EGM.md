@@ -75,7 +75,7 @@ Files:
 - `[hub.rs:Hub::surl_watch]` pub(super) fn(&self) -> Option<watch::Receiver<Option<String>>>; the calling trouter's address as it changes, `None` before the trouter started
 - `[hub.rs:Hub::restart_trouter]` pub(super) fn(self:&Arc) -> bool; drops the calling trouter and starts a new one (fresh allocation and address); false, and nothing done, while any session is registered
 - `[join.rs:run_meeting]` pub(super) async fn(Arc<Hub>, JoinTarget, JoinOptions, EventSink, UnboundedReceiver<Control>)
-- `[join.rs:join_meeting]` pub(super) async fn(hub, target, opts, with_video) -> anyhow::Result<Joined>
+- `[join.rs:join_meeting]` pub(super) async fn(hub, target, opts, with_video, left: &AtomicBool) -> anyhow::Result<Joined>; `left` set: stops with `LEFT_WHILE_JOINING` before anything starts, or just before the join request (media closed)
 - `[join.rs:adopt]` pub fn(hub, CallSession, Links, MediaSession, MediaEvents, JoinOptions, EventSink) -> Box<dyn CallHandle>
 - `[join.rs:adopted_roster]` pub(super) fn(snapshot: Option<&Value>, early: &[Value]) -> Roster; an answered call's starting roster: `Participating::roster` (the attach answer's snapshot), then the early deltas
 - `[run.rs:Call::run first pass]` the first loop pass counts as a roster change: the starting roster is shown and subscribed at once
@@ -100,7 +100,8 @@ Files:
 - `[run.rs:state_rx]` the state branch is `state_rx.recv(), if state_open`; while a restarted session waits in `self.next`, `Failed|Closed|None` sets `state_open = false` and `Link::Disconnected` instead of ending the call; the call ends with `ending::connection_lost` only if the waiting session also fails (or none waits)
 - `[hub.rs:Hub::connected_surl]` waits at most 30s for the trouter surl
 - `[run.rs:standing_asked]` profile lookups happen once per `8:orgid:` non-guest MRI (insert into standing_asked gates the lookup); results return via standing_rx
-- `[join.rs:join_meeting]` session registered with hub.add_session before ngc.join (callbacks can precede join answer); removed + media closed on join failure
+- `[join.rs:join_meeting]` session registered with hub.add_session before ngc.join (callbacks can precede join answer); removed + media closed on join failure; the registration is a `SessionGuard` (removed when dropped, `keep` once the call owns it), so a join dropped half-way leaves no session behind (`Hub::restart_trouter` refuses while any is there)
+- `[join.rs:run_meeting, give_up_join]` Leave (or the window closing) while joining no longer drops the join: `left` is set, a join that already asked finishes (`GIVE_UP_WAIT`, 45 s, at most) and is left at once (`Call::abandon`: `leave_request` for `LOST_LEAVE_WAIT` at most, media closed, session removed); the control channel is dropped only after that
 - `[run.rs:camera_wanted]` camera is opened only when can_camera, then camera_wanted is taken (cleared) so it opens once per want
 - `[join.rs:run_meeting]` video lines declared only if hub.video.video_allowed() and camera/share wanted; a video refusal triggers exactly one audio-only retry (opts.camera=false)
 - `[join.rs:join_meeting, run.rs:Call::run, lifecycle.rs:apply_answer]` a meeting join whose 200 carried no media answer waits for it (`Call::answer_wait`, `answer_wait::AnswerWait`): applying an answer (`apply_answer`) or a `mediaRenegotiation` ends the wait; `answer_wait::ANSWER_WAIT` (15 s) after the join, or as soon as the calling trouter registers on an address other than the one the join's callback links were built on (`Hub::surl_watch`), the run loop logs a warning, leaves the leg (at most `LOST_LEAVE_WAIT`) and returns `Outcome::NoAnswer`; an adopted (answered) call never waits (`AnswerWait::done`)

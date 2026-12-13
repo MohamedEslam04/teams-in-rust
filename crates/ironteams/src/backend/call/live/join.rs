@@ -28,11 +28,13 @@ pub(super) async fn run_meeting(
         } else {
             Duration::ZERO
         };
+        let left = Arc::new(AtomicBool::new(false));
         let setup = {
             let (hub, target, opts) = (hub.clone(), target.clone(), opts.clone());
+            let left = left.clone();
             async move {
                 tokio::time::sleep(wait).await;
-                join_meeting(hub, target, opts, video).await
+                join_meeting(hub, target, opts, video, &left).await
             }
         };
         tokio::pin!(setup);
@@ -45,7 +47,11 @@ pub(super) async fn run_meeting(
             tokio::select! {
                 r = &mut setup => break r,
                 c = ctl.recv() => match c {
-                    None | Some(Control::Leave) => return,
+                    None | Some(Control::Leave) => {
+                        left.store(true, Ordering::Relaxed);
+                        give_up_join(&mut setup).await;
+                        return;
+                    }
                     Some(c) => early.push(c),
                 },
             }
@@ -164,13 +170,91 @@ fn forget_call(sink: &EventSink) {
 
 pub(super) type Joined = (Call, MediaEvents, mpsc::UnboundedReceiver<CallPush>);
 
+/// How long a join given up (Leave while "Connecting…") may still take to finish, so that what it
+/// joined can be left.
+const GIVE_UP_WAIT: Duration = Duration::from_secs(45);
+
+/// Leave (or the window closed) while joining. The join is not dropped half-way: its request may
+/// have reached the service, which then kept us in the meeting, silent, and its callback session
+/// kept the calling trouter from ever restarting. A join that has not asked yet stops before it
+/// does (`left`, see [`join_meeting`]); one that has finishes (for [`GIVE_UP_WAIT`] at most) and
+/// is left at once, its media closed.
+async fn give_up_join(setup: impl Future<Output = anyhow::Result<Joined>>) {
+    match tokio::time::timeout(GIVE_UP_WAIT, setup).await {
+        Ok(Ok((call, _, _))) => {
+            tracing::info!("left while joining: leaving the meeting the join reached");
+            call.abandon().await;
+        }
+        Ok(Err(e)) => tracing::info!("left while joining: the join stopped ({e:#})"),
+        Err(_) => tracing::warn!(
+            wait_s = GIVE_UP_WAIT.as_secs(),
+            "left while joining: the join did not finish in time; dropped"
+        ),
+    }
+}
+
+/// What a join given up stopped with before asking the service.
+pub(super) const LEFT_WHILE_JOINING: &str = "left while joining";
+
+/// A call's callback session in the hub, removed when this is dropped unless [`Self::keep`]
+/// was called: a join dropped half-way does not leave it behind (the calling trouter is not
+/// restarted while any session is there).
+pub(super) struct SessionGuard {
+    hub: Arc<Hub>,
+    id: Option<String>,
+}
+
+impl SessionGuard {
+    pub(super) fn new(hub: &Arc<Hub>, id: &str) -> Self {
+        SessionGuard {
+            hub: hub.clone(),
+            id: Some(id.to_owned()),
+        }
+    }
+
+    /// The call owns the session from now on ([`Call::run`] removes it when the call is over).
+    pub(super) fn keep(mut self) {
+        self.id = None;
+    }
+}
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.hub.remove_session(&id);
+        }
+    }
+}
+
+impl Call {
+    /// A call joined by a join given up ([`give_up_join`]): our leg is left and its media and
+    /// callback session closed, as at the end of [`Call::run`].
+    pub(super) async fn abandon(self) {
+        match tokio::time::timeout(super::run::LOST_LEAVE_WAIT, self.leave_request()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!(%e, "leaving the given-up join failed"),
+            Err(_) => tracing::warn!("leaving the given-up join timed out"),
+        }
+        let _ = self.media.close().await;
+        self.hub.remove_session(self.s.callbacks.session_id());
+    }
+}
+
 /// Discover, TURN, trouter, media offer, join (the first half of `call join`).
+///
+/// `left`: the join was given up ([`give_up_join`]). It is looked at before anything starts and
+/// again just before the join request, the last moment the join can stop without having reached
+/// the service.
 pub(super) async fn join_meeting(
     hub: Arc<Hub>,
     target: JoinTarget,
     opts: JoinOptions,
     with_video: bool,
+    left: &AtomicBool,
 ) -> anyhow::Result<Joined> {
+    if left.load(Ordering::Relaxed) {
+        anyhow::bail!(LEFT_WHILE_JOINING);
+    }
     let target = hub.resolve(target).await?;
     let ngc = hub.ngc_client().await?;
     let surl = hub
@@ -188,15 +272,20 @@ pub(super) async fn join_meeting(
     tracing::info!(?declared, "meeting join declares its video lines");
     let me = hub.client.self_mri().await?;
     let s = CallSession::new(&surl, &me, &opts.name);
+    if left.load(Ordering::Relaxed) {
+        let _ = media.close().await;
+        anyhow::bail!(LEFT_WHILE_JOINING);
+    }
     // Callbacks can arrive before the join answers.
     let pushes = hub.add_session(s.callbacks.session_id());
+    let session = SessionGuard::new(&hub, s.callbacks.session_id());
     let conv = match ngc
         .join(&s, &target, &SdpBlob::ngc(offer), modalities)
         .await
     {
         Ok(c) => c,
         Err(e) => {
-            hub.remove_session(s.callbacks.session_id());
+            drop(session);
             let _ = media.close().await;
             return Err(e.into());
         }
@@ -270,6 +359,7 @@ pub(super) async fn join_meeting(
         rooms: breakout::Rooms::default(),
         answer_wait: AnswerWait::joined(Instant::now(), &surl, answered),
     };
+    session.keep();
     Ok((call, events, pushes))
 }
 

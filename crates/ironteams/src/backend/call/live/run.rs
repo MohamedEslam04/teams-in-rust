@@ -687,13 +687,7 @@ impl Call {
         // A join whose answer never came leaves its leg too: the meeting shows us in it meanwhile.
         let gave_up = no_answer.is_some();
         if ended.is_none() || hang_up || lost || gave_up {
-            let leave = async {
-                if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {
-                    self.ngc.hang_up(&self.s, &self.links).await
-                } else {
-                    self.ngc.leave_controller(&self.s, &self.controller).await
-                }
-            };
+            let leave = self.leave_request();
             // With the network gone the request may hang: the ended screen (or the rejoin) does
             // not wait for it long.
             let wait = if lost || gave_up {
@@ -784,7 +778,7 @@ async fn registered(w: &mut Option<watch::Receiver<Option<String>>>) -> String {
 /// How long leaving the call may take once it is over: our own Leave (the window already shows
 /// the end; quitting waits for it), and a call whose media died (the network may be down).
 const LEAVE_WAIT: Duration = Duration::from_secs(60);
-const LOST_LEAVE_WAIT: Duration = Duration::from_secs(5);
+pub(super) const LOST_LEAVE_WAIT: Duration = Duration::from_secs(5);
 
 /// Keeps `opts` as the call has them now, for a rejoin ([`Outcome::Dropped`]): the devices and
 /// the sound the window switched to. The mic and the camera are read when the call ends.
@@ -800,6 +794,15 @@ pub(super) fn follow(opts: &mut JoinOptions, c: &Control) {
 }
 
 impl Call {
+    /// Our leg's leave request: its `leave` or `callLeg` link, else the conversation controller.
+    pub(super) async fn leave_request(&self) -> calling::Result<()> {
+        if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {
+            self.ngc.hang_up(&self.s, &self.links).await
+        } else {
+            self.ngc.leave_controller(&self.s, &self.controller).await
+        }
+    }
+
     /// Whether Teams' echo bot, once in the roster, has left it: the test call is over and we
     /// hang up, as Teams does (rusty-teams, live).
     pub(super) fn echo_left(&mut self) -> bool {

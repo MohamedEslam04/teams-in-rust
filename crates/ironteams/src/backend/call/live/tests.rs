@@ -1136,3 +1136,50 @@ fn blocking_work_leaves_the_other_tasks_running() {
     });
     assert!(ran, "the other task waited for the blocking work");
 }
+
+fn join_options() -> JoinOptions {
+    JoinOptions {
+        name: "Me".into(),
+        mic_on: true,
+        sound_off: false,
+        mic: None,
+        speaker: None,
+        camera: false,
+    }
+}
+
+/// A join given up before it asked the service stops there: nothing is joined, and no callback
+/// session stays behind to keep the calling trouter from restarting.
+#[tokio::test]
+async fn a_join_given_up_before_it_asked_stops_without_joining() {
+    let hub = Hub::new(Client::offline("t").unwrap());
+    let left = AtomicBool::new(true);
+    let r = join_meeting(
+        hub.clone(),
+        JoinTarget::Chat("19:meeting_x@thread.v2".into()),
+        join_options(),
+        false,
+        &left,
+    )
+    .await;
+    let Err(e) = r else {
+        panic!("a given-up join joined")
+    };
+    assert_eq!(e.to_string(), LEFT_WHILE_JOINING);
+    assert!(hub.sessions.lock().unwrap().is_empty());
+}
+
+/// A join's callback session goes with a join dropped half-way, and stays once the call owns it.
+#[test]
+fn a_dropped_join_leaves_no_callback_session_behind() {
+    let hub = Hub::new(Client::offline("t").unwrap());
+    let _pushes = hub.add_session("sess-1");
+    drop(SessionGuard::new(&hub, "sess-1"));
+    assert!(hub.sessions.lock().unwrap().is_empty(), "dropped half-way");
+    let _pushes = hub.add_session("sess-2");
+    SessionGuard::new(&hub, "sess-2").keep();
+    assert!(
+        hub.sessions.lock().unwrap().contains_key("sess-2"),
+        "kept by the call"
+    );
+}
