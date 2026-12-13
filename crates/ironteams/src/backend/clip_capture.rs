@@ -229,12 +229,12 @@ mod live {
             let dir = session::Paths::new()?.cache_dir.join("clip-recording");
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir)?;
-            let mic = session::Paths::new()
+            let prefs = session::Paths::new()
                 .map(|p| crate::backend::settings::Local::load(&p.config_dir).devices)
-                .unwrap_or_default()
-                .microphone;
-            let mic = voice::Recorder::start(mic.as_deref())
-                .map_err(|e| anyhow::anyhow!("Couldn't open the microphone: {e}"))?;
+                .unwrap_or_default();
+            let mic =
+                voice::Recorder::start(prefs.microphone.as_deref(), voice::denoise_wanted(&prefs))
+                    .map_err(|e| anyhow::anyhow!("Couldn't open the microphone: {e}"))?;
             let mut child = ffmpeg()
                 .args(video_args(
                     self.settings.size,

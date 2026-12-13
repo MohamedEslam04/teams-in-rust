@@ -898,11 +898,15 @@ impl Engine {
         // During a call the recorder opens the microphone next to the call's: the call is muted
         // until the recording is sent or deleted.
         self.call_mic_hold();
-        let mic = chosen_devices().microphone;
+        let prefs = chosen_devices();
+        let denoise = voice::denoise_wanted(&prefs);
+        let mic = prefs.microphone;
         let e = self.clone();
         tokio::spawn(async move {
-            let opened =
-                tokio::task::spawn_blocking(move || voice::Recorder::start(mic.as_deref())).await;
+            let opened = tokio::task::spawn_blocking(move || {
+                voice::Recorder::start(mic.as_deref(), denoise)
+            })
+            .await;
             e.microphone_opened(
                 opened
                     .map_err(|e| e.to_string())

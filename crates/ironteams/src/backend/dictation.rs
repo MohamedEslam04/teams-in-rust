@@ -435,8 +435,11 @@ impl Engine {
         let mut session = Session::new(specs, speed, Box::new(Spare::start));
         // The model loads while the microphone opens.
         session.tick(Duration::ZERO);
-        let mic = super::voice_messages::chosen_devices().microphone;
-        let recorder = match voice::Recorder::start(mic.as_deref()) {
+        let prefs = super::voice_messages::chosen_devices();
+        let recorder = match voice::Recorder::start(
+            prefs.microphone.as_deref(),
+            voice::denoise_wanted(&prefs),
+        ) {
             Ok(r) => r,
             Err(err) => return failed(format!("the microphone could not be opened ({err})")),
         };
