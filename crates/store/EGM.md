@@ -12,7 +12,7 @@ Local SQLite cache for IronTeams (via `rusqlite`, bundled): conversations, messa
 - History gaps: `add_history_gap`, `history_gaps`, `shrink_history_gap`, `remove_history_gap` [lib.rs].
 - Saved: `save_message`, `unsave_message`, `is_saved`, `saved_ids`, `saved_messages`. Users and teams: `upsert_user` (an empty name keeps the stored one), `clear_user_avatar`, `user`, `display_names` (MRI and stored non-blank name of each given member, input order, no avatar read), `users_missing_profile` (a name only a message gave, `updated_ms` 0, still counts as missing), `upsert_team`, `teams`. Storing a message gives its sender the message's name when the user has none yet (`remember_sender_name`: guests from other tenants have no profile). Drafts: `set_draft`, `draft`, `drafts`. Chat notes: `set_chat_note` (empty text deletes), `chat_note` [lib.rs].
 - Outbox: `enqueue`, `outbox_due`, `outbox_for`, `outbox_count`, `mark_sending`, `requeue`, `mark_failed`, `retry`, `remove` [lib.rs].
-- Maintenance and key-value: `clear_avatars`, `clear_cache(kv_keys)`, `maintain`, `get_kv`, `set_kv` [lib.rs].
+- Maintenance and key-value: `clear_avatars`, `clear_cache(kv_keys)`, `maintain`, `get_kv`, `set_kv` [lib.rs]. `path()` is the database file (`None` in memory); `Store::open_secondary(&Path)` is a second connection to that file for the heavy maintenance to run beside the first (busy timeout, foreign keys and the FTS functions only: no migration, no outbox re-queue) [lib.rs:path, open_secondary].
 
 ## Invariants
 - Schema version equals `MIGRATIONS.len()` (9); migrations are append-only, each runs in its own transaction and sets `user_version`; a database newer than supported gives `Error::SchemaTooNew` [migrations.rs:MIGRATIONS, run].
@@ -23,7 +23,7 @@ Local SQLite cache for IronTeams (via `rusqlite`, bundled): conversations, messa
 - Upsert rules: conversation upsert overwrites everything except `favorite`, and keeps the stored `title` when the incoming title is blank; message upsert updates only content, edit time, deleted flag and reactions; user upsert keeps the old avatar when the new one is null [lib.rs].
 - `touch_conversation` only moves activity forward and only raises `unread`; `mark_read` never lowers the read horizon, `mark_unread` sets it; per-conversation unread marks live in kv key `unread_mark:<id>` [lib.rs].
 - Outbox: `enqueue` always stores `queued`, attempts 0; `mark_sending` moves queued to sending; `requeue` returns sending to queued; `mark_failed` increments attempts; `retry` returns failed to queued [lib.rs]. `outbox_count` is one grouped `SELECT` returning `OutboxCount {queued, sending, failed, with_attachments}`, where `with_attachments` counts the `sending` rows with a `payload_path` (an upload in progress) and `unsent()` is queued + sending + failed; the account switch reads it before relaunching [lib.rs:outbox_count].
-- On open, items left in `sending` are reset to `queued` (crash recovery) [lib.rs:init].
+- On open, items left in `sending` are reset to `queued` (crash recovery) [lib.rs:init]. `open_secondary` does not do this: the first connection owns it.
 - `maintain` runs at most weekly (kv `maintained_ms`); `clear_cache` drops messages, gaps, users and teams, rebuilds FTS, blanks every conversation's `last_preview` and deletes the caller-supplied `kv_keys` from `kv`, then runs `VACUUM` and a WAL checkpoint, keeping the conversation rows, drafts, chat notes, outbox, saved messages and other kv entries [lib.rs:clear_cache].
 - The `kv` table is unencrypted; secrets must never be stored there [lib.rs docs].
 
@@ -32,7 +32,7 @@ Local SQLite cache for IronTeams (via `rusqlite`, bundled): conversations, messa
 - Registers SQL functions `kelma_fts_body` and `kelma_fts_fold` (deterministic) on each connection before migrations; triggers depend on them [fts.rs:register].
 - Migrations alter the schema and backfill the FTS index; writes fire FTS triggers [migrations.rs].
 - `clear_cache` runs `VACUUM` and `wal_checkpoint(TRUNCATE)`; `maintain` runs `PRAGMA optimize` and `wal_checkpoint(TRUNCATE)` (no `VACUUM`) [lib.rs:clear_cache, maintain_at, checkpoint].
-- Logs through `tracing` (see Logging); no global state, no locks; callers serialise access to the connection [lib.rs].
+- Logs through `tracing` (see Logging); no global state, no locks; callers serialise access to a connection [lib.rs]. Every file connection has a 5 s busy timeout (`BUSY_TIMEOUT`): in WAL mode the first connection keeps reading while a second one runs `clear_cache`/`maintain`, and its writes wait for that connection's write lock instead of failing [lib.rs:BUSY_TIMEOUT].
 
 ## Logging
 - `tracing`, messages prefixed `store:`. INFO: db opened (schema version, `elapsed_ms`), schema migrated (`migrated_from`, `schema`), outbox rows re-queued on open, cache cleared, avatars cleared, weekly maintenance done. WARN: open/migration/clear failure, schema newer than supported, outbox item marked failed, unreadable kv numbers, clock before the epoch. DEBUG: batch upserts (counts), outbox state changes, conversation delete.

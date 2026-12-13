@@ -144,6 +144,9 @@ fn short_id(id: &str) -> &str {
 }
 
 /// The kv key of the time of the last `Store::maintain`.
+/// How long a statement waits for another connection's write lock before it fails with `SQLITE_BUSY`
+/// (rusqlite's own default, kept explicit: the maintenance connection depends on it).
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const MAINTAINED_KEY: &str = "maintained_ms";
 const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
 
@@ -259,9 +262,32 @@ impl Store {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         Self::init(conn)
+    }
+
+    /// The database file, `None` for an in-memory store.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        self.conn
+            .path()
+            .filter(|p| !p.is_empty())
+            .map(std::path::PathBuf::from)
+    }
+
+    /// A second connection to the database file of a store that is already open, for the heavy
+    /// maintenance (`clear_cache`'s `VACUUM`, `maintain`) to run beside it: the engine keeps its
+    /// own connection behind a mutex, and work on that one holds the mutex for as long as it
+    /// takes. In WAL mode the first connection still reads, and its writes wait (`BUSY_TIMEOUT`)
+    /// for the maintenance's. Unlike [`Store::open`] it runs no migration and re-queues no
+    /// outbox row: the first connection owns both.
+    pub fn open_secondary(path: &Path) -> Result<Store> {
+        let conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        fts::register(&conn)?;
+        Ok(Store { conn })
     }
 
     pub fn open_in_memory() -> Result<Store> {

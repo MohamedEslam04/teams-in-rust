@@ -2016,6 +2016,100 @@ fn maintenance_empties_the_wal_of_a_file_database() {
     assert_eq!(s.message("1").unwrap().unwrap().id, "1");
 }
 
+// ---- a second connection for the heavy maintenance ----------------------------------------
+
+#[test]
+fn main_connection_stays_usable_while_a_secondary_one_holds_the_write_lock() {
+    let db = TempDb::new("secondary-lock");
+    let main = Store::open(&db.0).unwrap();
+    main.upsert_message(&msg("1", "c1", 1)).unwrap();
+    assert_eq!(main.path().as_deref(), Some(db.0.as_path()));
+    let other = Store::open_secondary(&db.0).unwrap();
+    // The maintenance is mid-way: its transaction deleted the messages and holds the write lock.
+    other
+        .conn
+        .execute_batch("BEGIN IMMEDIATE; DELETE FROM messages")
+        .unwrap();
+    let (read_tx, read_rx) = std::sync::mpsc::channel();
+    let (write_tx, write_rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        // A read does not wait for the other connection's write (WAL).
+        let seen = main.message("1").unwrap().is_some();
+        read_tx.send(seen).unwrap();
+        // A write waits for it (the busy timeout), then goes through.
+        let wrote = main.set_kv("k", "v");
+        write_tx.send(wrote.is_ok()).unwrap();
+        main
+    });
+    let timeout = std::time::Duration::from_secs(2);
+    assert!(
+        read_rx.recv_timeout(timeout).unwrap(),
+        "the main connection reads the committed rows beside an open write"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(write_rx.try_recv().is_err(), "the write waits for the lock");
+    other.conn.execute_batch("COMMIT").unwrap();
+    assert!(
+        write_rx.recv_timeout(timeout).unwrap(),
+        "the write completes once the maintenance lets go"
+    );
+    let main = worker.join().unwrap();
+    assert_eq!(main.get_kv("k").unwrap().as_deref(), Some("v"));
+    assert!(main.message("1").unwrap().is_none(), "the delete committed");
+}
+
+#[test]
+fn clear_cache_on_a_secondary_connection_is_seen_by_the_main_one() {
+    let db = TempDb::new("secondary-clear");
+    let main = Store::open(&db.0).unwrap();
+    main.upsert_conversation(&conv("c1", ConvKind::Group, "Friends", 100))
+        .unwrap();
+    main.upsert_message(&html_msg("1", "c1", 10, "<p>quarterly plan</p>"))
+        .unwrap();
+    main.add_history_gap("c1", 50, 10).unwrap();
+    main.set_kv("lists", "{}").unwrap();
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                Store::open_secondary(&db.0)
+                    .unwrap()
+                    .clear_cache(&[])
+                    .unwrap();
+            })
+            .join()
+            .unwrap();
+    });
+    assert!(main.message("1").unwrap().is_none());
+    assert!(find(&main, "quarterly").is_empty(), "the index was rebuilt");
+    assert!(main.history_gaps("c1").unwrap().is_empty());
+    assert_eq!(main.get_kv("lists").unwrap().as_deref(), Some("{}"));
+    // The main connection writes and searches on as before.
+    main.upsert_message(&html_msg("2", "c1", 20, "<p>fresh quarterly news</p>"))
+        .unwrap();
+    assert_eq!(find(&main, "quarterly"), ["2"]);
+}
+
+#[test]
+fn weekly_maintenance_on_a_secondary_connection_stamps_the_main_one() {
+    let db = TempDb::new("secondary-maintain");
+    let main = Store::open(&db.0).unwrap();
+    main.upsert_message(&msg("1", "c1", 1)).unwrap();
+    assert!(Store::open_secondary(&db.0).unwrap().maintain().unwrap());
+    assert!(main.get_kv(MAINTAINED_KEY).unwrap().is_some());
+    assert!(!main.maintain().unwrap(), "the stamp is shared");
+}
+
+#[test]
+fn a_secondary_connection_leaves_sending_outbox_rows_alone() {
+    let db = TempDb::new("secondary-outbox");
+    let main = Store::open(&db.0).unwrap();
+    main.enqueue(&item("m1", "c1", 5)).unwrap();
+    main.mark_sending("m1").unwrap();
+    // `Store::open` would take the row for one a crash left and queue it again.
+    let _other = Store::open_secondary(&db.0).unwrap();
+    assert_eq!(main.outbox_count().unwrap().sending, 1);
+}
+
 // ---- history gaps (migration v8) ---------------------------------------------------------
 
 fn gap(newer_ms: i64, older_ms: i64) -> HistoryGap {

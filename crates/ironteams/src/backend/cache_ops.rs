@@ -10,6 +10,7 @@ use super::cache::{self, CacheSizes, TEMP_MAX_AGE};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use store::Store;
 
 /// How long after the start the first sweep runs: the first screens load without it.
 const FIRST_SWEEP: Duration = Duration::from_secs(30);
@@ -122,14 +123,32 @@ impl Engine {
     }
 
     async fn maintain_store(self: &Arc<Self>) {
-        let e = self.clone();
-        let done = tokio::task::spawn_blocking(move || e.store.lock().unwrap().maintain()).await;
-        match done {
-            Ok(Ok(true)) => tracing::info!("store upkeep done"),
-            Ok(Ok(false)) => {}
-            Ok(Err(err)) => tracing::warn!(%err, "store upkeep failed"),
-            Err(err) => tracing::warn!(%err, "store upkeep did not run"),
+        match self.on_second_connection(|s| s.maintain()).await {
+            Ok(true) => tracing::info!("store upkeep done"),
+            Ok(false) => {}
+            Err(err) => tracing::warn!(%err, "store upkeep failed"),
         }
+    }
+
+    /// Runs heavy database work (`VACUUM`, a checkpoint, the weekly upkeep) on the blocking pool
+    /// and on a second connection to the store's file, so the engine's `store` mutex is held only
+    /// to read the path: with the work on the engine's own connection, every render, sync and
+    /// incoming message would wait on that mutex for as long as it takes, and the two workers
+    /// with them. The engine's connection keeps reading and its writes wait briefly for the
+    /// maintenance's (`Store::open_secondary`). An in-memory store (tests) has no file, so the
+    /// work runs on the engine's own connection.
+    async fn on_second_connection<T: Send + 'static>(
+        self: &Arc<Self>,
+        work: impl FnOnce(&Store) -> store::Result<T> + Send + 'static,
+    ) -> anyhow::Result<T> {
+        let path = self.store.lock().unwrap().path();
+        let e = self.clone();
+        let done = tokio::task::spawn_blocking(move || match path {
+            Some(path) => work(&Store::open_secondary(&path)?),
+            None => work(&e.store.lock().unwrap()),
+        })
+        .await?;
+        Ok(done?)
     }
 
     // ---- pictures kept on disk -------------------------------------------------------
@@ -260,14 +279,8 @@ impl Engine {
     /// open chat are read from the service again.
     pub(super) async fn clear_all_cache(self: &Arc<Self>) -> anyhow::Result<()> {
         self.clear_media_cache().await?;
-        let e = self.clone();
-        tokio::task::spawn_blocking(move || {
-            e.store
-                .lock()
-                .unwrap()
-                .clear_cache(&[avatar_placeholder::KV_KEY])
-        })
-        .await??;
+        self.on_second_connection(|s| s.clear_cache(&[avatar_placeholder::KV_KEY]))
+            .await?;
         *self.avatar_placeholders.lock().unwrap() = Placeholders::load(None);
         // The open chat reads its newest page again (`open` does nothing for the chat that is
         // already open).
@@ -392,5 +405,60 @@ mod tests {
         paths.save_config(&cfg).unwrap();
         assert_eq!(sweep(&paths), (u64::MAX, 100));
         assert!(!work.join("voicemail/v.mp3").exists());
+    }
+
+    /// The heavy work (`clear_cache`'s `VACUUM`, the weekly upkeep) runs on its own connection:
+    /// while it runs, the engine's mutex is free and its connection reads and writes.
+    #[test]
+    fn heavy_store_work_does_not_hold_the_engines_store_lock() {
+        // The testing platform is set once per thread.
+        thread_local! { static INIT: std::sync::Once = const { std::sync::Once::new() }; }
+        INIT.with(|once| once.call_once(i_slint_backend_testing::init_no_event_loop));
+        let tmp = tempfile::tempdir().unwrap();
+        let window = crate::AppWindow::new().unwrap();
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+        let e = Engine::new(
+            teams_proto::Client::offline("test").unwrap(),
+            Store::open(&tmp.path().join("cache.db")).unwrap(),
+            session::Config::default(),
+            ui,
+            "8:me".into(),
+            "Me".into(),
+        );
+        e.store.lock().unwrap().set_kv("before", "1").unwrap();
+        // The live app's runtime: two workers.
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let job = rt.spawn({
+            let e = e.clone();
+            async move {
+                e.on_second_connection(move |s| {
+                    started_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    s.clear_cache(&[])
+                })
+                .await
+            }
+        });
+        started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the work started");
+        {
+            let st = e
+                .store
+                .try_lock()
+                .expect("the work does not hold the store lock");
+            st.set_kv("during", "2").unwrap();
+            assert_eq!(st.get_kv("before").unwrap().as_deref(), Some("1"));
+        }
+        release_tx.send(()).unwrap();
+        rt.block_on(job).unwrap().unwrap();
+        let st = e.store.lock().unwrap();
+        assert_eq!(st.get_kv("during").unwrap().as_deref(), Some("2"));
     }
 }
