@@ -532,11 +532,12 @@ impl Engine {
 
 /// The desktop's notification for a call, shown on a blocking thread. On Linux, `stop` takes it
 /// away again: a message on it, or its sender dropped, closes the notification (it closes by
-/// itself after 30 s otherwise).
+/// itself after 30 s otherwise). `failed` runs (on that thread) when the desktop did not show it.
 fn system_call_notification(
     summary: String,
     body: String,
     stop: Option<std::sync::mpsc::Receiver<()>>,
+    failed: Option<Box<dyn FnOnce() + Send>>,
 ) {
     tokio::task::spawn_blocking(move || {
         let shown = notify_rust::Notification::new()
@@ -546,8 +547,18 @@ fn system_call_notification(
             .icon("call-start")
             .timeout(notify_rust::Timeout::Milliseconds(30_000))
             .show();
+        let handle = match shown {
+            Ok(handle) => handle,
+            Err(err) => {
+                tracing::warn!(%err, "the desktop did not show the call notification");
+                if let Some(failed) = failed {
+                    failed();
+                }
+                return;
+            }
+        };
         #[cfg(target_os = "linux")]
-        if let (Ok(handle), Some(stop)) = (shown, stop)
+        if let Some(stop) = stop
             && !matches!(
                 stop.recv_timeout(Duration::from_secs(30)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
@@ -556,7 +567,7 @@ fn system_call_notification(
             handle.close();
         }
         #[cfg(not(target_os = "linux"))]
-        let _ = (shown, stop);
+        let _ = (handle, stop);
     });
 }
 
@@ -1261,7 +1272,23 @@ impl Engine {
             }
             _ => return,
         }
-        system_call_notification(name.to_owned(), what.to_owned(), Some(listen));
+        let e = self.clone();
+        let failed = Box::new(move || e.ring_in_window(id));
+        system_call_notification(name.to_owned(), what.to_owned(), Some(listen), Some(failed));
+    }
+
+    /// The desktop did not show the ring of `id` (no notification service, or it refused): the
+    /// window's toast rings it instead, else the call rang on no banner at all. A later focus
+    /// change tries the desktop again ([`Self::sync_ring_banner`]).
+    fn ring_in_window(&self, id: u64) {
+        match self.direct().incoming.as_mut() {
+            Some(i) if i.id == id && i.global && i.state == IncomingState::Ringing => {
+                i.global = false;
+                i.system = None;
+            }
+            _ => return,
+        }
+        self.ui.call_incoming_shown(true);
     }
 
     /// "Missed call" as a desktop card, or the system notification.
@@ -1286,7 +1313,7 @@ impl Engine {
         {
             return;
         }
-        system_call_notification(name.to_owned(), what.to_owned(), None);
+        system_call_notification(name.to_owned(), what.to_owned(), None, None);
     }
 
     // --- outgoing ------------------------------------------------------------------------------
@@ -2079,6 +2106,29 @@ mod tests {
             e.push_outgoing(id);
         });
         assert!(free, "the calls' lock was held over the photo lookup");
+    }
+
+    /// A ring the desktop could not show rings in the window instead of on no banner at all.
+    #[test]
+    fn a_ring_the_desktop_did_not_show_rings_in_the_window() {
+        use slint::ComponentHandle as _;
+        let (e, window, id) = ringing();
+        let store = window.global::<crate::DirectCallStore>();
+        // The window is out of sight: the desktop's banner was chosen and the toast hidden.
+        e.direct().incoming.as_mut().unwrap().global = true;
+        store.set_incoming_shown(false);
+        e.ring_in_window(id);
+        assert!(store.get_incoming_shown(), "the window's toast is back");
+        let c = e.direct();
+        let i = c.incoming.as_ref().unwrap();
+        assert!(!i.global && i.system.is_none());
+        assert_eq!(i.state, IncomingState::Ringing, "still ringing");
+        drop(c);
+        // Only for the call it was about, while it rings.
+        e.direct().incoming.as_mut().unwrap().global = true;
+        store.set_incoming_shown(false);
+        e.ring_in_window(id + 1);
+        assert!(!store.get_incoming_shown());
     }
 
     /// Dialing over a running call is refused before anything rings: the callee's answer
