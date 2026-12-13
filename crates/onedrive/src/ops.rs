@@ -384,6 +384,9 @@ pub async fn move_to(
 /// How often the copy monitor is polled, and for how long.
 const COPY_POLL: Duration = Duration::from_secs(1);
 const COPY_POLL_MAX: u32 = 120;
+/// How long one read of the copy monitor may take: without a limit a server that never answers
+/// hangs the copy (and its caller) for good, past `COPY_POLL_MAX`.
+const COPY_MONITOR_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Copies an item into a folder (any drive) and waits for the asynchronous job to finish.
 pub async fn copy_to(
@@ -435,6 +438,8 @@ async fn copy_to_inner(
     teams_proto::client::install_crypto_provider();
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(COPY_MONITOR_TIMEOUT)
         .build()?;
     for _ in 0..COPY_POLL_MAX {
         // The monitor URL may carry a temporary token: keep it out of error text.

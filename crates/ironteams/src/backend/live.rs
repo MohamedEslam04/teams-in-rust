@@ -21,11 +21,50 @@ fn should_notify(
     !existed && !mine && chat_content && !(is_current && focused)
 }
 
+/// How long a live connection task that panicked waits before it starts again (a push that
+/// panics is redelivered after the reconnect: no tight loop).
+const RESTART_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Runs the task `start` makes and starts it again, after `restart_after`, when it ends by a
+/// panic (logged, then `on_panic`); a task that returns ends this too. Without it a panic in the
+/// trouter task left the app without live updates until a restart.
+async fn supervise<F, Fut>(
+    name: &'static str,
+    restart_after: std::time::Duration,
+    mut start: F,
+    mut on_panic: impl FnMut(),
+) where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    loop {
+        match tokio::spawn(start()).await {
+            Err(e) if e.is_panic() => {
+                tracing::error!(task = name, "live task panicked; starting it again");
+                on_panic();
+                tokio::time::sleep(restart_after).await;
+            }
+            _ => return,
+        }
+    }
+}
+
 impl Engine {
     pub(super) async fn live_loop(self: Arc<Self>) {
         self.sync_periodically();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        tokio::spawn(teams_proto::trouter::run(self.client.clone(), tx));
+        let client = self.client.clone();
+        let down = tx.clone();
+        tokio::spawn(supervise(
+            "trouter",
+            RESTART_AFTER,
+            move || teams_proto::trouter::run(client.clone(), tx.clone()),
+            // The dead task said nothing: show the app offline, so the restarted connection
+            // catches up on what it missed.
+            move || {
+                let _ = down.send(TrouterEvent::Disconnected("live task panicked".into()));
+            },
+        ));
         let mut was_disconnected = false;
         while let Some(ev) = rx.recv().await {
             match ev {
@@ -46,10 +85,12 @@ impl Engine {
                     was_disconnected = false;
                 }
                 TrouterEvent::Resync => {
+                    // A personal account resyncs every poll: one sync at a time (pushes and
+                    // resyncs meanwhile share one more run), its failure logged.
                     let e = self.clone();
                     tokio::spawn(async move {
                         e.flush_outbox(true).await;
-                        let _ = e.sync().await;
+                        e.sync_pushed(None).await;
                     });
                 }
                 TrouterEvent::Disconnected(_) => {
@@ -366,7 +407,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::should_notify;
+    use super::{should_notify, supervise};
     use crate::backend::Engine;
     use slint::Model;
     use std::sync::Arc;
@@ -376,6 +417,30 @@ mod tests {
     use teams_proto::model::Message;
 
     const GROUP: &str = "19:group@thread.v2";
+
+    // A panic in the trouter task ended live updates until the app was restarted.
+    #[tokio::test]
+    async fn a_live_task_that_panics_is_started_again_and_one_that_returns_is_not() {
+        let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = starts.clone();
+        let mut panics = 0;
+        supervise(
+            "test",
+            Duration::ZERO,
+            move || {
+                let n = counted.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n == 0 {
+                        panic!("first run panics");
+                    }
+                }
+            },
+            || panics += 1,
+        )
+        .await;
+        assert_eq!(starts.load(Ordering::SeqCst), 2);
+        assert_eq!(panics, 1);
+    }
 
     fn group_message(text: &str) -> Message {
         Message {
