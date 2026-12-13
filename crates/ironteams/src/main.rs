@@ -426,7 +426,7 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     cfg.self_mri = Some(me.clone());
     cfg.display_name = Some(my_name.clone());
     paths.save_config(&cfg)?;
-    let store = store::Store::open(&paths.db_path_for(&cfg))?;
+    let store = store::Store::open_or_recover(&paths.db_path_for(&cfg))?;
     ui.ready(data::initials(&my_name));
     Ok(SignedIn::Online(Engine::new(
         client,
@@ -451,7 +451,7 @@ fn saved_engine(
         .clone()
         .ok_or_else(|| anyhow::anyhow!("no saved account"))?;
     let my_name = cfg.display_name.clone().unwrap_or_else(|| "Me".into());
-    let store = store::Store::open(&paths.db_path_for(&cfg))?;
+    let store = store::Store::open_or_recover(&paths.db_path_for(&cfg))?;
     ui.ready(data::initials(&my_name));
     Ok(Engine::new(client, store, cfg, ui.clone(), me, my_name))
 }
