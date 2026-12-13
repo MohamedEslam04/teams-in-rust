@@ -47,7 +47,9 @@ pub fn window_account() -> Option<&'static str> {
 /// Account labels whose tokens were removed (sign-out, remove account). While a label is in
 /// here, [`persist_in`] does not write its token back: the engine saves the rotated token every
 /// 240 s, and a save that was already on its way when the tokens were forgotten must not undo
-/// the removal. The set is also the lock that orders a save against a removal.
+/// the removal. The lock is only held to read or change the set, never across a keyring call
+/// (a locked keyring can wait for its unlock prompt for good): a save checks before and after
+/// its write ([`persist_session_in`]).
 static REVOKED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 fn revoked() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
@@ -1220,8 +1222,9 @@ pub fn save_token_in(
 /// The label is also marked as removed for [`persist_in`], before anything is deleted, so a
 /// token save that is already running cannot write the token back.
 pub fn forget_account_tokens(store: &dyn TokenStore, account: &Account) -> Result<()> {
-    let mut gone = revoked();
-    gone.insert(account.label.clone());
+    // Marked before the deletes and not held across them (`persist_session_in` checks again
+    // after its write).
+    revoked().insert(account.label.clone());
     store.delete(&account.label)?;
     // A personal account's own entry, also while it works in an organization it is a guest of.
     let own = account
@@ -1240,7 +1243,6 @@ pub fn forget_account_tokens(store: &dyn TokenStore, account: &Account) -> Resul
             account.home_tenant.as_deref(),
         ))?;
     }
-    drop(gone);
     tracing::info!(
         acct = %short(&account.label),
         tenants = account.orgs.len() + 1,
@@ -1349,14 +1351,18 @@ pub fn persist_session_in(
     c: &Config,
     s: &teams_proto::Session,
 ) -> Result<()> {
-    // Held while writing, so a removal either happens before (and the save is skipped) or after
-    // (and deletes what was written).
-    let gone = revoked();
-    if gone.contains(&c.account) {
+    // `REVOKED` is not held across the write: a locked keyring can keep it waiting for its unlock
+    // prompt, and every `tokens_revoked` would wait with it. A removal marks the account before
+    // deleting, so it is checked before the write (and the save is skipped) and after it (and
+    // what was written is deleted again); a removal after that deletes it itself.
+    let skipped = || {
         tracing::debug!(
             acct = %short(&c.account),
             "session: token not saved, the account was signed out in this run"
         );
+    };
+    if tokens_revoked(&c.account) {
+        skipped();
         return Ok(());
     }
     let r = save_token_in(
@@ -1366,7 +1372,10 @@ pub fn persist_session_in(
         c.home_tenant(),
         &s.refresh_token,
     );
-    drop(gone);
+    if r.is_ok() && tokens_revoked(&c.account) {
+        skipped();
+        return store.delete(&token_key(&c.account, &s.tenant, c.home_tenant()));
+    }
     match &r {
         Ok(()) => tracing::debug!(acct = %short(&c.account), "session: refresh token saved"),
         Err(err) => tracing::warn!(
@@ -2036,6 +2045,83 @@ mod tests {
         allow_account_tokens("signout-race");
         persist_session_in(&store, &c, &sess).unwrap();
         assert_eq!(store.keys(), vec!["signout-race".to_string()]);
+    }
+
+    /// A keyring whose writes wait for an unlock prompt, and run `during` while they wait.
+    struct SlowStore<'a> {
+        inner: &'a MemoryStore,
+        during: Box<dyn Fn() + Send + Sync + 'a>,
+    }
+
+    impl TokenStore for SlowStore<'_> {
+        fn get(&self, key: &str) -> Result<Option<String>> {
+            self.inner.get(key)
+        }
+        fn set(&self, key: &str, token: &str) -> Result<()> {
+            (self.during)();
+            self.inner.set(key, token)
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.inner.delete(key)
+        }
+    }
+
+    fn race_config(label: &str) -> (Config, teams_proto::Session) {
+        let mut c = old_config();
+        c.account = label.into();
+        c.normalize();
+        let sess = teams_proto::Session {
+            tenant: "organizations".into(),
+            refresh_token: "rotated".into(),
+            epid: "e".into(),
+        };
+        (c, sess)
+    }
+
+    #[test]
+    fn a_token_save_waiting_for_the_keyring_does_not_hold_up_the_sign_out_check() {
+        let mem = MemoryStore::default();
+        let (c, sess) = race_config("locked-keyring");
+        // While the write waits for the keyring, another thread (an other-account listener on a
+        // runtime worker) asks whether the account was signed out.
+        let store = SlowStore {
+            inner: &mem,
+            during: Box::new(|| {
+                let (done, answered) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = done.send(tokens_revoked("locked-keyring"));
+                });
+                assert_eq!(
+                    answered.recv_timeout(std::time::Duration::from_secs(5)),
+                    Ok(false),
+                    "tokens_revoked waited for the keyring write"
+                );
+            }),
+        };
+        persist_session_in(&store, &c, &sess).unwrap();
+        assert_eq!(mem.keys(), vec!["locked-keyring".to_string()]);
+    }
+
+    #[test]
+    fn a_sign_out_while_the_token_is_written_still_removes_it() {
+        let mem = MemoryStore::default();
+        let (c, sess) = race_config("signout-midwrite");
+        let acct = c.active_account().unwrap().clone();
+        // Sign-out runs (on another thread) while the write waits for the keyring.
+        let store = SlowStore {
+            inner: &mem,
+            during: Box::new(|| {
+                let acct = acct.clone();
+                std::thread::spawn(move || {
+                    forget_account_tokens(&MemoryStore::default(), &acct).unwrap();
+                })
+                .join()
+                .unwrap();
+            }),
+        };
+        persist_session_in(&store, &c, &sess).unwrap();
+        assert!(tokens_revoked("signout-midwrite"));
+        assert!(mem.keys().is_empty(), "the written token was removed again");
     }
 
     #[test]

@@ -551,11 +551,21 @@ async fn run(
             None
         }
     };
-    let session =
-        match read_session(|| async { session::stored_session(cfg) }, stop, delay_after).await {
-            Ok(s) => s,
-            Err(why) => return why,
-        };
+    let session = match read_session(
+        || {
+            let cfg = cfg.clone();
+            super::token_save::read_keyring(super::token_save::KEYRING_WAIT, move || {
+                session::stored_session(&cfg)
+            })
+        },
+        stop,
+        delay_after,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(why) => return why,
+    };
     let client = match Client::restore(session) {
         Ok(c) => c,
         Err(e) => return teams_proto::logsafe::text(&e.to_string()),
@@ -567,6 +577,8 @@ async fn run(
     let mut polls = 0u64;
     let mut last_poll_ms = 0i64;
     let mut last_unread: Option<u32> = None;
+    // The rotated token, written on full polls when it changed.
+    let saver = super::token_save::TokenSaver::default();
     loop {
         if session::tokens_revoked(&t.label) {
             return "signed out".into();
@@ -604,8 +616,8 @@ async fn run(
                 failures = 0;
                 last_poll_ms = started;
                 polls += 1;
-                if full && let Err(e) = session::persist(cfg, &client).await {
-                    tracing::warn!(%acct, ?org, error = %e, "other accounts: token not saved");
+                if full {
+                    saver.save(cfg, &client).await;
                 }
                 if last_unread != Some(unread) {
                     last_unread = Some(unread);

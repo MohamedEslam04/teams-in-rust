@@ -974,7 +974,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         "add-account-copy-code" => add::copy_code(shared, w),
         "add-account-switch" => add::switch_now(shared, w),
         "remove-account" => {
-            let mut c = shared.borrow_mut();
+            let c = shared.borrow();
             // An account of a kind this version does not know is not listed and never removed.
             let Some(acct) = config(&c)
                 .and_then(|cfg| cfg.account_by_label(arg).filter(|a| a.is_usable()).cloned())
@@ -986,37 +986,32 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             // Tokens first: the running engine saves its token every few minutes, and the
             // forget marks the account so a save that is already running skips it.
             let was_active = config(&c).is_some_and(|cfg| cfg.account == arg);
-            let r = session::forget_account_tokens(&*c.env.tokens, &acct)
-                .and_then(|()| c.env.paths.update_config(|cfg| cfg.remove_account(arg)));
-            match r {
-                Ok(()) => {
-                    remove_account_cache(&c.env.paths, &acct);
-                    // Its AI access settings go with it: a later account of the same name starts
-                    // Blocked.
-                    crate::backend::purge_ai_access(&c.env.paths, arg);
-                    // Its theme goes with it.
-                    if c.local.themes.remove_account(arg)
-                        && let Err(e) = c.local.save_themes()
-                    {
-                        tracing::warn!(error = %e, "settings: could not save themes.json");
+            let tokens = c.env.tokens.clone();
+            if c.env.background {
+                // A locked keyring waits for its unlock prompt: not on the UI thread.
+                drop(c);
+                let (done, answer) = tokio::sync::oneshot::channel();
+                let forget = acct.clone();
+                std::thread::spawn(move || {
+                    let _ = done.send(session::forget_account_tokens(&*tokens, &forget));
+                });
+                let (shared, weak, label) = (shared.clone(), w.as_weak(), arg.to_string());
+                let spawned = slint::spawn_local(async move {
+                    let r = answer.await.unwrap_or_else(|_| {
+                        Err(session::Error::Account("the keyring did not answer".into()))
+                    });
+                    if let Some(w) = weak.upgrade() {
+                        account_removed(&shared, &w, &acct, &label, was_active, r);
                     }
-                    // The engine runs on the account that was active at start: when that one is
-                    // gone, IronTeams has to start again on another.
-                    if was_active {
-                        let now = config(&c).map(|cfg| cfg.account).unwrap_or_default();
-                        g.set_restart_needed(true);
-                        g.set_accounts_status(s(format!(
-                            "Removed \"{arg}\" and its saved sign-in. Restart IronTeams: it uses \"{now}\" next."
-                        )));
-                    } else {
-                        g.set_accounts_status(s(format!(
-                            "Removed \"{arg}\" and its saved sign-in."
-                        )));
-                    }
+                });
+                if let Err(e) = spawned {
+                    tracing::warn!(error = %e, "settings: the account removal could not wait");
                 }
-                Err(e) => g.set_accounts_status(s(format!("Could not remove the account: {e}"))),
+            } else {
+                let r = session::forget_account_tokens(&*tokens, &acct);
+                drop(c);
+                account_removed(shared, w, &acct, arg, was_active, r);
             }
-            push_accounts(w, &c);
         }
         // --- Profile menu: out of office, the automatic replies of my mailbox ---
         "oof-save" => {
@@ -1280,6 +1275,48 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         }
         other => tracing::debug!(command = other, "settings: unknown command"),
     }
+}
+
+/// "remove-account" once the account's tokens are forgotten (`forgotten`): the config, its
+/// caches, AI access settings and theme go, and the accounts list shows what happened.
+fn account_removed(
+    shared: &Shared,
+    w: &AppWindow,
+    acct: &session::Account,
+    arg: &str,
+    was_active: bool,
+    forgotten: session::Result<()>,
+) {
+    let g = w.global::<SettingsStore>();
+    let mut c = shared.borrow_mut();
+    let r = forgotten.and_then(|()| c.env.paths.update_config(|cfg| cfg.remove_account(arg)));
+    match r {
+        Ok(()) => {
+            remove_account_cache(&c.env.paths, acct);
+            // Its AI access settings go with it: a later account of the same name starts
+            // Blocked.
+            crate::backend::purge_ai_access(&c.env.paths, arg);
+            // Its theme goes with it.
+            if c.local.themes.remove_account(arg)
+                && let Err(e) = c.local.save_themes()
+            {
+                tracing::warn!(error = %e, "settings: could not save themes.json");
+            }
+            // The engine runs on the account that was active at start: when that one is gone,
+            // IronTeams has to start again on another.
+            if was_active {
+                let now = config(&c).map(|cfg| cfg.account).unwrap_or_default();
+                g.set_restart_needed(true);
+                g.set_accounts_status(s(format!(
+                    "Removed \"{arg}\" and its saved sign-in. Restart IronTeams: it uses \"{now}\" next."
+                )));
+            } else {
+                g.set_accounts_status(s(format!("Removed \"{arg}\" and its saved sign-in.")));
+            }
+        }
+        Err(e) => g.set_accounts_status(s(format!("Could not remove the account: {e}"))),
+    }
+    push_accounts(w, &c);
 }
 
 /// The choice after "Switch" changed to `mode`. "One theme" keeps the theme drawn now (`drawn`).
