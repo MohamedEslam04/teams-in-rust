@@ -35,7 +35,7 @@ Files:
 - `[audio.rs:Audio]` pub(super) struct {sender: watch::Receiver<AudioSender>, muted, held: Arc<AtomicBool>, play: watch::Sender<Option<mpsc::Sender<OpusPacket>>>, send_task, playback}
 - `[talk.rs:service_mute]` pub(super) fn service_mute(roster: &Roster, me: &str, endpoint_id: &str) -> Option<ServiceMute>; our own device's {self_muted, server_muted, sequence, devices} as the roster shows it, None when our device is not listed
 - `[talk.rs:speaker_name]` pub(super) fn speaker_name(roster: &Roster, user_id: &str) -> String; roster name by MRI or by id after the MRI prefix (case-insensitive), empty if unknown
-- `[audio.rs:Audio::start]` pub(super) fn(&mut self, mic: Option<&str>, speaker: Option<&str>) -> anyhow::Result<()>
+- `[audio.rs:Audio::start]` pub(super) async fn(&mut self, mic: Option<&str>, speaker: Option<&str>) -> anyhow::Result<()>; the devices open on blocking threads (`opened`: spawn_blocking), never on the runtime's two workers
 - `[audio.rs:apply_saved_volume]` pub(super) fn(); reads Settings `devices.speaker_volume` and calls `calling::audio::set_output_volume`
 - `[talk.rs:people]` pub(super) fn people(roster, me, own_tenant: Option<&str>, standing: &HashMap<String,Standing>, talk: &Talk, video: &RemoteVideo) -> Vec<Person>; builds UI person list (speaking, muted, hand, lobby, role, video slot, outsider class)
 - `[talk.rs:with_self]` pub(super) fn(people: Vec<Person>, me, my_name, meeting: bool) -> Vec<Person>; in a group call or meeting, puts our own tile first while the roster does not list us
@@ -67,7 +67,7 @@ Files:
 - `[reoffers.rs:Call::apply_reoffer]` pub(super) async fn(&mut self, &Sent, &SdpBlob, &Links, sink) -> bool
 - `[controls.rs:Call::declared_lines]` pub(super) fn(&self) -> Option<&[String]>; Some only in meetings
 - `[driver.rs:LiveDriver]` pub struct {hub: Arc<Hub>}; pub fn new(Arc<Hub>); impl CallDriver (devices, join, preview)
-- `[driver.rs:list_devices]` pub(super) fn() -> Devices; rows built by `device_rows`
+- `[driver.rs:list_devices]` pub(super) fn() -> Devices; rows built by `device_rows`. `LiveDriver::devices` runs it through `off_the_workers` (block_in_place on a multi-thread runtime's worker, else directly): it runs `pactl` and probes V4L2
 - `[driver.rs:device_rows]` pub(super) fn(list: &[AudioDevice], chosen: Option<&AudioDevice>) -> (Vec<Device>, usize); on Linux a leading "Default" row with `id: None`, selected unless a still-present device was chosen; elsewhere the system default device is selected when none was chosen
 - `[hub.rs:Hub]` pub struct; pub fn new(Client) -> Arc<Hub>; pub fn start(self:&Arc); pub fn ngc(); pub async fn ngc_client(); pub fn surl(); pub fn route(CallPush); pub fn subscribe_invitations(); pub fn subscribe_unmatched()
 - `[hub.rs:Hub::add_session/remove_session]` pub(super) fn(&self, session_id:&str); add returns UnboundedReceiver<CallPush>
@@ -75,7 +75,7 @@ Files:
 - `[hub.rs:Hub::surl_watch]` pub(super) fn(&self) -> Option<watch::Receiver<Option<String>>>; the calling trouter's address as it changes, `None` before the trouter started
 - `[hub.rs:Hub::restart_trouter]` pub(super) fn(self:&Arc) -> bool; drops the calling trouter and starts a new one (fresh allocation and address); false, and nothing done, while any session is registered
 - `[join.rs:run_meeting]` pub(super) async fn(Arc<Hub>, JoinTarget, JoinOptions, EventSink, UnboundedReceiver<Control>)
-- `[join.rs:join_meeting]` pub(super) async fn(hub, target, opts, with_video) -> anyhow::Result<Joined>
+- `[join.rs:join_meeting]` pub(super) async fn(hub, target, opts, with_video, left: &AtomicBool) -> anyhow::Result<Joined>; `left` set: stops with `LEFT_WHILE_JOINING` before anything starts, or just before the join request (media closed)
 - `[join.rs:adopt]` pub fn(hub, CallSession, Links, MediaSession, MediaEvents, JoinOptions, EventSink) -> Box<dyn CallHandle>
 - `[join.rs:adopted_roster]` pub(super) fn(snapshot: Option<&Value>, early: &[Value]) -> Roster; an answered call's starting roster: `Participating::roster` (the attach answer's snapshot), then the early deltas
 - `[run.rs:Call::run first pass]` the first loop pass counts as a roster change: the starting roster is shown and subscribed at once
@@ -100,7 +100,8 @@ Files:
 - `[run.rs:state_rx]` the state branch is `state_rx.recv(), if state_open`; while a restarted session waits in `self.next`, `Failed|Closed|None` sets `state_open = false` and `Link::Disconnected` instead of ending the call; the call ends with `ending::connection_lost` only if the waiting session also fails (or none waits)
 - `[hub.rs:Hub::connected_surl]` waits at most 30s for the trouter surl
 - `[run.rs:standing_asked]` profile lookups happen once per `8:orgid:` non-guest MRI (insert into standing_asked gates the lookup); results return via standing_rx
-- `[join.rs:join_meeting]` session registered with hub.add_session before ngc.join (callbacks can precede join answer); removed + media closed on join failure
+- `[join.rs:join_meeting]` session registered with hub.add_session before ngc.join (callbacks can precede join answer); removed + media closed on join failure; the registration is a `SessionGuard` (removed when dropped, `keep` once the call owns it), so a join dropped half-way leaves no session behind (`Hub::restart_trouter` refuses while any is there)
+- `[join.rs:run_meeting, give_up_join]` Leave (or the window closing) while joining no longer drops the join: `left` is set, a join that already asked finishes (`GIVE_UP_WAIT`, 45 s, at most) and is left at once (`Call::abandon`: `leave_request` for `LOST_LEAVE_WAIT` at most, media closed, session removed); the control channel is dropped only after that
 - `[run.rs:camera_wanted]` camera is opened only when can_camera, then camera_wanted is taken (cleared) so it opens once per want
 - `[join.rs:run_meeting]` video lines declared only if hub.video.video_allowed() and camera/share wanted; a video refusal triggers exactly one audio-only retry (opts.camera=false)
 - `[join.rs:join_meeting, run.rs:Call::run, lifecycle.rs:apply_answer]` a meeting join whose 200 carried no media answer waits for it (`Call::answer_wait`, `answer_wait::AnswerWait`): applying an answer (`apply_answer`) or a `mediaRenegotiation` ends the wait; `answer_wait::ANSWER_WAIT` (15 s) after the join, or as soon as the calling trouter registers on an address other than the one the join's callback links were built on (`Hub::surl_watch`), the run loop logs a warning, leaves the leg (at most `LOST_LEAVE_WAIT`) and returns `Outcome::NoAnswer`; an adopted (answered) call never waits (`AnswerWait::done`)
@@ -114,6 +115,7 @@ Files:
 - `[lifecycle.rs:Control::Hold]` only stores `audio.held` (silence at once); the hold re-offer waits in the queue while `self.next.is_some()` and goes once the media stopped moving
 - `[renegotiate.rs:Call::renegotiate, run.rs:takeover]` answering their offer sets `reoffers.told` to what the answer says (1:1: held, camera.on(), share.sharing(), via `answered_theirs`, which also sets `share_closed` when the answer says the sharing line `inactive`; meeting: held only); a restart's takeover sets `told.camera = told.share = false`
 - `[run.rs:Call::run mic]` audio.muted starts as !opts.mic_on and Control::Mute(true) is applied before early controls
+- `[run.rs:unless_left, next_control]` a control's requests (`Call::control`: mute, hand, reactions, admit, add person, transfer, the recorder bot's steps, device changes; and End meeting's `moderate`) run while the control channel is still read: Leave or the channel closing drops them and the loop leaves at once; other controls that come meanwhile are queued (`later`) and taken, in order, before the channel's next ones. The early controls before the loop run the same way
 - `[run.rs:Call::run roster]` on each roster change our own device's entry (`talk::service_mute`: self_muted, server_muted, sequence, the account's device count) is logged at info as `mute state as the service shows it` when it differs from the last one logged, with what we signalled and whether we send silence; the window still draws our tile from the local state
 - `[renegotiate.rs:Call::renegotiate]` signature `(&mut self, offer, links, held: bool, sink)` returning `()`; ICE-restart offers refused by the connected session are answered on a fresh MediaSession via `accept_or_restart`, parked in `Call::next` (`NextMedia`) and replacing the old session only after it connects (the link is set to `Link::Connected` at takeover); a newer restart replaces the waiting one; 1:1 answers are rewritten by `direct_reanswer` to reflect camera/share/hold; a pending re-offer is superseded (`supersede`, glare: theirs wins); the answer goes out in the offer's NGC version (`SdpBlob::ngc_answer`)
 - `[run.rs:Call::run]` global speaker state: `Control::Sound(off)` calls `calling::audio::set_output_off` (lifecycle.rs), and run sets it from `opts.sound_off` at start; it is reset to false on teardown

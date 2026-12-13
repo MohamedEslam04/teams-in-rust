@@ -1089,3 +1089,131 @@ fn our_tile_shows_before_the_roster_names_us() {
         vec![ada]
     );
 }
+
+/// Blocking work asked for from the runtime (the device list) runs everywhere it may be asked
+/// from: a multi-thread runtime's worker, a blocking thread, a single-thread runtime, no runtime.
+#[test]
+fn blocking_work_runs_wherever_it_is_asked_for() {
+    assert_eq!(off_the_workers(|| 1), 1);
+    let multi = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .build()
+        .unwrap();
+    assert_eq!(multi.block_on(async { off_the_workers(|| 2) }), 2);
+    let on_worker = multi.block_on(async { tokio::spawn(async { off_the_workers(|| 3) }).await });
+    assert_eq!(on_worker.unwrap(), 3);
+    let blocking =
+        multi.block_on(async { tokio::task::spawn_blocking(|| off_the_workers(|| 4)).await });
+    assert_eq!(blocking.unwrap(), 4);
+    let single = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    assert_eq!(single.block_on(async { off_the_workers(|| 5) }), 5);
+}
+
+/// While the only worker runs blocking work, the runtime's other tasks keep running.
+#[test]
+fn blocking_work_leaves_the_other_tasks_running() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    let ran = rt.block_on(async {
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        // The only worker blocks until a task spawned after it ran: that task must run elsewhere.
+        let blocked = tokio::spawn(async move {
+            off_the_workers(move || {
+                let _ = started_tx.send(());
+                done.recv_timeout(Duration::from_secs(5)).is_ok()
+            })
+        });
+        started.await.unwrap();
+        tokio::spawn(async move {
+            let _ = done_tx.send(());
+        });
+        blocked.await.unwrap()
+    });
+    assert!(ran, "the other task waited for the blocking work");
+}
+
+fn join_options() -> JoinOptions {
+    JoinOptions {
+        name: "Me".into(),
+        mic_on: true,
+        sound_off: false,
+        mic: None,
+        speaker: None,
+        camera: false,
+    }
+}
+
+/// A join given up before it asked the service stops there: nothing is joined, and no callback
+/// session stays behind to keep the calling trouter from restarting.
+#[tokio::test]
+async fn a_join_given_up_before_it_asked_stops_without_joining() {
+    let hub = Hub::new(Client::offline("t").unwrap());
+    let left = AtomicBool::new(true);
+    let r = join_meeting(
+        hub.clone(),
+        JoinTarget::Chat("19:meeting_x@thread.v2".into()),
+        join_options(),
+        false,
+        &left,
+    )
+    .await;
+    let Err(e) = r else {
+        panic!("a given-up join joined")
+    };
+    assert_eq!(e.to_string(), LEFT_WHILE_JOINING);
+    assert!(hub.sessions.lock().unwrap().is_empty());
+}
+
+/// A join's callback session goes with a join dropped half-way, and stays once the call owns it.
+#[test]
+fn a_dropped_join_leaves_no_callback_session_behind() {
+    let hub = Hub::new(Client::offline("t").unwrap());
+    let _pushes = hub.add_session("sess-1");
+    drop(SessionGuard::new(&hub, "sess-1"));
+    assert!(hub.sessions.lock().unwrap().is_empty(), "dropped half-way");
+    let _pushes = hub.add_session("sess-2");
+    SessionGuard::new(&hub, "sess-2").keep();
+    assert!(
+        hub.sessions.lock().unwrap().contains_key("sess-2"),
+        "kept by the call"
+    );
+}
+
+/// Leave goes at once while a control's requests still run, and the window closing too; the
+/// other controls that come meanwhile wait, in order.
+#[tokio::test]
+async fn leave_is_not_held_up_by_a_control_in_flight() {
+    use std::collections::VecDeque;
+    let (tx, mut ctl) = mpsc::unbounded_channel();
+    let mut later = VecDeque::new();
+    tx.send(Control::Mute(true)).unwrap();
+    tx.send(Control::Leave).unwrap();
+    let r = super::run::unless_left(std::future::pending::<()>(), &mut ctl, &mut later).await;
+    assert_eq!(r, None, "left while the request hung");
+    assert_eq!(later, [Control::Mute(true)]);
+
+    later.clear();
+    drop(tx);
+    let r = super::run::unless_left(std::future::pending::<()>(), &mut ctl, &mut later).await;
+    assert_eq!(r, None, "the window went away");
+
+    let (tx, mut ctl) = mpsc::unbounded_channel();
+    tx.send(Control::Mute(true)).unwrap();
+    tx.send(Control::RaiseHand).unwrap();
+    let work = async {
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
+        7
+    };
+    assert_eq!(
+        super::run::unless_left(work, &mut ctl, &mut later).await,
+        Some(7)
+    );
+    assert_eq!(later, [Control::Mute(true), Control::RaiseHand]);
+}

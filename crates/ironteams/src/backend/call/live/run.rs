@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::VecDeque;
 
 impl Call {
     /// The rest of `call join`: audio, then controls, media state and callbacks until the call
@@ -29,7 +30,10 @@ impl Call {
             send_task: None,
             playback: None,
         };
-        if let Err(e) = audio.start(opts.mic.as_deref(), opts.speaker.as_deref()) {
+        if let Err(e) = audio
+            .start(opts.mic.as_deref(), opts.speaker.as_deref())
+            .await
+        {
             sink.send(Event::Error(format!("Audio device: {e:#}")));
         }
         // "Add this device" joins playing no sound; any other join plays it.
@@ -44,12 +48,20 @@ impl Call {
         let mut speakers_open = true;
         // The current session's state channel; shut once it failed while a restarted one connects.
         let mut state_open = true;
-        if !opts.mic_on {
-            self.control(Control::Mute(true), &mut audio, &sink).await;
-        }
-        for c in early {
+        // Controls that came while an earlier one's requests ran, in order: the loop takes them
+        // before the channel.
+        let mut later: VecDeque<Control> = VecDeque::new();
+        let mute = (!opts.mic_on).then_some(Control::Mute(true));
+        for c in mute.into_iter().chain(early) {
             follow(&mut opts, &c);
-            self.control(c, &mut audio, &sink).await;
+            if unless_left(self.control(c, &mut audio, &sink), ctl, &mut later)
+                .await
+                .is_none()
+            {
+                // The loop leaves at once.
+                later.push_front(Control::Leave);
+                break;
+            }
         }
         let me = self.s.me.mri.clone();
         // Ours, to tell who is from another organization (the call's own roster entry names it
@@ -104,14 +116,14 @@ impl Call {
             let mut view_changed = false;
             let move_at = self.rooms.deadline();
             tokio::select! {
-                c = ctl.recv() => match c {
+                c = next_control(&mut later, ctl) => match c {
                     None | Some(Control::Leave) => break None,
                     Some(Control::Share(options)) => self.share_control(options, &share_tx, &sink).await,
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
                     Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),
                     Some(Control::Moderate(m @ Moderate::EndForAll)) => {
-                        if self.moderate(m, &sink).await {
+                        if unless_left(self.moderate(m, &sink), ctl, &mut later).await != Some(false) {
                             break None;
                         }
                     }
@@ -120,9 +132,13 @@ impl Call {
                             break None;
                         }
                     }
+                    // Its requests (mute, hand, reactions, admit, add, the recorder bot...) can
+                    // take a minute and more on a bad network: Leave still goes at once.
                     Some(c) => {
                         follow(&mut opts, &c);
-                        self.control(c, &mut audio, &sink).await
+                        if unless_left(self.control(c, &mut audio, &sink), ctl, &mut later).await.is_none() {
+                            break None;
+                        }
                     }
                 },
                 // A breakout move's countdown is over: we leave, and the join loop joins next.
@@ -684,13 +700,7 @@ impl Call {
         // A join whose answer never came leaves its leg too: the meeting shows us in it meanwhile.
         let gave_up = no_answer.is_some();
         if ended.is_none() || hang_up || lost || gave_up {
-            let leave = async {
-                if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {
-                    self.ngc.hang_up(&self.s, &self.links).await
-                } else {
-                    self.ngc.leave_controller(&self.s, &self.controller).await
-                }
-            };
+            let leave = self.leave_request();
             // With the network gone the request may hang: the ended screen (or the rejoin) does
             // not wait for it long.
             let wait = if lost || gave_up {
@@ -761,6 +771,39 @@ impl Call {
     }
 }
 
+/// The next control: those that came while an earlier one ran first, then the channel's.
+async fn next_control(
+    later: &mut VecDeque<Control>,
+    ctl: &mut mpsc::UnboundedReceiver<Control>,
+) -> Option<Control> {
+    match later.pop_front() {
+        Some(c) => Some(c),
+        None => ctl.recv().await,
+    }
+}
+
+/// Runs `work` (a control's requests) while still reading the controls: Leave, or the window
+/// gone (the channel closed), drops the work at once and gives `None`; any other control waits
+/// in `later`, in order, for the loop. The loop awaited each control's requests before reading
+/// the next control, so Leave waited up to a minute and more behind a mute on a bad network.
+pub(super) async fn unless_left<T>(
+    work: impl Future<Output = T>,
+    ctl: &mut mpsc::UnboundedReceiver<Control>,
+    later: &mut VecDeque<Control>,
+) -> Option<T> {
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            out = &mut work => return Some(out),
+            c = ctl.recv() => match c {
+                None | Some(Control::Leave) => return None,
+                Some(c) => later.push_back(c),
+            },
+        }
+    }
+}
+
 /// The calling trouter's address each time it registers (again), the current one first; never
 /// resolves once the trouter is gone (or before it started).
 async fn registered(w: &mut Option<watch::Receiver<Option<String>>>) -> String {
@@ -781,7 +824,7 @@ async fn registered(w: &mut Option<watch::Receiver<Option<String>>>) -> String {
 /// How long leaving the call may take once it is over: our own Leave (the window already shows
 /// the end; quitting waits for it), and a call whose media died (the network may be down).
 const LEAVE_WAIT: Duration = Duration::from_secs(60);
-const LOST_LEAVE_WAIT: Duration = Duration::from_secs(5);
+pub(super) const LOST_LEAVE_WAIT: Duration = Duration::from_secs(5);
 
 /// Keeps `opts` as the call has them now, for a rejoin ([`Outcome::Dropped`]): the devices and
 /// the sound the window switched to. The mic and the camera are read when the call ends.
@@ -797,6 +840,15 @@ pub(super) fn follow(opts: &mut JoinOptions, c: &Control) {
 }
 
 impl Call {
+    /// Our leg's leave request: its `leave` or `callLeg` link, else the conversation controller.
+    pub(super) async fn leave_request(&self) -> calling::Result<()> {
+        if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {
+            self.ngc.hang_up(&self.s, &self.links).await
+        } else {
+            self.ngc.leave_controller(&self.s, &self.controller).await
+        }
+    }
+
     /// Whether Teams' echo bot, once in the roster, has left it: the test call is over and we
     /// hang up, as Teams does (rusty-teams, live).
     pub(super) fn echo_left(&mut self) -> bool {
