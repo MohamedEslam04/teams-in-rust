@@ -62,6 +62,7 @@ Files:
 - `[mod.rs:Source]` all Source methods block and must run on a thread, not the UI thread; Core itself runs on the UI thread
 - `[backup.rs:on_start]` must run before the store or config opens, since schema migrations only go forward
 - `[backup.rs:back_up/KEEP]` only the newest KEEP=2 backups are kept, ordered by the `seq` file (missing seq = 0); an existing backup dir of the same version is replaced
+- `[backup.rs:on_start]` writes `last-version` even when the backup failed (the error is returned after it), so a full disk or an uncopyable file is not retried, and copied again, at every start; `back_up` removes the folder it was filling when it fails, so a partial backup is never restored by a later downgrade. No free-space check (no cheap cross-platform call reachable from here); the backup stays before the store opens because migrations only go forward
 - `[backup.rs:on_start/restore]` restore only when version is older than last AND backup-<version> exists; newer data is backed up first and stale .sqlite/-wal/-shm files are deleted before restore
 - `[backup.rs:is_db_file]` backup of the data dir includes only .sqlite, .sqlite-wal, .sqlite-shm files, never the `transcripts*` files (a downgrade's restore neither deletes nor replaces them); config dir files are all copied (non-recursive, regular files only)
 - `[guard.rs:Guard::launch]` a new version resets unclean to 0; previous is kept while the same version loops; same version with starting still set increments unclean; crash_loop at unclean >= LIMIT (3)
