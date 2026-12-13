@@ -5385,6 +5385,9 @@ msgstr "جارٍ الحفظ..."
 msgid "Message deleted"
 msgstr "تم حذف الرسالة"
 
+msgid "Your microphone stopped. What was recorded so far is kept."
+msgstr "توقف الميكروفون. تم الاحتفاظ بما تم تسجيله حتى الآن."
+
 msgid "Chat hidden"
 msgstr "تم إخفاء الدردشة"
 

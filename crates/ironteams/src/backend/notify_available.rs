@@ -140,7 +140,10 @@ impl Engine {
                 n.image_path(&path.to_string_lossy());
             }
             n.action("default", "Open");
-            let Ok(handle) = n.show() else { return };
+            let handle = match n.show() {
+                Ok(h) => h,
+                Err(err) => return super::banner::show_failed("available", &err),
+            };
             handle.wait_for_action(|action| {
                 if action == "default" {
                     let (e, mri) = (e.clone(), mri.clone());

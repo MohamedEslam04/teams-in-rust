@@ -248,7 +248,9 @@ impl Engine {
             let mut stopped = None;
             if let Some(rec) = recorder.take() {
                 elapsed = rec.elapsed();
-                let why = self.dictation_stop(elapsed, bound, live);
+                let why = self
+                    .dictation_stop(elapsed, bound, live)
+                    .or_else(|| rec.failed().then_some(Stop::MicLost));
                 // Stopping closes the microphone; what it heard last still counts.
                 let fresh = if why.is_some() {
                     let last = rec.finish().unwrap_or_default();

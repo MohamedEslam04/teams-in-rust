@@ -25,7 +25,7 @@ pub use encode::{
 };
 pub use peaks::peaks;
 pub use play::{Player, PlayerState};
-pub use record::{MAX_DURATION, Recorder, denoise_wanted};
+pub use record::{MAX_DURATION, MIC_STOPPED, Recorder, denoise_wanted};
 
 use std::time::Duration;
 

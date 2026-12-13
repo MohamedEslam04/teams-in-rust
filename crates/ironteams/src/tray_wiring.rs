@@ -251,6 +251,21 @@ fn on_tray_event(ev: TrayEvent, weak: &slint::Weak<AppWindow>) {
     }
 }
 
+/// Whether the user can get back to the window through the tray right now. On Linux the icon
+/// counts only while a StatusNotifier host is on the bus; the other platforms draw their own.
+fn tray_reachable(registered: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        // Not `registered`: that was the answer at start, and a host may have appeared since.
+        let _ = registered;
+        TRAY.get().is_some_and(|t| t.host_present())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        registered
+    }
+}
+
 /// Starts the tray, wires close-to-tray, shows the window (unless `--hidden` and the tray is up)
 /// and runs the event loop until the app quits. Replaces `window.run()`.
 pub fn run(window: &AppWindow, hidden_flag: bool) -> Result<(), slint::PlatformError> {
@@ -278,7 +293,8 @@ pub fn run(window: &AppWindow, hidden_flag: bool) -> Result<(), slint::PlatformE
             if let Some(w) = weak.upgrade() {
                 crate::window_state::save_on_close(&w);
             }
-            if close_action(registered, keep_running()) == CloseAction::Quit {
+            // Asked at the click, not once at start: the desktop's tray can come or go meanwhile.
+            if close_action(tray_reachable(registered), keep_running()) == CloseAction::Quit {
                 let _ = slint::quit_event_loop();
             } else if let Some(w) = weak.upgrade() {
                 // Out of sight: the engine goes quiet until the window is shown again.
@@ -315,9 +331,13 @@ fn start_sni(weak: &slint::Weak<AppWindow>) -> (bool, TrayHandle) {
         title: crate::support::account_tag::tagged("IronTeams", crate::support::account_tag::get()),
         ..TrayOptions::default()
     });
-    let registered = tray.tray_error().is_none();
+    // Registered with the tray service is not enough: with no StatusNotifier host (a desktop
+    // with no tray) the icon is nowhere, so hiding the window would strand the user.
+    let registered = tray.host_present();
     if let Some(err) = tray.tray_error() {
         tracing::warn!(%err, "tray icon not registered; closing the window quits");
+    } else if !registered {
+        tracing::warn!("no tray on this desktop; closing the window quits and --hidden shows it");
     }
     let _ = TRAY.set(tray.clone());
     // Anything that changed before the tray existed.
