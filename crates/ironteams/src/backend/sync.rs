@@ -36,6 +36,12 @@ pub(super) fn read_may_work_again(e: &teams_proto::Error) -> bool {
         }
 }
 
+/// The chat list is read this many chats per request, and a full sync follows the older pages up
+/// to `CHAT_LIST_PAGES` requests or `CHAT_LIST_MAX` chats.
+const CHAT_LIST_PAGE: u32 = 200;
+const CHAT_LIST_PAGES: usize = 5;
+const CHAT_LIST_MAX: usize = 1000;
+
 /// How many untitled group chats of a Teams free account get their members read per sync.
 const PERSONAL_MEMBER_READS: usize = 20;
 
@@ -193,7 +199,14 @@ impl Engine {
         // The reads kept back by an earlier run, and the forgetting since the last sync, saved.
         self.load_held_reads();
         self.flush_held_reads();
-        let convs = self.client.conversations(0, 200).await?;
+        let convs = if reads == Reads::Pushed {
+            // A push's sync wants the newest chats, quickly: the first page.
+            self.client.conversations(0, CHAT_LIST_PAGE).await?
+        } else {
+            self.client
+                .conversations_paged(CHAT_LIST_PAGE, CHAT_LIST_PAGES, CHAT_LIST_MAX)
+                .await?
+        };
         let snap = self.read_snapshot(wanted, reads).await;
         self.remember_members(&snap.chats);
         self.lists_note_chats(&snap.chats);
