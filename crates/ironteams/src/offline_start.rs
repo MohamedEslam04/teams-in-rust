@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 use teams_proto::Error;
+use teams_proto::client::session_rejection;
 
 /// Shown when IronTeams starts from the saved chats because it could not reach Teams.
 pub const OFFLINE_NOTICE: &str =
@@ -32,9 +33,7 @@ pub fn is_transient(e: &Error) -> bool {
         // A captive portal or a proxy answers with a web page instead of JSON.
         Error::Json(_) => true,
         // The token service's own "try again later" answers (AADSTS errors are `Auth` too).
-        Error::Auth(msg) => {
-            msg.starts_with("temporarily_unavailable") || msg.starts_with("server_error")
-        }
+        Error::Auth(_) => session_rejection(e).is_none(),
         Error::NotMember { .. }
         | Error::PolicyBlocked { .. }
         | Error::Protocol(_)
@@ -48,9 +47,10 @@ pub fn is_transient(e: &Error) -> bool {
 }
 
 /// The start-up decision for a failed refresh of the stored session. `has_cache` is true when the
-/// config knows who the user is and their database file exists.
+/// config knows who the user is and their database file exists. `SignIn` is exactly what the
+/// client marks a lost session with while the app runs (`Client::session_lost`).
 pub fn on_refresh_error(e: &Error, has_cache: bool) -> OnRefreshError {
-    if matches!(e, Error::Auth(_) | Error::PolicyBlocked { .. }) && !is_transient(e) {
+    if session_rejection(e).is_some() {
         OnRefreshError::SignIn
     } else if is_transient(e) && has_cache {
         OnRefreshError::Offline

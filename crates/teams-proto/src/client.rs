@@ -79,6 +79,9 @@ struct State {
     image_service: String,
     /// Personal account: the picture cookie of the current skypetoken. Kept in memory only.
     image_cookie: ImageCookie,
+    /// Microsoft rejected this session's refresh token ([`session_rejection`]): every later
+    /// token request answers this error without the network until a new sign-in is adopted.
+    lost: Option<Error>,
 }
 
 /// The cookie the Teams free picture service wants with every picture
@@ -141,6 +144,9 @@ pub struct Client {
     /// The two answers of the chat aggregator's team list, shared by the callers that ask for
     /// them together ([`Client::snapshot`], [`Client::teams_and_channels_recent`]).
     pub(crate) csa_reads: Arc<CsaReads>,
+    /// True while the session is lost (`State::lost`), for the app to sign in again
+    /// ([`Client::session_lost`]).
+    session_lost: Arc<tokio::sync::watch::Sender<bool>>,
 }
 
 /// The last answers of `GET csa/api/v1/teams/users/me` (chats and teams) and `.../v3/...` (teams
@@ -603,6 +609,16 @@ impl Client {
         let mut theirs = other.state.lock().await;
         let mut mine = self.state.lock().await;
         std::mem::swap(&mut *mine, &mut *theirs);
+        // A lost session ends here: the new sign-in's state is not lost.
+        self.session_lost.send_replace(mine.lost.is_some());
+    }
+
+    /// Changes to true when Microsoft rejects this session's refresh token on any refresh (the
+    /// periodic one, the one after a 401, the live connection's): the app signs in again and
+    /// [`Client::adopt`]s the new sign-in, which sets it back to false. Until then every token
+    /// request answers the rejection without the network.
+    pub fn session_lost(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.session_lost.subscribe()
     }
 
     async fn connect(http: reqwest::Client, session: Session) -> Result<Client> {
@@ -631,6 +647,7 @@ impl Client {
             personal_avatars_refused: false,
             image_service: String::new(),
             image_cookie: ImageCookie::Unknown,
+            lost: None,
         };
         Client {
             http,
@@ -645,6 +662,7 @@ impl Client {
             no_manager: Arc::default(),
             property_bag: Arc::default(),
             csa_reads: Arc::default(),
+            session_lost: Arc::new(tokio::sync::watch::Sender::new(false)),
         }
     }
 
@@ -667,6 +685,7 @@ impl Client {
             personal_avatars_refused: false,
             image_service: String::new(),
             image_cookie: ImageCookie::Unknown,
+            lost: None,
         };
         Ok(Client {
             http: build_http()?,
@@ -681,14 +700,53 @@ impl Client {
             no_manager: Arc::default(),
             property_bag: Arc::default(),
             csa_reads: Arc::default(),
+            session_lost: Arc::new(tokio::sync::watch::Sender::new(false)),
         })
     }
 
     /// Refreshes every access token and the skypetoken. The Spaces token is requested first, with
     /// the stored refresh token; then the CSA, Presence and Graph tokens are requested at the same
     /// time, each with the refresh token Spaces returned, and the skypetoken exchange (which needs
-    /// only the Spaces token) overlaps them.
+    /// only the Spaces token) overlaps them. A lost session sends nothing
+    /// ([`Client::session_lost`]).
     pub async fn refresh_all(&self) -> Result<()> {
+        self.refresh_all_with(|| Box::pin(self.refresh_network()))
+            .await
+    }
+
+    /// [`Client::refresh_all`] with its network half given as `refresh`: answers a lost session's
+    /// rejection without calling it, and marks the session lost when it fails with a rejection.
+    /// Public for the app's tests.
+    #[doc(hidden)]
+    pub async fn refresh_all_with<F, Fut>(&self, refresh: F) -> Result<()>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
+        let used = {
+            let st = self.state.lock().await;
+            if let Some(lost) = &st.lost {
+                return Err(copy_rejection(lost));
+            }
+            st.refresh_token.clone()
+        };
+        let r = refresh().await;
+        if let Err(e) = &r
+            && let Some(rejection) = session_rejection(e)
+        {
+            let mut st = self.state.lock().await;
+            // A new sign-in adopted meanwhile has another refresh token: it was not refused.
+            if st.refresh_token == used && st.lost.is_none() {
+                tracing::warn!(reason = %logsafe::text(&e.to_string()), "session rejected, sign-in needed");
+                st.lost = Some(rejection);
+                self.session_lost.send_replace(true);
+            }
+        }
+        r
+    }
+
+    /// The token requests of [`Client::refresh_all`].
+    async fn refresh_network(&self) -> Result<()> {
         if self.personal {
             return Box::pin(self.refresh_personal()).await;
         }
@@ -894,6 +952,9 @@ impl Client {
             if let Some(t) = st.cache.get(aud, SystemTime::now()) {
                 return Ok(t);
             }
+            if let Some(lost) = &st.lost {
+                return Err(copy_rejection(lost));
+            }
             st.refresh_token.clone()
         };
         let tok = auth::refresh(&self.http, &self.tenant, &rt, &aud.resource()).await?;
@@ -932,6 +993,9 @@ impl Client {
                     access_token,
                     expires_at,
                 });
+            }
+            if let Some(lost) = &st.lost {
+                return Err(copy_rejection(lost));
             }
             st.refresh_token.clone()
         };
@@ -1398,6 +1462,41 @@ struct Fetched {
     sky: SkypeToken,
     /// The refresh token the CSA, Presence and Graph requests used: Spaces', else the stored one.
     rt: String,
+}
+
+/// A copy of `e` when it says Microsoft rejected the session (expired or revoked refresh token,
+/// changed password, a sign-in policy): only a new sign-in gets past it. The token service's own
+/// "try again later" answers (`temporarily_unavailable`, `server_error`) are not rejections, nor is
+/// anything that is not the token service's answer.
+pub fn session_rejection(e: &Error) -> Option<Error> {
+    match e {
+        Error::Auth(msg)
+            if !msg.starts_with("temporarily_unavailable") && !msg.starts_with("server_error") =>
+        {
+            Some(Error::Auth(msg.clone()))
+        }
+        Error::PolicyBlocked { .. } => Some(copy_rejection(e)),
+        _ => None,
+    }
+}
+
+/// A copy of a rejection kept in `State::lost` (an `Auth` or a `PolicyBlocked` error).
+fn copy_rejection(e: &Error) -> Error {
+    match e {
+        Error::PolicyBlocked {
+            code,
+            name,
+            summary,
+            detail,
+        } => Error::PolicyBlocked {
+            code: *code,
+            name,
+            summary,
+            detail: detail.clone(),
+        },
+        Error::Auth(msg) => Error::Auth(msg.clone()),
+        other => Error::Auth(other.to_string()),
+    }
 }
 
 /// Requests the Spaces token with the `stored` refresh token (`refresh` sends one request for a
@@ -1908,6 +2007,128 @@ mod tests {
         let clone = c.clone();
         c.adopt(Client::restore(stored("NEW")).unwrap()).await;
         assert_eq!(clone.session().await.refresh_token, "NEW");
+    }
+
+    const EXPIRED: &str = "invalid_grant: AADSTS700082: The refresh token has expired";
+
+    #[tokio::test]
+    async fn a_rejected_refresh_loses_the_session_and_later_token_requests_send_nothing() {
+        let c = Client::restore(session("organizations")).unwrap();
+        let mut lost = c.session_lost();
+        assert!(!*lost.borrow_and_update());
+        let sent = std::sync::atomic::AtomicUsize::new(0);
+        let counter = &sent;
+        let refused = move || async move {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(Error::Auth(EXPIRED.into()))
+        };
+
+        let first = c.refresh_all_with(refused).await.unwrap_err();
+        assert!(matches!(&first, Error::Auth(m) if m == EXPIRED));
+        assert!(lost.has_changed().unwrap(), "the app is told");
+        assert!(*lost.borrow_and_update());
+
+        // The periodic refresh, the live connection and the 401 path all stop here now.
+        for _ in 0..3 {
+            let again = c.refresh_all_with(refused).await.unwrap_err();
+            assert!(matches!(&again, Error::Auth(m) if m == EXPIRED), "{again}");
+        }
+        let minted = c.token_for(&Audience::Graph).await.unwrap_err();
+        assert!(
+            matches!(&minted, Error::Auth(m) if m == EXPIRED),
+            "{minted}"
+        );
+        assert!(
+            c.ensure_fresh().await.is_err(),
+            "a due refresh answers the same"
+        );
+        assert_eq!(
+            sent.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "only the first refresh reached the token service"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_token_service_saying_try_later_does_not_lose_the_session() {
+        let c = Client::restore(session("organizations")).unwrap();
+        for msg in [
+            "temporarily_unavailable: AADSTS50196: try again",
+            "server_error: AADSTS90033",
+        ] {
+            let busy = move || async move { Err(Error::Auth(msg.into())) };
+            assert!(c.refresh_all_with(busy).await.is_err());
+            assert!(!*c.session_lost().borrow(), "{msg}");
+        }
+        let status = || async { Err(Error::status("authz", 503, "")) };
+        assert!(c.refresh_all_with(status).await.is_err());
+        assert!(!*c.session_lost().borrow());
+        let sent = std::sync::atomic::AtomicBool::new(false);
+        let flag = &sent;
+        let works = move || async move {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        c.refresh_all_with(works).await.unwrap();
+        assert!(sent.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn only_a_rejected_session_counts_as_rejected() {
+        assert!(session_rejection(&Error::Auth(EXPIRED.into())).is_some());
+        let blocked = Error::PolicyBlocked {
+            code: 53003,
+            name: "BlockedByConditionalAccess",
+            summary: "blocked",
+            detail: "access_denied: AADSTS53003".into(),
+        };
+        assert!(matches!(
+            session_rejection(&blocked),
+            Some(Error::PolicyBlocked { code: 53003, .. })
+        ));
+        assert!(session_rejection(&Error::Auth("server_error: x".into())).is_none());
+        assert!(session_rejection(&Error::status("authz", 500, "")).is_none());
+        assert!(session_rejection(&Error::NotReady).is_none());
+    }
+
+    #[tokio::test]
+    async fn adopting_a_new_sign_in_ends_a_lost_session() {
+        let c = Client::restore(stored("OLD")).unwrap();
+        let mut lost = c.session_lost();
+        let refused = || async { Err(Error::Auth(EXPIRED.into())) };
+        assert!(c.refresh_all_with(refused).await.is_err());
+        assert!(*lost.borrow_and_update());
+
+        c.adopt(Client::restore(stored("NEW")).unwrap()).await;
+        assert!(lost.has_changed().unwrap());
+        assert!(
+            !*lost.borrow_and_update(),
+            "the app is told the session is back"
+        );
+        let sent = std::sync::atomic::AtomicBool::new(false);
+        let flag = &sent;
+        let works = move || async move {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        c.refresh_all_with(works).await.unwrap();
+        assert!(
+            sent.load(std::sync::atomic::Ordering::SeqCst),
+            "the new session refreshes over the network again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_of_a_session_already_replaced_does_not_lose_the_new_one() {
+        let c = Client::restore(stored("OLD")).unwrap();
+        let client = &c;
+        let late_refusal = move || async move {
+            // A new sign-in is adopted while the old refresh token's answer is on its way.
+            client.adopt(Client::restore(stored("NEW")).unwrap()).await;
+            Err(Error::Auth(EXPIRED.into()))
+        };
+        assert!(c.refresh_all_with(late_refusal).await.is_err());
+        assert!(!*c.session_lost().borrow());
     }
 
     #[test]
