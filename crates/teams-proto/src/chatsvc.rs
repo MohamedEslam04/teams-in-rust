@@ -139,8 +139,9 @@ impl Client {
         Ok(cmid)
     }
 
-    /// Like [`Client::send_message`] with a caller-chosen client message id. Sending the same id
-    /// again (a retry after a lost response) does not post a second message.
+    /// Like [`Client::send_message`] with a caller-chosen client message id. Teams does NOT
+    /// ignore a repeated id: sending it again posts a second message (docs/protocol.md, Send), so
+    /// a retry after a lost response must look for the echo first (the app's outbox does).
     pub async fn send_message_as(
         &self,
         conversation_id: &str,

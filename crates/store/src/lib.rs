@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 pub use fts::{MARK_END, MARK_START};
 pub use model::{
     ConvFilter, ConvKind, ConversationRow, Draft, HistoryGap, LocalFilters, LocalHit, MessageRow,
-    OutboxCount, OutboxItem, OutboxKind, OutboxState, SavedMessage, TeamRow, UserRow,
+    OutboxCount, OutboxItem, OutboxKind, OutboxState, OutboxWait, SavedMessage, TeamRow, UserRow,
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -273,9 +273,10 @@ impl Store {
         fts::register(&conn)?;
         let mut store = Store { conn };
         migrations::run(&mut store.conn)?;
-        // A row still `sending` means the app died mid-send; send it again.
+        // A row still `sending` means the app died mid-send; send it again, but only after its
+        // chat is read for the echo of that send (`unsure`).
         let requeued = store.conn.execute(
-            "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
+            "UPDATE outbox SET state = 'queued', unsure = 1 WHERE state = 'sending'",
             [],
         )?;
         if requeued > 0 {
@@ -1259,16 +1260,44 @@ impl Store {
         Ok(())
     }
 
-    /// `Sending` back to `Queued` after a network error: the send did not fail, it never
-    /// happened, so the attempt is not counted. Other states are left alone.
-    pub fn requeue(&self, client_message_id: &str) -> Result<()> {
+    /// `Sending` back to `Queued` after a network error: not a failure, so the attempt is not
+    /// counted. `unsure` marks that this send may have reached Teams; the mark stays until
+    /// [`Store::clear_unsure`]. Other states are left alone.
+    pub fn requeue(&self, client_message_id: &str, unsure: bool) -> Result<()> {
         self.conn
             .prepare_cached(
-                "UPDATE outbox SET state = 'queued' \
+                "UPDATE outbox SET state = 'queued', unsure = (unsure OR ?2) \
                  WHERE client_message_id = ?1 AND state = 'sending'",
             )?
-            .execute([client_message_id])?;
-        tracing::debug!(id = %short_id(client_message_id), "store: outbox item re-queued after a network error");
+            .execute(params![client_message_id, unsure])?;
+        tracing::debug!(
+            id = %short_id(client_message_id),
+            unsure,
+            "store: outbox item re-queued after a network error"
+        );
+        Ok(())
+    }
+
+    /// The retry bookkeeping of every `Queued` row, by client message id.
+    pub fn outbox_waits(&self) -> Result<std::collections::HashMap<String, OutboxWait>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT client_message_id, unsure FROM outbox WHERE state = 'queued'",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, OutboxWait { unsure: r.get(1)? }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Clears the `unsure` mark of the items of `chat` and of its thread replies
+    /// (`<chat>;messageid=<root>`): the chat was read and their echoes are not in it.
+    pub fn clear_unsure(&self, chat: &str) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "UPDATE outbox SET unsure = 0 WHERE unsure = 1 AND (conversation_id = ?1 \
+                     OR substr(conversation_id, 1, length(?1) + 11) = ?1 || ';messageid=')",
+            )?
+            .execute([chat])?;
         Ok(())
     }
 

@@ -168,6 +168,10 @@ pub(crate) const MIGRATIONS: &[&str] = &[
          text            TEXT NOT NULL,
          updated_ms      INTEGER NOT NULL
      );",
+    // v10: `unsure` marks an outbox row a send of which may have reached Teams (the answer was
+    // lost, or the app died mid-send). Teams posts a repeated client message id twice, so the
+    // chat is read for the echo before the row is sent again.
+    "ALTER TABLE outbox ADD COLUMN unsure INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub(crate) fn run(conn: &mut Connection) -> Result<()> {

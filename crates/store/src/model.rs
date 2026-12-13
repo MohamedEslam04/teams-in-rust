@@ -220,6 +220,13 @@ pub struct OutboxItem {
     pub last_error: Option<String>,
 }
 
+/// The retry bookkeeping of a queued outbox row, from [`crate::Store::outbox_waits`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OutboxWait {
+    /// A send may have reached Teams: read the chat for its echo before sending it again.
+    pub unsure: bool,
+}
+
 /// How many outbox rows are in each state, from [`crate::Store::outbox_count`]. Used before an
 /// account switch to say what is still unsent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -1095,7 +1095,7 @@ fn outbox_requeue_returns_a_sending_item_without_counting_an_attempt() {
     s.mark_sending("a").unwrap();
     assert_eq!(outbox_ids(&s.outbox_due().unwrap()), ["b"]);
 
-    s.requeue("a").unwrap();
+    s.requeue("a", false).unwrap();
     assert_eq!(
         outbox_ids(&s.outbox_due().unwrap()),
         ["a", "b"],
@@ -1105,8 +1105,39 @@ fn outbox_requeue_returns_a_sending_item_without_counting_an_attempt() {
 
     // Failed items stay failed: only Retry brings them back.
     s.mark_failed("b", "boom").unwrap();
-    s.requeue("b").unwrap();
+    s.requeue("b", false).unwrap();
     assert_eq!(s.outbox_for("c").unwrap()[1].state, OutboxState::Failed);
+}
+
+#[test]
+fn outbox_requeue_keeps_the_unsure_mark_until_the_chat_is_read() {
+    let s = Store::open_in_memory().unwrap();
+    s.enqueue(&item("a", "c", 1)).unwrap();
+    assert_eq!(s.outbox_waits().unwrap()["a"], OutboxWait::default());
+    s.mark_sending("a").unwrap();
+    s.requeue("a", true).unwrap();
+    s.mark_sending("a").unwrap();
+    // A send that surely did not reach Teams does not clear the mark of an earlier one.
+    s.requeue("a", false).unwrap();
+    assert!(s.outbox_waits().unwrap()["a"].unsure);
+
+    // Read the chat, no echo: the mark goes, for its thread replies too, not for other chats.
+    s.enqueue(&item("r", "c;messageid=7", 2)).unwrap();
+    s.enqueue(&item("o", "cc", 3)).unwrap();
+    for id in ["r", "o"] {
+        s.mark_sending(id).unwrap();
+        s.requeue(id, true).unwrap();
+    }
+    s.clear_unsure("c").unwrap();
+    let waits = s.outbox_waits().unwrap();
+    assert!(!waits["a"].unsure && !waits["r"].unsure);
+    assert!(waits["o"].unsure, "chat cc was not read");
+
+    // A failed row is not due; Retry keeps its mark.
+    s.mark_failed("o", "no connection").unwrap();
+    assert!(!s.outbox_waits().unwrap().contains_key("o"));
+    s.retry("o").unwrap();
+    assert!(s.outbox_waits().unwrap()["o"].unsure);
 }
 
 #[test]
@@ -1156,6 +1187,10 @@ fn outbox_survives_restart_and_sending_resets_to_queued() {
         let s = Store::open(&path).unwrap();
         let due = s.outbox_due().unwrap();
         assert_eq!(outbox_ids(&due), ["crashed", "queued"]);
+        // The app died during its send: it may be on the server, so its chat is read first.
+        let waits = s.outbox_waits().unwrap();
+        assert!(waits["crashed"].unsure);
+        assert!(!waits["queued"].unsure);
         let failed = &s.outbox_for("c").unwrap()[1];
         assert_eq!(failed.state, OutboxState::Failed);
         assert_eq!(failed.last_error.as_deref(), Some("net"));
@@ -1309,7 +1344,7 @@ fn outbox_keeps_the_importance_through_failure_and_retry() {
     s.mark_failed("i", "no").unwrap();
     s.retry("i").unwrap();
     s.mark_sending("i").unwrap();
-    s.requeue("i").unwrap();
+    s.requeue("i", false).unwrap();
     let again = s.outbox_for("c1").unwrap();
     let i = again.iter().find(|x| x.client_message_id == "i").unwrap();
     assert_eq!(i.importance, "high");
