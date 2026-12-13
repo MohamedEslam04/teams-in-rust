@@ -286,7 +286,7 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>, 
     push_update(w, c);
     let beta = c.local.general.beta_updates;
     let run = move |send: &dyn Fn(Event)| match &back_to {
-        Some(v) => updater::run_rollback(src.as_ref(), v, send),
+        Some(v) => updater::run_rollback(src.clone(), v, send),
         None => updater::run_cycle(src.clone(), beta, send),
     };
     if c.env.background {

@@ -7,6 +7,7 @@
 
 use super::{Found, REPO_URL, Source, checked_feed_url};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use velopack::sources::{GithubSource, NoneSource};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, UpdateOptions};
 
@@ -24,7 +25,7 @@ pub fn system() -> Option<Arc<dyn Source>> {
     match UpdateManager::new(NoneSource {}, None, None) {
         Ok(m) => {
             tracing::info!(version = %m.get_current_version_as_string(), "updates: Velopack install");
-            Some(Arc::new(Velopack))
+            Some(Arc::new(Velopack::default()))
         }
         Err(e) => {
             tracing::debug!(error = %e, "updates: not a Velopack install, no self-update");
@@ -53,7 +54,29 @@ pub fn status() -> Result<String, String> {
     ))
 }
 
-struct Velopack;
+/// The real source. `downloading` is set while a download runs: an abandoned (stalled) one keeps
+/// running after the updater gave up on it, and a new one must not write the same `.partial`.
+#[derive(Default)]
+struct Velopack {
+    downloading: AtomicBool,
+}
+
+/// Holds `flag` set until dropped; `None` when it was set already.
+struct InFlight<'a>(&'a AtomicBool);
+
+impl<'a> InFlight<'a> {
+    fn take(flag: &'a AtomicBool) -> Option<InFlight<'a>> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+            .then_some(InFlight(flag))
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 fn manager(beta: bool, downgrade: bool) -> Result<UpdateManager, String> {
     let repo = checked_feed_url(REPO_URL)?;
@@ -91,6 +114,9 @@ impl Source for Velopack {
 
     fn download(&self, f: &Found, progress: &dyn Fn(u8)) -> Result<(), String> {
         let p = package(f)?;
+        let Some(_running) = InFlight::take(&self.downloading) else {
+            return Err("an earlier download is still running".into());
+        };
         let (tx, rx) = std::sync::mpsc::channel::<i16>();
         // Velopack reports progress on a channel while it downloads; it closes when it returns.
         std::thread::scope(|s| {
@@ -141,5 +167,19 @@ impl Source for Velopack {
             ..Default::default()
         };
         Some(found(m, info))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_download_is_refused_while_the_first_runs() {
+        let flag = AtomicBool::new(false);
+        let first = InFlight::take(&flag).expect("free");
+        assert!(InFlight::take(&flag).is_none(), "one at a time");
+        drop(first);
+        assert!(InFlight::take(&flag).is_some(), "free again once it ended");
     }
 }

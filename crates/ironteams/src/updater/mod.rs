@@ -15,7 +15,8 @@
 //!   the next check tries again.
 //!
 //! A check that gets no answer within [`CHECK_TIMEOUT`] is a failed check ("timed out"), so the
-//! button works again; its late answer is dropped and never starts a download.
+//! button works again; its late answer is dropped and never starts a download. A download that
+//! reports no progress for [`DOWNLOAD_STALL`] fails as "stalled" the same way.
 //!
 //! [`Core`] is the state and the schedule, [`run_cycle`] and [`run_rollback`] the blocking steps
 //! (run on a thread), both pure over the small [`Source`] trait so tests use a fake one.
@@ -42,6 +43,10 @@ pub const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 /// (a connect to a stalled address hangs for minutes) and its call cannot be cancelled, so the
 /// check runs on a thread of its own and is abandoned after this.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a download may go without a progress report before it counts as failed ("stalled").
+/// Velopack's HTTP client has no timeout either, so a connection that goes quiet would keep
+/// the updater busy for ever.
+pub const DOWNLOAD_STALL: Duration = Duration::from_secs(3 * 60);
 
 /// Feeds are only read over HTTPS from GitHub; anything else is refused before any request.
 pub fn checked_feed_url(url: &str) -> Result<&str, String> {
@@ -285,39 +290,54 @@ impl Core {
     }
 }
 
-/// `source.check(beta)` on a thread of its own, given up after `limit`. The abandoned call runs
-/// on until the network gives up; its answer goes nowhere.
+/// `job` on a thread of its own, given up after `limit`. The abandoned call runs on until the
+/// network gives up; its answer goes nowhere.
+fn within<T: Send + 'static>(
+    name: &str,
+    limit: Duration,
+    job: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (tx, rx) = channel();
+    let spawned = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _ = tx.send(job());
+        });
+    if let Err(e) = spawned {
+        return Err(format!("could not start the {name}: {e}"));
+    }
+    match rx.recv_timeout(limit) {
+        Ok(answer) => answer,
+        Err(RecvTimeoutError::Timeout) => {
+            tracing::warn!(seconds = limit.as_secs_f32(), "{name} timed out");
+            Err("timed out".into())
+        }
+        Err(RecvTimeoutError::Disconnected) => Err(format!("the {name} stopped unexpectedly")),
+    }
+}
+
+/// `source.check(beta)`, given up after `limit`.
 fn check_within(
     source: Arc<dyn Source>,
     beta: bool,
     limit: Duration,
 ) -> Result<Option<Found>, String> {
-    let (tx, rx) = channel();
-    let spawned = std::thread::Builder::new()
-        .name("update-check".into())
-        .spawn(move || {
-            let _ = tx.send(source.check(beta));
-        });
-    if let Err(e) = spawned {
-        return Err(format!("could not start the check: {e}"));
-    }
-    match rx.recv_timeout(limit) {
-        Ok(answer) => answer,
-        Err(RecvTimeoutError::Timeout) => {
-            tracing::warn!(seconds = limit.as_secs_f32(), "update check timed out");
-            Err("timed out".into())
-        }
-        Err(RecvTimeoutError::Disconnected) => Err("the check stopped unexpectedly".into()),
-    }
+    within("update-check", limit, move || source.check(beta))
 }
 
 /// Check, then download what was found. Blocking; reports every step through `send`. The check
-/// is bounded by [`CHECK_TIMEOUT`]; the download is not (packages are large).
+/// is bounded by [`CHECK_TIMEOUT`], the download by [`DOWNLOAD_STALL`] without progress.
 pub fn run_cycle(source: Arc<dyn Source>, beta: bool, send: &dyn Fn(Event)) {
-    run_cycle_within(source, beta, CHECK_TIMEOUT, send);
+    run_cycle_within(source, beta, CHECK_TIMEOUT, DOWNLOAD_STALL, send);
 }
 
-fn run_cycle_within(source: Arc<dyn Source>, beta: bool, limit: Duration, send: &dyn Fn(Event)) {
+fn run_cycle_within(
+    source: Arc<dyn Source>,
+    beta: bool,
+    limit: Duration,
+    stall: Duration,
+    send: &dyn Fn(Event),
+) {
     let checked = check_within(source.clone(), beta, limit);
     let next = match &checked {
         Ok(Some(found)) => Some(found.clone()),
@@ -325,13 +345,28 @@ fn run_cycle_within(source: Arc<dyn Source>, beta: bool, limit: Duration, send: 
     };
     send(Event::Checked(checked));
     if let Some(found) = next {
-        download(source.as_ref(), found, send);
+        download(source, found, stall, send);
     }
 }
 
 /// Finds and downloads the full package of `version` (after a crash loop, on the user's click).
-pub fn run_rollback(source: &dyn Source, version: &str, send: &dyn Fn(Event)) {
-    let found = match source.find_version(version) {
+pub fn run_rollback(source: Arc<dyn Source>, version: &str, send: &dyn Fn(Event)) {
+    run_rollback_within(source, version, CHECK_TIMEOUT, DOWNLOAD_STALL, send);
+}
+
+fn run_rollback_within(
+    source: Arc<dyn Source>,
+    version: &str,
+    limit: Duration,
+    stall: Duration,
+    send: &dyn Fn(Event),
+) {
+    let wanted = version.to_string();
+    let looked = within("update-find", limit, {
+        let source = source.clone();
+        move || source.find_version(&wanted)
+    });
+    let found = match looked {
         Ok(Some(f)) => f,
         Ok(None) => {
             send(Event::Checked(Err(format!(
@@ -345,12 +380,56 @@ pub fn run_rollback(source: &dyn Source, version: &str, send: &dyn Fn(Event)) {
         }
     };
     send(Event::Checked(Ok(Some(found.clone()))));
-    download(source, found, send);
+    download(source, found, stall, send);
 }
 
-fn download(source: &dyn Source, found: Found, send: &dyn Fn(Event)) {
-    let r = source.download(&found, &|p| send(Event::Progress(p)));
-    send(Event::Downloaded(found, r));
+/// What the download thread reports to the one waiting for it.
+enum Step {
+    Progress(u8),
+    Done(Result<(), String>),
+}
+
+/// `source.download` on a thread of its own: no report for `stall` (a connection that went
+/// quiet; Velopack's HTTP client has no timeout and the call cannot be cancelled) ends it as
+/// `Err("stalled")`, so the updater is free again and the next check starts over. The abandoned
+/// thread runs on and reports to nobody; the source keeps a second download from writing the
+/// same partial file meanwhile (`installed::InFlight`).
+fn download(source: Arc<dyn Source>, found: Found, stall: Duration, send: &dyn Fn(Event)) {
+    let (tx, rx) = channel();
+    let job = found.clone();
+    let spawned = std::thread::Builder::new()
+        .name("update-download".into())
+        .spawn(move || {
+            let r = source.download(&job, &|p| {
+                let _ = tx.send(Step::Progress(p));
+            });
+            let _ = tx.send(Step::Done(r));
+        });
+    if let Err(e) = spawned {
+        send(Event::Downloaded(
+            found,
+            Err(format!("could not start the download: {e}")),
+        ));
+        return;
+    }
+    let ended = loop {
+        match rx.recv_timeout(stall) {
+            Ok(Step::Progress(p)) => send(Event::Progress(p)),
+            Ok(Step::Done(r)) => break r,
+            Err(RecvTimeoutError::Timeout) => {
+                tracing::warn!(
+                    seconds = stall.as_secs_f32(),
+                    version = %found.version,
+                    "update download stalled, giving up"
+                );
+                break Err("stalled".into());
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                break Err("the download stopped unexpectedly".into());
+            }
+        }
+    };
+    send(Event::Downloaded(found, ended));
 }
 
 #[cfg(test)]
@@ -365,6 +444,12 @@ pub mod fake {
         pub fail_check: Mutex<bool>,
         /// `check` sleeps this long before it answers, as a connect that never completes.
         pub hang_check: Mutex<Option<Duration>>,
+        /// `find_version` sleeps this long before it answers.
+        pub hang_find: Mutex<Option<Duration>>,
+        /// `download` goes quiet this long before it reports anything, as a stalled connection.
+        pub hang_download: Mutex<Option<Duration>>,
+        /// `download` reports 10 to 100 % with this pause before each report.
+        pub drip_download: Mutex<Option<Duration>>,
         pub fail_download: Mutex<bool>,
         pub fail_apply: Mutex<bool>,
         pub pending: Mutex<Option<String>>,
@@ -403,6 +488,18 @@ pub mod fake {
 
         fn download(&self, found: &Found, progress: &dyn Fn(u8)) -> Result<(), String> {
             self.log(format!("download {}", found.version));
+            let hang = *self.hang_download.lock().unwrap();
+            if let Some(d) = hang {
+                std::thread::sleep(d);
+            }
+            let drip = *self.drip_download.lock().unwrap();
+            if let Some(d) = drip {
+                for p in (10..=100).step_by(10) {
+                    std::thread::sleep(d);
+                    progress(p);
+                }
+                return Ok(());
+            }
             progress(50);
             if *self.fail_download.lock().unwrap() {
                 return Err("checksum did not match".into());
@@ -421,6 +518,10 @@ pub mod fake {
 
         fn find_version(&self, version: &str) -> Result<Option<Found>, String> {
             self.log(format!("find {version}"));
+            let hang = *self.hang_find.lock().unwrap();
+            if let Some(d) = hang {
+                std::thread::sleep(d);
+            }
             Ok(self
                 .versions
                 .lock()
@@ -591,16 +692,16 @@ mod tests {
 
     #[test]
     fn going_back_downloads_the_full_older_package() {
-        let src = FakeSource::default();
+        let src = Arc::new(FakeSource::default());
         src.versions.lock().unwrap().push("1.0.0".into());
-        let events = collect(|send| run_rollback(&src, "1.0.0", send));
+        let events = collect(|send| run_rollback(src.clone(), "1.0.0", send));
         let old = Found {
             downgrade: true,
             ..Found::new("1.0.0")
         };
         assert_eq!(events.first(), Some(&Event::Checked(Ok(Some(old.clone())))));
         assert_eq!(events.last(), Some(&Event::Downloaded(old, Ok(()))));
-        let events = collect(|send| run_rollback(&src, "0.9.0", send));
+        let events = collect(|send| run_rollback(src.clone(), "0.9.0", send));
         assert!(matches!(events.as_slice(), [Event::Checked(Err(_))]));
     }
 
@@ -618,8 +719,15 @@ mod tests {
         let mut c = Core::new(t0);
         assert!(c.begin(t0));
         let started = std::time::Instant::now();
-        let events =
-            collect(|send| run_cycle_within(src.clone(), false, Duration::from_millis(30), send));
+        let events = collect(|send| {
+            run_cycle_within(
+                src.clone(),
+                false,
+                Duration::from_millis(30),
+                Duration::from_secs(10),
+                send,
+            )
+        });
         assert!(
             started.elapsed() < Duration::from_millis(300),
             "gave up long before the source answered"
@@ -639,13 +747,97 @@ mod tests {
     #[test]
     fn a_check_that_answers_in_time_is_not_cut_short() {
         let src = hanging(20, "9.1.0");
-        let events =
-            collect(|send| run_cycle_within(src.clone(), false, Duration::from_secs(10), send));
+        let events = collect(|send| {
+            run_cycle_within(
+                src.clone(),
+                false,
+                Duration::from_secs(10),
+                Duration::from_secs(10),
+                send,
+            )
+        });
         assert_eq!(
             events.first(),
             Some(&Event::Checked(Ok(Some(Found::new("9.1.0")))))
         );
         assert_eq!(src.calls(), ["check beta=false", "download 9.1.0"]);
+    }
+
+    #[test]
+    fn a_download_that_goes_quiet_fails_as_stalled_and_the_next_check_can_start() {
+        let t0 = SystemTime::now();
+        let src = Arc::new(FakeSource::with_latest("9.1.0"));
+        *src.hang_download.lock().unwrap() = Some(Duration::from_millis(500));
+        let mut c = Core::new(t0);
+        assert!(c.begin(t0));
+        let started = std::time::Instant::now();
+        let events = collect(|send| {
+            run_cycle_within(
+                src.clone(),
+                false,
+                Duration::from_secs(10),
+                Duration::from_millis(40),
+                send,
+            )
+        });
+        assert!(
+            started.elapsed() < Duration::from_millis(400),
+            "gave up long before the download answered"
+        );
+        assert_eq!(
+            events,
+            [
+                Event::Checked(Ok(Some(Found::new("9.1.0")))),
+                Event::Downloaded(Found::new("9.1.0"), Err("stalled".into())),
+            ]
+        );
+        drive(&mut c, events);
+        assert_eq!(c.phase, Phase::Failed);
+        assert_eq!(c.ready(), None, "nothing half-downloaded is ready");
+        assert!(!c.busy(), "the updater is free again");
+        assert!(c.begin(t0), "the next check starts over");
+        // The abandoned download ends later and reports to nobody.
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(c.phase, Phase::Checking);
+    }
+
+    #[test]
+    fn a_slow_download_that_keeps_reporting_is_not_a_stall() {
+        let src = Arc::new(FakeSource::with_latest("9.1.0"));
+        // 10 reports 30 ms apart: 300 ms in all, longer than the 150 ms stall limit, but each
+        // gap well inside it.
+        *src.drip_download.lock().unwrap() = Some(Duration::from_millis(30));
+        let events = collect(|send| {
+            run_cycle_within(
+                src.clone(),
+                false,
+                Duration::from_secs(10),
+                Duration::from_millis(150),
+                send,
+            )
+        });
+        assert_eq!(events.len(), 12, "checked, ten reports, downloaded");
+        assert_eq!(
+            events.last(),
+            Some(&Event::Downloaded(Found::new("9.1.0"), Ok(())))
+        );
+    }
+
+    #[test]
+    fn going_back_gives_up_on_a_feed_that_does_not_answer() {
+        let src = Arc::new(FakeSource::default());
+        src.versions.lock().unwrap().push("1.0.0".into());
+        *src.hang_find.lock().unwrap() = Some(Duration::from_millis(400));
+        let events = collect(|send| {
+            run_rollback_within(
+                src.clone(),
+                "1.0.0",
+                Duration::from_millis(30),
+                Duration::from_secs(10),
+                send,
+            )
+        });
+        assert_eq!(events, [Event::Checked(Err("timed out".into()))]);
     }
 
     #[test]
