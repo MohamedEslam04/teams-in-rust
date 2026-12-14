@@ -42,6 +42,8 @@ impl Hub {
         if slot.is_some() {
             return;
         }
+        // A measurement build's transcript probe names its folder once in the log.
+        probe::on();
         let (trouter, mut rx) =
             NgcTrouter::spawn(self.client.clone(), calling_epid(self.client.epid()));
         *slot = Some(trouter);

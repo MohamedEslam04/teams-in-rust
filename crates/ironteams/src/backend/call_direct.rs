@@ -1014,7 +1014,10 @@ impl Engine {
                 let offer = inv.offer.as_ref().and_then(|b| b.decode().ok());
                 call::live::participant_media_options(offer.as_deref())
             }
-            AnswerAs::Direct => call::share::media_options(),
+            // The transcript probe opens the data channel in a 1:1 call too.
+            AnswerAs::Direct => {
+                call::probe::with_data_channel(call::share::media_options(), call::probe::on())
+            }
         };
         let (media, media_events) = MediaSession::with_options(ice, options).await?;
         let observe = |name: &str, text: &str| call::live::dump_answer(name, text);
@@ -1451,7 +1454,8 @@ impl Engine {
         let options = if test {
             MediaOptions::default()
         } else {
-            call::share::media_options()
+            // The transcript probe opens the data channel in a 1:1 call too.
+            call::probe::with_data_channel(call::share::media_options(), call::probe::on())
         };
         let (media, media_events) = MediaSession::with_options(ice, options).await?;
         // Nothing is shared yet: the sharing line receives only. The camera line receives only,

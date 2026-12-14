@@ -22,6 +22,13 @@ pub(super) async fn run_meeting(
     // end of one (`target` is then the room, or the main meeting again).
     let mut rooms = breakout::Rooms::main(target.clone());
     let mut moved = false;
+    // The transcript probe ([`probe`]): one for the meeting window, from its first join on.
+    let mut probe: Option<Arc<CallProbe>> = None;
+    let note = |probe: &Option<Arc<CallProbe>>, why: &str| {
+        if let Some(p) = probe {
+            p.event("rejoin", serde_json::json!({ "why": why }));
+        }
+    };
     loop {
         let wait = if dropped.is_some() {
             ending::REJOIN_AFTER
@@ -59,6 +66,10 @@ pub(super) async fn run_meeting(
         match joined {
             Ok((mut call, events, pushes)) => {
                 call.rooms = rooms.clone();
+                if probe.is_none() {
+                    probe = CallProbe::open(&call.s.chain_id, true, false);
+                }
+                call.probe = probe.clone();
                 if std::mem::take(&mut moved) {
                     breakout::arrived(&call.rooms, &sink);
                 }
@@ -71,8 +82,9 @@ pub(super) async fn run_meeting(
                     .await
                 {
                     Outcome::Over => return,
-                    Outcome::VideoRefused => {}
+                    Outcome::VideoRefused => note(&probe, "video_refused"),
                     Outcome::Moved { go, opts: now } => {
+                        note(&probe, "breakout_move");
                         breakout::leaving(&go, &sink);
                         rooms = rooms.after(&go);
                         target = go.target;
@@ -90,6 +102,7 @@ pub(super) async fn run_meeting(
                         }
                         rejoins -= 1;
                         tracing::info!(left = rejoins, "the meeting dropped; rejoining");
+                        note(&probe, "dropped");
                         (opts, held) = (now, was_held);
                         forget_call(&sink);
                         sink.send(Event::Notice(ending::REJOINING.into()));
@@ -108,6 +121,7 @@ pub(super) async fn run_meeting(
                         }
                         answer_wait::Next::Rejoin { fresh_trouter } => {
                             retries -= 1;
+                            note(&probe, "no_media_answer");
                             // Its connection may be dead without knowing it yet: the next join's
                             // callbacks go to a new one.
                             let restarted = fresh_trouter && hub.restart_trouter();
@@ -358,6 +372,7 @@ pub(super) async fn join_meeting(
         join_locked: meeting_locked(&conv.raw),
         rooms: breakout::Rooms::default(),
         answer_wait: AnswerWait::joined(Instant::now(), &surl, answered),
+        probe: None,
     };
     session.keep();
     Ok((call, events, pushes))
@@ -411,6 +426,7 @@ pub fn adopt(
             people = roster.participants().len(),
             "answered call adopted"
         );
+        let probe = CallProbe::open(&session.chain_id, meeting, true);
         let mut call = Call {
             hub: hub.clone(),
             ngc,
@@ -440,6 +456,7 @@ pub fn adopt(
             join_locked: None,
             rooms: breakout::Rooms::default(),
             answer_wait: AnswerWait::done(),
+            probe,
         };
         // A test call's echo bot may be in the roster already (the updates that came with the
         // add): seen now, its leaving ends the call.

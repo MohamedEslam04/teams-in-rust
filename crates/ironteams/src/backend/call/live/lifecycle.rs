@@ -120,6 +120,7 @@ impl Call {
             // ([`Call::sync_reoffer`]), once the media is not moving to a new session.
             Control::Hold(on) => {
                 tracing::info!(on, "hold");
+                self.probe_event("hold", || serde_json::json!({ "on": on }));
                 audio.held.store(on, Ordering::Relaxed);
             }
             Control::Sound(off) => calling::audio::set_output_off(off),
@@ -189,7 +190,10 @@ impl Call {
     /// Lets the recorder bot's side send what it can now.
     pub(super) async fn step_bots(&mut self, sink: &EventSink) {
         let (s, links, controller) = (&self.s, &self.links, self.controller.as_str());
-        self.bots.step(&self.ngc, s, links, controller, sink).await;
+        let probe = self.probe.as_deref();
+        self.bots
+            .step(&self.ngc, s, links, controller, sink, probe)
+            .await;
     }
 
     /// Puts back what our refused re-offer `sent` changed (`call/rejection`, or its request

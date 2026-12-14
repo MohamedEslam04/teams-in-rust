@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 use std::collections::VecDeque;
 
 impl Call {
@@ -22,10 +23,13 @@ impl Call {
         }
         let (sender_tx, sender_rx) = watch::channel(self.media.audio_sender());
         let (play_tx, play_rx) = watch::channel(None);
+        let muted = Arc::new(AtomicBool::new(!opts.mic_on));
+        let held = Arc::new(AtomicBool::new(false));
         let mut audio = Audio {
             sender: sender_rx,
-            muted: Arc::new(AtomicBool::new(!opts.mic_on)),
-            held: Arc::new(AtomicBool::new(false)),
+            taps: self.probe.as_ref().map(|p| p.audio_taps(&muted, &held)),
+            muted,
+            held,
             play: play_tx,
             send_task: None,
             playback: None,
@@ -175,7 +179,13 @@ impl Call {
                     view_changed = self.video.check_fallback(std::time::Instant::now());
                 }
                 Some(frame) = data_rx.recv() => {
+                    if let Some(p) = &self.probe {
+                        p.data_frame();
+                    }
                     if let Some(msg) = depacketizer.push(&frame) {
+                        if let Some(p) = &self.probe {
+                            p.data_message(&msg);
+                        }
                         if msg.data_id == CONTROL_DATA_ID {
                             // Remote control (UNVERIFIED data id and payload).
                             let m = serde_json::from_slice(&msg.payload).ok().and_then(|v| decode(&v));
@@ -209,16 +219,19 @@ impl Call {
                 st = state_rx.recv(), if state_open => match st {
                     // The session answering a media restart may still take over.
                     Some(MediaState::Failed | MediaState::Closed) | None if self.next.is_some() => {
+                        self.probe_event("media_state", || json!({"state": format!("{st:?}"), "restart_waiting": true}));
                         tracing::info!(state = ?st, "media lost; waiting for the restarted session");
                         state_open = false;
                         self.link = Link::Disconnected;
                     }
                     Some(MediaState::Failed | MediaState::Closed) | None => {
+                        self.probe_event("media_state", || json!({"state": format!("{st:?}")}));
                         tracing::info!(state = ?st, "media lost");
                         lost = true;
                         break Some(ending::connection_lost(self.meeting));
                     }
                     Some(st) => {
+                        self.probe_event("media_state", || json!({"state": format!("{st:?}")}));
                         tracing::info!(state = ?st, "media state");
                         self.link = link_of(st);
                     }
@@ -234,6 +247,7 @@ impl Call {
                                 after_ms = since.elapsed().as_millis() as u64,
                                 "the restarted media session connected and took over"
                             );
+                            self.probe_event("media_restart", || json!({"outcome": "took_over"}));
                             // The share was sent on the old session's line.
                             if self.share.stop().await {
                                 share::leave_session(&self.ngc, &self.s, &mut self.share).await;
@@ -262,6 +276,7 @@ impl Call {
                     // still up.
                     Some(MediaState::Failed | MediaState::Closed) | None => {
                         if let Some(n) = self.next.take() {
+                            self.probe_event("media_restart", || json!({"outcome": "failed"}));
                             tracing::warn!(
                                 state = ?st,
                                 after_ms = n.since.elapsed().as_millis() as u64,
@@ -303,6 +318,7 @@ impl Call {
                         since_ms = started.elapsed().as_millis() as u64,
                         "call callback"
                     );
+                    self.probe_event("callback", || json!({"summary": event.summary()}));
                     match event {
                         CallEvent::Accepted { answer, links, keep_alive_interval_s, .. } => {
                             self.links.0.extend(links.0);
@@ -334,6 +350,7 @@ impl Call {
                             // Their offer reached us: the join's callbacks come, and the media
                             // is negotiated on it, answer or not.
                             self.answer_wait.answered();
+                            self.probe_event("media_renegotiation", || json!({}));
                             let held = audio.held.load(Ordering::Relaxed);
                             // A restart's session takes over once connected (`next_state` above);
                             // `renegotiate` keeps the links.
@@ -368,6 +385,7 @@ impl Call {
                                 phrase = %r.phrase,
                                 "call ended by the service"
                             );
+                            self.probe_event("ended_by_service", || json!({"code": r.code, "sub_code": r.sub_code, "phrase": r.phrase}));
                             // The caller refused our answer (native callers, live 2026-11-25 and
                             // 2026-11-30) or the service could not parse it (a meeting ring,
                             // 2026-12-03): the next repro logs both SDPs, secrets redacted.
@@ -394,6 +412,9 @@ impl Call {
                             let changed = self.roster.apply(&delta);
                             roster_changed |= changed;
                             if changed {
+                                if let Some(p) = &self.probe {
+                                    p.roster(&self.roster, &delta);
+                                }
                                 talk::log_hold(&before, &self.roster, &delta);
                                 if let Some(d) = calling::diag::roster_delta(&before, &self.roster) {
                                     tracing::info!("roster: {d}");
@@ -416,11 +437,17 @@ impl Call {
                             }
                         }
                         CallEvent::ConversationUpdate(body) => {
+                            if let Some(p) = &self.probe {
+                                p.conversation(&body);
+                            }
                             if let Some(snapshot) = roster_snapshot(&body) {
                                 let before = self.roster.clone();
                                 let changed = self.roster.apply_snapshot(snapshot);
                                 roster_changed |= changed;
                                 if changed {
+                                    if let Some(p) = &self.probe {
+                                        p.roster(&self.roster, snapshot);
+                                    }
                                     talk::log_hold(&before, &self.roster, snapshot);
                                     if let Some(d) = calling::diag::roster_delta(&before, &self.roster) {
                                         tracing::info!("roster: {d}");
@@ -483,6 +510,7 @@ impl Call {
                         CallEvent::Other { event, body, .. } if event == "addParticipantFailure" => {
                             // The recorder bot's invitation when one is pending, else a person
                             // from the invite box.
+                            self.probe_event("add_participant_failure", || probe::refusal(&body));
                             let refused = self.bots.bot_refused(&body);
                             if refused.is_empty() {
                                 tracing::warn!("adding a person failed");
@@ -683,6 +711,10 @@ impl Call {
             }
         };
 
+        self.probe_event(
+            "call_over",
+            || json!({"left_by_us": ended.is_none() || hang_up, "lost": lost, "video_refused": video_refused}),
+        );
         tracing::info!(
             after_s = started.elapsed().as_secs(),
             left_by_us = ended.is_none() || hang_up,
@@ -840,6 +872,13 @@ pub(super) fn follow(opts: &mut JoinOptions, c: &Control) {
 }
 
 impl Call {
+    /// A line of the transcript probe's `events.jsonl`, when it is on.
+    pub(super) fn probe_event(&self, kind: &str, fields: impl FnOnce() -> serde_json::Value) {
+        if let Some(p) = &self.probe {
+            p.event(kind, fields());
+        }
+    }
+
     /// Our leg's leave request: its `leave` or `callLeg` link, else the conversation controller.
     pub(super) async fn leave_request(&self) -> calling::Result<()> {
         if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {

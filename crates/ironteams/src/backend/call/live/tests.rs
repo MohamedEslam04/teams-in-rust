@@ -595,8 +595,11 @@ fn the_device_switches_shape_the_mic_processing() {
 async fn the_mic_chain_runs_through_the_echo_canceller() {
     use calling::audio::{EchoReference, ToneSource};
     // With AEC the speaker gets a reference to feed; it accepts a played 20 ms frame.
-    let (mut packets, reference) =
-        mic_chain(ToneSource::endless(440.0), ProcessingOptions::default());
+    let (mut packets, reference) = mic_chain(
+        ToneSource::endless(440.0),
+        ProcessingOptions::default(),
+        None,
+    );
     let reference: EchoReference = reference.expect("AEC stage in the chain");
     reference.push(&[0i16; calling::FRAME_SAMPLES]);
     assert!(packets.recv().await.is_some(), "the chain still encodes");
@@ -606,7 +609,7 @@ async fn the_mic_chain_runs_through_the_echo_canceller() {
         noise_suppression: false,
         ..ProcessingOptions::default()
     };
-    let (mut raw, none) = mic_chain(ToneSource::endless(440.0), off);
+    let (mut raw, none) = mic_chain(ToneSource::endless(440.0), off, None);
     assert!(none.is_none());
     assert!(raw.recv().await.is_some());
 }
@@ -943,6 +946,17 @@ fn a_meeting_s_media_options_have_the_gallery_slots_its_join_offers() {
     // A 1:1 call and the audio-only rejoin have none.
     assert_eq!(media_options(false, true).receive_slots, 0);
     assert_eq!(media_options(true, false).receive_slots, 0);
+}
+
+/// Without `IRONTEAMS_TRANSCRIPT_PROBE` (as in the tests) only a meeting opens the data channel;
+/// with it any call does (`probe::data_channel`, tested in `probe.rs`).
+#[test]
+fn only_a_meeting_opens_the_data_channel_while_the_probe_is_off() {
+    assert!(!probe::on());
+    assert!(media_options(true, true).data_channel);
+    assert!(media_options(true, false).data_channel);
+    assert!(!media_options(false, true).data_channel);
+    assert!(!media_options(false, false).data_channel);
 }
 
 /// A media server's restart offer: audio, `main_video` `main-video` lines and the sharing line

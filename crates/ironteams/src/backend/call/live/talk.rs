@@ -73,10 +73,11 @@ impl Talk {
 /// receive-only lines ([`remote_video::wanted_slots`], laid out as
 /// [`remote_video::wanted_layout`]). The join and a media restart's fresh session (lobby
 /// admission) both build theirs here: a restart built without the gallery lines had no slot to
-/// subscribe (`slots=0`).
+/// subscribe (`slots=0`). With the transcript probe on, any call opens the data channel
+/// ([`probe::data_channel`]).
 pub(super) fn media_options(meeting: bool, video: bool) -> MediaOptions {
     let mut options = MediaOptions {
-        data_channel: meeting,
+        data_channel: probe::data_channel(meeting, probe::on()),
         ..if video {
             share::media_options()
         } else {

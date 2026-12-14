@@ -51,7 +51,10 @@ pub use jitter::JitterBuffer;
 pub use latency::{
     DEFAULT_STREAM_DELAY_MS, DelayEstimator, DelaySample, DeviceLatency, device_latency,
 };
-pub use pipeline::{spawn_capture_encoder, spawn_decoder_playback};
+pub use pipeline::{
+    FrameTap, spawn_capture_encoder, spawn_capture_encoder_tapped, spawn_decoder_playback,
+    spawn_decoder_playback_tapped,
+};
 pub use reorder::{MAX_CONCEALED_PACKETS, REORDER_WAIT, REORDER_WINDOW, Released, Reorder};
 pub use resample::InputConverter;
 pub use source::{FrameSink, FrameSource, Paced, ToneSource, WavSink, WavSource};

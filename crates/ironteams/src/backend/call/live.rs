@@ -19,6 +19,7 @@ use super::bots::Bots;
 use super::camera::{self, Camera, CameraMsg};
 use super::ending::{self, Ending};
 use super::fallback;
+use super::probe::{self, CallProbe};
 use super::remote_control::{self, Ctx, RemoteControl, Step};
 use super::remote_video::{self, RemoteVideo};
 use super::share::{self, Sending, SessionNews, Share, ShareMsg};
@@ -30,8 +31,8 @@ use super::{
 use crate::backend::outsider::{Standing, classify as classify_outsider};
 use anyhow::Context;
 use calling::audio::{
-    AudioProcessor, Capture, OPUS_SILENCE, Playback, ProcessingOptions, echo_cancelled,
-    spawn_capture_encoder, spawn_decoder_playback,
+    AudioProcessor, Capture, FrameTap, OPUS_SILENCE, Playback, ProcessingOptions, echo_cancelled,
+    spawn_capture_encoder_tapped, spawn_decoder_playback_tapped,
 };
 use calling::captions::{CAPTIONS_DATA_ID, DataMessage, Depacketizer, parse_caption_message};
 use calling::invitation::{CallEvent, NgcPush, classify};
@@ -315,6 +316,9 @@ struct Call {
     rooms: breakout::Rooms,
     /// A meeting join still waiting for its media answer ([`answer_wait`]).
     answer_wait: AnswerWait,
+    /// The transcript probe of a measurement build ([`probe`]); `None` unless
+    /// `IRONTEAMS_TRANSCRIPT_PROBE` is set. A meeting's joins share one.
+    probe: Option<Arc<CallProbe>>,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.

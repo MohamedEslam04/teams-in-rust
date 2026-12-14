@@ -17,6 +17,7 @@
 //! - [`captions`]: live caption text from the media data channel.
 //! - [`diag`]: short ids, roster changes and pipeline counters for the call's log and stats.
 //! - [`voicemail`]: voicemails, which are Exchange mail read through Graph.
+//! - [`probe`]: a measurement build's RTP, CSRC, data-channel and WAV taps (off by default).
 //!
 //! Protocol sources: rusty-teams `crates/calling` and eisbaw/ost `src/calling` (MIT, code may be
 //! reused with attribution); mautrix-teams `pkg/msteams/calls.go` (AGPL) and teams-lite
@@ -33,6 +34,7 @@ pub mod incoming;
 pub mod invitation;
 pub mod media;
 pub mod ngc_trouter;
+pub mod probe;
 pub mod pstn;
 pub mod relay;
 pub mod remote_control;

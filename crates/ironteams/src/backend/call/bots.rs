@@ -12,6 +12,7 @@
 //! the captions; a translation of our captions goes once the bot has a command URL. The bot's
 //! roster entry says which spoken language runs ([`Event::CaptionLanguage`]).
 
+use super::probe::{CallProbe, outcome as probe_outcome};
 use super::{Control, Event, EventSink};
 use calling::Links;
 use calling::signaling::recorder::{
@@ -20,7 +21,7 @@ use calling::signaling::recorder::{
     recorder_bot, recording_file_name, refusal,
 };
 use calling::signaling::{CallSession, NgcClient};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The recorder bot's side of one call.
 pub(super) struct Bots {
@@ -132,6 +133,8 @@ impl Bots {
     }
 
     /// Sends whatever can go now: the bot's invitation, or commands once it has a command URL.
+    /// The transcript probe, when on, hears of each step and its outcome (and the recorder token
+    /// is minted on its own first, so its failure is told apart).
     pub(super) async fn step(
         &mut self,
         ngc: &NgcClient,
@@ -139,6 +142,7 @@ impl Bots {
         links: &Links,
         controller: &str,
         sink: &EventSink,
+        probe: Option<&CallProbe>,
     ) {
         if let Some(lang) = self.report.take() {
             sink.send(Event::CaptionLanguage(lang));
@@ -147,18 +151,35 @@ impl Bots {
             match self.flow.next(self.bot.as_ref()) {
                 BotStep::Wait => break,
                 BotStep::AddBot => {
+                    if let Some(p) = probe {
+                        let minted = ngc.recorder_token().await;
+                        p.event("bot_token", probe_outcome(&minted, json!({})));
+                        p.event(
+                            "bot_add_sent",
+                            json!({
+                                "has_thread": self.thread.is_some(),
+                                "threadless": self.threadless,
+                                "spoken_language": self.spoken,
+                            }),
+                        );
+                    }
                     let added = match self.thread.clone() {
-                        Some(t) => ngc
-                            .add_recorder_bot(
-                                s,
-                                links,
-                                controller,
-                                &t,
-                                self.threadless,
-                                &self.spoken,
-                            )
-                            .await
-                            .map_err(|e| reason(&e)),
+                        Some(t) => {
+                            let added = ngc
+                                .add_recorder_bot(
+                                    s,
+                                    links,
+                                    controller,
+                                    &t,
+                                    self.threadless,
+                                    &self.spoken,
+                                )
+                                .await;
+                            if let Some(p) = probe {
+                                p.event("bot_add_result", probe_outcome(&added, json!({})));
+                            }
+                            added.map_err(|e| reason(&e))
+                        }
                         None => Err("this call has no chat for the recorder".to_owned()),
                     };
                     if let Err(why) = added {
@@ -183,15 +204,25 @@ impl Bots {
                         spoken_language: &self.spoken,
                     };
                     let body = command_body(cmd, s, &ctx);
-                    if let Err(e) = ngc.recorder_command(s, &url, body).await {
+                    let sent = ngc.recorder_command(s, &url, body).await;
+                    if let Some(p) = probe {
+                        let fields = json!({"command": format!("{cmd:?}")});
+                        p.event("bot_command", probe_outcome(&sent, fields));
+                    }
+                    if let Err(e) = sent {
                         tracing::warn!(%e, ?cmd, "recorder command refused");
                         for ev in refused(cmd, &reason(&e)) {
                             sink.send(ev);
                         }
-                    } else if let RecorderCommand::Captions(on) = cmd
-                        && let Err(e) = ngc.set_caption_preference(s, links, controller, on).await
-                    {
-                        tracing::warn!(%e, "caption preference not published");
+                    } else if let RecorderCommand::Captions(on) = cmd {
+                        let published = ngc.set_caption_preference(s, links, controller, on).await;
+                        if let Some(p) = probe {
+                            let fields = json!({ "captions": on });
+                            p.event("caption_preference", probe_outcome(&published, fields));
+                        }
+                        if let Err(e) = published {
+                            tracing::warn!(%e, "caption preference not published");
+                        }
                     }
                 }
             }
@@ -202,7 +233,12 @@ impl Bots {
         for cmd in ready {
             let timestamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
             let body = language_command_body(&cmd, s, &timestamp);
-            if let Err(e) = ngc.recorder_command(s, &url, body).await {
+            let sent = ngc.recorder_command(s, &url, body).await;
+            if let Some(p) = probe {
+                let fields = json!({"command": format!("{cmd:?}")});
+                p.event("bot_language", probe_outcome(&sent, fields));
+            }
+            if let Err(e) = sent {
                 tracing::warn!(%e, ?cmd, "captions language refused");
                 sink.send(Event::Error(language_refused(&cmd, &reason(&e))));
             }

@@ -53,9 +53,11 @@ pub(super) fn aec_wanted_by(no_aec: Option<&std::ffi::OsStr>) -> bool {
 /// With either switch on, the speaker must report each played frame to the returned reference
 /// (its delay to the microphone is estimated inside from the devices' measured latency). The
 /// computer sound joins after the processing, while we share with it on (`WithComputerSound`).
+/// `tap` (the transcript probe's) gets each frame as it was encoded.
 pub(super) fn mic_chain<S: calling::audio::FrameSource + 'static>(
     capture: S,
     options: ProcessingOptions,
+    tap: Option<FrameTap>,
 ) -> (
     mpsc::Receiver<OpusPacket>,
     Option<calling::audio::EchoReference>,
@@ -64,11 +66,14 @@ pub(super) fn mic_chain<S: calling::audio::FrameSource + 'static>(
     if options.echo_cancellation || options.noise_suppression {
         let (mic, reference) = echo_cancelled(capture, AudioProcessor::with_options(options));
         (
-            spawn_capture_encoder(WithComputerSound::new(mic)),
+            spawn_capture_encoder_tapped(WithComputerSound::new(mic), tap),
             Some(reference),
         )
     } else {
-        (spawn_capture_encoder(WithComputerSound::new(capture)), None)
+        (
+            spawn_capture_encoder_tapped(WithComputerSound::new(capture), tap),
+            None,
+        )
     }
 }
 
@@ -82,6 +87,8 @@ pub(super) struct Audio {
     pub(super) play: watch::Sender<Option<mpsc::Sender<OpusPacket>>>,
     pub(super) send_task: Option<JoinHandle<()>>,
     pub(super) playback: Option<JoinHandle<calling::Result<()>>>,
+    /// The transcript probe's taps (`None` unless it is on).
+    pub(super) taps: Option<probe::AudioTaps>,
 }
 
 impl Audio {
@@ -115,7 +122,8 @@ impl Audio {
                 };
             }
         };
-        let (mut encoded, reference) = mic_chain(capture, processing_wanted());
+        let tap = self.taps.as_ref().map(|t| t.mic.clone());
+        let (mut encoded, reference) = mic_chain(capture, processing_wanted(), tap);
         let (sender, muted, held) = (self.sender.clone(), self.muted.clone(), self.held.clone());
         self.send_task = Some(tokio::spawn(async move {
             while let Some(p) = encoded.recv().await {
@@ -157,7 +165,8 @@ impl Audio {
 
     pub(super) fn play_into(&mut self, out: Playback) {
         let (tx, rx) = mpsc::channel(PLAY_QUEUE);
-        self.playback = Some(spawn_decoder_playback(rx, out));
+        let tap = self.taps.as_ref().map(|t| t.remote.clone());
+        self.playback = Some(spawn_decoder_playback_tapped(rx, out, tap));
         self.play.send_replace(Some(tx));
     }
 

@@ -514,6 +514,7 @@ impl MediaSession {
             None => sdp::to_teams_offer(&local),
         };
         *lock(&self.offered) = Some(offer.clone());
+        crate::probe::sdp("our offer", &offer);
         Ok(offer)
     }
 
@@ -630,6 +631,7 @@ impl MediaSession {
             .map_err(media_err("set answer"))?;
         self.set_negotiated(answer);
         self.set_formats(answer).await;
+        crate::probe::sdp("their answer", answer);
         let offer = lock(&self.offered).take().unwrap_or_default();
         self.log_negotiation("they answered our offer", &offer, answer);
         Ok(())
@@ -695,6 +697,8 @@ impl MediaSession {
         let answer = sdp::to_teams_answer_with_data(&local, offer, &roles, self.data);
         self.set_negotiated(&answer);
         self.set_formats(&answer).await;
+        crate::probe::sdp("their offer", offer);
+        crate::probe::sdp("our answer", &answer);
         // As webrtc-rs answered: a 1:1 call's lines are rewritten after (`sdp::direct_answer`).
         self.log_negotiation("we answered their offer", offer, &answer);
         Ok(answer)
@@ -994,10 +998,13 @@ impl AudioSender {
                 level,
             );
         }
+        let len = rtp.payload.len();
         self.track
             .write_rtp_with_extensions(rtp, &[])
             .await
-            .map_err(media_err("send audio"))
+            .map_err(media_err("send audio"))?;
+        crate::probe::sent(len);
+        Ok(())
     }
 
     /// Logs a failing send at a falling rate (the 1st, 2nd, 4th... in a row) and the first one
@@ -1223,16 +1230,26 @@ async fn read_data_channel(channel: Arc<dyn DataChannel>, to: mpsc::Sender<Vec<u
     let label = channel.label().await.unwrap_or_default();
     while let Some(event) = channel.poll().await {
         match event {
-            DataChannelEvent::OnOpen => tracing::info!(%label, "data channel open"),
+            DataChannelEvent::OnOpen => {
+                tracing::info!(%label, "data channel open");
+                crate::probe::data_channel(&label, "open");
+            }
             DataChannelEvent::OnMessage(m) => {
                 if let Err(mpsc::error::TrySendError::Closed(_)) = to.try_send(m.data.to_vec()) {
                     break;
                 }
             }
-            DataChannelEvent::OnClose => break,
+            DataChannelEvent::OnClose => {
+                crate::probe::data_channel(&label, "close");
+                break;
+            }
+            // The probe's only: webrtc-rs shows no SCTP association of its own.
+            DataChannelEvent::OnError => crate::probe::data_channel(&label, "error"),
+            DataChannelEvent::OnClosing => crate::probe::data_channel(&label, "closing"),
             _ => {}
         }
     }
+    crate::probe::data_channel(&label, "ended");
     tracing::debug!(%label, "data channel closed");
 }
 
@@ -1332,6 +1349,7 @@ impl PeerConnectionEventHandler for Handler {
             let mut keypad = dtmf::DtmfReceiver::default();
             let mut foreign = 0u64;
             let mut arrivals = Arrivals::default();
+            let mut csrc_seen = crate::probe::CsrcTrack::default();
             // Puts packets back in sequence order and says which never came, for the decoder
             // to conceal: (payload type, payload).
             let mut reorder: Reorder<(u8, Bytes)> = Reorder::default();
@@ -1384,6 +1402,17 @@ impl PeerConnectionEventHandler for Handler {
                             continue;
                         }
                         arrivals.see(packet.header.ssrc, packet.header.sequence_number);
+                        if crate::probe::on() {
+                            let h = &packet.header;
+                            let len = packet.payload.len();
+                            crate::probe::received(
+                                &mut csrc_seen,
+                                h.ssrc,
+                                h.timestamp,
+                                &h.csrc,
+                                len,
+                            );
+                        }
                         if !packet.payload.is_empty() {
                             let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
                             speakers.send_if_modified(|now| {

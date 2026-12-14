@@ -9,7 +9,7 @@ Microphone and speaker I/O plus the Opus codec for calls. The contract is 48 kHz
 - `codec.rs`: `OPUS_SILENCE` (`[0xF8, 0xFF, 0xFE]`), `MAX_CONCEALED_SAMPLES` (120 ms), `OpusEncoder::{new, encode}`, `OpusDecoder::{new, decode, conceal, recover}`.
 - `computer_sound.rs` (`devices` + `aec`): `COMPUTER_SOUND_SUPPORTED` (Linux), `set_computer_sound(on)`, `computer_sound()`, `WithComputerSound::new(source)` (a `FrameSource`); crate-private `played(frame)`, which every `Playback` calls with what it plays.
 - `reorder.rs`: `Reorder<T>::{push(ssrc, seq, item, now), deadline, expire(now), reordered, late}` yielding `Released::{Packet(T), Lost(n)}` in sequence order; `REORDER_WINDOW` (2), `REORDER_WAIT` (30 ms), `MAX_CONCEALED_PACKETS` (3).
-- `pipeline.rs`: `spawn_capture_encoder(source) -> mpsc::Receiver<OpusPacket>`, `spawn_decoder_playback(rx, sink) -> JoinHandle<Result<()>>`.
+- `pipeline.rs`: `spawn_capture_encoder(source) -> mpsc::Receiver<OpusPacket>`, `spawn_decoder_playback(rx, sink) -> JoinHandle<Result<()>>`, and their `_tapped` forms with an `Option<FrameTap>` (`FrameTap = Arc<dyn Fn(Frame) + Send + Sync>`: each encoded frame, or each packet's decoded frames once written to the sink, moved to the tap; the transcript probe's, `crate::probe`).
 - `resample.rs`: `InputConverter::{new, push, flush}` (device format to 48 kHz mono frames); `OutputConverter` is crate-private.
 - `jitter.rs`: `JitterBuffer::{new, for_playout, push, pop_into, buffered, underruns, dropped_samples}`; crate-private `stats() -> PlayoutStats` (counts, depths in ms; each call starts the lowest depth afresh).
 - `latency.rs`: `DEFAULT_STREAM_DELAY_MS` (40), `device_latency()`, `DeviceLatency` setters and getters, `DelaySample`, `DelayEstimator::{new, delay_ms, observe}`.

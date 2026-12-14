@@ -1,7 +1,14 @@
-use super::{FrameSink, FrameSource, OpusDecoder, OpusEncoder};
+use super::{Frame, FrameSink, FrameSource, OpusDecoder, OpusEncoder};
 use crate::{OpusPacket, Result};
+use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+
+/// What a tap is handed: each frame as it was encoded, or each packet's frames as they were
+/// decoded (moved there once the stage is done with them, never copied). It runs on the audio
+/// task and must not block: the transcript probe's hands its frames to a bounded queue
+/// ([`crate::probe::WavTap`]).
+pub type FrameTap = Arc<dyn Fn(Frame) + Send + Sync>;
 
 /// Channel depth between stages: one second of audio.
 const DEPTH: usize = 50;
@@ -11,7 +18,18 @@ const DEPTH: usize = 50;
 ///
 /// A source that is not tied to a clock (tone, file) should be wrapped in
 /// [`Paced`](super::Paced) when the packets go out live.
-pub fn spawn_capture_encoder<S>(mut source: S) -> mpsc::Receiver<OpusPacket>
+pub fn spawn_capture_encoder<S>(source: S) -> mpsc::Receiver<OpusPacket>
+where
+    S: FrameSource + 'static,
+{
+    spawn_capture_encoder_tapped(source, None)
+}
+
+/// [`spawn_capture_encoder`], each frame handed to `tap` once encoded.
+pub fn spawn_capture_encoder_tapped<S>(
+    mut source: S,
+    tap: Option<FrameTap>,
+) -> mpsc::Receiver<OpusPacket>
 where
     S: FrameSource + 'static,
 {
@@ -25,7 +43,11 @@ where
             }
         };
         while let Some(frame) = source.next_frame().await {
-            match encoder.encode(&frame) {
+            let encoded = encoder.encode(&frame);
+            if let Some(tap) = &tap {
+                tap(frame);
+            }
+            match encoded {
                 Ok(packet) => {
                     if tx.send(packet).await.is_err() {
                         break;
@@ -48,8 +70,21 @@ where
 /// speech). When `packets` closes the sink is finished and the result is returned through the
 /// handle.
 pub fn spawn_decoder_playback<K>(
+    packets: mpsc::Receiver<OpusPacket>,
+    sink: K,
+) -> JoinHandle<Result<()>>
+where
+    K: FrameSink + 'static,
+{
+    spawn_decoder_playback_tapped(packets, sink, None)
+}
+
+/// [`spawn_decoder_playback`], what each packet decodes to (concealment included) handed to
+/// `tap` once written to the sink.
+pub fn spawn_decoder_playback_tapped<K>(
     mut packets: mpsc::Receiver<OpusPacket>,
     mut sink: K,
+    tap: Option<FrameTap>,
 ) -> JoinHandle<Result<()>>
 where
     K: FrameSink + 'static,
@@ -73,6 +108,9 @@ where
                         concealed.saw(pcm.len());
                         for frame in pcm.chunks(crate::FRAME_SAMPLES) {
                             sink.write_frame(frame).await?;
+                        }
+                        if let Some(tap) = tap.as_ref().filter(|_| !pcm.is_empty()) {
+                            tap(pcm);
                         }
                     }
                     Err(e) => tracing::debug!("audio playback: nothing concealed: {e}"),
@@ -109,6 +147,9 @@ where
             // A 40 or 60 ms packet is two or three frames; the sink takes 20 ms at a time.
             for frame in pcm.chunks(crate::FRAME_SAMPLES) {
                 sink.write_frame(frame).await?;
+            }
+            if let Some(tap) = tap.as_ref().filter(|_| !pcm.is_empty()) {
+                tap(pcm);
             }
         }
         sink.finish().await
