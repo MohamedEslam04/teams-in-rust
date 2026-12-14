@@ -1238,10 +1238,16 @@ fn caption_results_key_on_the_speaker_not_the_changing_id() {
     let roster = Roster::default();
     let one = "8:orgid:00000000-0000-0000-0000-000000000001";
     let a = talk::captions_of(message(251, "Good", false, "Speaker One", one), &roster);
-    let b = talk::captions_of(message(256, "Good morning.", true, "Speaker One", one), &roster);
+    let b = talk::captions_of(
+        message(256, "Good morning.", true, "Speaker One", one),
+        &roster,
+    );
     assert_eq!((a[0].who.as_str(), a[0].is_final), (one, false));
     assert_eq!((b[0].who.as_str(), b[0].is_final), (one, true));
     // Without a userId the name is the key.
     let c = talk::captions_of(message(257, "Hi", false, "Speaker Two", ""), &roster);
-    assert_eq!((c[0].who.as_str(), c[0].speaker.as_str()), ("Speaker Two", "Speaker Two"));
+    assert_eq!(
+        (c[0].who.as_str(), c[0].speaker.as_str()),
+        ("Speaker Two", "Speaker Two")
+    );
 }

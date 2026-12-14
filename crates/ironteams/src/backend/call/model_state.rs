@@ -305,7 +305,11 @@ impl CallModel {
         if !self.captions || c.text.trim().is_empty() {
             return false;
         }
-        if let Some(known) = self.caption_lines.iter_mut().find(|l| !l.is_final && l.who == c.who) {
+        if let Some(known) = self
+            .caption_lines
+            .iter_mut()
+            .find(|l| !l.is_final && l.who == c.who)
+        {
             return replace(known, c);
         }
         self.caption_lines.push(c);

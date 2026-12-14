@@ -216,7 +216,10 @@ fn a_captions_final_replaces_its_partials_per_speaker() {
     // The cap keeps the latest two lines; the closed line of speaker one went with it.
     assert_eq!(
         shown(&m),
-        [(two, "Hello there, Speaker One.", true), (one, "Let us", false)]
+        [
+            (two, "Hello there, Speaker One.", true),
+            (one, "Let us", false)
+        ]
     );
     // A closed line is never reopened: the next partial of the speaker starts a new line.
     m.apply(c(two, "Thanks", false), t0);
