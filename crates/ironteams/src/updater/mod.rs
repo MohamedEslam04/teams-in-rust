@@ -978,16 +978,17 @@ mod tests {
     #[test]
     fn a_slow_download_that_keeps_reporting_is_not_a_stall() {
         let src = Arc::new(FakeSource::with_latest("9.1.0"));
-        // 10 reports 30 ms apart: 300 ms in all, longer than the 150 ms stall limit, but each
-        // gap well inside it.
-        *src.drip_download.lock().unwrap() = Some(Duration::from_millis(30));
+        // 10 reports 150 ms apart: 1.5 s in all, longer than the 1 s stall limit, but each gap
+        // well inside it, with room for a slow CI runner (macOS Intel overshot a 30 ms / 150 ms
+        // pair).
+        *src.drip_download.lock().unwrap() = Some(Duration::from_millis(150));
         let events = collect(|send| {
             run_cycle_within(
                 src.clone(),
                 false,
                 &Known::default(),
                 Duration::from_secs(10),
-                Duration::from_millis(150),
+                Duration::from_secs(1),
                 send,
             )
         });
