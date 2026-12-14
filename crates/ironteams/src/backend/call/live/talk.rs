@@ -112,13 +112,14 @@ pub(super) fn captions_of(msg: DataMessage, roster: &Roster) -> Vec<Caption> {
     parse_caption_message(&msg.payload)
         .into_iter()
         .map(|l| Caption {
+            who: l.who().to_owned(),
             speaker: if l.speaker.is_empty() {
                 speaker_name(roster, &l.user_id)
             } else {
                 l.speaker
             },
-            id: l.id,
             text: l.text,
+            is_final: l.is_final,
         })
         .collect()
 }

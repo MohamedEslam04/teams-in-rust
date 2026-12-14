@@ -211,7 +211,7 @@ worker cache: `sendCaptionsBotRequestLanguageCommand`, `setSpokenLanguageForActi
 - UNVERIFIED: how the translated text arrives on the data channel. The web client keeps the
   bot's `endpointMetadata.textTracks[]` (`{lang, source, translations[]}`) and reads a
   `trackLanguage` on each entry; IronTeams shows whatever caption entries arrive, so a translated
-  entry with the original's utterance id replaces it in place.
+  entry of the same speaker replaces the open line in place.
 - UNVERIFIED: the shape of a refusal (no Premium, policy): it is shown as the call's error, with
   a note that translated captions need Teams Premium.
 
@@ -241,8 +241,11 @@ worker cache: `sendCaptionsBotRequestLanguageCommand`, `setSpokenLanguageForActi
   - bytes 6–9: the source id;
   - byte 10: the recipient count, then the recipients.
 - **Payload.** Captions use data id 3. The payload is JSON `recognitionResults[]` or
-  `textTracks[]`, each entry `{id|utteranceId, text|rawText, isFinal, userId, displayName}`. A
-  later partial or final result with the same id replaces the earlier one.
+  `textTracks[]`, each entry `{id|utteranceId, text|rawText, isFinal, userId, displayName}`.
+  Live 2026-12-14: the `id` is `<guid>/<sequence>` and the sequence grows with EVERY message
+  (partials and the final all differ), so it is not an utterance id. A speaker's (`userId`, else
+  `displayName`) results since their last final are one line: each partial replaces it, the final
+  replaces it and closes it.
 - Sources: rusty-teams `data_channel.rs`, `captions.rs` `parse_caption_message`, `call/mod.rs`
   (`DATA_CHANNEL_LABEL = "main-channel"`, `CAPTIONS_DATA_ID`). rusty-teams' ROADMAP says this
   works live with speech from guests.

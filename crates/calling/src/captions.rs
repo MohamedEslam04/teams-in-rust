@@ -5,8 +5,9 @@
 //! section), inside Teams' own framing: a header of at least 11 bytes (length, data id, sequence,
 //! fragments left, source id, recipients), then a JSON payload. Captions are data id 3; their
 //! JSON holds `recognitionResults` (or `textTracks`) entries with the speaker's `userId` and
-//! `displayName`, the `text` and `isFinal`; a partial result is replaced by later ones of the same
-//! utterance id.
+//! `displayName`, the `text` and `isFinal`. The result's `id` is `<guid>/<sequence>` and its
+//! sequence grows with EVERY message (partials and the final all differ), so it is not an
+//! utterance id: the results of one speaker since that speaker's last final are one utterance.
 //!
 //! Facts: rusty-teams `crates/calling/src/data_channel.rs` and `captions.rs`
 //! `parse_caption_message` (MIT). The media session opens the channel with
@@ -95,7 +96,7 @@ impl Depacketizer {
 /// One caption: who speaks and what they said so far.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaptionLine {
-    /// The utterance; later results of the same utterance replace it.
+    /// The result's id as sent. NOT an utterance id: its sequence part differs on every message.
     pub id: String,
     /// The speaker's MRI.
     pub user_id: String,
@@ -103,6 +104,17 @@ pub struct CaptionLine {
     pub speaker: String,
     pub text: String,
     pub is_final: bool,
+}
+
+impl CaptionLine {
+    /// Who the line belongs to: the speaker's MRI, else the name, else empty.
+    pub fn who(&self) -> &str {
+        if self.user_id.is_empty() {
+            &self.speaker
+        } else {
+            &self.user_id
+        }
+    }
 }
 
 /// The captions in one message (data id [`CAPTIONS_DATA_ID`]). Empty for anything else.
@@ -140,7 +152,8 @@ fn line_from(item: &Value) -> Option<CaptionLine> {
     })
 }
 
-/// The latest caption lines, oldest first, one per utterance.
+/// The latest caption lines, oldest first, one per utterance. A speaker's results since their
+/// last final form one open line: each partial replaces it, the final replaces it and closes it.
 #[derive(Debug, Clone)]
 pub struct Captions {
     keep: usize,
@@ -155,9 +168,14 @@ impl Captions {
         }
     }
 
-    /// Adds a line, or updates its utterance in place. Returns whether anything changed.
+    /// Adds a line, or replaces its speaker's open (not final) line. Returns whether anything
+    /// changed.
     pub fn add(&mut self, line: CaptionLine) -> bool {
-        if let Some(known) = self.lines.iter_mut().find(|l| l.id == line.id) {
+        if let Some(known) = self
+            .lines
+            .iter_mut()
+            .find(|l| !l.is_final && l.who() == line.who())
+        {
             if *known == line {
                 return false;
             }

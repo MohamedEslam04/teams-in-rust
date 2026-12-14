@@ -299,12 +299,17 @@ impl CallModel {
         replace(&mut self.captions, on)
     }
 
-    /// A caption while captions are on: it updates its utterance, or comes last.
+    /// A caption while captions are on: it replaces its speaker's open (not final) line, or comes
+    /// last. The service's result ids change with every message, so they are not used.
     pub(super) fn caption(&mut self, c: Caption) -> bool {
         if !self.captions || c.text.trim().is_empty() {
             return false;
         }
-        if let Some(known) = self.caption_lines.iter_mut().find(|l| l.id == c.id) {
+        if let Some(known) = self
+            .caption_lines
+            .iter_mut()
+            .find(|l| !l.is_final && l.who == c.who)
+        {
             return replace(known, c);
         }
         self.caption_lines.push(c);
