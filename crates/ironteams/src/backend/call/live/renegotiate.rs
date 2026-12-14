@@ -1,4 +1,5 @@
 use super::*;
+use calling::signaling::video::direct_modalities;
 
 impl Call {
     /// Camera on / off: the portal opens without blocking the call (its answer comes as a
@@ -178,16 +179,34 @@ impl Call {
                     None => {
                         self.video
                             .negotiated(&self.media, &sdp, remote_video::Phase::Reoffer)
-                            .await
+                            .await;
+                        // A person-to-person peer's share is its re-offer alone: no roster
+                        // stream names it (a media server's lines are subscribed instead).
+                        let shares = !self.meeting
+                            && !self.video.subscribes()
+                            && remote_video::peer_shares(&sdp, &ans);
+                        if self.video.set_peer_share(shares) {
+                            tracing::info!(shares, "the other side's share, by its re-offer");
+                        }
                     }
                 }
+                // A 1:1 answer says what its lines do, as the web client's does: `ScreenViewer`
+                // while it receives their share, `Video` while our camera sends.
+                let modalities = if self.meeting {
+                    MODALITIES.to_vec()
+                } else {
+                    direct_modalities(&ans)
+                };
                 let mut leg = links.clone();
                 if let Some(url) = links.get("mediaAnswer") {
                     // In the offer's NGC version, as the call's first answer (`ngc_answer`).
                     let blob = SdpBlob::ngc_answer(offer, ans);
+                    if !self.meeting {
+                        tracing::info!(?modalities, "1:1 media answer modalities");
+                    }
                     match self
                         .ngc
-                        .send_media_answer(&self.s, url, &MODALITIES, &blob)
+                        .send_media_answer(&self.s, url, &modalities, &blob)
                         .await
                     {
                         // Teams ignored the first state update after admission (mautrix-teams),
