@@ -134,14 +134,14 @@ pub fn direct_modalities(ours: &str) -> Vec<Modality> {
     let sends = |d: &str| matches!(d, "sendrecv" | "sendonly");
     let receives = |d: &str| matches!(d, "sendrecv" | "recvonly");
     let mut m = vec![Modality::Audio];
-    if live_role_direction(ours, VideoRole::MainVideo).is_some_and(|d| sends(&d)) {
+    if live_role_direction(ours, VideoRole::MainVideo).is_some_and(|d| sends(d.as_str())) {
         m.push(Modality::Video);
     }
     if let Some(d) = live_role_direction(ours, VideoRole::ApplicationSharing) {
-        if sends(&d) {
+        if sends(d.as_str()) {
             m.push(Modality::ScreenSharing);
         }
-        if receives(&d) {
+        if receives(d.as_str()) {
             m.push(Modality::ScreenViewer);
         }
     }
