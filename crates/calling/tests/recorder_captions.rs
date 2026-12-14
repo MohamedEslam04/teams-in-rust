@@ -523,10 +523,10 @@ fn caption_messages_carry_speaker_text_and_finality() {
     assert!(parse_caption_message(br#"{"events": []}"#).is_empty());
 }
 
-fn line(id: &str, speaker: &str, text: &str, is_final: bool) -> CaptionLine {
+fn line(user: &str, speaker: &str, text: &str, is_final: bool) -> CaptionLine {
     CaptionLine {
-        id: id.into(),
-        user_id: String::new(),
+        id: String::new(),
+        user_id: user.into(),
         speaker: speaker.into(),
         text: text.into(),
         is_final,
@@ -534,17 +534,66 @@ fn line(id: &str, speaker: &str, text: &str, is_final: bool) -> CaptionLine {
 }
 
 #[test]
-fn the_caption_log_updates_an_utterance_in_place_and_keeps_the_latest() {
+fn the_caption_log_replaces_a_speakers_open_line_and_keeps_the_latest() {
     let mut c = Captions::new(2);
-    assert!(c.add(line("u1", "Ada", "Hel", false)));
-    assert!(c.add(line("u1", "Ada", "Hello", true)));
-    assert!(!c.add(line("u1", "Ada", "Hello", true)), "nothing new");
+    assert!(c.add(line("", "Ada", "Hel", false)));
+    assert!(c.add(line("", "Ada", "Hello", true)));
     assert_eq!(c.lines().len(), 1);
     assert_eq!(c.lines()[0].text, "Hello");
-    c.add(line("u2", "Bo", "Hi", true));
-    c.add(line("u3", "Ada", "Bye", true));
-    let ids: Vec<&str> = c.lines().iter().map(|l| l.id.as_str()).collect();
-    assert_eq!(ids, ["u2", "u3"]);
+    c.add(line("", "Bo", "Hi", true));
+    c.add(line("", "Ada", "Bye", true));
+    let texts: Vec<&str> = c.lines().iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(texts, ["Hi", "Bye"]);
     c.clear();
     assert!(c.lines().is_empty());
+}
+
+/// Live 2026-12-14: the result id is `<guid>/<sequence>` and the sequence grows with every
+/// message, so partials and the final never share an id. One speaker's results since their last
+/// final are one line, whatever the ids say.
+#[test]
+fn a_final_replaces_the_partials_of_its_speaker_though_every_id_differs() {
+    let one = "8:orgid:00000000-0000-0000-0000-000000000001";
+    let two = "8:orgid:00000000-0000-0000-0000-000000000002";
+    let result = |seq: u32, user: &str, name: &str, text: &str, is_final: bool| {
+        let m = json!({"recognitionResults": [{
+            "id": format!("00000000-0000-0000-0000-00000000aaaa/{seq}"),
+            "isFinal": is_final, "text": text, "displayName": name, "userId": user,
+            "spokenLanguage": "en-us",
+        }], "version": "1.1"});
+        parse_caption_message(m.to_string().as_bytes())
+    };
+    let mut c = Captions::new(5);
+    let feed = [
+        result(251, one, "Speaker One", "Good", false),
+        result(252, one, "Speaker One", "Good morning", false),
+        result(253, two, "Speaker Two", "Hello", false),
+        result(254, one, "Speaker One", "Good morning everyone", false),
+        result(255, two, "Speaker Two", "Hello there.", true),
+        result(256, one, "Speaker One", "Good morning everyone.", true),
+        result(257, one, "Speaker One", "Next", false),
+    ];
+    for lines in feed {
+        for l in lines {
+            c.add(l);
+        }
+    }
+    let shown: Vec<(&str, bool)> = c
+        .lines()
+        .iter()
+        .map(|l| (l.text.as_str(), l.is_final))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Good morning everyone.", true),
+            ("Hello there.", true),
+            ("Next", false)
+        ]
+    );
+    // Without a userId the name is the key.
+    let mut c = Captions::new(5);
+    c.add(line("", "Speaker Three", "a", false));
+    c.add(line("", "Speaker Three", "a b", true));
+    assert_eq!(c.lines().len(), 1);
 }

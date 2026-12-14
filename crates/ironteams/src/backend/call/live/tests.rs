@@ -1217,3 +1217,31 @@ async fn leave_is_not_held_up_by_a_control_in_flight() {
     );
     assert_eq!(later, [Control::Mute(true), Control::RaiseHand]);
 }
+
+/// A caption message in the real shape: the id's `/<sequence>` part differs on every message, so
+/// the speaker (`userId`) is the key, and `isFinal` is kept.
+#[test]
+fn caption_results_key_on_the_speaker_not_the_changing_id() {
+    use calling::captions::{CAPTIONS_DATA_ID, DataMessage};
+    let message = |seq: u32, text: &str, is_final: bool, name: &str, user: &str| {
+        let payload = json!({"recognitionResults": [{
+            "id": format!("00000000-0000-0000-0000-00000000aaaa/{seq}"),
+            "isFinal": is_final, "text": text, "displayName": name, "userId": user,
+            "spokenLanguage": "en-us",
+        }], "version": "1.1"});
+        DataMessage {
+            data_id: CAPTIONS_DATA_ID,
+            source_id: 0,
+            payload: payload.to_string().into_bytes(),
+        }
+    };
+    let roster = Roster::default();
+    let one = "8:orgid:00000000-0000-0000-0000-000000000001";
+    let a = talk::captions_of(message(251, "Good", false, "Speaker One", one), &roster);
+    let b = talk::captions_of(message(256, "Good morning.", true, "Speaker One", one), &roster);
+    assert_eq!((a[0].who.as_str(), a[0].is_final), (one, false));
+    assert_eq!((b[0].who.as_str(), b[0].is_final), (one, true));
+    // Without a userId the name is the key.
+    let c = talk::captions_of(message(257, "Hi", false, "Speaker Two", ""), &roster);
+    assert_eq!((c[0].who.as_str(), c[0].speaker.as_str()), ("Speaker Two", "Speaker Two"));
+}

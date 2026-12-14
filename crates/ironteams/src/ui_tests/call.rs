@@ -1889,16 +1889,17 @@ fn live_captions_show_the_speaker_and_the_text_at_the_bottom() {
     );
     assert!(c.shows("Waiting for someone to speak…"));
 
-    let caption = |id: &str, speaker: &str, text: &str| {
+    let caption = |speaker: &str, text: &str, is_final: bool| {
         Event::Caption(crate::backend::call::Caption {
-            id: id.into(),
+            who: speaker.into(),
             speaker: speaker.into(),
             text: text.into(),
+            is_final,
         })
     };
-    c.fake.emit(caption("u1", "Ada Example", "Hel"));
-    c.fake.emit(caption("u1", "Ada Example", "Hello everyone"));
-    c.fake.emit(caption("u2", "Bo Example", "Hi"));
+    c.fake.emit(caption("Ada Example", "Hel", false));
+    c.fake.emit(caption("Ada Example", "Hello everyone", false));
+    c.fake.emit(caption("Bo Example", "Hi", true));
     assert!(c.shows("Ada Example: Hello everyone"));
     assert!(c.shows("Bo Example: Hi"));
     assert!(!c.shows("Ada Example: Hel"), "replaced in place");
@@ -2915,9 +2916,10 @@ fn a_long_caption_speaker_stays_inside_the_caption_strip() {
     click(&c.button("More"));
     click(&c.with_role("Show live captions", AccessibleRole::Switch));
     c.fake.emit(Event::Caption(crate::backend::call::Caption {
-        id: "u1".into(),
+        who: "8:orgid:00000000-0000-0000-0000-000000000001".into(),
         speaker: LONG.into(),
         text: "Hello everyone, this is what the speaker said.".into(),
+        is_final: false,
     }));
     let strip = ElementHandle::find_by_element_type_name(&c.h.app, "CaptionStrip")
         .next()

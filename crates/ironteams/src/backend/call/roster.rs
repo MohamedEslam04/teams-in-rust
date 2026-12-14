@@ -178,13 +178,15 @@ pub(super) type PhotoLookup = Arc<dyn Fn(&str) -> Option<Pixels> + Send + Sync>;
 /// "Meeting started" message ([`CallManager::set_meeting_start`]).
 pub(super) type StartLookup = Arc<dyn Fn(&str) -> Option<i64> + Send + Sync>;
 
-/// One live caption: who speaks and what they said so far. A later caption with the same `id`
-/// (the utterance) replaces it.
+/// One live caption: who speaks and what they said so far. A speaker's results since their last
+/// final form one line: a later caption of the same `who` replaces it until a final closes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Caption {
-    pub id: String,
+    /// The speaker's MRI, else their name: the key of the line.
+    pub who: String,
     pub speaker: String,
     pub text: String,
+    pub is_final: bool,
 }
 
 /// How many caption lines the strip shows.
