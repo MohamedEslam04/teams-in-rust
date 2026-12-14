@@ -124,7 +124,7 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 
 %changelog
 * Mon Dec 14 2026 IronTeams contributors - 0.2.24-1
-- 0.2.24: the 0.2.23 changes for macOS (its build was held back by a test that failed only on macOS); no change to the app
+- 0.2.24: the other person's screen share in a 1:1 call shows when they share from the Teams desktop app; the 0.2.23 changes for macOS (its build was held back by tests that failed only on macOS)
 
 * Sun Dec 13 2026 IronTeams contributors - 0.2.23-1
 - 0.2.23: while your status is not Available, reading a chat does not tell others you read it (sent once you are Available again; a switch in Settings > Chats); voice messages, dictation and video clips get noise suppression; reliability fixes across every service (no UI freezes from file writes, sends never posted twice, reads that reach Teams, chat lists past 300 chats, a lost session asks to sign in, damaged settings or chat database set aside, push and calls recover, a stopped microphone is reported); a downloaded update is installed at the next start too, a stalled download times out, and a version you went back from is not downloaded again

@@ -110,6 +110,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     past 300 chats; a lost session asks to sign in instead of failing quietly; a damaged settings
     file or chat database is set aside and the app starts; the push connection and calls recover
     from errors and sleep; a microphone that stops mid-recording says so. Not yet confirmed live.
+  - the other person's screen share in a 1:1 call (0.2.24): a share from the Teams desktop app
+    showed nothing (Teams web shares did show). IronTeams now answers a share the way Teams web does
+    (it says it is watching a share), and names the person presenting from the call itself. Not yet
+    confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
     changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
     message pinned or unpinned and an app added say so. Not yet confirmed live.
