@@ -114,6 +114,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     showed nothing (Teams web shares did show). IronTeams now answers a share the way Teams web does
     (it says it is watching a share), and names the person presenting from the call itself. Not yet
     confirmed live.
+  - live captions (0.2.24): a sentence no longer shows twice (its last partial, then the final):
+    each speaker's line is replaced as the caption is refined. Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
     changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
     message pinned or unpinned and an app added say so. Not yet confirmed live.
