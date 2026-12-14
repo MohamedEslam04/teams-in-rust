@@ -204,9 +204,10 @@ impl CallHandle for FakeHandle {
                 Control::Recording(on) => self.sink.send(Event::Recording(on)),
                 Control::Transcription(on) => self.sink.send(Event::Transcribing(on)),
                 Control::Captions(true) => self.sink.send(Event::Caption(Caption {
-                    id: "demo".into(),
+                    who: "8:orgid:demo".into(),
                     speaker: "Amira Hassan".into(),
                     text: "Let's start with the design review.".into(),
+                    is_final: true,
                 })),
                 _ => {}
             }

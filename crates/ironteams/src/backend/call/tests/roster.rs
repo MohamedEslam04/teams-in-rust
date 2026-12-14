@@ -153,25 +153,81 @@ fn captions_keep_the_latest_lines_and_only_while_on() {
     let mut m = ready();
     m.joining();
     m.apply(Event::Connected, t0);
-    let c = |id: &str, text: &str| {
+    let c = |who: &str, text: &str, is_final: bool| {
         Event::Caption(Caption {
-            id: id.into(),
+            who: who.into(),
             speaker: "Ada".into(),
             text: text.into(),
+            is_final,
         })
     };
-    assert!(!m.apply(c("u0", "ignored"), t0), "captions are off");
+    assert!(!m.apply(c("a", "ignored", false), t0), "captions are off");
     m.set_captions(true);
-    assert!(m.apply(c("u1", "a"), t0));
-    assert!(m.apply(c("u1", "ab"), t0));
-    assert!(!m.apply(c("u1", "ab"), t0));
-    assert!(!m.apply(c("u9", "  "), t0), "empty");
-    m.apply(c("u2", "b"), t0);
-    m.apply(c("u3", "c"), t0);
+    assert!(m.apply(c("a", "a", false), t0));
+    assert!(m.apply(c("a", "ab", false), t0));
+    assert!(!m.apply(c("a", "ab", false), t0));
+    assert!(!m.apply(c("a", "  ", false), t0), "empty");
+    m.apply(c("a", "ab", true), t0);
+    m.apply(c("b", "b", true), t0);
+    m.apply(c("c", "c", true), t0);
     let texts: Vec<&str> = m.caption_lines.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(texts, ["b", "c"]);
     assert!(m.apply(Event::Captions(false), t0));
     assert!(m.data(t0).caption_lines.is_empty());
+}
+
+/// Live 2026-12-14: the service's result ids are `<guid>/<sequence>` with a sequence that grows
+/// with every message, so partials and the final never shared an id and the strip showed the
+/// sentence twice. A speaker's results since their last final are one line.
+#[test]
+fn a_captions_final_replaces_its_partials_per_speaker() {
+    let t0 = Instant::now();
+    let mut m = ready();
+    m.joining();
+    m.apply(Event::Connected, t0);
+    m.set_captions(true);
+    let c = |who: &str, text: &str, is_final: bool| {
+        Event::Caption(Caption {
+            who: who.into(),
+            speaker: who.into(),
+            text: text.into(),
+            is_final,
+        })
+    };
+    let one = "8:orgid:00000000-0000-0000-0000-000000000001";
+    let two = "8:orgid:00000000-0000-0000-0000-000000000002";
+    fn shown(m: &CallModel) -> Vec<(&str, &str, bool)> {
+        m.caption_lines
+            .iter()
+            .map(|l| (l.who.as_str(), l.text.as_str(), l.is_final))
+            .collect()
+    }
+    for text in ["Good", "Good morning", "Good morning every"] {
+        assert!(m.apply(c(one, text, false), t0));
+    }
+    assert_eq!(shown(&m), [(one, "Good morning every", false)]);
+    assert!(m.apply(c(one, "Good morning everyone.", true), t0));
+    assert_eq!(shown(&m), [(one, "Good morning everyone.", true)]);
+    // A second speaker's partials interleave with the first speaker's next utterance.
+    m.apply(c(two, "Hello", false), t0);
+    m.apply(c(one, "Let us", false), t0);
+    m.apply(c(two, "Hello there", false), t0);
+    m.apply(c(two, "Hello there, Speaker One.", true), t0);
+    // The cap keeps the latest two lines; the closed line of speaker one went with it.
+    assert_eq!(
+        shown(&m),
+        [
+            (two, "Hello there, Speaker One.", true),
+            (one, "Let us", false)
+        ]
+    );
+    // A closed line is never reopened: the next partial of the speaker starts a new line.
+    m.apply(c(two, "Thanks", false), t0);
+    m.apply(c(one, "Let us begin.", true), t0);
+    assert_eq!(
+        shown(&m),
+        [(one, "Let us begin.", true), (two, "Thanks", false)]
+    );
 }
 
 #[test]

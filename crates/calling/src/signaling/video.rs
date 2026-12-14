@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use super::{CallSession, NgcClient};
 use crate::error::{Error, Result};
+use crate::media::sdp::live_role_direction;
 use crate::signaling::bodies;
 use crate::types::{Links, Modality, SdpBlob};
 use crate::video::VideoRole;
@@ -117,6 +118,31 @@ pub fn video_modalities(sending: &[VideoRole]) -> Vec<Modality> {
         let modality = role.modality();
         if !m.contains(&modality) {
             m.push(modality);
+        }
+    }
+    m
+}
+
+/// `callModalities` of our SDP in a 1:1 (direct) call, as the web client derives them from its
+/// own lines (NoSlacking `docs/research/teams-calls.md` §C.6, recorded from the web client; its
+/// `sdp.rs` `modalities`): `Audio`, `Video` while our camera line sends, `ScreenSharer` while our
+/// sharing line sends, `ScreenViewer` while it receives. "The receiver answers the share line
+/// `recvonly` with `ScreenViewer`": a native Teams caller's share (offered `sendonly` on
+/// `appsharing_3`) sent no packet to an answer that said `Audio` alone (live 2026-12-14).
+/// A declined (port 0) line counts for nothing.
+pub fn direct_modalities(ours: &str) -> Vec<Modality> {
+    let sends = |d: &str| matches!(d, "sendrecv" | "sendonly");
+    let receives = |d: &str| matches!(d, "sendrecv" | "recvonly");
+    let mut m = vec![Modality::Audio];
+    if live_role_direction(ours, VideoRole::MainVideo).is_some_and(|d| sends(d.as_str())) {
+        m.push(Modality::Video);
+    }
+    if let Some(d) = live_role_direction(ours, VideoRole::ApplicationSharing) {
+        if sends(d.as_str()) {
+            m.push(Modality::ScreenSharing);
+        }
+        if receives(d.as_str()) {
+            m.push(Modality::ScreenViewer);
         }
     }
     m

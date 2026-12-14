@@ -115,6 +115,7 @@ Files:
 - `[camera.rs:Camera::start]` clears `opening` first; errors if media has no main-video sender (video_sender(ROLE) None)
 - `[model_state.rs:CallModel::adopted]` returns false (no state change) when a call is already active; otherwise resets model to Phase::Connected
 - `[global.rs:CallManager::adopt]` a group call (`Some(live::Participating)`, a multi-party ring answered as a meeting participant) runs with `meeting: true`, its declared mids and the offer's stream ids, and the window's `chat_id` is the group chat; roster updates received while answering (`early`) seed the roster. Its end by video refusal remembers the refusal (later rings answer audio only) and shows `GROUP_VIDEO_REFUSED`; a drop shows the ending (no rejoin is known for a group chat's call)
+- `[remote_video.rs:peer_shares, RemoteVideo::set_peer_share, RemoteVideo::presenter_changed]` a 1:1 peer's share is its re-offer alone (no roster stream, no content-sharing session): `peer_shares(offer, answer)` is true when the offer's live sharing line sends and our answer receives on that mid; while set (and we do not share) the presenter is the roster-named sharer, else the first other connected person, else "Someone"; `share=` in `remote video lines` means a sharing line with an `x-source-streamid` (one that can be subscribed), never the case in a person-to-person call
 - `[live/run.rs]` a presenter with no open sharing line (`RemoteVideo::can_show_share` false) gets a notice (`share_unavailable_text`) instead of a stage waiting for good
 - `[remote_control.rs:ECHO]` a key within 300 ms of an injected key is treated as its echo and does not take control back (Escape twice still does)
 - `[share.rs:GRANT_WAIT]` 5s wait for meeting content-sharing grant, then ShareMsg::GrantTimeout (marked UNVERIFIED)
@@ -135,7 +136,7 @@ Files:
 - `[camera.rs:Camera::changed]` returns Some only when (available,on) differs from last shown state; `on` is `Camera::wanted` (opening or sending), so the button says "on" from the click on, the next toggle turns it off, and the menu preview (which needs `!camera`) never opens the device the call's camera is opening
 - `[live/reoffers.rs:Reoffers]` every re-offer (hold/resume in any call; camera and share in a 1:1 call) goes through one queue: one out at a time, coalesced into the latest state; see `live/EGM.md`. `Camera` keeps no re-offer state
 - `[camera.rs:in_use/open_error_text]` a camera another app holds (V4L2 "is busy" / "Device or resource busy") is "Your camera is being used by another app." (`IN_USE`); the live call shows it as `Event::Notice`, not an error
-- `[model_state.rs:CallModel::caption]` dropped unless captions on and non-blank; list capped at CAPTION_LINES, same id updates in place
+- `[model_state.rs:CallModel::caption]` dropped unless captions on and non-blank; list capped at CAPTION_LINES, a speaker's open (non-final) line is replaced by their next caption (`Caption::who`), a final closes it; result ids are not used
 - `[remote_control.rs:outgoing]` pointer coordinates clamped to 10_000 and normalized to 0..1; unknown button or keysym yields None (dropped)
 - `[share.rs:meeting_update]` description lists only declared+live mids, receive-only except those in Sending
 - `[camera.rs:Preview]` dropping aborts the spawned task, which stops the camera

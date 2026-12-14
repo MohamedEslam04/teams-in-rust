@@ -535,3 +535,84 @@ fn a_browser_s_video_lines_are_answered_without_signaling_feedback() {
         assert_eq!(signaling_fb(&s), 0, "{s:?}");
     }
 }
+
+/// A native Teams caller's 1:1 offer (named mids, a 100-SSRC range per video line, RTCP source
+/// requests `a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli`).
+const NATIVE_OFFER: &str = include_str!("fixtures/media/teams_native_ngc05_offer.sdp");
+
+/// The native caller's re-offer that starts its share, in the shape of the live 2026-12-14 one
+/// (values invented): its camera line `inactive`, the sharing line `appsharing_3` added
+/// `sendonly` on its own SSRC range.
+fn native_share_reoffer() -> String {
+    let share = "m=video 3480 RTP/SAVP 107 99\nc=IN IP4 192.0.2.1\n\
+a=x-ssrc-range:32649-32748\na=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli\n\
+a=rtcp-fb:* nack\na=rtcp-fb:* nack pli\na=label:applicationsharing-video\n\
+a=mid:appsharing_3\na=sendonly\na=rtpmap:107 H264/90000\na=rtpmap:99 rtx/90000\n\
+a=fmtp:99 apt=107\n";
+    format!(
+        "{}\n{share}",
+        NATIVE_OFFER
+            .replace(
+                "a=group:BUNDLE audio_0 video_1",
+                "a=group:BUNDLE audio_0 video_1 appsharing_3"
+            )
+            .replace("a=recvonly", "a=inactive")
+    )
+}
+
+/// webrtc-rs's answer to it (shape only): the camera line idle, the sharing line received.
+const NATIVE_WEBRTC_ANSWER: &str = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n\
+a=group:BUNDLE audio_0 video_1 appsharing_3\r\n\
+m=audio 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:audio_0\r\na=sendrecv\r\n\
+a=rtpmap:102 opus/48000/2\r\na=ssrc:1111 cname:x\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 107\r\nc=IN IP4 0.0.0.0\r\na=mid:video_1\r\na=inactive\r\n\
+a=rtpmap:107 H264/90000\r\na=rtcp-fb:107 nack pli\r\na=ssrc:2222 cname:x\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 107\r\nc=IN IP4 0.0.0.0\r\na=mid:appsharing_3\r\na=recvonly\r\n\
+a=rtpmap:107 H264/90000\r\na=rtcp-fb:107 nack pli\r\n";
+
+/// The web client, rusty-teams, NoSlacking and mautrix-teams declare the signalling feedback on
+/// every video line of every SDP they write, a 1:1 answer to a native caller included. Live
+/// 2026-12-14 a native caller's share (`appsharing_3`, `sendonly`) sent no packet to our answer,
+/// which declared none: our answer to a native caller's offer (its video lines state RTCP source
+/// requests) declares it on each live video line now; audio and declined lines get none.
+#[test]
+fn a_native_caller_s_video_lines_are_answered_with_signaling_feedback() {
+    let offer = native_share_reoffer();
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    // webrtc-rs takes the sharing line (named in the BUNDLE group handed to it).
+    let browser = from_teams_with(&offer, &roles, true).unwrap();
+    assert!(browser.contains("a=mid:appsharing_3"), "{browser}");
+    let teams = to_teams_answer_with(NATIVE_WEBRTC_ANSWER, &offer, &roles);
+    let ours = sections(&teams);
+    let share = ours
+        .iter()
+        .find(|s| value(s, "mid") == Some("appsharing_3"))
+        .expect("sharing line answered");
+    assert!(!share[0].starts_with("m=video 0 "), "{share:?}");
+    assert!(has(share, "a=recvonly"), "{share:?}");
+    assert_eq!(signaling_fb(share), 1, "{share:?}");
+    assert!(has(share, SIGNALING_FB), "{share:?}");
+    let camera = ours
+        .iter()
+        .find(|s| value(s, "mid") == Some("video_1"))
+        .expect("camera line answered");
+    assert_eq!(signaling_fb(camera), 1, "{camera:?}");
+    assert_eq!(signaling_fb(&ours[0]), 0, "audio: {:?}", ours[0]);
+    // Their RTCP source-request feedback is theirs: our answer does not claim it.
+    assert!(!teams.contains("x-pli"), "{teams}");
+}
+
+/// The native caller's first offer (no sharing line yet) is answered with the feedback too.
+#[test]
+fn a_native_caller_s_first_offer_is_answered_with_signaling_feedback() {
+    let answer = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n\
+a=group:BUNDLE audio_0 video_1\r\n\
+m=audio 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:audio_0\r\na=sendrecv\r\n\
+a=rtpmap:102 opus/48000/2\r\na=ssrc:1111 cname:x\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 107\r\nc=IN IP4 0.0.0.0\r\na=mid:video_1\r\na=inactive\r\n\
+a=rtpmap:107 H264/90000\r\na=ssrc:2222 cname:x\r\n";
+    let teams = to_teams_answer_with(answer, NATIVE_OFFER, &[VideoRole::MainVideo]);
+    let ours = sections(&teams);
+    assert_eq!(signaling_fb(&ours[1]), 1, "{teams}");
+    assert_eq!(signaling_fb(&ours[0]), 0, "{teams}");
+}

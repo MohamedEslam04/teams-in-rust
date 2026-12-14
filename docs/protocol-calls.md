@@ -211,7 +211,7 @@ worker cache: `sendCaptionsBotRequestLanguageCommand`, `setSpokenLanguageForActi
 - UNVERIFIED: how the translated text arrives on the data channel. The web client keeps the
   bot's `endpointMetadata.textTracks[]` (`{lang, source, translations[]}`) and reads a
   `trackLanguage` on each entry; IronTeams shows whatever caption entries arrive, so a translated
-  entry with the original's utterance id replaces it in place.
+  entry of the same speaker replaces the open line in place.
 - UNVERIFIED: the shape of a refusal (no Premium, policy): it is shown as the call's error, with
   a note that translated captions need Teams Premium.
 
@@ -241,8 +241,11 @@ worker cache: `sendCaptionsBotRequestLanguageCommand`, `setSpokenLanguageForActi
   - bytes 6–9: the source id;
   - byte 10: the recipient count, then the recipients.
 - **Payload.** Captions use data id 3. The payload is JSON `recognitionResults[]` or
-  `textTracks[]`, each entry `{id|utteranceId, text|rawText, isFinal, userId, displayName}`. A
-  later partial or final result with the same id replaces the earlier one.
+  `textTracks[]`, each entry `{id|utteranceId, text|rawText, isFinal, userId, displayName}`.
+  Live 2026-12-14: the `id` is `<guid>/<sequence>` and the sequence grows with EVERY message
+  (partials and the final all differ), so it is not an utterance id. A speaker's (`userId`, else
+  `displayName`) results since their last final are one line: each partial replaces it, the final
+  replaces it and closes it.
 - Sources: rusty-teams `data_channel.rs`, `captions.rs` `parse_caption_message`, `call/mod.rs`
   (`DATA_CHANNEL_LABEL = "main-channel"`, `CAPTIONS_DATA_ID`). rusty-teams' ROADMAP says this
   works live with speech from guests.
@@ -768,7 +771,16 @@ nothing here ran against a live call yet.
    the line. A share is subscribed the same way on the sharing line (rusty-teams asks
    `max-fs=8160`, `max-fps=1500`); a gallery tile with `max-fs=920` (640x360).
 4. **1:1 calls** need no subscription: the other side's camera comes on the main-video line and
-   its share on the sharing line after its re-offer with `ScreenSharer`.
+   its share on the sharing line after its re-offer with `ScreenSharer`. The receiver answers
+   that line `recvonly` with `callModalities` naming `ScreenViewer` (NoSlacking
+   `docs/research/teams-calls.md` §C.6, recorded from the web client; its `sdp.rs` `modalities`
+   derives them from its own lines: `Video` while the camera line sends, `ScreenSharer` while the
+   sharing line sends, `ScreenViewer` while it receives), and every video line of the answer
+   states `a=x-signaling-fb:* x-message app send:src recv:src,vc` (the web client's shape in
+   mautrix-teams `teamsmedia/sdp.go` `writeVideoLine`, rusty-teams `sdp.rs` `signal_rtp_line`,
+   NoSlacking `video_line`; all three write it on every answer, a 1:1 one included). No source
+   request (`sr`, `controlVideoStreaming`) and no data-channel message appears in a recorded 1:1
+   call (NoSlacking §F.4, stages 4 and 5). See "A native caller's share in a 1:1 call" below.
    Not when a media server took the call's media over (live 2026-11-25, a Teams web user in
    the same tenant called IronTeams): its media restart offer has `a=x-plaza-msi-range`, ten
    `main-video` lines and `a=x-source-streamid` on each line, the server's answers give our lines
@@ -888,6 +900,53 @@ someone else's share once subscribed; that a 1:1 peer's share arrives on our sha
 done: answering an RTCP PLI on our own lines with a keyframe (webrtc-rs delivers inbound RTCP to
 the application only through an interceptor that marks it; IronTeams still sends a keyframe every
 2 s and on `KeyFrame=1`).
+
+## A native caller's share in a 1:1 call (live 2026-12-14; fix UNVERIFIED live)
+
+- **Seen.** A 1:1 call from a colleague on the Teams desktop client, answered as a direct call
+  (`answer_as=Direct`), audio only, 0.2.23. Their offers are the native client's
+  (`application/sdp-ngc-0.5`, mids `audio_0`/`video_1`, a 100-SSRC range per video line,
+  `a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli`). When they presented, their
+  re-offer added `appsharing_3` (`applicationsharing-video`, `sendonly`, its own SSRC range);
+  IronTeams answered it `recvonly` (H.264), the `media_answer` POST got 202, the next re-offer
+  re-added their `x-data` line (declined) and offered the sharing line with H.264 alone, and then
+  nothing: not one RTP packet of the share arrived (`video_in=0/0`; the inbound probe, which sees
+  every packet bound or not, logged only the audio SSRC). Teams web showed them presenting.
+- **Every earlier 1:1 share from a native client failed; every one from a browser worked.**
+  The logs since 2026-11-24: Teams web peers (`sdp-ngc-1.0`, numeric mids, one SSRC per line)
+  re-offered their share on mid 2 or 4 and it drew (2026-12-02 19:24, 2026-12-06 11:39,
+  `video_in=1457`). A native caller on 2026-12-06 07:46 re-offered `appsharing_3` three times;
+  our answer declined it each time (the BUNDLE group handed to webrtc-rs left it out, fixed by PR
+  #223) and it never drew. 2026-12-14 was the first native share after that fix: accepted, and
+  still no packet.
+- **What differed from the web client's answer.** Our answer said `callModalities: ["Audio"]`
+  (a fixed constant for every 1:1 media answer) where the web client says `["Audio",
+  "ScreenViewer"]` while it receives the share, and it stated no `a=x-signaling-fb` on its video
+  lines (only answers to a media server did) where every reference client states it on every
+  answer. A browser sender sends on a negotiated `sendonly` line whatever the answer's
+  modalities say; a native sender evidently does not. UNVERIFIED which of the two (or both) the
+  native client waits for: both now match the web client.
+- **What IronTeams does now.** A 1:1 media answer names its modalities from our answer SDP
+  (`calling::signaling::video::direct_modalities`; a meeting's stay `["Audio"]`), and an answer
+  to a native client's offer (its video lines state RTCP source requests) states
+  `a=x-signaling-fb:* x-message app send:src recv:src,vc` on each live video line
+  (`media::sdp::to_teams`, `video_source_request_fb`); a browser's answer is unchanged.
+  The live log says `1:1 media answer modalities modalities=[Audio, ScreenViewer]`.
+- **Who presents.** A 1:1 roster names no media stream and no content-sharing session, so
+  nothing ever said the peer presented (`someone else's share presenting=true` never appeared).
+  `share=false` in `remote video lines` only means no sharing line carries an
+  `x-source-streamid` (none can be subscribed: never in a person-to-person call); the line was
+  routed to the stage (`share_mid=Some("appsharing_3")`), and the stage shows a share as soon as
+  frames arrive (`has-content`). Now a 1:1 call that no media server routes takes the presenter
+  from the re-offer too: their live sharing line sends and our answer receives on it
+  (`remote_video::peer_shares`), so the stage names the other person (`the other side's share,
+  by its re-offer shares=true`) and clears when their stop declines the line.
+- **Not done, no reference evidence.** Microsoft's RTCP video source request (the
+  `x-message app src` the native offer advertises) is not sent: no reference client sends it
+  and our answer does not claim it. Their `x-data` line is still declined in a 1:1 call (the
+  references open the data channel only in meetings, NoSlacking aside). If the next native share
+  still sends nothing, these are next; a capture of the Teams web client receiving a native
+  client's 1:1 share (its answer and any request it sends) would settle it.
 
 ## The content-sharing session: presenting in a meeting (2026-11-20, everything UNVERIFIED)
 

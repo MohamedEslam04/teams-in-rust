@@ -21,9 +21,11 @@
 
 use super::view_plan::TileRole;
 use super::{EventSink, VideoSlot};
-use calling::media::sdp::{live_mid_of_role, mid_of_role, source_stream_ids, video_mids};
+use calling::media::sdp::{
+    live_mid_of_role, live_role_direction, mid_of_role, source_stream_ids, video_mids,
+};
 use calling::media::{MediaSession, VideoLayout};
-use calling::signaling::roster::Roster;
+use calling::signaling::roster::{Presence, Roster};
 use calling::signaling::video::{
     ReceiveLimits, SCREEN_LIMITS, SourceRequest, TILE_LIMITS, plan_receive,
 };
@@ -259,6 +261,10 @@ pub struct RemoteVideo {
     /// We present a screen ourselves: a meeting has one presenter, so nobody else does, and the
     /// roster must not make our own share look like someone else's (see [`presenter_mri`]).
     own_share: bool,
+    /// The other side of a person-to-person (1:1) call shares a screen: its last offer sends on
+    /// a sharing line our answer receives on ([`peer_shares`]). Such a call's roster names no
+    /// media streams, so it alone says who presents there.
+    peer_share: bool,
 }
 
 impl RemoteVideo {
@@ -632,20 +638,27 @@ impl RemoteVideo {
         lock(&self.routes).share.is_some()
     }
 
+    /// Tells whether the other side of a 1:1 call shares a screen by its SDP ([`peer_shares`]);
+    /// true when that changed.
+    pub fn set_peer_share(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.peer_share, on) != on
+    }
+
     /// The presenter's name when it changed since last told: someone else in the roster shares
     /// a screen, or the roster names them the content-sharing session's presenter
-    /// (`contentSharing`, UNVERIFIED) before their stream sends (empty: nobody).
+    /// (`contentSharing`, UNVERIFIED) before their stream sends, or the other side of a 1:1 call
+    /// re-offered its sharing line sending ([`Self::set_peer_share`]; empty: nobody).
     pub fn presenter_changed(&mut self, roster: &Roster, me: &str) -> Option<String> {
-        let name = presenter_mri(roster, me, self.own_share)
-            .and_then(|mri| roster.get(&mri).map(|p| p.display_name.clone()))
-            .map(|n| {
-                if n.is_empty() {
-                    "Someone".to_owned()
-                } else {
-                    n
-                }
-            })
-            .unwrap_or_default();
+        let peer = self.peer_share && !self.own_share;
+        let mri = presenter_mri(roster, me, self.own_share)
+            .or_else(|| other_person(roster, me).filter(|_| peer));
+        let name = match mri.and_then(|mri| roster.get(&mri).map(|p| p.display_name.clone())) {
+            Some(n) if !n.is_empty() => n,
+            Some(_) => "Someone".to_owned(),
+            // The 1:1 peer shares, before the roster lists them.
+            None if peer => "Someone".to_owned(),
+            None => String::new(),
+        };
         (self.presenter.as_ref() != Some(&name)).then(|| {
             self.presenter = Some(name.clone());
             name
@@ -664,6 +677,39 @@ pub fn presenter_mri(roster: &Roster, me: &str, own_share: bool) -> Option<Strin
         .screen_sharer(me)
         .map(|(mri, _)| mri)
         .or_else(|| roster.content_presenter(me))
+}
+
+/// The first other connected person in the roster: the other side of a 1:1 call.
+fn other_person(roster: &Roster, me: &str) -> Option<String> {
+    roster
+        .participants()
+        .iter()
+        .find(|p| p.mri != me && p.presence == Presence::Connected)
+        .map(|p| p.mri.clone())
+}
+
+/// Whether the other side of a person-to-person (1:1) call shares a screen: its `offer` sends on
+/// its live sharing line (`sendonly`/`sendrecv`) and our `answer` receives on that line. A 1:1
+/// share is the sharer's re-offer and nothing else (NoSlacking `docs/research/teams-calls.md`
+/// §C.6, recorded): no roster stream and no content-sharing session name it, so the presenter
+/// came from nowhere and the stage never said someone presents (live 2026-12-14). Only for a
+/// call no media server routes: a media server offers its sharing line `sendonly` whoever
+/// presents.
+pub fn peer_shares(offer: &str, answer: &str) -> bool {
+    let role = VideoRole::ApplicationSharing;
+    let Some(mid) = live_mid_of_role(offer, role) else {
+        return false;
+    };
+    let they_send = matches!(
+        live_role_direction(offer, role).as_deref(),
+        Some("sendonly" | "sendrecv")
+    );
+    let same_line = live_mid_of_role(answer, role).as_deref() == Some(mid.as_str());
+    let we_receive = matches!(
+        live_role_direction(answer, role).as_deref(),
+        Some("recvonly" | "sendrecv")
+    );
+    they_send && same_line && we_receive
 }
 
 /// A short summary of each `m=video` line's receiver feedback in a negotiated `sdp`: its
@@ -1458,6 +1504,85 @@ mod tests {
         assert!(
             video_feedback_summary("").is_empty(),
             "a direct call has no sdp"
+        );
+    }
+
+    /// One 1:1 SDP: audio, the camera line and the sharing line, each with its direction
+    /// (`None`: declined, port 0).
+    fn direct_sdp(camera: &str, share: Option<(&str, &str)>) -> String {
+        let mut sdp = format!(
+            "v=0\r\ns=-\r\nt=0 0\r\nm=audio 9 RTP/SAVP 102\r\na=mid:audio_0\r\na=sendrecv\r\n\
+             m=video 9 RTP/SAVP 107\r\na=mid:video_1\r\na={camera}\r\na=label:main-video\r\n"
+        );
+        sdp.push_str(&match share {
+            Some((mid, d)) => format!(
+                "m=video 9 RTP/SAVP 107\r\na=mid:{mid}\r\na={d}\r\na=label:applicationsharing-video\r\n"
+            ),
+            None => "m=video 0 RTP/SAVP 34\r\na=mid:appsharing_3\r\na=label:applicationsharing-video\r\n"
+                .to_owned(),
+        });
+        sdp
+    }
+
+    /// Live 2026-12-14: a native caller's re-offer added `appsharing_3` `sendonly` and our answer
+    /// took it `recvonly`; a 1:1 roster names no stream, so nothing said the peer presents.
+    #[test]
+    fn a_one_to_one_peer_shares_when_its_offer_sends_on_the_line_we_receive() {
+        let offer = direct_sdp("inactive", Some(("appsharing_3", "sendonly")));
+        let answer = direct_sdp("inactive", Some(("appsharing_3", "recvonly")));
+        assert!(peer_shares(&offer, &answer));
+        // Our answer did not take it (declined, or not receiving): no share can come.
+        assert!(!peer_shares(&offer, &direct_sdp("inactive", None)));
+        let refused = direct_sdp("inactive", Some(("appsharing_3", "inactive")));
+        assert!(!peer_shares(&offer, &refused));
+        // A browser's idle sharing line, or the line their stop declined.
+        let idle = direct_sdp("recvonly", Some(("2", "inactive")));
+        assert!(!peer_shares(
+            &idle,
+            &direct_sdp("inactive", Some(("2", "inactive")))
+        ));
+        assert!(!peer_shares(
+            &direct_sdp("inactive", None),
+            &direct_sdp("inactive", None)
+        ));
+        // Their camera alone is no share.
+        let camera = direct_sdp("sendonly", Some(("2", "inactive")));
+        assert!(!peer_shares(
+            &camera,
+            &direct_sdp("recvonly", Some(("2", "inactive")))
+        ));
+    }
+
+    #[test]
+    fn a_one_to_one_peer_s_share_names_them_the_presenter() {
+        let mut v = RemoteVideo::default();
+        // A 1:1 roster as the live one: endpoints in the call, no media streams.
+        let r = roster(json!({
+            "8:me": {"version": 1, "state": "active", "details": {"displayName": "Me"},
+                     "endpoints": {"ep": {"call": {}}}},
+            "8:peer": {"version": 1, "state": "active", "details": {"displayName": "Peer"},
+                       "endpoints": {"ep": {"call": {}}}},
+        }));
+        assert_eq!(v.presenter_changed(&r, "8:me").as_deref(), Some(""));
+        assert!(v.set_peer_share(true));
+        assert!(!v.set_peer_share(true), "unchanged");
+        assert_eq!(v.presenter_changed(&r, "8:me").as_deref(), Some("Peer"));
+        assert_eq!(v.presenter_changed(&r, "8:me"), None);
+        // While we present, nobody else does.
+        v.set_own_share(true);
+        assert_eq!(v.presenter_changed(&r, "8:me").as_deref(), Some(""));
+        v.set_own_share(false);
+        assert_eq!(v.presenter_changed(&r, "8:me").as_deref(), Some("Peer"));
+        // Their stop (the line declined) clears it.
+        assert!(v.set_peer_share(false));
+        assert_eq!(v.presenter_changed(&r, "8:me").as_deref(), Some(""));
+        // Before the roster lists them: still someone presents.
+        let alone = roster(json!({"8:me": {"version": 1, "state": "active",
+            "details": {"displayName": "Me"}, "endpoints": {"ep": {"call": {}}}}}));
+        v.set_peer_share(true);
+        assert_eq!(
+            v.presenter_changed(&alone, "8:me").as_deref(),
+            Some("Someone")
         );
     }
 }

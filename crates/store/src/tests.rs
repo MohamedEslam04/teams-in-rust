@@ -2110,7 +2110,12 @@ fn main_connection_stays_usable_while_a_secondary_one_holds_the_write_lock() {
     let db = TempDb::new("secondary-lock");
     let main = Store::open(&db.0).unwrap();
     main.upsert_message(&msg("1", "c1", 1)).unwrap();
-    assert_eq!(main.path().as_deref(), Some(db.0.as_path()));
+    // SQLite gives the resolved path: on macOS the temp dir under /var is /private/var.
+    let canonical = |p: &std::path::Path| std::fs::canonicalize(p).unwrap();
+    assert_eq!(
+        main.path().as_deref().map(canonical),
+        Some(canonical(&db.0))
+    );
     let other = Store::open_secondary(&db.0).unwrap();
     // The maintenance is mid-way: its transaction deleted the messages and holds the write lock.
     other
