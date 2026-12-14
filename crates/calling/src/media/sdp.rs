@@ -30,7 +30,8 @@
 //!   SSRCs outside the advertised range, mautrix-teams `pkg/teamsmedia/sdp.go`);
 //! - every video line of an offer also states `a=x-signaling-fb:* x-message app send:src
 //!   recv:src,vc` (the web client's meeting join and mautrix-teams `writeVideoLine`), and so does
-//!   every live video line of an answer to a media server (rusty-teams), not to a browser; and a
+//!   every live video line of an answer to a media server (rusty-teams) or to a native Teams
+//!   client (rusty-teams, NoSlacking: every answer), not to a browser; and a
 //!   receive-only one, offered or answered, the range `1-1` (an answer without it:
 //!   `SdpParsingFailure`, live 2026-12-03).
 //!
@@ -1355,10 +1356,17 @@ fn to_teams(
     // webrtc-rs answers `active` whatever the offer says. To an offer with no `a=setup` (the
     // offerer is `active`, and `from_teams` made webrtc-rs the DTLS server) we are `passive`.
     let passive = remote_offer.is_some_and(|o| !has_setup(&Parsed::new(o)));
-    // A media server's offer states signalling feedback on its video lines, a browser's none:
-    // our answer to a media server states it on each live video line, as rusty-teams answers
-    // (live there); a browser's 1:1 answer is left as it was.
-    let feedback = offer || remote_offer.is_some_and(|o| video_signaling_fb(&Parsed::new(o)));
+    // A media server's offer states signalling feedback on its video lines, a native Teams
+    // client's states Microsoft's RTCP source requests (`a=rtcp-fb:* x-message app send:src…`),
+    // a browser's neither: our answer to either of the first two states the web client's
+    // signalling feedback on each live video line, as rusty-teams, NoSlacking and mautrix-teams
+    // answer every offer; a browser's 1:1 answer is left as it was. A native caller's share sent
+    // no packet to an answer without it (live 2026-12-14).
+    let feedback = offer
+        || remote_offer.is_some_and(|o| {
+            let theirs = Parsed::new(o);
+            video_signaling_fb(&theirs) || video_source_request_fb(&theirs)
+        });
     let mut parsed = Parsed::new(sdp);
     for section in &mut parsed.sections {
         sctp_to_teams(section);
@@ -1519,6 +1527,18 @@ fn video_signaling_fb(parsed: &Parsed) -> bool {
     parsed.sections.iter().any(|s| {
         s.first().is_some_and(|m| m.starts_with("m=video "))
             && s.iter().any(|l| attr(l, "x-signaling-fb").is_some())
+    })
+}
+
+/// Whether a video section of `parsed` states Microsoft's RTCP source-request feedback
+/// (`a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli`): a native Teams client's 1:1 SDP
+/// does (rusty-teams fixture `teams_p2p_offer.sdp`; live 2026-12-14), a browser's does not.
+fn video_source_request_fb(parsed: &Parsed) -> bool {
+    parsed.sections.iter().any(|s| {
+        s.first().is_some_and(|m| m.starts_with("m=video "))
+            && s.iter()
+                .filter_map(|l| attr(l, "rtcp-fb"))
+                .any(|v| v.contains("x-message") && v.contains("src"))
     })
 }
 

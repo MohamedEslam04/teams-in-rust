@@ -225,6 +225,12 @@ async fn answers_a_native_share_reoffer(bundle: &str) {
         "{wire}"
     );
     assert!(share.iter().any(|l| l.ends_with(" H264/90000")), "{wire}");
+    // As the web client answers every video line (live 2026-12-14: the share sent no packet to
+    // an answer without it).
+    assert!(
+        share.contains(&"a=x-signaling-fb:* x-message app send:src recv:src,vc"),
+        "{wire}"
+    );
     let bundle_line = section_lines(&wire)
         .into_iter()
         .find(|l| l.starts_with("a=group:BUNDLE "))
