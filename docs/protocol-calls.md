@@ -948,6 +948,35 @@ the application only through an interceptor that marks it; IronTeams still sends
   still sends nothing, these are next; a capture of the Teams web client receiving a native
   client's 1:1 share (its answer and any request it sends) would settle it.
 
+## A native 1:1 call that never connected: no server reflexive candidate (live 2026-12-15; fix UNVERIFIED live)
+
+- **2026-12-15 10:49:04.** An incoming 1:1 call from a native Teams user was answered, ICE stayed
+  `Checking`, and 12.5 s later the service ended it: 410/3808 `MediaError`. His offer had relay,
+  host and TCP server reflexive candidates but no UDP server reflexive one: his only UDP path was
+  his relay. Ours had host and relay only (`before=host=7 relay=7 after=host=7 relay=1`): IronTeams
+  never had a server reflexive candidate. So the pairs were our relay to his relay, refused
+  (`CreatePermission` 403 from our relay, 19 of them; UNVERIFIED which remote candidates they were
+  for, since webrtc-rs logs the 403 without the peer address), and our host to his relay, which
+  his relay does not let in (it permits only the addresses we advertised: private hosts and our
+  relay). A call at 10:03 that worked had the same 19 403s and connected `relay -> srflx`, our
+  relay to his server reflexive address; other calls that day connected `host -> relay`.
+- **Root cause.** webrtc-rs 0.21.1 gathers server reflexive candidates only from `stun:` URLs
+  (`RTCStunGatherer::gather_srflx_candidates`), never from a TURN allocation, and IronTeams gave it
+  `turn:` URLs only.
+- **Fix.** The relay `resolve_ice_servers` finds over UDP is also named as a STUN server
+  (`stun:<relay address>:3478`, no credentials; `relay::udp_ice_servers`). The relays answer an
+  unauthenticated Binding with XOR-MAPPED-ADDRESS (probed by hand 2026-12-15 against
+  `52.115.153.39:3478` and `gateway-us`). The relay's address, not a gateway name: webrtc-rs takes
+  a Binding answer only from the address it asked. Not over the TLS shim (a Binding through it
+  would report the TLS connection's mapping) and not when no relay was found (the plain gateway
+  name). webrtc-rs sends one Binding per local socket, so our SDP keeps the first server reflexive
+  candidate per transport, as it does relays; the relay stays on the m-line.
+- **UNVERIFIED live:** that the next such caller connects (`srflx -> relay` or `relay -> srflx`
+  in the selected-pair log); that the server reflexive candidates show up in
+  `candidates for Teams SDP` (`srflx=1` after the cut); our NAT's behaviour (a symmetric NAT
+  would still leave no path); the effect with Cloudflare WARP on (the server reflexive address is
+  then WARP's egress, which may not take unsolicited packets).
+
 ## The content-sharing session: presenting in a meeting (2026-11-20, everything UNVERIFIED)
 
 Facts only from teams-lite (`NATIVE-CALLING.md` § 10.3-10.6 and its measured notes of 2026-08-06

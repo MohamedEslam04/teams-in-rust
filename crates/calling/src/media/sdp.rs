@@ -37,9 +37,10 @@
 //!
 //! On the way in, candidates are reduced to what webrtc-rs uses: UDP, component 1 (rtcp-mux makes
 //! the RTCP component redundant), without vendor extras such as `MTURNID`. On the way out, each
-//! transport address goes once and only the first relay candidate of each transport goes
-//! (webrtc-rs lists one per interface that reaches the relay, e.g. seven with Cloudflare WARP on;
-//! a native caller refused every such answer, UNVERIFIED-LIVE that they were why).
+//! transport address goes once and only the first relay (and server reflexive) candidate of each
+//! transport goes (webrtc-rs lists one per interface that reaches the relay, e.g. seven with
+//! Cloudflare WARP on; a native caller refused every such answer, UNVERIFIED-LIVE that they were
+//! why).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
@@ -1580,7 +1581,8 @@ fn sctp_to_teams(section: &mut Vec<String>) {
 }
 
 /// The candidates of one section that go into Teams SDP: each transport address once, and one
-/// relay candidate per transport, the first (the one [`bundle_transport`] puts on the m-line).
+/// relay candidate per transport, the first (the one [`bundle_transport`] puts on the m-line),
+/// and one server reflexive candidate per transport, the first.
 ///
 /// webrtc-rs makes one TURN allocation per local socket, and binds one socket per interface: on
 /// a machine where several interfaces reach the relay (live with Cloudflare WARP on, its tunnel
@@ -1592,10 +1594,15 @@ fn sctp_to_teams(section: &mut Vec<String>) {
 /// candidates, every one it took one, with offers and the rest of the answer alike; that the
 /// relays are what it refused is UNVERIFIED-LIVE. A native client's own offer has one UDP relay
 /// per relay port and transport, each under its own foundation.
+///
+/// Server reflexive candidates come the same way (one STUN Binding per local socket, every one
+/// mapped to the same public address, so one foundation and one priority), and are cut the same
+/// way: one per transport, the first.
 #[derive(Default)]
 struct CandidateCut {
     addresses: HashSet<(String, String, String)>,
-    relays: HashSet<String>,
+    /// The (kind, transport) pairs a relay or server reflexive candidate already went out for.
+    singles: HashSet<(String, String)>,
     /// The kind of every candidate seen, and of every one kept.
     before: Vec<String>,
     after: Vec<String>,
@@ -1615,7 +1622,8 @@ impl CandidateCut {
             transport.clone(),
             address.to_ascii_lowercase(),
             (*port).to_owned(),
-        )) && (*kind != "relay" || self.relays.insert(transport));
+        )) && (!matches!(*kind, "relay" | "srflx")
+            || self.singles.insert(((*kind).to_owned(), transport)));
         self.before.push((*kind).to_owned());
         if keep {
             self.after.push((*kind).to_owned());
