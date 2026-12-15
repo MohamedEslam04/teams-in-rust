@@ -128,9 +128,19 @@ pub enum Acquired {
 /// `0.2.0-beta.10` and than `0.2.0`) and `in_call` says no call is on. `in_call` is asked only
 /// then. A launch that gave no version, or a version that cannot be read, gets `Stay`.
 pub fn answer(running: &str, launch: Option<&str>, in_call: impl FnOnce() -> bool) -> Answer {
-    // Red stage: not decided yet.
-    let _ = (running, launch, in_call);
-    Answer::Stay
+    let Some(launch) = launch else {
+        return Answer::Stay;
+    };
+    let readable = update_check::parse_version(running).is_some()
+        && update_check::parse_version(launch).is_some();
+    if !readable || !updater::is_newer(launch, running) {
+        return Answer::Stay;
+    }
+    if in_call() {
+        Answer::StayInCall
+    } else {
+        Answer::Yield
+    }
 }
 
 /// The instance folder of the window `key` in `data_dir`: what [`acquire`] locks for a process
@@ -388,24 +398,54 @@ fn parse_request(raw: &[u8]) -> Option<Request> {
 /// What a launch of `version` sends: the request line ([`parse_request`] reads it as before, so
 /// an instance from before this acts on it as it always did), then `version <version>`.
 fn handoff(link: Option<&str>, version: &str) -> Vec<u8> {
-    let _ = version;
-    match link {
+    let mut out = match link {
         Some(url) => [OPEN, url.as_bytes(), b"\n".as_slice()].concat(),
         None => b"activate\n".to_vec(),
-    }
+    };
+    out.extend_from_slice(VERSION);
+    out.extend_from_slice(version.as_bytes());
+    out.push(b'\n');
+    out
 }
 
 /// The request in `raw` ([`parse_request`]) and the launch's version from the line after it:
 /// `None` when that line is missing (a launch from before this) or is no readable version.
 fn parse_handoff(raw: &[u8]) -> Option<(Request, Option<String>)> {
-    parse_request(raw).map(|request| (request, None))
+    let request = parse_request(raw)?;
+    let rest = match raw.iter().position(|&b| b == b'\n') {
+        Some(end) => &raw[end + 1..],
+        None => &[],
+    };
+    let line = match rest.iter().position(|&b| b == b'\n') {
+        Some(end) => &rest[..end],
+        None => rest,
+    };
+    let version = line
+        .trim_ascii()
+        .strip_prefix(VERSION)
+        .and_then(|v| std::str::from_utf8(v.trim_ascii()).ok())
+        .filter(|v| update_check::parse_version(v).is_some())
+        .map(str::to_owned);
+    Some((request, version))
 }
 
 /// The running instance's answer line: `stay`, `call` or `yield`, a space and its version. `None`
 /// for no answer (an instance from before this closes without one) or one that cannot be read.
 fn parse_reply(raw: &[u8]) -> Option<Reply> {
-    let _ = raw;
-    None
+    let line = raw.split(|&b| b == b'\n').next()?.trim_ascii();
+    let (word, version) = std::str::from_utf8(line).ok()?.split_once(' ')?;
+    let answer = match word {
+        "stay" => Answer::Stay,
+        "call" => Answer::StayInCall,
+        "yield" => Answer::Yield,
+        _ => return None,
+    };
+    let version = version.trim();
+    update_check::parse_version(version)?;
+    Some(Reply {
+        answer,
+        version: version.to_owned(),
+    })
 }
 
 /// Whether a connection has sent all it will: the request line and the version line.
