@@ -4246,10 +4246,13 @@ fn the_download_chip_stays_inside_a_narrow_window_and_a_hover_names_it() {
         "no words in a narrow chip"
     );
 
-    // The words are not in the chip, so resting the pointer on it shows them in a tooltip.
+    // The words are not in the chip, so resting the pointer on it shows them in a tooltip,
+    // with the bytes and the speed.
     let named = |app: &AppWindow| {
         ElementHandle::find_by_element_type_name(app, "Text")
-            .filter(|t| t.accessible_label().as_deref() == Some("Updating 45%"))
+            .filter(|t| {
+                t.accessible_label().as_deref() == Some("Updating 45% · 45 MB of 100 MB · 2.0 MB/s")
+            })
             .count()
     };
     let before = named(app);

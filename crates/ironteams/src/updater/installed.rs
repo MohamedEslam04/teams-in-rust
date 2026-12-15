@@ -61,7 +61,7 @@ pub fn system() -> Option<Arc<dyn Source>> {
     match UpdateManager::new(NoneSource {}, None, None) {
         Ok(m) => {
             tracing::info!(version = %m.get_current_version_as_string(), "updates: Velopack install");
-            Some(Arc::new(Velopack::default()))
+            Some(Arc::new(Velopack))
         }
         Err(e) => {
             tracing::debug!(error = %e, "updates: not a Velopack install, no self-update");
@@ -100,7 +100,6 @@ pub fn status() -> Result<String, String> {
 
 /// The real source. One download at a time is the updater's (`Core::busy`); [`LOCK_FILE`] keeps
 /// other IronTeams processes off the same files.
-#[derive(Default)]
 struct Velopack;
 
 /// The GitHub releases as an update source. Velopack's `GithubSource` reads the feed of each of
