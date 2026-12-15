@@ -15,6 +15,7 @@ Files:
 - `clip.rs`: Fills ClipStore (recorder state, elapsed, preview picture, problem) and wires its callbacks and clip-card play to Cmd::Clip.
 - `composer_apps.rs`: Fills the ComposerApps global from PickerData (including the card form rows and the preview title) and wires its command callback, and the `CardStore` callbacks (typed, pick, act of the inputs and bot buttons of cards), to Cmd::ComposerApps. The pop-out's picker does not mirror the card form or the preview, and its message cards' `CardStore` is not forwarded.
 - `crash_notice.rs`: The crash reports notice (docs/designs/crash-reports.md): `show_if_due(&AppWindow, config_dir) -> bool` shows it (`AppWindow.crash-notice`) while `general.json` has `crash_reports` on and `crash_notice` below `backend::reports::crash::CRASH_NOTICE`, and writes `crash_notice = CRASH_NOTICE` at once (the send gate then lets reports go, in every window). Called through `settings::show_crash_notice` from `UiHandle::ready`. `NoticeBanner`'s `crash-notice` mode ("Turn off" sends `SettingsStore.command("crash-reports", "0")`, "Privacy settings" opens Privacy, the close button hides it) shows only while `AppWindow.banner` is empty, so any other notice goes over it and it comes back when that one closes (`ui/app.slint`).
+- `desktop_call.rs`: The desktop call window (docs/designs/desktop-call-window.md), slice 1 only: the module root declaring `state` (pure rules, no window yet, dead-code `expect` until slice 2). See `desktop_call/EGM.md`.
 - `drive.rs`: Maps OneDrive backend view data (rows, cards, share, picker, versions, info dialogs) into DriveStore; keeps rows in a thread-local VecModel updated in place. Files open in the viewer (`viewer.rs`).
 - `engage.rs`: Fills EngageStore (Viva Engage feed) and StorylineStore (profile, counts, posts) from backend data.
 - `find.rs`: Fills FindStore for search results/filters/picks, quick views, in-chat find, channel tabs, Shared/Files tab and chat-tab state. Also the Unreads view's keyboard helpers (`unreads_step`, `unreads_index`, wired as pure FindStore callbacks).
@@ -47,6 +48,7 @@ Files:
 
 ## Interface
 - Subdirectory `cal/`: [cal/EGM.md](./cal/EGM.md) - Calendar UI: form copy, push of engine data, wiring
+- Subdirectory `desktop_call/`: [desktop_call/EGM.md](./desktop_call/EGM.md) - Desktop call window: show rule, content choice, speaker dwell, capability, default placement (pure, no window yet)
 - Subdirectory `settings/`: [settings/EGM.md](./settings/EGM.md) - Settings UI: commands, hooks, install, push, updates
 - `[activity.rs:row]` pub fn row(ActivityData) -> ActivityRow
 - `[calls_page.rs:install]` pub fn(w:&AppWindow, tx:UnboundedSender<Cmd>) - sets CallsPageStore.available and routes on_command via CallsCmd::parse to Cmd::CallsPage
