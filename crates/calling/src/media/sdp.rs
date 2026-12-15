@@ -812,8 +812,9 @@ pub fn to_teams_offer(sdp: &str) -> String {
 /// `negotiated` (the Teams SDP that last settled the session, ours or theirs), in its order, with
 /// its mids, kinds and labels. A line webrtc-rs no longer offers (the declined `x-data` line it
 /// was never given) comes back as a port-0 stub; a line beyond the negotiated set is dropped, and
-/// the BUNDLE group with it. The other side refuses a re-offer whose lines moved
-/// (`CallEndReasonMediaAnswerError`, 488/3102).
+/// the BUNDLE group with it, unless it is a video line for a role no negotiated line carries: it
+/// is added after them (our share on a call whose offer had no sharing line). The other side
+/// refuses a re-offer whose lines moved (`CallEndReasonMediaAnswerError`, 488/3102).
 pub fn to_teams_reoffer(sdp: &str, negotiated: &str) -> String {
     to_teams(sdp, None, Some(negotiated), &[], false)
 }
@@ -1269,12 +1270,21 @@ fn own_label(section: &[String]) -> Option<&str> {
 /// names no mid (a browser's answer to a line it refused, live 2026-11-20) is ours again when
 /// one of our sections of its kind and label has a mid `negotiated` does not name: the line is
 /// offered anew on its own mid instead of being lost (a share re-offer then has no sharing line).
+/// A video line of ours whose role no negotiated line carries (webrtc-rs never placed it: the
+/// other side's offer had no such line, as a native caller's 1:1 offer has no sharing line) is
+/// offered after them, on its own mid, as a native client adds its own sharing line once it
+/// presents. Live 2026-12-15 it went, and the native caller declined our share's re-offer.
 fn in_negotiated_order(ours: Vec<Vec<String>>, negotiated: &Parsed) -> Vec<Vec<String>> {
     let kind = |s: &[String]| MediaLine::parse(&s[0]).map(|m| m.kind.to_owned());
     let mid = |s: &[String]| s.iter().find_map(|l| attr(l, "mid")).map(str::to_owned);
     let named: Vec<String> = negotiated.sections.iter().filter_map(|s| mid(s)).collect();
+    let mut carried: Vec<VideoRole> = negotiated
+        .sections
+        .iter()
+        .filter_map(|s| role_of(s))
+        .collect();
     let mut ours: Vec<Option<Vec<String>>> = ours.into_iter().map(Some).collect();
-    negotiated
+    let mut out: Vec<Vec<String>> = negotiated
         .sections
         .iter()
         .filter_map(|theirs| {
@@ -1292,7 +1302,18 @@ fn in_negotiated_order(ours: Vec<Vec<String>>, negotiated: &Parsed) -> Vec<Vec<S
                 .and_then(Option::take)
                 .or_else(|| stub_of(theirs))
         })
-        .collect()
+        .collect();
+    for s in ours.into_iter().flatten() {
+        let role = own_label(&s).and_then(VideoRole::from_label);
+        let new = kind(&s).as_deref() == Some("video")
+            && MediaLine::parse(&s[0]).is_some_and(|m| m.port != "0")
+            && mid(&s).is_some_and(|m| !named.contains(&m));
+        if let Some(role) = role.filter(|r| new && !carried.contains(r)) {
+            carried.push(role);
+            out.push(s);
+        }
+    }
+    out
 }
 
 /// `session` with its BUNDLE group cut to the mids of `sections` that are not declined.

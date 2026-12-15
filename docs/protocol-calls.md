@@ -979,6 +979,40 @@ the application only through an interceptor that marks it; IronTeams still sends
 - **Not done, no reference evidence.** Their `x-data` line is still declined in a 1:1 call (the
   references open the data channel only in meetings, NoSlacking aside).
 
+## Our share in a 1:1 call a native caller placed (live 2026-12-15; fix UNVERIFIED live)
+
+- **Seen.** 0.2.24, an incoming 1:1 call from a native Teams user, answered as a direct call. His
+  offer had `audio_0` (`main-audio`) and `video_1` (`main-video`, `recvonly`) and no sharing line.
+  When the user shared a window, our re-offer said `ScreenSharing` (`callModalities [Audio,
+  ScreenSharing]`, tag `;ss_1`) but carried no sharing line: `offered=audio_0 main-audio sendrecv,
+  video_1 main-video recvonly …, - data declined`. He answered `- video declined`, 9 video packets
+  left (to a line nobody negotiated) and he saw nothing. A call IronTeams placed the same day had
+  `applicationsharing-video` in our first offer, and our share reached the same person.
+- **Root cause.** The session has a sharing line (webrtc-rs transceiver) from the start, but his
+  offer had none, so nothing placed it. Our next offer adds it (webrtc-rs gives it the next numeric
+  mid, `0` next to his named mids), and `media::sdp::to_teams_reoffer` then dropped every line
+  beyond the negotiated set (`in_negotiated_order`), so the re-offer went without it.
+- **What IronTeams does now.** A re-offer keeps the negotiated lines as before and adds, after
+  them, a video line of ours whose role no negotiated line carries, on its own mid, labelled from
+  its stream (`applicationsharing-video`), with its own `a=x-ssrc-range` and
+  `a=x-signaling-fb`, in the BUNDLE group: as a native client adds its own `appsharing_3` line
+  when it presents. The share re-offer says it `sendonly` and stopping says it `recvonly` (as every
+  1:1 re-offer says the sharing line, `share::direct_offer`); the camera line `video_1` is as it
+  was. Once answered the line is negotiated, so later re-offers (hold, camera, a new share, the
+  re-offer that reopens the sharing line) keep it on the same mid. A camera line is added the same
+  way on a call whose offer had no video line. Calls IronTeams placed already offer both lines
+  and are unchanged. Every 1:1 re-offer after answering such a call (hold and camera too) now
+  carries the added line, `recvonly` or `inactive` while not sharing.
+- **UNVERIFIED live:** that the native client accepts a line it did not offer, on a numeric mid
+  (`0`) next to its named ones, and receives our share on it; that it then re-offers with that line
+  kept (a re-offer of his without it would be refused by webrtc-rs); and whether it needs our
+  re-offer to declare the RTCP video source request (`a=rtcp-fb:* x-message app send:src
+  recv:src`) on the line before it asks for our share (our re-offers state only
+  `a=x-signaling-fb`).
+- **Logs.** The `re-offer sent` line's `offered=` is our re-offer as it went on the wire. The `SDP
+  negotiated: they answered our offer` line shows our offer as webrtc-rs made it, before the 1:1
+  direction rewrite (`video_1 main-video sendrecv` there, `recvonly` on the wire).
+
 ## A native 1:1 call that never connected: no server reflexive candidate (live 2026-12-15; fix UNVERIFIED live)
 
 - **2026-12-15 10:49:04.** An incoming 1:1 call from a native Teams user was answered, ICE stayed
