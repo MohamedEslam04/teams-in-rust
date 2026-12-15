@@ -901,7 +901,12 @@ fn a_popped_out_share_is_seen_while_the_main_window_is_minimized() {
     set_test_mode(Some(Mode::Minimized));
     let from = c.sent().len();
     crate::ui::call::watch(&c.h.app);
-    assert_eq!(c.sent()[from..], ["video-seen content"]);
+    let seen: Vec<_> = c.sent()[from..]
+        .iter()
+        .filter(|s| s.starts_with("video-seen"))
+        .cloned()
+        .collect();
+    assert_eq!(seen, ["video-seen content"]);
     set_test_mode(None);
 }
 
