@@ -6,7 +6,8 @@
 //! How an update goes:
 //! - About 45 s after the start, then every 6 hours, IronTeams asks the GitHub releases for a newer
 //!   version on its channel (`win`, `osx-arm64`, `osx-x64`, `linux`); pre-releases only with
-//!   "Get beta updates" on.
+//!   "Get beta updates" on. The check reads the releases list once and the feed of the newest
+//!   release that has one for the channel (`feed`), not the feed of every release.
 //! - A newer version is downloaded in the background: the delta packages from the installed version
 //!   when the feed has them (only the changed bytes), else the full package. Velopack checks the
 //!   size and SHA-256 of what it downloaded before it keeps it.
@@ -45,8 +46,9 @@ pub const FIRST_CHECK: Duration = Duration::from_secs(45);
 /// The automatic checks after that.
 pub const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 /// How long a check may take before it counts as failed. Velopack's HTTP client has no timeout
-/// (a connect to a stalled address hangs for minutes) and its call cannot be cancelled, so the
-/// check runs on a thread of its own and is abandoned after this.
+/// of its own (a connect to a stalled address hangs for minutes; `installed.rs` sets one on each
+/// request) and its call cannot be cancelled, so the check runs on a thread of its own and is
+/// abandoned after this.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a download may go without a progress report before it counts as failed ("stalled").
 /// Velopack's HTTP client has no timeout either, so a connection that goes quiet would keep

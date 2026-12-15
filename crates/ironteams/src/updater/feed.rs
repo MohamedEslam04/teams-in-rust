@@ -9,8 +9,7 @@
 //! Everything here is pure over the parsed releases list and a `fetch` closure; the network is in
 //! `installed.rs`, so the choice is tested without it.
 
-#![allow(dead_code, unused_variables)]
-
+use super::checked_feed_url;
 use serde::Deserialize;
 use velopack::VelopackAssetFeed;
 
@@ -37,6 +36,42 @@ pub(super) struct ReleaseAsset {
     pub(super) browser_download_url: Option<String>,
 }
 
+impl Release {
+    /// The tag, for logs.
+    pub(super) fn label(&self) -> &str {
+        self.tag_name
+            .as_deref()
+            .or(self.name.as_deref())
+            .unwrap_or("unknown")
+    }
+
+    /// The download address of the file `file_name` of this release (name compared without case).
+    pub(super) fn asset_url(&self, file_name: &str) -> Option<&str> {
+        self.assets
+            .iter()
+            .find(|a| {
+                a.name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(file_name))
+            })
+            .and_then(|a| a.browser_download_url.as_deref())
+    }
+}
+
+fn feed_file(channel: &str) -> String {
+    format!("releases.{channel}.json")
+}
+
+/// A feed worth using: parses and lists at least one package.
+fn parse_feed(text: &str) -> Result<VelopackAssetFeed, String> {
+    let feed: VelopackAssetFeed =
+        serde_json::from_str(text).map_err(|e| format!("the release feed is not readable: {e}"))?;
+    if feed.Assets.is_empty() {
+        return Err("the release feed lists no packages".into());
+    }
+    Ok(feed)
+}
+
 /// The feed an update check chose.
 pub(super) struct Chosen {
     /// The release it was read from (its tag).
@@ -49,22 +84,33 @@ pub(super) struct Chosen {
 
 /// The releases list as GitHub returns it.
 pub(super) fn parse_releases(json: &str) -> Result<Vec<Release>, String> {
-    unimplemented!()
+    serde_json::from_str(json).map_err(|e| format!("the releases list is not readable: {e}"))
 }
 
 /// The API address of the newest releases of `repo`; `repo` must pass `checked_feed_url`.
 pub(super) fn releases_api_url(repo: &str) -> Result<String, String> {
-    unimplemented!()
+    let path = checked_feed_url(repo)?
+        .trim_end_matches('/')
+        .strip_prefix("https://github.com/")
+        .filter(|p| p.split('/').filter(|s| !s.is_empty()).count() == 2)
+        .ok_or_else(|| format!("not a GitHub repository address: {repo}"))?;
+    Ok(format!(
+        "https://api.github.com/repos/{path}/releases?per_page=10&page=1"
+    ))
 }
 
 /// The releases an update may come from, newest first: pre-releases only when `beta`.
-pub(super) fn eligible(releases: Vec<Release>, beta: bool) -> Vec<Release> {
-    unimplemented!()
+pub(super) fn eligible(mut releases: Vec<Release>, beta: bool) -> Vec<Release> {
+    releases.sort_by(|a, b| b.published_at.cmp(&a.published_at));
+    if !beta {
+        releases.retain(|r| !r.prerelease);
+    }
+    releases
 }
 
 /// The download address of the file `file_name` in any of `releases` (name compared without case).
 pub(super) fn find_asset_url<'a>(releases: &'a [Release], file_name: &str) -> Option<&'a str> {
-    unimplemented!()
+    releases.iter().find_map(|r| r.asset_url(file_name))
 }
 
 /// The feed of the newest release (of `releases`, newest first) that has one for `channel`.
@@ -75,7 +121,34 @@ pub(super) fn newest_feed(
     channel: &str,
     fetch: &mut dyn FnMut(&str) -> Result<String, String>,
 ) -> Result<Option<Chosen>, String> {
-    unimplemented!()
+    let file = feed_file(channel);
+    let mut skipped = 0;
+    let mut last_error = None;
+    for release in releases {
+        let Some(address) = release.asset_url(&file) else {
+            skipped += 1;
+            continue;
+        };
+        let read = fetch(address).and_then(|text| parse_feed(&text));
+        match read {
+            Ok(feed) => {
+                return Ok(Some(Chosen {
+                    release: release.label().to_string(),
+                    feed,
+                    skipped,
+                }));
+            }
+            Err(e) => {
+                tracing::warn!(release = release.label(), error = %e, "updates: a release feed could not be read, trying the next");
+                last_error = Some(e);
+                skipped += 1;
+            }
+        }
+    }
+    match last_error {
+        Some(e) => Err(e),
+        None => Ok(None),
+    }
 }
 
 /// The assets of every feed for `channel`, newest release first, read in parallel; the ones that
@@ -85,7 +158,32 @@ pub(super) fn all_feeds(
     channel: &str,
     fetch: &(dyn Fn(&str) -> Result<String, String> + Sync),
 ) -> VelopackAssetFeed {
-    unimplemented!()
+    let file = feed_file(channel);
+    let addresses: Vec<&str> = releases.iter().filter_map(|r| r.asset_url(&file)).collect();
+    // One thread per feed (at most the 10 releases of the list): the wait is the slowest request,
+    // not the sum, so it fits the time limit that reading them one by one did not.
+    let read: Vec<Result<VelopackAssetFeed, String>> = std::thread::scope(|s| {
+        let jobs: Vec<_> = addresses
+            .iter()
+            .map(|a| s.spawn(move || fetch(a).and_then(|text| parse_feed(&text))))
+            .collect();
+        jobs.into_iter()
+            .map(|j| {
+                j.join()
+                    .unwrap_or_else(|_| Err("the read stopped unexpectedly".into()))
+            })
+            .collect()
+    });
+    let mut all = VelopackAssetFeed::default();
+    for (address, feed) in addresses.iter().zip(read) {
+        match feed {
+            Ok(f) => all.Assets.extend(f.Assets),
+            Err(e) => {
+                tracing::debug!(address, error = %e, "updates: a release feed could not be read")
+            }
+        }
+    }
+    all
 }
 
 #[cfg(test)]

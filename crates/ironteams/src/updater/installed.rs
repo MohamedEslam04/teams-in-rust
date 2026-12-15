@@ -1,15 +1,30 @@
-//! The real [`Source`]: Velopack's `UpdateManager` over the GitHub releases of [`REPO_URL`].
+//! The real [`Source`]: Velopack's `UpdateManager` over the GitHub releases of [`REPO_URL`], read
+//! by [`GithubReleases`] (an update check reads the feed of the newest release only; see `feed`).
 //!
 //! Only a copy Velopack installed has the files it needs next to the executable (`Update.exe`
 //! one level up on Windows, `UpdateMac` in the bundle, `UpdateNix` in the AppImage); for every
 //! other copy `UpdateManager::new` fails and [`system`] answers `None`. The channel is the one the
 //! package was built for, so each system and architecture reads its own feed.
 
+use super::feed::{self, Release};
 use super::{Found, REPO_URL, Source, checked_feed_url};
-use std::sync::Arc;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use velopack::sources::{GithubSource, NoneSource};
-use velopack::{UpdateCheck, UpdateInfo, UpdateManager, UpdateOptions};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use velopack::bundle::Manifest;
+use velopack::download::{download_url_as_string, download_url_to_file};
+use velopack::sources::{NoneSource, UpdateSource};
+use velopack::{
+    HttpHeader, HttpOptions, UpdateCheck, UpdateInfo, UpdateManager, UpdateOptions, VelopackAsset,
+    VelopackAssetFeed,
+};
+
+/// How long the releases list, and one feed, may take before that request fails. Velopack's HTTP
+/// client has no timeout of its own; the check as a whole is bounded by `CHECK_TIMEOUT` (30 s),
+/// which a list, a feed and one fallback feed fit in.
+const REQUEST_TIMEOUT_MS: u64 = 10_000;
 
 /// What downloading and applying one update needs.
 pub(crate) struct Package {
@@ -86,14 +101,164 @@ impl Drop for InFlight<'_> {
     }
 }
 
+/// The GitHub releases as an update source. Velopack's `GithubSource` reads the feed of each of
+/// the 10 newest releases one after the other (15 s measured for the Windows feeds, so a check on a
+/// slower network always hit `CHECK_TIMEOUT` and never found an update). This reads the list once
+/// and, for an update check, only the feed of the newest release that has one for the channel; a
+/// rollback (`all_feeds`) needs older versions and reads them all at the same time. The list is
+/// kept for `download_release_entry`, which finds the package file in it without another request.
+struct GithubReleases {
+    repo: String,
+    beta: bool,
+    all_feeds: bool,
+    list: Mutex<Option<Arc<Vec<Release>>>>,
+}
+
+impl GithubReleases {
+    fn new(repo: &str, beta: bool, all_feeds: bool) -> GithubReleases {
+        GithubReleases {
+            repo: repo.to_string(),
+            beta,
+            all_feeds,
+            list: Mutex::new(None),
+        }
+    }
+
+    fn options(accept: &str, timeout_ms: u64) -> HttpOptions {
+        HttpOptions {
+            Headers: vec![HttpHeader {
+                Name: "Accept".to_string(),
+                Value: accept.to_string(),
+            }],
+            TimeoutMilliseconds: timeout_ms,
+        }
+    }
+
+    /// The releases an update may come from, newest first; replaces the kept list.
+    fn fetch_releases(&self) -> Result<Arc<Vec<Release>>, String> {
+        let address = feed::releases_api_url(&self.repo)?;
+        let json = download_url_as_string(
+            &address,
+            Some(&Self::options(
+                "application/vnd.github.v3+json",
+                REQUEST_TIMEOUT_MS,
+            )),
+        )
+        .map_err(|e| e.to_string())?;
+        let list = Arc::new(feed::eligible(feed::parse_releases(&json)?, self.beta));
+        *self.list.lock().unwrap_or_else(|e| e.into_inner()) = Some(list.clone());
+        Ok(list)
+    }
+
+    /// The text at a release asset address (always github.com over https).
+    fn read(address: &str) -> Result<String, String> {
+        let address = checked_feed_url(address)?;
+        download_url_as_string(
+            address,
+            Some(&Self::options(
+                "application/octet-stream",
+                REQUEST_TIMEOUT_MS,
+            )),
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    /// Where the package file `name` is: in the list the check read, else in a fresh one.
+    fn address_of(&self, name: &str) -> Result<String, String> {
+        let kept = self.list.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(url) = kept.as_deref().and_then(|l| feed::find_asset_url(l, name)) {
+            return Ok(url.to_string());
+        }
+        feed::find_asset_url(&self.fetch_releases()?, name)
+            .map(str::to_string)
+            .ok_or_else(|| format!("the file {name} is in none of the releases"))
+    }
+}
+
+impl UpdateSource for GithubReleases {
+    fn get_release_feed(
+        &self,
+        channel: &str,
+        _app: &Manifest,
+        _staged_user_id: &str,
+    ) -> Result<VelopackAssetFeed, velopack::Error> {
+        let started = Instant::now();
+        let releases = self.fetch_releases().map_err(velopack::Error::Other)?;
+        if self.all_feeds {
+            let feed = feed::all_feeds(&releases, channel, &Self::read);
+            tracing::info!(
+                channel,
+                releases = releases.len(),
+                packages = feed.Assets.len(),
+                took_ms = started.elapsed().as_millis() as u64,
+                "updates: read every release feed"
+            );
+            return Ok(feed);
+        }
+        let chosen = feed::newest_feed(&releases, channel, &mut Self::read)
+            .map_err(velopack::Error::Other)?;
+        let took_ms = started.elapsed().as_millis() as u64;
+        Ok(match chosen {
+            Some(c) => {
+                tracing::info!(
+                    channel,
+                    release = %c.release,
+                    skipped = c.skipped,
+                    took_ms,
+                    "updates: read the newest release feed"
+                );
+                c.feed
+            }
+            None => {
+                tracing::info!(
+                    channel,
+                    skipped = releases.len(),
+                    took_ms,
+                    "updates: no release has a feed for the channel"
+                );
+                VelopackAssetFeed::default()
+            }
+        })
+    }
+
+    fn download_release_entry(
+        &self,
+        asset: &VelopackAsset,
+        local_file: &Path,
+        progress_sender: Option<Sender<i16>>,
+    ) -> Result<(), velopack::Error> {
+        let address = self
+            .address_of(&asset.FileName)
+            .map_err(velopack::Error::Other)?;
+        let address = checked_feed_url(&address).map_err(velopack::Error::Other)?;
+        tracing::info!(file = %asset.FileName, "updates: downloading the package");
+        // No timeout: the package is large, and `DOWNLOAD_STALL` ends one that goes quiet.
+        download_url_to_file(
+            address,
+            local_file,
+            Some(&Self::options("application/octet-stream", 0)),
+            move |p| {
+                if let Some(tx) = &progress_sender {
+                    let _ = tx.send(p);
+                }
+            },
+        )
+    }
+}
+
+/// `all_feeds`: read every release feed (for a rollback), not only the newest one.
 fn manager(beta: bool, downgrade: bool) -> Result<UpdateManager, String> {
     let repo = checked_feed_url(REPO_URL)?;
     let options = UpdateOptions {
         AllowVersionDowngrade: downgrade,
         ..Default::default()
     };
-    UpdateManager::new(GithubSource::new(repo, None, beta), Some(options), None)
-        .map_err(|e| e.to_string())
+    UpdateManager::new(
+        GithubReleases::new(repo, beta, downgrade),
+        Some(options),
+        None,
+    )
+    .map_err(|e| e.to_string())
 }
 
 fn found(manager: UpdateManager, info: UpdateInfo) -> Found {
