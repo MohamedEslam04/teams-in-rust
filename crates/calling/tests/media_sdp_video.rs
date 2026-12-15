@@ -388,6 +388,82 @@ fn a_re_offer_keeps_the_negotiated_lines_and_their_labels() {
     assert!(offer.contains("a=group:BUNDLE 0 1 2\r\n"), "{offer}");
 }
 
+/// A webrtc-rs re-offer on a 1:1 call answered to a native caller (`audio_0`, `video_1`, no
+/// sharing line): the sharing line, never placed by the caller's offer, took mid 0.
+const NATIVE_SHARE_REOFFER: &str = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n\
+a=fingerprint:sha-256 AA:BB\r\na=group:BUNDLE audio_0 video_1 0\r\n\
+m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:audio_0\r\n\
+a=candidate:1 1 udp 2130706431 192.0.2.10 50000 typ host\r\na=sendrecv\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 107\r\nc=IN IP4 0.0.0.0\r\na=mid:video_1\r\n\
+a=msid:main-video ironteams-1\r\na=ssrc:1111 cname:x\r\na=sendrecv\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 107\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\n\
+a=msid:applicationsharing-video ironteams-2\r\na=ssrc:2222 cname:x\r\na=sendrecv\r\n";
+
+/// Our answer to the native caller's offer: its two lines, bundled.
+const NATIVE_NEGOTIATED: &str = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n\
+a=group:BUNDLE audio_0 video_1\r\n\
+m=audio 9 RTP/SAVP 111\r\na=mid:audio_0\r\na=sendrecv\r\na=label:main-audio\r\n\
+m=video 9 RTP/SAVP 107\r\na=mid:video_1\r\na=inactive\r\na=label:main-video\r\n";
+
+/// Live 2026-12-15: our share on a 1:1 call a native caller placed (no sharing line in its offer)
+/// went out on a re-offer with no sharing line, and the caller declined its video. The re-offer
+/// adds the sharing line after the negotiated ones, with its own range, and leaves the camera
+/// line as it was.
+#[test]
+fn a_re_offer_adds_the_sharing_line_the_negotiation_never_had() {
+    let offer = to_teams_reoffer(NATIVE_SHARE_REOFFER, NATIVE_NEGOTIATED);
+    let s = sections(&offer);
+    let shape: Vec<(Option<&str>, Option<&str>, bool)> = s
+        .iter()
+        .map(|x| {
+            (
+                value(x, "mid"),
+                value(x, "label"),
+                x[0].split(' ').nth(1) == Some("0"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (Some("audio_0"), Some("main-audio"), false),
+            (Some("video_1"), Some("main-video"), false),
+            (Some("0"), Some("applicationsharing-video"), false),
+        ],
+        "{offer}"
+    );
+    assert_eq!(value(&s[2], "x-ssrc-range"), Some("2222-2222"), "{offer}");
+    assert_eq!(value(&s[1], "x-ssrc-range"), Some("1111-1111"), "{offer}");
+    assert!(
+        has(
+            &s[2],
+            "a=x-signaling-fb:* x-message app send:src recv:src,vc"
+        ),
+        "{offer}"
+    );
+    assert!(
+        offer.contains("a=group:BUNDLE audio_0 video_1 0\r\n"),
+        "{offer}"
+    );
+    assert_eq!(
+        mid_of_role(&offer, VideoRole::ApplicationSharing).as_deref(),
+        Some("0")
+    );
+    // The share sends on it; the camera line keeps what the re-offer says for the camera.
+    let sharing = with_role_direction(&offer, VideoRole::ApplicationSharing, "sendonly");
+    let s = sections(&sharing);
+    assert!(has(&s[2], "a=sendonly"), "{sharing}");
+    assert!(has(&s[1], "a=sendrecv"), "{sharing}");
+}
+
+/// Once the sharing line was negotiated, a later re-offer keeps it on its mid: no second one.
+#[test]
+fn a_re_offer_keeps_the_sharing_line_it_added() {
+    let negotiated = to_teams_reoffer(NATIVE_SHARE_REOFFER, NATIVE_NEGOTIATED);
+    let offer = to_teams_reoffer(NATIVE_SHARE_REOFFER, &negotiated);
+    assert_eq!(offer, negotiated);
+}
+
 #[test]
 fn a_first_offer_has_no_negotiated_lines_to_keep() {
     let offer = to_teams_offer(MOVED_REOFFER);
