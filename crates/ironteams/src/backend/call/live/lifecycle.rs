@@ -108,6 +108,7 @@ impl Call {
             Control::VideoView(view) => {
                 self.video.set_view(view);
             }
+            Control::VideoSeen(seen) => self.video.set_seen(seen),
             Control::Captions(_)
             | Control::CaptionLanguage { .. }
             | Control::CaptionTranslation(_)

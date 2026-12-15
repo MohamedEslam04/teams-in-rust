@@ -513,6 +513,10 @@ mod decoder {
     /// [`spawn_decoder`] whose widest picture the caller may change while it runs: `max_width` is
     /// read for every picture, so a line whose tile grows or shrinks (the caller's subscription
     /// asked for another size) is drawn at the new width from its next picture on.
+    ///
+    /// A `max_width` of 0 is a line nobody sees: every picture is still decoded, so the reference
+    /// chain stays whole and the line needs no keyframe when it is seen again, but none is
+    /// downscaled, converted to RGB, counted in the drawn stats or sent.
     pub fn spawn_decoder_sized(
         mut packets: mpsc::Receiver<VideoPacket>,
         mid: Option<Arc<str>>,
@@ -580,6 +584,12 @@ mod decoder {
                         }
                     };
                     let max_width = max_width.load(Ordering::Relaxed);
+                    if max_width == 0 {
+                        // Nobody sees the line: decoded (the next picture needs this one), not
+                        // drawn. Seen again, its first drawn picture is logged anew.
+                        decoding = false;
+                        continue;
+                    }
                     let step = step_for(frame.width, max_width);
                     let scaled = box_downscale(&frame, max_width);
                     let rgb = i420_to_rgb(&scaled, 1, false);

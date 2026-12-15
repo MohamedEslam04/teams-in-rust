@@ -22,6 +22,7 @@ Files:
 - `[audio.rs:processing_wanted]` pub(super) fn() -> ProcessingOptions; reads settings devices prefs + IRONTEAMS_NO_AEC
 - `[run.rs:Call::run]` pub(super) async fn run(self, events: MediaEvents, pushes: UnboundedReceiver<CallPush>, opts: JoinOptions, sink: EventSink, ctl: &mut UnboundedReceiver<Control>, early: Vec<Control>) -> Outcome
 - `[live.rs:Outcome]` pub(super) enum {Over, VideoRefused, Dropped {ending: Ending, opts: JoinOptions, held: bool}, Moved {go, opts}, NoAnswer {why: answer_wait::Why, opts: JoinOptions, held: bool}}; NoAnswer: a meeting join whose media answer never came, its leg already left (no Event::Ended sent yet); Over: we left or Event::Ended was sent; VideoRefused: the caller rejoins audio-only; Dropped: a meeting drop that may rejoin (no Event::Ended sent yet), `opts` as the call had them at the end (mic_on = !audio.muted, camera on or still wanted, devices and sound via `follow`)
+- `[run.rs:Call::run, lifecycle.rs:Call::control]` Control::VideoSeen(seen) calls `RemoteVideo::set_seen` (in the run loop, and as an early control before the call runs, like Control::VideoView)
 - `[run.rs:follow]` pub(super) fn(&mut JoinOptions, &Control); Devices sets mic/speaker, Sound sets sound_off, others nothing
 - `[audio.rs:processing_from]` pub(super) fn(&DevicePrefs, Option<&OsStr>) -> ProcessingOptions
 - `[talk.rs:Talk]` pub(super) struct {now: HashSet<String>, last: HashMap<String,u64>, tick: u64}, Default; who is speaking now and the tick each MRI last spoke at

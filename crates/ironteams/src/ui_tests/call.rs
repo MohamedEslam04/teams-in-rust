@@ -839,6 +839,77 @@ fn a_received_share_pops_out_into_its_own_window_and_closes_with_the_share() {
     assert!(!crate::ui::share_window::is_open(), "the share ended");
 }
 
+/// The main window minimized during a meeting: no camera is asked for and no line is drawn.
+/// Restored, the tiles' cameras and every line come back.
+#[test]
+fn a_minimized_meeting_asks_for_no_camera_and_draws_no_line() {
+    use crate::window_watch::{Mode, set_test_mode};
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Roster(vec![
+        Person {
+            mri: "8:orgid:ada".into(),
+            name: "Ada Lovelace".into(),
+            ..Default::default()
+        },
+        Person {
+            mri: "8:orgid:me".into(),
+            name: "Me".into(),
+            me: true,
+            ..Default::default()
+        },
+    ]));
+    let look = || {
+        crate::ui::call::watch(&c.h.app);
+        crate::ui::call::watch(&c.h.app);
+    };
+    look();
+    let tiles = c
+        .sent()
+        .into_iter()
+        .rfind(|s| s.starts_with("video-view"))
+        .expect("the tiles' cameras asked for");
+    assert!(tiles.contains("8:orgid:ada"), "{tiles}");
+    assert!(
+        !c.sent().iter().any(|s| s.starts_with("video-seen")),
+        "a call starts with every line seen"
+    );
+
+    set_test_mode(Some(Mode::Minimized));
+    let from = c.sent().len();
+    look();
+    assert_eq!(c.sent()[from..], ["video-seen", "video-view"]);
+
+    set_test_mode(Some(Mode::Visible));
+    let from = c.sent().len();
+    look();
+    assert_eq!(
+        c.sent()[from..],
+        ["video-seen remote content".to_owned(), tiles]
+    );
+    set_test_mode(None);
+}
+
+/// A share popped out into its own window is still seen while the main window is minimized.
+#[test]
+fn a_popped_out_share_is_seen_while_the_main_window_is_minimized() {
+    use crate::window_watch::{Mode, set_test_mode};
+    let c = CallHarness::new();
+    someone_presents(&c);
+    click(&c.button("Pop out"));
+    assert!(crate::ui::share_window::is_open());
+    set_test_mode(Some(Mode::Minimized));
+    let from = c.sent().len();
+    crate::ui::call::watch(&c.h.app);
+    let seen: Vec<_> = c.sent()[from..]
+        .iter()
+        .filter(|s| s.starts_with("video-seen"))
+        .cloned()
+        .collect();
+    assert_eq!(seen, ["video-seen content"]);
+    set_test_mode(None);
+}
+
 #[test]
 fn while_we_control_a_received_share_it_stays_fitted_with_no_zoom_tools() {
     let c = CallHarness::new();
