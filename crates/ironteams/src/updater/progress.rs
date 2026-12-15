@@ -32,7 +32,10 @@ pub struct Transfer {
 impl Transfer {
     /// The share done, 0 to 100.
     pub fn percent(&self) -> u8 {
-        todo!("not implemented yet")
+        if self.total == 0 {
+            return 0;
+        }
+        (self.done.min(self.total) * 100 / self.total) as u8
     }
 }
 
@@ -68,34 +71,83 @@ impl Meter {
 
     /// `done` of `total` bytes are on disk at `now`. Fewer than before: the download started over.
     pub fn bytes(&mut self, now: Instant, done: u64, total: u64) {
-        let _ = (now, done, total, SAMPLE_EVERY);
-        todo!("not implemented yet")
+        if done < self.done {
+            self.samples.clear();
+            self.speed = None;
+        }
+        if done != self.done {
+            self.last_byte = now;
+        }
+        if done > self.done {
+            self.no_network = false;
+        }
+        self.done = done;
+        self.total = total;
+        let sample = self
+            .samples
+            .back()
+            .is_none_or(|&(t, _)| now.duration_since(t) >= SAMPLE_EVERY);
+        if sample {
+            self.samples.push_back((now, done));
+        }
     }
 
     /// An attempt failed for want of a network: "Waiting for the network…" at once, not only
     /// after [`NETWORK_WAIT`].
     pub fn no_network(&mut self) {
-        todo!("not implemented yet")
+        self.no_network = true;
     }
 
     /// No new bytes for [`NETWORK_WAIT`], or an attempt failed since the last new byte.
     pub fn waiting(&self, now: Instant) -> bool {
-        let _ = now;
-        todo!("not implemented yet")
+        self.no_network || now.duration_since(self.last_byte) >= NETWORK_WAIT
     }
 
     /// The download at `now`. The speed is worked out again at most every [`SPEED_EVERY`], over
     /// the last [`SPEED_WINDOW`].
     pub fn transfer(&mut self, now: Instant) -> Transfer {
-        let _ = now;
-        todo!("not implemented yet")
+        let stale = self
+            .speed
+            .is_none_or(|(at, _)| now.duration_since(at) >= SPEED_EVERY);
+        if stale {
+            // One sample at or before the window's start stays: the speed is measured from it.
+            while self
+                .samples
+                .get(1)
+                .is_some_and(|&(t, _)| now.duration_since(t) >= SPEED_WINDOW)
+            {
+                self.samples.pop_front();
+            }
+            let per_sec = match self.samples.front() {
+                Some(&(t, from)) if now.duration_since(t) >= SPEED_EVERY => {
+                    let secs = now.duration_since(t).as_secs_f64();
+                    (self.done.saturating_sub(from) as f64 / secs) as u64
+                }
+                _ => 0,
+            };
+            self.speed = Some((now, per_sec));
+        }
+        let per_sec = self.speed.map_or(0, |(_, s)| s);
+        let left = self.total.saturating_sub(self.done);
+        Transfer {
+            done: self.done,
+            total: self.total,
+            per_sec,
+            secs_left: (per_sec > 0).then(|| left.div_ceil(per_sec)),
+        }
     }
 
     /// Whether the window may get a new [`Transfer`] at `now` (at most every [`UI_EVERY`]); a
     /// `true` counts as shown.
     pub fn due(&mut self, now: Instant) -> bool {
-        let _ = now;
-        todo!("not implemented yet")
+        if self
+            .last_shown
+            .is_some_and(|t| now.duration_since(t) < UI_EVERY)
+        {
+            return false;
+        }
+        self.last_shown = Some(now);
+        true
     }
 }
 

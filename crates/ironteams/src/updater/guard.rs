@@ -71,6 +71,9 @@ pub struct Verdict {
     pub paused: bool,
     /// The version to offer going back to.
     pub previous: Option<String>,
+    /// This is the first start after an update from this older version: Settings says
+    /// "Updated to X" once.
+    pub updated_from: Option<String>,
 }
 
 static VERDICT: OnceLock<Verdict> = OnceLock::new();
@@ -126,11 +129,15 @@ pub fn clear_skip_in(data_dir: &Path) {
 
 /// Records the start of `version` and returns what it means for this run.
 pub fn start_in(data_dir: &Path, version: &str) -> Verdict {
-    let g = load(data_dir).launch(version);
+    let before = load(data_dir);
+    let updated_from = (!before.version.is_empty() && super::is_newer(version, &before.version))
+        .then(|| before.version.clone());
+    let g = before.launch(version);
     save(data_dir, &g);
     let v = Verdict {
         paused: g.crash_loop(),
         previous: g.previous.clone(),
+        updated_from,
     };
     if v.paused {
         tracing::warn!(
@@ -223,6 +230,29 @@ mod tests {
         // A broken file is a first start, never a crash loop.
         std::fs::write(dir.join(FILE_NAME), b"{{").unwrap();
         assert!(!start_in(&dir, "1.1.0").paused);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_first_start_after_an_update_says_so() {
+        let dir = tempfile_dir("guard-updated");
+        assert_eq!(
+            start_in(&dir, "1.0.0").updated_from,
+            None,
+            "a first install"
+        );
+        healthy_in(&dir);
+        assert_eq!(
+            start_in(&dir, "1.1.0").updated_from.as_deref(),
+            Some("1.0.0")
+        );
+        healthy_in(&dir);
+        assert_eq!(start_in(&dir, "1.1.0").updated_from, None, "once");
+        assert_eq!(
+            start_in(&dir, "1.0.0").updated_from,
+            None,
+            "going back is no update"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

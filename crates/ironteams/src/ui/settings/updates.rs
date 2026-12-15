@@ -116,29 +116,81 @@ pub fn undo_banner(w: &AppWindow, text: String, token: u64) {
     }
 }
 
-/// The line under the update switches. Fixed sentences: errors only go to the log.
-pub fn update_line(phase: &Phase) -> String {
+/// What Settings > About > Updates shows, as the page's translated sentences pick it:
+/// "" | checking | up-to-date | downloading | waiting | verifying | ready | failed. A failure
+/// that is not shown (an automatic run's, `Core::failure_shown`) is "": log only.
+pub fn update_state(phase: &Phase, failure_shown: bool) -> &'static str {
     match phase {
-        Phase::Idle => String::new(),
-        Phase::Checking => "Checking for updates…".into(),
-        Phase::UpToDate => "Up to date".into(),
-        Phase::Downloading(p) => format!("Downloading the update… {p}%"),
-        Phase::Ready(v) => format!("IronTeams {v} is ready. Restart to update."),
-        Phase::Failed => "Could not update. IronTeams will try again later.".into(),
+        Phase::Idle => "",
+        Phase::Checking => "checking",
+        Phase::UpToDate => "up-to-date",
+        Phase::Downloading(_) => "downloading",
+        Phase::WaitingForNetwork(_) => "waiting",
+        Phase::Verifying => "verifying",
+        Phase::Ready(_) => "ready",
+        Phase::Failed if failure_shown => "failed",
+        Phase::Failed => "",
     }
 }
 
-/// A download shows in the top bar once it has lasted this long, so a delta that finishes at
-/// once does not flash.
-const CHIP_DELAY: Duration = Duration::from_secs(1);
+/// Which failure sentence the page shows for `failed`.
+pub fn update_error(failure: Option<&updater::Failure>) -> &'static str {
+    use updater::{Failure, Trouble};
+    match failure {
+        None => "",
+        Some(Failure::Check) => "check",
+        Some(Failure::Apply) => "apply",
+        Some(Failure::Download(t)) => match t {
+            Trouble::Network => "network",
+            Trouble::Damaged => "damaged",
+            Trouble::NoSpace => "space",
+            Trouble::Disk => "disk",
+            Trouble::Other(_) => "other",
+        },
+    }
+}
+
+/// "64 MB", "8.5 MB", "750 KB": a size as people read it (1 MB = 1,000,000 bytes, as the file
+/// managers count). Units stay as they are in every language.
+pub fn size_text(bytes: u64) -> String {
+    const KB: u64 = 1_000;
+    const MB: u64 = 1_000_000;
+    if bytes >= 10 * MB {
+        format!("{} MB", bytes / MB)
+    } else if bytes >= MB {
+        format!("{:.1} MB", bytes as f64 / MB as f64)
+    } else {
+        format!("{} KB", bytes / KB)
+    }
+}
+
+/// The download's numbers on the page and in the top bar chip.
+fn push_transfer(g: &SettingsStore<'_>, phase: &Phase) {
+    let t = match phase {
+        Phase::Downloading(t) | Phase::WaitingForNetwork(t) => Some(*t),
+        _ => None,
+    };
+    let t = t.unwrap_or_default();
+    g.set_update_done(s(size_text(t.done)));
+    g.set_update_total(s(size_text(t.total)));
+    g.set_update_speed(s(if t.per_sec > 0 {
+        format!("{}/s", size_text(t.per_sec))
+    } else {
+        String::new()
+    }));
+    g.set_update_secs_left(
+        t.secs_left
+            .map_or(-1, |n| i32::try_from(n).unwrap_or(i32::MAX)),
+    );
+    g.set_update_fraction(match phase {
+        Phase::Verifying => 1.0,
+        _ if t.total > 0 => t.done.min(t.total) as f32 / t.total as f32,
+        _ => 0.0,
+    });
+}
+
 /// "Update failed" stays in the top bar this long.
 const FAILED_SHOWN: Duration = Duration::from_secs(10);
-
-/// Whether the download that started at `since` is shown yet. Without a background (tests) it is
-/// shown at once.
-fn download_shown(background: bool, since: Instant, now: Instant) -> bool {
-    !background || now.saturating_duration_since(since) >= CHIP_DELAY
-}
 
 /// Shows the self-update state on the About page and in the top bar.
 pub(super) fn push_update(w: &AppWindow, c: &mut Ctl) {
@@ -150,64 +202,57 @@ pub(super) fn push_update(w: &AppWindow, c: &mut Ctl) {
     g.set_update_ready(c.updater.ready().is_some());
     // A check the user started that failed or timed out says so (translated in the page, not here);
     // an automatic one stays silent until the checks keep failing.
-    let failed = c.updater.check_failed_by_hand() || c.updater.checks_keep_failing();
-    g.set_update_check_failed(failed);
+    let check_failed = c.updater.check_failed_by_hand() || c.updater.checks_keep_failing();
+    g.set_update_check_failed(check_failed);
     // A ready update stays the line while the schedule looks for a newer one behind it.
     let phase = match c.updater.ready() {
         Some(f) if !f.downgrade => Phase::Ready(f.version.clone()),
         _ => c.updater.phase.clone(),
     };
-    g.set_update_status(s(if failed {
-        String::new()
-    } else {
-        update_line(&phase)
-    }));
+    g.set_update_state(s(update_state(&phase, c.updater.failure_shown())));
+    g.set_update_error(s(update_error(c.updater.failure())));
+    g.set_update_damaged(c.updater.damaged());
+    if let Some(v) = c.updater.version() {
+        g.set_update_version(s(v));
+    }
+    push_transfer(&g, &c.updater.phase);
     push_update_chip(w, c);
 }
 
-/// The top bar chip: the download's percent (after `CHIP_DELAY`), or "Update failed" for
-/// `FAILED_SHOWN` (a failed download or apply, not a failed check). Ready is `update-ready`;
-/// every other phase shows nothing.
+/// The top bar chip, on every page: the download's percent, bytes and speed from the moment it
+/// starts (automatic downloads too), or "Update failed" for `FAILED_SHOWN` after a failure that
+/// is shown (`Core::failure_shown`: a download the user started, or the apply step,
+/// `restart_to_update`; an automatic one just goes away). Ready is `update-ready`; every other
+/// phase shows nothing.
 fn push_update_chip(w: &AppWindow, c: &mut Ctl) {
     let g = w.global::<SettingsStore>();
-    let now = Instant::now();
-    match c.updater.phase {
-        Phase::Downloading(p) => {
-            if std::mem::take(&mut c.update_failed_shown) {
-                c.update_chip_timer.stop();
-            }
-            g.set_update_failed(false);
-            let since = *c.update_dl_since.get_or_insert(now);
-            if download_shown(c.env.background, since, now) {
-                c.update_chip_timer.stop();
-                g.set_update_progress(i32::from(p));
-            } else {
-                g.set_update_progress(-1);
-                if !c.update_chip_timer.running() {
-                    let weak = w.as_weak();
-                    c.update_chip_timer.start(
-                        slint::TimerMode::SingleShot,
-                        CHIP_DELAY.saturating_sub(now.saturating_duration_since(since)),
-                        move || {
-                            let (Some(w), Some(shared)) = (weak.upgrade(), ctl()) else {
-                                return;
-                            };
-                            if let Phase::Downloading(p) = shared.borrow().updater.phase {
-                                w.global::<SettingsStore>()
-                                    .set_update_progress(i32::from(p));
-                            }
-                        },
-                    );
-                }
-            }
+    let percent = match &c.updater.phase {
+        Phase::Downloading(t) | Phase::WaitingForNetwork(t) => Some(t.percent()),
+        Phase::Verifying => Some(100),
+        _ => None,
+    };
+    if let Some(p) = percent {
+        if std::mem::take(&mut c.update_failed_shown) {
+            c.update_chip_timer.stop();
         }
+        g.set_update_failed(false);
+        c.update_dl_since.get_or_insert_with(Instant::now);
+        g.set_update_progress(i32::from(p));
+        return;
+    }
+    match c.updater.phase {
         Phase::Failed => {
             // A failed check shows nothing in the top bar (About says so when the user started
-            // it): only an update that got as far as a download (or the apply step,
-            // `restart_to_update`) shows, and that is what `update_dl_since` records.
+            // it): only an update that got as far as a download (or the apply step) shows, and
+            // that is what `update_dl_since` records.
             let attempted = c.update_dl_since.take().is_some();
             g.set_update_progress(-1);
-            if attempted && !std::mem::replace(&mut c.update_failed_shown, true) {
+            let news = c.updater.failure_shown()
+                && matches!(
+                    c.updater.failure(),
+                    Some(updater::Failure::Download(_) | updater::Failure::Apply)
+                );
+            if attempted && news && !std::mem::replace(&mut c.update_failed_shown, true) {
                 g.set_update_failed(true);
                 let weak = w.as_weak();
                 c.update_chip_timer
@@ -238,6 +283,18 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
     let known = known_versions(c);
     if let Some(found) = src.pending().filter(|f| known.wanted(&f.version)) {
         c.updater.restore_pending(found);
+    } else if let Some(from) = c.env.crash_loop.updated_from.clone() {
+        // The first start after an update: once, with the way to the release notes.
+        let version = env!("CARGO_PKG_VERSION");
+        tracing::info!(from = %from, to = version, "updated: showing the note once");
+        c.update_url = Some(format!("{}/releases/tag/v{version}", updater::REPO_URL));
+        banner(
+            w,
+            c,
+            format!("Updated to IronTeams {version}"),
+            "What's new",
+            BannerAction::ReleaseNotes,
+        );
     } else if c.env.crash_loop.paused {
         let text =
             "IronTeams did not start properly the last 3 times. Automatic updates are paused."
@@ -253,23 +310,46 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
     if c.env.background {
         let weak = w.as_weak();
         let timer = slint::Timer::default();
-        timer.start(
-            slint::TimerMode::Repeated,
-            Duration::from_secs(30),
-            move || {
-                let (Some(w), Some(shared)) = (weak.upgrade(), ctl()) else {
-                    return;
-                };
-                let mut c = shared.borrow_mut();
-                let (auto, paused) = (c.local.general.auto_update, c.env.crash_loop.paused);
-                if c.updater.due(std::time::SystemTime::now(), auto, paused) {
-                    start_update(&w, &mut c, None, false);
-                }
-            },
-        );
+        let last_tick = std::cell::Cell::new(std::time::SystemTime::now());
+        timer.start(slint::TimerMode::Repeated, UPDATE_TICK, move || {
+            let (Some(w), Some(shared)) = (weak.upgrade(), ctl()) else {
+                return;
+            };
+            let now = std::time::SystemTime::now();
+            // A timer stands still while the computer sleeps; the wall clock does not.
+            let woke = updater::slept(last_tick.replace(now), now, UPDATE_TICK);
+            let mut c = shared.borrow_mut();
+            let (auto, paused) = (c.local.general.auto_update, c.env.crash_loop.paused);
+            if woke && c.updater.due_on_nudge(now, auto, paused) {
+                tracing::info!("update: the computer woke up, checking");
+                start_update(&w, &mut c, None, false);
+            } else if c.updater.due(now, auto, paused) {
+                start_update(&w, &mut c, None, false);
+            }
+        });
         c._update_timer = Some(timer);
     }
     push_update(w, c);
+}
+
+/// How often the schedule looks whether a check is due.
+const UPDATE_TICK: Duration = Duration::from_secs(30);
+
+/// The connection to Teams came back (`UiHandle::connected`): a check at once, unless one ran
+/// in the last 10 minutes (`Core::due_on_nudge`).
+pub fn network_back(w: &AppWindow) {
+    let Some(shared) = ctl() else { return };
+    let mut c = shared.borrow_mut();
+    if c.env.hooks.updates.is_none() || !c.env.background {
+        return;
+    }
+    let (auto, paused) = (c.local.general.auto_update, c.env.crash_loop.paused);
+    if c.updater
+        .due_on_nudge(std::time::SystemTime::now(), auto, paused)
+    {
+        tracing::info!("update: the connection is back, checking");
+        start_update(w, &mut c, None, false);
+    }
 }
 
 /// The versions an update check does not need to bring again: the one the user went back from,
@@ -288,6 +368,8 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>, 
     let Some(src) = c.env.hooks.updates.clone() else {
         return;
     };
+    // Going back is the user's click: its failure is shown like a "Check now".
+    let by_hand = by_hand || back_to.is_some();
     let now = std::time::SystemTime::now();
     let begun = if by_hand {
         c.updater.begin_by_hand(now)
@@ -426,6 +508,17 @@ pub fn apply_update_on_quit() {
     }
 }
 
+/// Starts a run as "Check now" would, without running it, for the tests that then report its
+/// steps one by one.
+#[cfg(test)]
+pub fn begin_update_by_hand(w: &AppWindow) {
+    if let Some(shared) = ctl() {
+        let mut c = shared.borrow_mut();
+        c.updater.begin_by_hand(std::time::SystemTime::now());
+        push_update(w, &mut c);
+    }
+}
+
 /// Reports one updater step as the background thread would, for the tests that need to stop
 /// halfway through a download (the fake source runs inline and ends in Ready or Failed).
 #[cfg(test)]
@@ -440,19 +533,43 @@ pub fn report_update_event(w: &AppWindow, e: Event) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::updater::progress::Transfer;
+    use crate::updater::{Failure, Trouble};
 
     #[test]
-    fn a_download_shows_once_it_has_lasted_a_second() {
-        let t = Instant::now();
-        assert!(!download_shown(true, t, t));
-        assert!(!download_shown(true, t, t + Duration::from_millis(999)));
-        assert!(download_shown(true, t, t + CHIP_DELAY));
-        assert!(download_shown(true, t, t + Duration::from_secs(30)));
+    fn sizes_read_like_a_file_manager() {
+        assert_eq!(size_text(88_474_534), "88 MB");
+        assert_eq!(size_text(64_000_000), "64 MB");
+        assert_eq!(size_text(8_500_000), "8.5 MB");
+        assert_eq!(size_text(1_200_000), "1.2 MB");
+        assert_eq!(size_text(750_000), "750 KB");
+        assert_eq!(size_text(0), "0 KB");
     }
 
     #[test]
-    fn without_a_background_the_download_shows_at_once() {
-        let t = Instant::now();
-        assert!(download_shown(false, t, t));
+    fn every_phase_has_its_line_and_a_quiet_failure_has_none() {
+        let t = Transfer::default();
+        assert_eq!(update_state(&Phase::Checking, false), "checking");
+        assert_eq!(update_state(&Phase::UpToDate, false), "up-to-date");
+        assert_eq!(update_state(&Phase::Downloading(t), false), "downloading");
+        assert_eq!(update_state(&Phase::WaitingForNetwork(t), false), "waiting");
+        assert_eq!(update_state(&Phase::Verifying, false), "verifying");
+        assert_eq!(update_state(&Phase::Ready("9.1.0".into()), false), "ready");
+        assert_eq!(update_state(&Phase::Failed, true), "failed");
+        assert_eq!(update_state(&Phase::Failed, false), "", "log only");
+        assert_eq!(update_state(&Phase::Idle, false), "");
+    }
+
+    #[test]
+    fn each_failure_has_its_own_sentence() {
+        let d = |t| update_error(Some(&Failure::Download(t)));
+        assert_eq!(d(Trouble::Network), "network");
+        assert_eq!(d(Trouble::Damaged), "damaged");
+        assert_eq!(d(Trouble::NoSpace), "space");
+        assert_eq!(d(Trouble::Disk), "disk");
+        assert_eq!(d(Trouble::Other("x".into())), "other");
+        assert_eq!(update_error(Some(&Failure::Check)), "check");
+        assert_eq!(update_error(Some(&Failure::Apply)), "apply");
+        assert_eq!(update_error(None), "");
     }
 }

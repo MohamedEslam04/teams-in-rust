@@ -7,9 +7,10 @@ import { Pill } from "../atoms/chip.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { Theme } from "../tokens/theme.slint";
 
-// The self-update in the top bar, on every screen: "Updating 45%" with a thin bar while it
-// downloads, "Restart to update" once it is ready, "Update failed" for a few seconds. A narrow
-// window keeps the icon and the bar; the accessible text carries the words. The two kinds below
+// The self-update in the top bar, on every screen: "Updating 45% · 40 MB of 88 MB · 1.2 MB/s"
+// with a thin bar while it downloads (an automatic download too, from its start), "Restart to
+// update" once it is ready, "Update failed" for a few seconds. A narrow window keeps the icon and
+// the bar; the tooltip and the accessible text carry the words. The two kinds below
 // differ in their accessible role, which cannot change while the chip lives.
 component UpdateChipBody inherits Rectangle {
     in property <bool> narrow;
@@ -17,6 +18,8 @@ component UpdateChipBody inherits Rectangle {
     in property <int> progress: -1;
     in property <bool> ready;
     in property <bool> failed;
+    // The download's bytes and speed after the label ("" for none).
+    in property <string> detail;
     callback clicked();
     property <bool> downloading: root.progress >= 0;
     property <length> pad: 10px;
@@ -25,6 +28,7 @@ component UpdateChipBody inherits Rectangle {
         : root.failed ? @tr("Update failed")
         : root.progress > 0 ? @tr("Updating {}%", root.progress)
         : @tr("Updating…");
+    property <string> words: root.detail == "" ? root.label : root.label + " · " + root.detail;
     height: 28px;
     width: root.pad * 2 + 14px + (root.narrow ? 0px : 6px + lbl.preferred-width);
     accessible-label: root.label;
@@ -51,7 +55,7 @@ component UpdateChipBody inherits Rectangle {
                 visible: !root.narrow;
                 // The layout gives it no room when narrow, so it does not stick out of the pill.
                 max-width: root.narrow ? 0px : 10000px;
-                text: root.label;
+                text: root.words;
                 color: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.fg;
                 font-size: 12px * Theme.font-scale;
                 font-weight: 600;
@@ -82,7 +86,7 @@ component UpdateChipBody inherits Rectangle {
         border-color: Theme.content.border;
         background: Theme.content.surface;
         tip := Text {
-            text: root.label;
+            text: root.words;
             color: Theme.content.fg;
             font-size: 12px * Theme.font-scale;
         }
@@ -92,6 +96,11 @@ component UpdateChipBody inherits Rectangle {
 // While downloading: a progress indicator whose value is the percent; a click opens About.
 component UpdateProgressChip inherits UpdateChipBody {
     progress: SettingsStore.update-progress;
+    detail: SettingsStore.update-state == "waiting" ? @tr("Waiting for the network…")
+        : SettingsStore.update-state == "verifying" ? @tr("Checking the download…")
+        : SettingsStore.update-total == "" ? ""
+        : @tr("{} of {}", SettingsStore.update-done, SettingsStore.update-total)
+            + (SettingsStore.update-speed != "" ? " · " + SettingsStore.update-speed : "");
     accessible-role: progress-indicator;
     accessible-description: root.progress > 0 ? @tr("Downloading IronTeams {}", "\{root.progress}%") : @tr("Downloading IronTeams…");
     accessible-value: "\{root.progress}";

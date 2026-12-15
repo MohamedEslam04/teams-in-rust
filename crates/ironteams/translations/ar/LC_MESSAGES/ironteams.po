@@ -692,8 +692,8 @@ msgstr "{} نصوص مفرّغة مخزّنة على هذا الكمبيوتر."
 msgid "Delete transcripts"
 msgstr "حذف النصوص المفرّغة"
 
-msgid "IronTeams downloads new versions from its GitHub releases in the background, only the parts that changed, and installs them when you restart or quit it. Updates are required and cannot be turned off."
-msgstr "ينزّل IronTeams الإصدارات الجديدة من إصدارات GitHub في الخلفية، الأجزاء المتغيرة فقط، ويثبّتها عند إعادة تشغيله أو إغلاقه. التحديثات مطلوبة ولا يمكن إيقافها."
+msgid "IronTeams downloads new versions from its GitHub releases in the background and installs them when you restart or quit it. A stopped download goes on from where it stopped. Updates are required and cannot be turned off."
+msgstr "IronTeams بينزّل النسخ الجديدة من GitHub releases بتاعته في الخلفية، وبيسطّبها لما تعيد تشغيله أو تقفله. لو التحميل وقف، بيكمّل من مكان ما وقف. التحديثات إجبارية ومينفعش تتقفل."
 
 msgid "IronTeams asks api.github.com for the latest release when it starts and cannot turn this off. The request has no cookies, no account and nothing about you. This copy cannot replace itself: update it the way you installed it (package manager, Flatpak, a new download)."
 msgstr "يسأل IronTeams موقع api.github.com عن أحدث إصدار عند بدء التشغيل، ولا يمكن إيقاف ذلك. لا يحتوي الطلب على ملفات تعريف ارتباط أو حساب أو أي معلومة عنك. لا تستطيع هذه النسخة استبدال نفسها: حدّثها بالطريقة التي ثبّتّها بها (مدير الحزم أو Flatpak أو تنزيل جديد)."
@@ -5275,6 +5275,60 @@ msgstr "فشل التحديث"
 
 msgid "Downloading IronTeams {}"
 msgstr "جارٍ تنزيل IronTeams {}"
+
+# Settings > About > Updates and the top bar chip: the download's progress (MB, KB, MB/s stay as
+# they are).
+
+msgid "{} of {}"
+msgstr "{} من {}"
+
+msgid "{} of {} so far"
+msgstr "{} من {} لحد دلوقتي"
+
+msgid "about {} s left"
+msgstr "فاضل حوالي {} ثانية"
+
+msgid "about {} min left"
+msgstr "فاضل حوالي {} دقيقة"
+
+msgid "Checking for updates…"
+msgstr "بندوّر على تحديثات…"
+
+msgid "Downloading IronTeams {}…"
+msgstr "بننزّل IronTeams {}…"
+
+msgid "Waiting for the network…"
+msgstr "مستنيين النت يرجع…"
+
+msgid "Checking the download…"
+msgstr "بنتأكد من الملف اللي نزل…"
+
+msgid "IronTeams {} is ready. Restart to update."
+msgstr "IronTeams {} جاهز. أعد التشغيل عشان يتحدّث."
+
+msgid "The download stopped: no connection to the update server. It goes on from where it stopped."
+msgstr "التحميل وقف: مفيش اتصال بسيرفر التحديثات. هيكمّل من مكان ما وقف."
+
+msgid "The download was damaged."
+msgstr "الملف اللي نزل كان بايظ."
+
+msgid "The download was damaged; trying again."
+msgstr "الملف اللي نزل كان بايظ، بنحاول تاني."
+
+msgid "There is not enough free disk space for the update."
+msgstr "مفيش مساحة فاضية كفاية على الجهاز للتحديث."
+
+msgid "The update could not be saved on this computer."
+msgstr "مقدرناش نحفظ التحديث على الجهاز ده."
+
+msgid "The update could not be installed."
+msgstr "مقدرناش نسطّب التحديث."
+
+msgid "Could not update. IronTeams will try again later."
+msgstr "التحديث منفعش. IronTeams هيحاول تاني بعدين."
+
+msgid "Update download"
+msgstr "تحميل التحديث"
 
 msgid "My out of office"
 msgstr "غيابي عن المكتب"

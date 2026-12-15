@@ -3540,11 +3540,21 @@ fn update_chip(app: &AppWindow) -> ElementHandle {
         .expect("the update chip in the top bar")
 }
 
+/// A download `percent` of 100 MB along at 2 MB/s, as the updater's thread reports it.
+fn progress(percent: u64) -> crate::updater::Event {
+    crate::updater::Event::Progress(crate::updater::progress::Transfer {
+        done: percent * 1_000_000,
+        total: 100_000_000,
+        per_sec: 2_000_000,
+        secs_left: Some((100 - percent) / 2),
+    })
+}
+
 /// The updater reports a download halfway, as its thread would.
 fn downloading(app: &AppWindow, percent: u8) {
     use crate::updater::{Event, Found};
     crate::ui::settings::report_update_event(app, Event::Checked(Ok(Some(Found::new("999.1.0")))));
-    crate::ui::settings::report_update_event(app, Event::Progress(percent));
+    crate::ui::settings::report_update_event(app, progress(u64::from(percent)));
 }
 
 #[test]
@@ -3594,10 +3604,8 @@ fn check_now_downloads_the_update_and_restart_installs_it() {
     );
     assert!(store(app).get_update_ready());
     assert_eq!(update_chips(app), 1);
-    assert_eq!(
-        store(app).get_update_status().as_str(),
-        "IronTeams 999.1.0 is ready. Restart to update."
-    );
+    assert_eq!(store(app).get_update_state().as_str(), "ready");
+    assert_eq!(store(app).get_update_version().as_str(), "999.1.0");
 
     update_chip(app).invoke_accessible_default_action();
     assert_eq!(
@@ -3640,7 +3648,7 @@ fn the_update_switches_are_stored_and_betas_ask_for_pre_releases() {
     assert!(Local::load(&dir).general.beta_updates);
     press(app, "Check now");
     assert_eq!(src.calls(), ["check beta=true"]);
-    assert_eq!(store(app).get_update_status().as_str(), "Up to date");
+    assert_eq!(store(app).get_update_state().as_str(), "up-to-date");
     assert!(!store(app).get_update_ready());
 }
 
@@ -3651,9 +3659,8 @@ fn a_failed_update_keeps_this_version_and_shows_no_raw_error() {
     let ui = self_updating(Home::new("self-update-fail"), &src);
     let app = &ui.app;
     store(app).invoke_command("check-now".into(), "".into());
-    let status = store(app).get_update_status().to_string();
-    assert_eq!(status, "Could not update. IronTeams will try again later.");
-    assert!(!status.contains("checksum"));
+    assert_eq!(store(app).get_update_state().as_str(), "failed");
+    assert_eq!(store(app).get_update_error().as_str(), "damaged");
     assert_eq!(app.get_banner().as_str(), "");
     crate::ui::settings::apply_update_on_quit();
     assert!(
@@ -3668,10 +3675,8 @@ fn a_failed_update_keeps_this_version_and_shows_no_raw_error() {
     store(app).invoke_command("restart-update".into(), "".into());
     assert!(ui.log.borrow().is_empty(), "no quit");
     assert_eq!(app.get_banner().as_str(), "");
-    assert_eq!(
-        store(app).get_update_status().as_str(),
-        "Could not update. IronTeams will try again later."
-    );
+    assert_eq!(store(app).get_update_state().as_str(), "failed");
+    assert_eq!(store(app).get_update_error().as_str(), "apply");
 }
 
 #[test]
@@ -3821,7 +3826,8 @@ fn a_check_the_user_started_that_fails_says_so_in_about_and_can_be_retried() {
 
     store(app).invoke_command("check-now".into(), "".into());
     assert!(store(app).get_update_check_failed());
-    assert_eq!(store(app).get_update_status().as_str(), "");
+    assert_eq!(store(app).get_update_state().as_str(), "failed");
+    assert_eq!(store(app).get_update_error().as_str(), "check");
     assert!(!store(app).get_update_checking(), "the button works again");
     assert_eq!(update_chips(app), 0, "still nothing in the top bar");
 
@@ -3901,6 +3907,7 @@ fn after_a_crash_loop(home: Home, src: &Arc<FakeSource>) -> Ui {
         e.crash_loop = crate::updater::guard::Verdict {
             paused: true,
             previous: Some("0.0.9".into()),
+            ..Default::default()
         };
     })
 }
@@ -3919,7 +3926,7 @@ fn going_back_after_a_crash_loop_shows_its_download_in_the_chip() {
             ..Found::new("0.0.9")
         };
         crate::ui::settings::report_update_event(app, Event::Checked(Ok(Some(older))));
-        crate::ui::settings::report_update_event(app, Event::Progress(30));
+        crate::ui::settings::report_update_event(app, progress(30));
     }
     assert_eq!(store(app).get_update_progress(), 30);
     assert_eq!(
@@ -3950,7 +3957,6 @@ fn a_download_says_updating_without_a_percent_until_it_reports_one() {
     let src = Arc::new(FakeSource::default());
     let ui = self_updating(Home::new("update-chip-no-percent"), &src);
     let app = &ui.app;
-    use crate::updater::Event;
     downloading(app, 0);
     let chip = ElementHandle::find_by_accessible_label(app, "Updating…")
         .next()
@@ -3961,7 +3967,7 @@ fn a_download_says_updating_without_a_percent_until_it_reports_one() {
     );
     assert_eq!(store(app).get_update_progress(), 0);
 
-    crate::ui::settings::report_update_event(app, Event::Progress(7));
+    crate::ui::settings::report_update_event(app, progress(7));
     assert!(
         ElementHandle::find_by_accessible_label(app, "Updating 7%")
             .next()
@@ -3985,71 +3991,114 @@ fn pass_ms(ms: u64) {
 }
 
 #[test]
-fn a_download_shows_in_the_top_bar_only_after_a_second() {
+fn an_automatic_download_shows_in_the_top_bar_at_once_with_its_bytes_and_speed() {
     let src = Arc::new(FakeSource::default());
-    let ui = self_updating_in_background(Home::new("update-chip-delay"), &src);
+    let ui = self_updating_in_background(Home::new("update-chip-at-once"), &src);
     let app = &ui.app;
-    downloading(app, 0);
-    assert_eq!(store(app).get_update_progress(), -1, "hidden at 0%");
-    assert_eq!(update_chips(app), 0);
-
-    pass_ms(500);
-    crate::ui::settings::report_update_event(app, crate::updater::Event::Progress(30));
-    pass_ms(400);
-    assert_eq!(
-        store(app).get_update_progress(),
-        -1,
-        "still hidden at 900 ms"
-    );
-
-    pass_ms(100);
-    assert_eq!(store(app).get_update_progress(), 30, "shown at 1 s");
+    // The schedule's own check found it: nobody clicked anything.
+    downloading(app, 45);
+    assert_eq!(store(app).get_update_progress(), 45, "no delay");
     assert_eq!(update_chips(app), 1);
+    let chip = update_chip(app);
+    assert_eq!(chip.accessible_label().as_deref(), Some("Updating 45%"));
+    assert_eq!(store(app).get_update_state().as_str(), "downloading");
+    assert_eq!(store(app).get_update_done().as_str(), "45 MB");
+    assert_eq!(store(app).get_update_total().as_str(), "100 MB");
+    assert_eq!(store(app).get_update_speed().as_str(), "2.0 MB/s");
+    assert_eq!(store(app).get_update_secs_left(), 27);
+    assert!((store(app).get_update_fraction() - 0.45).abs() < 0.001);
+    assert_eq!(
+        store(app).invoke_update_bytes_line().as_str(),
+        "45 MB of 100 MB · 2.0 MB/s · about 27 s left"
+    );
+    assert_eq!(app.get_banner().as_str(), "", "no banner for a download");
 }
 
 #[test]
-fn an_update_that_is_ready_within_a_second_never_shows_the_download() {
-    use crate::updater::{Event, Found};
+fn a_download_that_waits_for_the_network_says_so_with_the_bytes_so_far() {
+    use crate::updater::Event;
     let src = Arc::new(FakeSource::default());
-    let ui = self_updating_in_background(Home::new("update-chip-quick"), &src);
+    let ui = self_updating(Home::new("update-waiting"), &src);
     let app = &ui.app;
-    downloading(app, 20);
-    pass_ms(500);
-    crate::ui::settings::report_update_event(app, Event::Downloaded(Found::new("999.1.0"), Ok(())));
-    assert!(store(app).get_update_ready());
-    pass_ms(2_000);
+    downloading(app, 64);
+    let Event::Progress(t) = progress(64) else {
+        unreachable!()
+    };
+    crate::ui::settings::report_update_event(app, Event::Waiting(t));
+    assert_eq!(store(app).get_update_state().as_str(), "waiting");
+    assert_eq!(store(app).get_update_progress(), 64, "the chip stays");
     assert_eq!(
-        store(app).get_update_progress(),
-        -1,
-        "the pending show timer was stopped"
+        store(app).invoke_update_bytes_line().as_str(),
+        "64 MB of 100 MB so far"
     );
-    assert_eq!(update_chips(app), 1);
-    assert_eq!(
-        update_chip(app).accessible_label().as_deref(),
-        Some("Restart to update"),
-        "only the restart button"
-    );
+    crate::ui::settings::report_update_event(app, Event::Damaged);
+    assert!(store(app).get_update_damaged());
+    crate::ui::settings::report_update_event(app, progress(70));
+    assert_eq!(store(app).get_update_state().as_str(), "downloading");
+    crate::ui::settings::report_update_event(app, Event::Verifying);
+    assert_eq!(store(app).get_update_state().as_str(), "verifying");
+    assert_eq!(store(app).get_update_progress(), 100);
 }
 
 #[test]
-fn update_failed_leaves_the_top_bar_after_ten_seconds() {
-    use crate::updater::{Event, Found};
+fn an_automatic_download_that_fails_just_goes_away() {
+    use crate::updater::{Event, Found, Trouble};
     let src = Arc::new(FakeSource::default());
-    let ui = self_updating_in_background(Home::new("update-chip-failed-clears"), &src);
+    let ui = self_updating_in_background(Home::new("update-auto-quiet"), &src);
     let app = &ui.app;
     downloading(app, 20);
     crate::ui::settings::report_update_event(
         app,
-        Event::Downloaded(Found::new("999.1.0"), Err("checksum did not match".into())),
+        Event::Downloaded(Found::new("999.1.0"), Err(Trouble::Network)),
+    );
+    assert!(!store(app).get_update_failed(), "no Update failed");
+    assert_eq!(update_chips(app), 0, "the chip goes away");
+    assert_eq!(store(app).get_update_state().as_str(), "", "log only");
+    assert_eq!(app.get_banner().as_str(), "");
+}
+
+#[test]
+fn update_failed_leaves_the_top_bar_after_ten_seconds() {
+    use crate::updater::{Event, Found, Trouble};
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating_in_background(Home::new("update-chip-failed-clears"), &src);
+    let app = &ui.app;
+    // A download the user asked for.
+    crate::ui::settings::begin_update_by_hand(app);
+    downloading(app, 20);
+    crate::ui::settings::report_update_event(
+        app,
+        Event::Downloaded(Found::new("999.1.0"), Err(Trouble::Damaged)),
     );
     assert!(store(app).get_update_failed());
     assert_eq!(update_chips(app), 1);
+    assert_eq!(store(app).get_update_state().as_str(), "failed");
 
     pass_ms(9_900);
     assert!(store(app).get_update_failed(), "still there at 9.9 s");
     pass_ms(100);
     assert!(!store(app).get_update_failed(), "gone at 10 s");
     assert_eq!(update_chips(app), 0);
+}
+
+#[test]
+fn the_first_start_after_an_update_says_so_once_with_the_release_notes() {
+    let src = Arc::new(FakeSource::default());
+    let s2 = src.clone();
+    let ui = window_tweaked(Home::new("updated-note"), move |e| {
+        e.hooks.updates = Some(s2 as Arc<dyn crate::updater::Source>);
+        e.crash_loop = crate::updater::guard::Verdict {
+            updated_from: Some("0.0.9".into()),
+            ..Default::default()
+        };
+    });
+    let app = &ui.app;
+    assert_eq!(
+        app.get_banner().as_str(),
+        format!("Updated to IronTeams {}", env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(app.get_banner_action().as_str(), "What's new");
+    assert!(app.get_banner_info());
 }
 
 #[test]
@@ -4062,6 +4111,7 @@ fn a_crash_loop_pauses_updates_and_offers_the_previous_version() {
         e.crash_loop = crate::updater::guard::Verdict {
             paused: true,
             previous: Some("0.0.9".into()),
+            ..Default::default()
         };
     });
     let app = &ui.app;
@@ -4112,7 +4162,7 @@ fn going_back_remembers_the_version_so_the_next_check_does_not_undo_it() {
     open_page(app, "about");
     press(app, "Check now");
     assert_eq!(src.calls(), ["check beta=false"], "nothing is downloaded");
-    assert_eq!(store(app).get_update_status().as_str(), "Up to date");
+    assert_eq!(store(app).get_update_state().as_str(), "up-to-date");
     assert!(ui.log.borrow().is_empty(), "no restart either");
 }
 

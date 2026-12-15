@@ -49,8 +49,50 @@ pub(crate) fn with_retries(
     report: &dyn Fn(Report),
     wait: &mut dyn FnMut(Duration),
 ) -> Result<(), Trouble> {
-    let _ = (&mut attempt, report, wait, FIRST_WAIT, LONGEST_WAIT);
-    todo!("not implemented yet")
+    let mut next_wait = FIRST_WAIT;
+    let mut quiet = 0;
+    let mut damaged = 0;
+    loop {
+        let tried = attempt();
+        if tried.gained {
+            quiet = 0;
+            next_wait = FIRST_WAIT;
+        }
+        match tried.outcome {
+            Attempt::Done => return Ok(()),
+            Attempt::Failed(trouble) => return Err(trouble),
+            Attempt::Damaged => {
+                damaged += 1;
+                tracing::warn!(
+                    in_a_row = damaged,
+                    "update download: the file was damaged, deleted"
+                );
+                if damaged >= DAMAGED_ATTEMPTS {
+                    return Err(Trouble::Damaged);
+                }
+                report(Report::Damaged);
+            }
+            Attempt::Network => {
+                if !tried.gained {
+                    quiet += 1;
+                }
+                if quiet >= QUIET_ATTEMPTS {
+                    tracing::warn!(
+                        attempts = quiet,
+                        "update download: no new bytes for a long while, ending it (the bytes so far are kept)"
+                    );
+                    return Err(Trouble::Network);
+                }
+                report(Report::NoNetwork);
+                tracing::info!(
+                    seconds = next_wait.as_secs(),
+                    "update download: waiting for the network"
+                );
+                wait(next_wait);
+                next_wait = (next_wait * 2).min(LONGEST_WAIT);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

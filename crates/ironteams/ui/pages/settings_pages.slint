@@ -2057,17 +2057,53 @@ export component AboutPage inherits SettingsSections {
     // so. Neither can be turned off.
     if SettingsStore.self-update: SettingsSection {
         title: @tr("Updates");
-        description: @tr("IronTeams downloads new versions from its GitHub releases in the background, only the parts that changed, and installs them when you restart or quit it. Updates are required and cannot be turned off.");
+        description: @tr("IronTeams downloads new versions from its GitHub releases in the background and installs them when you restart or quit it. A stopped download goes on from where it stopped. Updates are required and cannot be turned off.");
         SettingsSwitchRow {
             label: @tr("Get beta updates");
             checked: SettingsStore.beta-updates;
             toggled(on) => { SettingsStore.command("beta-updates", on ? "1" : "0"); }
         }
+        // The state in words (ui/settings/updates.rs `update_state`); after a failure the button
+        // says "Try again".
         SettingsButtonRow {
-            description: SettingsStore.update-check-failed ? @tr("Couldn't check for updates. Try again later.") : SettingsStore.update-status;
-            button-label: @tr("Check now");
+            description: SettingsStore.update-check-failed ? @tr("Couldn't check for updates. Try again later.")
+                : SettingsStore.update-state == "checking" ? @tr("Checking for updates…")
+                : SettingsStore.update-state == "up-to-date" ? @tr("Up to date")
+                : SettingsStore.update-state == "downloading" ? @tr("Downloading IronTeams {}…", SettingsStore.update-version)
+                : SettingsStore.update-state == "waiting" ? @tr("Waiting for the network…")
+                : SettingsStore.update-state == "verifying" ? @tr("Checking the download…")
+                : SettingsStore.update-state == "ready" ? @tr("IronTeams {} is ready. Restart to update.", SettingsStore.update-version)
+                : SettingsStore.update-state != "failed" ? ""
+                : SettingsStore.update-error == "network" ? @tr("The download stopped: no connection to the update server. It goes on from where it stopped.")
+                : SettingsStore.update-error == "damaged" ? @tr("The download was damaged.")
+                : SettingsStore.update-error == "space" ? @tr("There is not enough free disk space for the update.")
+                : SettingsStore.update-error == "disk" ? @tr("The update could not be saved on this computer.")
+                : SettingsStore.update-error == "apply" ? @tr("The update could not be installed.")
+                : @tr("Could not update. IronTeams will try again later.");
+            button-label: SettingsStore.update-state == "failed" || SettingsStore.update-check-failed ? @tr("Try again") : @tr("Check now");
             button-enabled: !SettingsStore.update-checking && !SettingsStore.update-ready;
             clicked => { SettingsStore.command("check-now", ""); }
+        }
+        // The download: the bar and "64 MB of 88 MB · 1.2 MB/s · about 20 s left".
+        if SettingsStore.update-state == "downloading" || SettingsStore.update-state == "waiting" || SettingsStore.update-state == "verifying": SettingsBlock {
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.surface;
+                accessible-role: progress-indicator;
+                accessible-label: @tr("Update download");
+                accessible-value: Math.round(SettingsStore.update-fraction * 100) + "%";
+                accessible-value-minimum: 0;
+                accessible-value-maximum: 100;
+                Rectangle {
+                    width: parent.width * clamp(SettingsStore.update-fraction, 0, 1);
+                    x: Theme.rtl ? parent.width - self.width : 0px;
+                    border-radius: 4px;
+                    background: SettingsStore.update-state == "waiting" ? Theme.fg-muted : Theme.accent;
+                }
+            }
+            if SettingsStore.update-state != "verifying": SettingsNote { text: SettingsStore.update-bytes-line(); }
+            if SettingsStore.update-damaged: SettingsNote { text: @tr("The download was damaged; trying again."); }
         }
         if SettingsStore.update-ready: SettingsButtonRow {
             button-label: @tr("Restart to update");
