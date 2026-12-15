@@ -33,7 +33,10 @@
 //!   every live video line of an answer to a media server (rusty-teams) or to a native Teams
 //!   client (rusty-teams, NoSlacking: every answer), not to a browser; and a
 //!   receive-only one, offered or answered, the range `1-1` (an answer without it:
-//!   `SdpParsingFailure`, live 2026-12-03).
+//!   `SdpParsingFailure`, live 2026-12-03);
+//! - every live video line of an answer to a native Teams client also states that we send RTCP
+//!   video source requests, `a=rtcp-fb:* x-message app send:src recv:src` with `a=rtcp-rsize`
+//!   ([MS-SDPEXT] §3.1.5.30; [`super::source_request`]).
 //!
 //! On the way in, candidates are reduced to what webrtc-rs uses: UDP, component 1 (rtcp-mux makes
 //! the RTCP component redundant), without vendor extras such as `MTURNID`. On the way out, each
@@ -72,6 +75,13 @@ const ANSWER_DEFAULT_SETUP: &str = "a=setup:passive";
 /// What every video line of the web client's offer (and mautrix-teams') declares; the media
 /// servers answer theirs with `send:src,csrc,vc recv:src` (mautrix-teams openapi `TeamsSdp`).
 const VIDEO_SIGNALING_FB: &str = "a=x-signaling-fb:* x-message app send:src recv:src,vc";
+/// What our answer to a native Teams client declares on each live video line: we send RTCP video
+/// source requests ([`super::source_request`]) and take theirs. Not `x-pli`: that is Microsoft's
+/// extended PLI, which IronTeams neither sends nor reads (its PLI is RFC 4585's, `nack pli`).
+const VIDEO_SOURCE_REQUEST_FB: &str = "a=rtcp-fb:* x-message app send:src recv:src";
+/// Reduced-size RTCP, which [MS-SDPEXT] §3.1.5.30.3 requires with any `a=rtcp-fb` and the
+/// source requests are sent as.
+const RTCP_RSIZE: &str = "a=rtcp-rsize";
 /// The SSRC range the web client gives a receive-only video line.
 const NO_SSRC_RANGE: &str = "1-1";
 /// The payload a declined section of an offer names (the web client's own stub).
@@ -1362,11 +1372,9 @@ fn to_teams(
     // signalling feedback on each live video line, as rusty-teams, NoSlacking and mautrix-teams
     // answer every offer; a browser's 1:1 answer is left as it was. A native caller's share sent
     // no packet to an answer without it (live 2026-12-14).
-    let feedback = offer
-        || remote_offer.is_some_and(|o| {
-            let theirs = Parsed::new(o);
-            video_signaling_fb(&theirs) || video_source_request_fb(&theirs)
-        });
+    let native = remote_offer.is_some_and(|o| video_source_request_fb(&Parsed::new(o)));
+    let feedback =
+        offer || native || remote_offer.is_some_and(|o| video_signaling_fb(&Parsed::new(o)));
     let mut parsed = Parsed::new(sdp);
     for section in &mut parsed.sections {
         sctp_to_teams(section);
@@ -1518,6 +1526,15 @@ fn to_teams(
                 out.push(VIDEO_SIGNALING_FB.to_owned());
             }
         }
+        if native && m.kind == "video" {
+            // A native client sends a line's video once asked by an RTCP source request
+            // (`source_request`): we declare that we send them (live 2026-12-15, no packet of
+            // a native share came to an answer that declared none).
+            out.push(VIDEO_SOURCE_REQUEST_FB.to_owned());
+            if !section.iter().any(|l| l == RTCP_RSIZE) {
+                out.push(RTCP_RSIZE.to_owned());
+            }
+        }
     }
     join(out)
 }
@@ -1540,6 +1557,86 @@ fn video_source_request_fb(parsed: &Parsed) -> bool {
                 .filter_map(|l| attr(l, "rtcp-fb"))
                 .any(|v| v.contains("x-message") && v.contains("src"))
     })
+}
+
+/// A line of the other side's 1:1 offer whose video we ask for with an RTCP video source request
+/// ([`super::source_request`]): see [`source_request_lines`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestedLine {
+    pub mid: String,
+    pub role: VideoRole,
+    /// Their SSRC on the line: its first `a=ssrc`, else the first of its `a=x-ssrc-range` (the
+    /// one webrtc-rs is told to take, [`from_teams_with_data`]).
+    pub ssrc: u32,
+    /// The H.264 payload type of our answer's line (else of their offer's).
+    pub payload_type: u8,
+}
+
+/// The lines of the other side's `offer` that take RTCP video source requests (a native Teams
+/// client's: `a=rtcp-fb:* x-message app … recv:src…`), that they send on (`sendonly`,
+/// `sendrecv`) and that our `answer` (as it went on the wire) receives on (`recvonly`,
+/// `sendrecv`), live on both sides and carrying H.264. A browser's or a media server's offer
+/// names none (their lines state no such feedback), nor does a held call's answer (`inactive`).
+pub fn source_request_lines(offer: &str, answer: &str) -> Vec<RequestedLine> {
+    let ours = Parsed::new(answer);
+    let answered = |mid: &str| {
+        ours.sections.iter().find(|s| {
+            MediaLine::parse(&s[0]).is_some_and(|m| m.kind == "video" && m.port != "0")
+                && s.iter().find_map(|l| attr(l, "mid")) == Some(mid)
+        })
+    };
+    Parsed::new(offer)
+        .sections
+        .iter()
+        .filter(|s| MediaLine::parse(&s[0]).is_some_and(|m| m.kind == "video" && m.port != "0"))
+        .filter(|s| takes_source_requests(s))
+        .filter(|s| matches!(direction_of(s), "sendonly" | "sendrecv"))
+        .filter_map(|theirs| {
+            let mid = theirs.iter().find_map(|l| attr(l, "mid"))?;
+            let role = role_of(theirs)?;
+            let ours =
+                answered(mid).filter(|s| matches!(direction_of(s), "recvonly" | "sendrecv"))?;
+            let ssrc = theirs
+                .iter()
+                .find_map(|l| attr(l, "ssrc"))
+                .and_then(|v| v.split(' ').next()?.parse().ok())
+                .or_else(|| range_ssrc(theirs))?;
+            let payload_type = h264_payload_type(ours).or_else(|| h264_payload_type(theirs))?;
+            Some(RequestedLine {
+                mid: mid.to_owned(),
+                role,
+                ssrc,
+                payload_type,
+            })
+        })
+        .collect()
+}
+
+/// Whether a section's sender takes RTCP video source requests: an `a=rtcp-fb:* x-message app`
+/// whose `recv:` capabilities name `src` ([MS-SDPEXT] §3.1.5.30.2).
+fn takes_source_requests(section: &[String]) -> bool {
+    section
+        .iter()
+        .filter_map(|l| attr(l, "rtcp-fb"))
+        .filter(|v| v.starts_with("* x-message app"))
+        .flat_map(str::split_whitespace)
+        .filter_map(|t| t.strip_prefix("recv:"))
+        .any(|caps| caps.split(',').any(|c| c == "src"))
+}
+
+/// The first payload type of a section's m-line that its `a=rtpmap` names H.264.
+fn h264_payload_type(section: &[String]) -> Option<u8> {
+    let names = rtpmap_names(section);
+    MediaLine::parse(&section[0])?
+        .formats
+        .split_whitespace()
+        .find(|pt| {
+            names
+                .get(pt)
+                .is_some_and(|name| name.eq_ignore_ascii_case("H264"))
+        })?
+        .parse()
+        .ok()
 }
 
 /// Our WebRTC SCTP section (`m=application`) rewritten in place as Teams' `x-data` line; the

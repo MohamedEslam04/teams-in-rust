@@ -901,7 +901,7 @@ done: answering an RTCP PLI on our own lines with a keyframe (webrtc-rs delivers
 the application only through an interceptor that marks it; IronTeams still sends a keyframe every
 2 s and on `KeyFrame=1`).
 
-## A native caller's share in a 1:1 call (live 2026-12-14; fix UNVERIFIED live)
+## A native caller's share in a 1:1 call (live 2026-12-14 and 2026-12-15; fix UNVERIFIED live)
 
 - **Seen.** A 1:1 call from a colleague on the Teams desktop client, answered as a direct call
   (`answer_as=Direct`), audio only, 0.2.23. Their offers are the native client's
@@ -941,12 +941,43 @@ the application only through an interceptor that marks it; IronTeams still sends
   from the re-offer too: their live sharing line sends and our answer receives on it
   (`remote_video::peer_shares`), so the stage names the other person (`the other side's share,
   by its re-offer shares=true`) and clears when their stop declines the line.
-- **Not done, no reference evidence.** Microsoft's RTCP video source request (the
-  `x-message app src` the native offer advertises) is not sent: no reference client sends it
-  and our answer does not claim it. Their `x-data` line is still declined in a 1:1 call (the
-  references open the data channel only in meetings, NoSlacking aside). If the next native share
-  still sends nothing, these are next; a capture of the Teams web client receiving a native
-  client's 1:1 share (its answer and any request it sends) would settle it.
+- **Still nothing (live 2026-12-15, 0.2.24).** With both of the above (`modalities=[Audio,
+  ScreenViewer]`, `a=x-signaling-fb` on our lines), a native caller's share re-offer
+  (`appsharing_3 applicationsharing-video sendonly 46347-46446`) answered `recvonly` still sent
+  not one packet (`video_in=0/0` for the whole call; `remote video lines phase=reoffer slots=0
+  slot_lines=0 share=false share_mid=Some("appsharing_3")`). The same morning a call IronTeams
+  placed to the same person went through a media server: when they presented, our subscription
+  (`video subscription sent mid=2 source=Some(415)`, then `video subscribed`) made the server ask
+  them, and the first packet came about 20 s later (1920x1080). In a call no media server routes,
+  nobody asked the native sender.
+- **The RTCP video source request (fix UNVERIFIED live).** A native Teams sender's offer declares
+  `a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli`: it takes Microsoft's Video Source
+  Request ([MS-RTP] §2.2.12.2, an RTCP application-layer feedback message: PT=PSFB 206, FMT=15,
+  AFB type 1; [MS-SDPEXT] §3.1.5.30), "notify the sender that the receiver wants to watch a
+  specific video source with the video parameters in the message", which the media server sends
+  the real source on a subscriber's behalf (§4.13). IronTeams now sends it itself: on each 1:1
+  re-offer answered on the running session, for each line of their offer that takes the request
+  (`recv:src`), that they send on and our answer receives on (`media::sdp::source_request_lines`),
+  one request (`media::source_request::VideoSourceRequest`): sender SSRC ours on that line,
+  media source SSRC the first of their line's `a=x-ssrc-range` (the one webrtc-rs takes),
+  requested MSI `SOURCE_ANY` (0xFFFFFFFE, "the sender selects the video source"), K=1, one entry
+  (H.264 at the line's payload type, constrained baseline; a share up to 1920x1080 with the
+  1080 preferred resolution and 1.875 to 15 fps, a camera up to 1280x720), sent reduced-size
+  (RFC 5506) at 0, then 4 times every 190 ms, then 5 times every 3 s with the same request id
+  (§3.2.2, §4.13). A new share (new line, SSRC or payload type) gets a new request id; a line that
+  stops is no longer asked. The answer to a native offer declares `a=rtcp-fb:* x-message app
+  send:src recv:src` and `a=rtcp-rsize` on each live video line (§3.1.5.30.3: required with
+  `a=rtcp-fb`); not `x-pli` (Microsoft's extended PLI, which IronTeams neither sends nor reads).
+  The live log says `video source request sent mid=appsharing_3 ssrc=… request_id=… attempt=1`
+  through `attempt=10`, and the inbound probe's `first RTP packet of a declared stream` on the
+  share's SSRC once it works. UNVERIFIED: that the native sender answers it; which MSI and media
+  source SSRC it expects (the spec names no value for the latter in a 1:1 call); whether it sends
+  from the range's first SSRC (webrtc-rs keeps only that one); the entry's values (no capture of a
+  reference client's request). A camera line they send is asked for the same way. Not done: the
+  call's first answer (a native caller whose camera is on from the start) and a re-offer answered
+  on a fresh session (a restart) send no request.
+- **Not done, no reference evidence.** Their `x-data` line is still declined in a 1:1 call (the
+  references open the data channel only in meetings, NoSlacking aside).
 
 ## The content-sharing session: presenting in a meeting (2026-11-20, everything UNVERIFIED)
 
