@@ -51,8 +51,9 @@ pub fn files_prefs() -> FilesPrefs {
         .unwrap_or_default()
 }
 
-/// Calls preferences, in `calls.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Calls preferences, in `calls.json`. `Default` is written by hand: the desktop call window is
+/// on until switched off, also for a file saved before it existed (`serde(default)`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CallsPrefs {
     /// "Ask about call quality after calls".
@@ -67,6 +68,22 @@ pub struct CallsPrefs {
     /// "Ask me to confirm when I leave a meeting": Leave in a meeting asks once more. Off until
     /// switched on, as in Teams.
     pub confirm_leave: bool,
+    /// "Show the call above other apps when IronTeams is minimized or closed to the tray": the
+    /// desktop call window (`ui/desktop_call.rs`). On until switched off.
+    pub desktop_window: bool,
+}
+
+impl Default for CallsPrefs {
+    fn default() -> Self {
+        CallsPrefs {
+            ask_feedback: Default::default(),
+            ringtone: Default::default(),
+            ringtone_file: None,
+            push_to_talk: false,
+            confirm_leave: false,
+            desktop_window: true,
+        }
+    }
 }
 
 /// The saved calls preferences, read from `calls.json` (the ringing path reads it each time, so

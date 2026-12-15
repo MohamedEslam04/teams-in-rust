@@ -5,7 +5,8 @@
 //! showing are known at the moment they happen (`hidden`, `shown`), and the winit focus events
 //! prompt a re-read. A minimize has no event on every platform, so a Slint timer reads the
 //! window every 400 ms while it is on screen, and not at all while hidden to the tray.
-//! The last mode read is [`current_mode`]: the call's video follows it.
+//! The last mode read is [`current_mode`]: the call's video follows it, and a change of mode
+//! re-evaluates the desktop call window (`ui::desktop_call::mode_changed`).
 //! The decisions are pure helpers with unit tests.
 
 use crate::AppWindow;
@@ -193,6 +194,8 @@ fn apply(w: &AppWindow, m: Mode, focused: bool) {
         }
     }
     crate::window_state::set_autosave(w, m == Mode::Visible);
+    // The desktop call window shows while the main window is out of sight during a call.
+    crate::ui::desktop_call::mode_changed(w, m);
 }
 
 #[cfg(test)]

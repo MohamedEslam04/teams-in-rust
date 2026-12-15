@@ -14,13 +14,13 @@ mod keypad;
 
 const THREAD: &str = "19:meeting_abc@thread.v2";
 
-fn cs(app: &AppWindow) -> CallStore<'_> {
+pub(super) fn cs(app: &AppWindow) -> CallStore<'_> {
     app.global::<CallStore>()
 }
 
-struct CallHarness {
-    h: Harness,
-    fake: FakeDriver,
+pub(super) struct CallHarness {
+    pub(super) h: Harness,
+    pub(super) fake: FakeDriver,
     /// Every `name argument` the window sent, in order.
     log: Log,
     /// While set, commands wait in `pending` instead of running (see `click_racing`).
@@ -29,7 +29,7 @@ struct CallHarness {
 }
 
 impl CallHarness {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::on(Harness::new())
     }
 
@@ -79,14 +79,14 @@ impl CallHarness {
     }
 
     /// The meeting chat header's Join, as the window shows it for a meeting chat.
-    fn open_prejoin(&self) {
+    pub(super) fn open_prejoin(&self) {
         self.h.app.set_current_id(THREAD.into());
         click(&self.button("Join meeting"));
         assert_eq!(self.phase(), "prejoin");
     }
 
     /// Pre-join, Join now, then the call connects.
-    fn connected(&self) {
+    pub(super) fn connected(&self) {
         self.open_prejoin();
         click(&self.button("Join now"));
         self.fake.emit(Event::Connected);
@@ -113,7 +113,7 @@ impl CallHarness {
         file
     }
 
-    fn phase(&self) -> String {
+    pub(super) fn phase(&self) -> String {
         cs(&self.h.app).get_phase().to_string()
     }
 
@@ -121,7 +121,7 @@ impl CallHarness {
         ElementHandle::find_by_accessible_label(&self.h.app, label).collect()
     }
 
-    fn button(&self, label: &str) -> ElementHandle {
+    pub(super) fn button(&self, label: &str) -> ElementHandle {
         self.all(label)
             .into_iter()
             .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
@@ -143,7 +143,7 @@ impl CallHarness {
         !self.all(label).is_empty()
     }
 
-    fn sent(&self) -> Vec<String> {
+    pub(super) fn sent(&self) -> Vec<String> {
         self.log.borrow().clone()
     }
 }

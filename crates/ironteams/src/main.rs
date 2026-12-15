@@ -892,10 +892,16 @@ fn main() -> anyhow::Result<()> {
     // (femtovg) is a Settings choice or IRONTEAMS_RENDERER=femtovg; when it cannot start, the
     // software one runs (renderer.rs).
     let wanted = renderer::wanted(support::quiet::load_prefs().renderer);
+    // IRONTEAMS_DESKTOP_CALL=off turns the desktop call window off for this run.
+    ui::desktop_call::read_switch(compat::var_os("IRONTEAMS_DESKTOP_CALL").as_deref());
     renderer::record(renderer::start(wanted, |name| {
         let selector = slint::BackendSelector::new()
             .backend_name("winit".into())
-            .renderer_name(name.into());
+            .renderer_name(name.into())
+            // The desktop call window's attributes (no focus, above other apps, out of screen
+            // captures). Every other window keeps its own: the hook only acts while that window
+            // is being made (ui/desktop_call.rs).
+            .with_winit_window_attributes_hook(ui::desktop_call::window_attributes);
         // A Wayland session gets an X11 window by default, for file drag and drop (x11_window.rs).
         #[cfg(target_os = "linux")]
         let selector = x11_window::with_x11_if_wanted(selector);
