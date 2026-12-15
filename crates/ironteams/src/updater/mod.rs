@@ -27,8 +27,10 @@
 mod at_start;
 pub mod backup;
 mod feed;
+mod fetch;
 pub mod guard;
 mod installed;
+pub mod progress;
 pub mod self_check;
 
 pub use at_start::apply_at_start;
@@ -105,6 +107,34 @@ impl PartialEq for Found {
     fn eq(&self, other: &Self) -> bool {
         self.version == other.version && self.downgrade == other.downgrade
     }
+}
+
+/// What a running download tells the cycle that waits for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Report {
+    /// `done` of `total` bytes are on disk.
+    Bytes { done: u64, total: u64 },
+    /// An attempt failed for want of a network; the next one waits.
+    NoNetwork,
+    /// The bytes were not the package (deleted): the download starts over.
+    Damaged,
+    /// Every byte is here; the package is being checked.
+    Verifying,
+}
+
+/// Why a download ended without a verified package; Settings says it in plain words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    /// No connection to the update server for a long while; the bytes kept are used next time.
+    Network,
+    /// The bytes were not the package the feed describes, again and again.
+    Damaged,
+    /// Not enough free disk space for the package.
+    NoSpace,
+    /// The package could not be written or read.
+    Disk,
+    /// Anything else (the log has the details).
+    Other(String),
 }
 
 /// Where updates come from: Velopack and the GitHub releases (`installed`), or a fake in tests.
