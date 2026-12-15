@@ -41,6 +41,8 @@ pub(crate) mod health;
 #[cfg(feature = "calls")]
 pub(crate) mod live;
 #[cfg(feature = "calls")]
+pub(crate) mod reconnect;
+#[cfg(feature = "calls")]
 pub(crate) mod remote_control;
 #[cfg(feature = "calls")]
 pub(crate) mod remote_video;

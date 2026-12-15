@@ -108,6 +108,9 @@ impl Call {
         // trouter registers on another address ([`answer_wait`]); the join loop joins again.
         let mut trouter = self.hub.surl_watch();
         let mut no_answer: Option<answer_wait::Why> = None;
+        // A 1:1 call whose media went away restarts ICE itself and waits a while before it ends
+        // as lost ([`reconnect`]); a meeting rejoins instead.
+        let mut reconnect = Reconnect::new(!self.meeting);
         let ended: Option<Ending> = loop {
             let mut roster_changed = first_pass;
             let mut standing_changed = false;
@@ -160,6 +163,29 @@ impl Call {
                         break Some(Ending::Over(answer_wait::FAILED.into()));
                     }
                 }
+                // A 1:1 call's media is away: our next ICE restart is due, or the window is over.
+                _ = breakout::at(reconnect.deadline()), if reconnect.active() => {
+                    match reconnect.step(Instant::now()) {
+                        // Its candidates are gathered again (a TURN allocation on a bad
+                        // network can take seconds): Leave still goes at once.
+                        reconnect::Step::Restart { attempt, after } => {
+                            match unless_left(self.ice_restart(attempt, after, &posted_tx), ctl, &mut later).await {
+                                None => break None,
+                                Some(Some(id)) => reconnect.sent(id),
+                                Some(None) => {}
+                            }
+                        }
+                        reconnect::Step::GiveUp { after } => {
+                            tracing::info!(
+                                after_ms = after.as_millis() as u64,
+                                "reconnect window over"
+                            );
+                            lost = true;
+                            break Some(ending::connection_lost(self.meeting));
+                        }
+                        reconnect::Step::Wait => {}
+                    }
+                }
                 surl = registered(&mut trouter), if self.answer_wait.waiting() => {
                     if let Some(why) = self.answer_wait.registered(&surl) {
                         tracing::warn!(
@@ -191,7 +217,15 @@ impl Call {
                 }
                 Some(m) = camera_rx.recv() => self.camera_msg(m, &camera_tx, &sink).await,
                 Some(p) = posted_rx.recv() => {
+                    let (id, inline, failed) = (p.id, matches!(p.result, Ok(Some(_))), p.result.is_err());
                     roster_changed |= self.reoffer_posted(p, &audio, &sink).await;
+                    if (inline || failed) && reconnect.settled(id) {
+                        if inline {
+                            tracing::info!(id, "ice restart answered");
+                        } else {
+                            tracing::info!(id, "ice restart not sent: the next attempt goes at its time");
+                        }
+                    }
                 }
                 Some(found) = standing_rx.recv() => {
                     for p in &found {
@@ -212,6 +246,14 @@ impl Call {
                         tracing::info!(state = ?st, "media lost; waiting for the restarted session");
                         state_open = false;
                         self.link = Link::Disconnected;
+                        reconnect.lost(Instant::now());
+                    }
+                    // A 1:1 call whose media failed inside its reconnect window: webrtc-rs gives
+                    // up 25 s after `Disconnected`, our ICE restarts go on until the window ends.
+                    Some(MediaState::Failed) if reconnect.waits(Instant::now()) => {
+                        let opened = reconnect.lost(Instant::now());
+                        tracing::info!(opened, "media failed; still reconnecting");
+                        self.link = Link::Disconnected;
                     }
                     Some(MediaState::Failed | MediaState::Closed) | None => {
                         tracing::info!(state = ?st, "media lost");
@@ -221,6 +263,18 @@ impl Call {
                     Some(st) => {
                         tracing::info!(state = ?st, "media state");
                         self.link = link_of(st);
+                        let now = Instant::now();
+                        if st == MediaState::Disconnected && reconnect.lost(now) {
+                            tracing::info!(
+                                window_s = reconnect::RECONNECT_WINDOW.as_secs(),
+                                "media disconnected; reconnecting"
+                            );
+                        }
+                        if st == MediaState::Connected
+                            && let Some(after) = reconnect.back(now)
+                        {
+                            tracing::info!(after_ms = after.as_millis() as u64, "reconnected");
+                        }
                     }
                 },
                 st = next_state(&mut self.next), if self.next.is_some() => match st {
@@ -256,6 +310,12 @@ impl Call {
                             forwarders.push(forward(play_rx.clone(), audio.held.clone(), ev.audio));
                             self.link = Link::Connected;
                             roster_changed = true;
+                            if let Some(after) = reconnect.back(Instant::now()) {
+                                tracing::info!(
+                                    after_ms = after.as_millis() as u64,
+                                    "reconnected on their restarted session"
+                                );
+                            }
                         }
                     }
                     // It never connected: the call stays on its current session, if that is
@@ -270,8 +330,14 @@ impl Call {
                             let _ = n.media.close().await;
                         }
                         if !state_open {
-                            lost = true;
-                            break Some(ending::connection_lost(self.meeting));
+                            // A 1:1 call inside its reconnect window: its own session may still
+                            // come back (our ICE restarts), so its state is read again.
+                            if reconnect.waits(Instant::now()) {
+                                state_open = true;
+                            } else {
+                                lost = true;
+                                break Some(ending::connection_lost(self.meeting));
+                            }
                         }
                     }
                     Some(st) => tracing::info!(state = ?st, "restarted media session state"),
@@ -318,6 +384,9 @@ impl Call {
                             let tag = answer_tag(&p.body);
                             match self.reoffers.answer(tag.as_deref()) {
                                 Answered::Pending(sent) => {
+                                    if reconnect.settled(sent.id) {
+                                        tracing::info!(id = sent.id, "ice restart answered");
+                                    }
                                     roster_changed |= self.apply_reoffer(&sent, &answer, &links, &sink).await;
                                 }
                                 Answered::Superseded(sent) => {
@@ -353,7 +422,14 @@ impl Call {
                         {
                             tracing::warn!(code = r.code, sub = r.sub_code, phrase = %r.phrase, "re-offer refused");
                             match self.reoffers.rejected() {
-                                Some(Refused::Pending(sent)) => self.refused(&sent, &audio, &sink).await,
+                                Some(Refused::Pending(sent)) => {
+                                    // Ours refused (glare, or a peer that can't take it): the
+                                    // next attempt waits for its time, theirs goes first.
+                                    if reconnect.settled(sent.id) {
+                                        tracing::info!(id = sent.id, "ice restart refused: backing off");
+                                    }
+                                    self.refused(&sent, &audio, &sink).await;
+                                }
                                 Some(Refused::Superseded(sent)) => tracing::info!(
                                     to = ?sent.to,
                                     "the refused re-offer was one their offer superseded: nothing undone"

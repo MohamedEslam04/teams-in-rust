@@ -334,6 +334,63 @@ impl Call {
                 return;
             }
         };
+        self.post_reoffer(from, to, ours, false, now, posted);
+    }
+
+    /// Our ICE-restart re-offer number `attempt`, `after` the media went away (a 1:1 call's
+    /// reconnection, [`reconnect`]): the same lines and directions as told, on new ICE
+    /// credentials and fresh candidates ([`MediaSession::create_ice_restart_offer`]). Its answer
+    /// or refusal comes back as any re-offer's. Not sent while the other side's own restart
+    /// is being answered ([`Call::next`]: theirs wins) or another re-offer of ours waits for its
+    /// answer. The re-offer's id, when it went out.
+    pub(super) async fn ice_restart(
+        &mut self,
+        attempt: u32,
+        after: Duration,
+        posted: &mpsc::UnboundedSender<Posted>,
+    ) -> Option<u64> {
+        let now = Instant::now();
+        let after_ms = after.as_millis() as u64;
+        if self.next.is_some() {
+            tracing::info!(
+                attempt,
+                after_ms,
+                "ice restart skipped: their restart is being answered"
+            );
+            return None;
+        }
+        if self.reoffers.held_back(false, now) {
+            tracing::info!(
+                attempt,
+                after_ms,
+                "ice restart skipped: a re-offer of ours waits for its answer"
+            );
+            return None;
+        }
+        let ours = match self.media.create_ice_restart_offer().await {
+            Ok(o) => o,
+            Err(e) => {
+                tracing::warn!(%e, attempt, after_ms, "ice restart offer not made");
+                return None;
+            }
+        };
+        let to = self.reoffers.told;
+        let id = self.post_reoffer(to, to, ours, true, Instant::now(), posted);
+        tracing::info!(attempt, after_ms, id, "ice restart sent");
+        Some(id)
+    }
+
+    /// Sends our re-offer `ours` (the media session's own offer) saying `to` after `from`, off
+    /// the loop; its request comes back as a [`Posted`]. Its id.
+    fn post_reoffer(
+        &mut self,
+        from: Said,
+        to: Said,
+        ours: String,
+        ice_restart: bool,
+        now: Instant,
+        posted: &mpsc::UnboundedSender<Posted>,
+    ) -> u64 {
         let camera_line = self.media.video_sender(VideoRole::MainVideo).is_some();
         let offer = reoffer_sdp(&ours, to, self.meeting, camera_line);
         let tag = tag_line(from, to).map(|(role, on)| negotiation_tag(&self.s, role, on));
@@ -353,7 +410,8 @@ impl Call {
             ?to,
             ?tag,
             // Nothing we say changed: it opens the sharing line their offer closed.
-            reopens_share = from == to,
+            reopens_share = !ice_restart && from == to,
+            ice_restart,
             offered = %calling::media::sdp::directions(&offer),
             transport = %calling::media::sdp::transport_summary(&offer),
             "re-offer sent"
@@ -377,6 +435,7 @@ impl Call {
             let result = r.map_err(|e| format!("{e:#}"));
             let _ = tx.send(Posted { id, result });
         });
+        id
     }
 
     /// A re-offer's request came back: an inline answer is applied, a failure undoes it
