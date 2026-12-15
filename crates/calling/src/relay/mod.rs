@@ -198,6 +198,28 @@ pub fn resolved_ice_servers(grant: &RelayGrant, relay: SocketAddr) -> Vec<IceSer
         .collect()
 }
 
+/// [`resolved_ice_servers`] plus a STUN server on the same relay, for a relay reached over UDP.
+///
+/// webrtc-rs gathers server reflexive candidates only from `stun:` URLs, never from a TURN
+/// allocation, so without one our SDP had no public address at all: host and relay only. A native
+/// caller with no UDP server reflexive candidate of his own (UDP only through his relay) then had
+/// no path to us: his relay only lets in the addresses we advertised, and ours refused his
+/// (`CreatePermission` 403), so ICE never left Checking and the service ended the call 12 s in
+/// (410/3808 `MediaError`, live 2026-12-15). A native client advertises the server reflexive
+/// address the same relays report. The relays answer an unauthenticated Binding with
+/// XOR-MAPPED-ADDRESS (probed 2026-12-15); the relay's address is named, not a gateway's name,
+/// because webrtc-rs takes a Binding answer only from the address it asked. Not over the TLS shim:
+/// a Binding through it would report the TLS connection's mapping, not a UDP one.
+pub fn udp_ice_servers(grant: &RelayGrant, relay: SocketAddr) -> Vec<IceServer> {
+    let mut servers = resolved_ice_servers(grant, relay);
+    servers.push(IceServer {
+        urls: vec![format!("stun:{relay}")],
+        username: None,
+        credential: None,
+    });
+    servers
+}
+
 /// The first address of each family `host` resolves to on `port`, IPv4 first.
 async fn host_addrs(host: &str, port: u16) -> Result<Vec<SocketAddr>> {
     let mut addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
@@ -238,9 +260,11 @@ async fn probe_host_tls(
 }
 
 /// Fetches TURN credentials and finds the relay that allocates with them, starting from
-/// `relay_host` when given, else from [`relay_hosts`] for the authz `region`. When no gateway
-/// leads to a relay, the ICE servers name the first gateway as before (webrtc-rs will log the
-/// `300 Try Alternate`), so a call still connects wherever host candidates do.
+/// `relay_host` when given, else from [`relay_hosts`] for the authz `region`. The relay found
+/// also serves STUN ([`udp_ice_servers`]). When no gateway leads to a relay, the ICE servers name
+/// the first gateway as before (webrtc-rs will log the `300 Try Alternate`), without STUN (a
+/// name resolves to whichever gateway DNS picks, and webrtc-rs takes a Binding answer only from
+/// the address it asked), so a call still connects wherever host candidates do.
 pub async fn resolve_ice_servers(
     client: &Client,
     region: &str,
@@ -259,7 +283,7 @@ pub async fn resolve_ice_servers(
         match probe_host(host, credentials).await {
             Ok(relay) => {
                 tracing::info!(%host, %relay, "TURN relay found");
-                return Ok((resolved_ice_servers(&grant, relay), grant.expires_in));
+                return Ok((udp_ice_servers(&grant, relay), grant.expires_in));
             }
             Err(e) => tracing::warn!(%host, "no TURN relay: {e}"),
         }
