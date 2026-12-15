@@ -55,7 +55,10 @@ transcribe = { version = "0.0.0", path = "../transcribe" }
 voice = { version = "0.0.0", path = "../voice" }
 # Self-updates for Velopack installs (Setup.exe, the .pkg, the AppImage): delta downloads from the
 # GitHub releases, applied on restart or quit. Keep it on the same version as `vpk` in release.yml.
-velopack = "=1.2.161"
+# `public-utils` only makes `velopack::download` and `velopack::bundle` public (no new dependency):
+# the update source in `updater/installed.rs` needs Velopack's HTTP helpers and `Manifest` to
+# implement `UpdateSource` for the GitHub releases.
+velopack = { version = "=1.2.161", features = ["public-utils"] }
 # `net` and `io-util` are for the Windows named pipe of the single-instance socket (`instance.rs`);
 # `calling` already turns both on for every build with the default features. `signal` is for
 # SIGTERM and SIGINT (`shutdown_signal.rs`).
