@@ -25,6 +25,7 @@
 
 mod at_start;
 pub mod backup;
+mod feed;
 pub mod guard;
 mod installed;
 pub mod self_check;
