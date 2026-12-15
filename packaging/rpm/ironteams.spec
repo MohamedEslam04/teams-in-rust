@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.24
+Version:        0.2.25
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,8 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Tue Dec 15 2026 IronTeams contributors - 0.2.25-1
+- 0.2.25: calls: a screen share from the Teams desktop app shows in a 1:1 call, and yours reaches them in a call they placed; calls connect on more networks and come back after a short network drop instead of ending; video you cannot see is not drawn (less CPU while the window is minimized or another page is open); a small call window floats above other apps while IronTeams is minimized or in the tray (Settings > Calls > Call window)
 * Mon Dec 14 2026 IronTeams contributors - 0.2.24-1
 - 0.2.24: the other person's screen share in a 1:1 call shows when they share from the Teams desktop app; a live caption no longer shows its sentence twice; the 0.2.23 changes for macOS (its build was held back by tests that failed only on macOS)
 
