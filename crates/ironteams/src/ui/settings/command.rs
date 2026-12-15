@@ -576,6 +576,19 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_local(w, &c);
             saved(w, r);
         }
+        // Calls > Call window: the desktop call window while the main window is out of sight.
+        "desktop-call-window" => {
+            let on = bit(arg);
+            {
+                let mut c = shared.borrow_mut();
+                c.local.calls.desktop_window = on;
+                tracing::info!(on, "desktop call window setting");
+                let r = c.local.save_calls();
+                push_local(w, &c);
+                saved(w, r);
+            }
+            crate::ui::desktop_call::setting_changed(w, on);
+        }
         "call-feedback" => {
             let mut c = shared.borrow_mut();
             c.local.calls.ask_feedback = Ask::from_slug(arg).unwrap_or_default();

@@ -90,7 +90,8 @@ screen is the content set.
 - **The nav set and the call set** are lists at the top of `scripts/check-ui-layers.sh`
   (`nav_set`, `call_set`): the nav is `app_rail`, `apps_rail`, `sidebar`, `lists`,
   `chat_list_extras`, `communities_section` and `web_parity`; the call set is
-  `pages/call_window.slint` and the `call_*` organisms with `video_effects` and `video_preview`.
+  `pages/call_window.slint` and the `call_*` organisms with `share_window`, `desktop_call_window`,
+  `video_effects` and `video_preview`.
 - **Region colours rule** (rule 3 of the script): the files of an area named in `rule3_areas`
   may not read the flat colour aliases or `Theme.dark`; they read their `c` input. The names
   are read from `tokens/theme.slint`. Areas: `atoms` (with `tokens/motion.slint`), `molecules`,
@@ -265,6 +266,13 @@ write it) and callbacks:
   tick and `ChannelStore.command("jump-first", "")`. With `window-anchored` the Posts list is never
   pinned and calls `load-newer` within 1.5 screens of its newer end (at most once per 700 ms); it
   scrolls to `ChannelStore.land-index` when `land-tick` changes (a jump's landing).
+- `organisms/desktop_call_window.slint`: the desktop call window (docs/designs/desktop-call-window.md),
+  a second window like `ShareWindow` with globals of its own: `DesktopCallStore` (Rust copies
+  every value in, src/ui/desktop_call/window.rs), `DesktopCallBody` (the picture with the strip,
+  the control row, the bar for our own share on Linux, the meeting's own "Leave the meeting?")
+  and `DesktopCallWindow` (no frame, always on top, 320x224 or 320x68 for the bar). Its buttons
+  are `MiniButton`, exported from `call_mini.slint` for it; a control that does not apply is not
+  drawn.
 - `organisms/chat_overlays.slint`: the message menu, Seen by, reaction picker, Forward,
   participants and person-card layers.
 - `organisms/app_dialogs.slint`: the small dialogs over a scrim (leave, remove history, add a

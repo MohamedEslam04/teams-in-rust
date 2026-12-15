@@ -32,6 +32,9 @@ export struct CallPerson {
     video: bool,
     // The meeting gallery slot showing their camera, 1-based (CallStore.slot-videos); 0: none.
     gallery-slot: int,
+    // Their camera sends (the roster names a video source), whether or not we subscribed to it:
+    // the desktop call window asks for it only then.
+    camera-on: bool,
     // "External" or "Guest" for someone outside our organization ("" for a colleague): shown as
     // "(External)" after their name in People, the lobby and the tiles.
     badge: string,

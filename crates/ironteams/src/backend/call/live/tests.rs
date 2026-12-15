@@ -698,6 +698,33 @@ fn roster_people_mark_us_and_the_lobby() {
 }
 
 #[test]
+fn a_participant_whose_camera_sends_is_camera_on() {
+    let mut r = Roster::default();
+    r.apply(&json!({"participants": {
+        "8:orgid:ada": {"version": 1, "state": "active", "details": {"displayName": "Ada"},
+            "endpoints": {"e": {"call": {"mediaStreams": [
+                {"type": "video", "direction": "sendrecv", "sourceId": 7}
+            ]}}}},
+        "8:orgid:bo": {"version": 1, "state": "active", "details": {"displayName": "Bo"},
+            "endpoints": {"e": {"call": {"mediaStreams": [
+                {"type": "audio", "direction": "sendrecv", "sourceId": 3},
+                {"type": "video", "direction": "inactive", "sourceId": 8}
+            ]}}}}
+    }}));
+    let p = people(
+        &r,
+        "8:orgid:me",
+        None,
+        &HashMap::new(),
+        &Talk::default(),
+        &RemoteVideo::default(),
+    );
+    let camera = |mri: &str| p.iter().find(|p| p.mri == mri).unwrap().camera_on;
+    assert!(camera("8:orgid:ada"));
+    assert!(!camera("8:orgid:bo"));
+}
+
+#[test]
 fn our_account_on_a_second_device_marks_us_elsewhere() {
     let mut r = Roster::default();
     r.apply(&json!({"participants": {

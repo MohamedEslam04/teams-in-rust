@@ -289,6 +289,13 @@ export global SettingsStore {
     in-out property <string> devices-status;
 
     // --- Calls ---
+    // Calls > Call window: the desktop call window shows while the main window is out of sight
+    // (src/ui/desktop_call.rs).
+    in-out property <bool> desktop-call-window: true;
+    // Why the window cannot show in this run: "" (it can), "wayland" (the main window runs as a
+    // native Wayland window) or "env" (IRONTEAMS_DESKTOP_CALL=off). The page then says so
+    // instead of showing a switch that does nothing.
+    in property <string> desktop-call-unavailable;
     in-out property <string> call-feedback: "sometimes"; // always | sometimes | never
     // "Keyboard shortcut to unmute": the call window sends `ptt down|up` on Ctrl+Space.
     in-out property <bool> push-to-talk: false;

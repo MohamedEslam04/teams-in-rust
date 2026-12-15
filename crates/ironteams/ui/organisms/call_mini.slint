@@ -48,7 +48,8 @@ component MiniStage inherits Rectangle {
 }
 
 // A small icon button of the floating call: icon only, its label for screen readers and tests.
-component MiniButton inherits Rectangle {
+// The desktop call window uses it too (desktop_call_window.slint).
+export component MiniButton inherits Rectangle {
     in property <Tokens> c: Theme.call;
     in property <image> icon;
     in property <string> label;

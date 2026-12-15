@@ -164,6 +164,7 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     apply_look(&w.global::<Theme>(), &lk);
     crate::ui::popout::popout_apply_look(&lk);
     crate::ui::share_window::apply_look(&lk);
+    crate::ui::desktop_call::apply_look(&lk);
     let before = c.last_look.as_ref().map(|l| l.content.mention);
     if before != Some(lk.content.mention) {
         // Rows drawn from now on show mentions in this colour (`markdown::spans_md`).
@@ -530,6 +531,9 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_call_feedback(s(l.calls.ask_feedback.slug()));
     g.set_push_to_talk(l.calls.push_to_talk);
     g.set_confirm_leave(l.calls.confirm_leave);
+    g.set_desktop_call_window(l.calls.desktop_window);
+    g.set_desktop_call_unavailable(crate::ui::desktop_call::unavailable().into());
+    crate::ui::desktop_call::set_enabled(l.calls.desktop_window);
     g.set_ringtone(s(l.calls.ringtone.slug()));
     g.set_ringtone_file(s(file_label(l.calls.ringtone_file.as_deref())));
     g.set_message_sound(s(l.sounds.message.slug()));

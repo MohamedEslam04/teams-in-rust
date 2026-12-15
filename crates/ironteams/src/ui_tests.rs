@@ -46,6 +46,7 @@ mod composer_gaps;
 mod composer_inline_images;
 mod composer_lines;
 mod composer_send;
+mod desktop_call;
 mod desktop_cards;
 mod dictation;
 mod drive;
