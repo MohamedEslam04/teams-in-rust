@@ -174,6 +174,7 @@ pub(super) fn people(
             elsewhere: p.devices() > 1,
             role: p.role.map(|r| r.name().to_owned()).unwrap_or_default(),
             video_slot: video.slot_of(&p.mri),
+            camera_on: p.video_source().is_some(),
             outsider: if p.mri == me {
                 None
             } else {

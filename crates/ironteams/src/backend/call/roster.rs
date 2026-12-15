@@ -137,6 +137,9 @@ pub struct Person {
     pub spoke: u64,
     /// The meeting gallery slot ([`VideoSlot::Gallery`]) that shows their camera, if any.
     pub video_slot: Option<usize>,
+    /// Their camera sends: the roster names a video source for them, subscribed or not. The
+    /// desktop call window asks for a person's camera only then.
+    pub camera_on: bool,
     /// Not part of our organization: People, the tiles and the lobby add "(External)" or
     /// "(Guest)" after the name.
     pub outsider: Option<super::super::outsider::Outsider>,

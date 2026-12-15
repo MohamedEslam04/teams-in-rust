@@ -1524,6 +1524,22 @@ component CallPersonRow inherits SettingsRow {
 
 export component CallsSettingsPage inherits SettingsSections {
     SettingsSection {
+        title: @tr("Call window");
+        if SettingsStore.desktop-call-unavailable == "": SettingsSwitchRow {
+            label: @tr("Show the call above other apps when IronTeams is minimized or closed to the tray");
+            description: @tr("A small window with the speaker or the shared screen, and mute, camera and leave.");
+            checked: SettingsStore.desktop-call-window;
+            toggled(on) => { SettingsStore.desktop-call-window = on; SettingsStore.command("desktop-call-window", on ? "1" : "0"); }
+        }
+        if SettingsStore.desktop-call-unavailable != "": SettingsBlock {
+            SettingsNote {
+                text: SettingsStore.desktop-call-unavailable == "env"
+                    ? @tr("Turned off for this run by IRONTEAMS_DESKTOP_CALL=off.")
+                    : @tr("Not available while IronTeams runs as a Wayland window.");
+            }
+        }
+    }
+    SettingsSection {
         title: @tr("Keyboard shortcut to unmute");
         SettingsSwitchRow {
             label: @tr("Hold Ctrl+Space to talk");

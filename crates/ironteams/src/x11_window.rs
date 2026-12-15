@@ -44,6 +44,26 @@ pub(crate) fn choose(value: Option<&str>, wayland: bool, display: Option<&str>) 
     }
 }
 
+/// Whether the main window runs on X11 (an X11 session, or XWayland) for `choice` on a session
+/// that is Wayland or not: the desktop call window needs it to stay above other apps
+/// (`ui/desktop_call.rs`).
+pub(crate) fn on_x11(choice: Choice, wayland: bool) -> bool {
+    match choice {
+        Choice::X11 => true,
+        Choice::NoX11Display => false,
+        Choice::Default => !wayland,
+    }
+}
+
+/// What [`with_x11_if_wanted`] chose, once it ran (a renderer fallback runs it again, with the
+/// same answer).
+static MAIN_ON_X11: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Whether the main window runs on X11; false before the window backend started.
+pub(crate) fn main_on_x11() -> bool {
+    MAIN_ON_X11.get().copied().unwrap_or(false)
+}
+
 fn set(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| !v.is_empty())
 }
@@ -55,7 +75,9 @@ pub(crate) fn with_x11_if_wanted(selector: slint::BackendSelector) -> slint::Bac
     let value = std::env::var(ENV).ok();
     let display = std::env::var("DISPLAY").ok();
     let wayland = set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET");
-    match choose(value.as_deref(), wayland, display.as_deref()) {
+    let choice = choose(value.as_deref(), wayland, display.as_deref());
+    let _ = MAIN_ON_X11.set(on_x11(choice, wayland));
+    match choice {
         Choice::Default => selector,
         Choice::NoX11Display => {
             tracing::info!(
@@ -100,6 +122,16 @@ mod tests {
     fn an_x11_session_is_left_to_winit() {
         assert_eq!(choose(None, false, Some(":0")), Choice::Default);
         assert_eq!(choose(None, false, None), Choice::Default);
+    }
+
+    #[test]
+    fn the_main_window_is_on_x11_when_forced_or_on_an_x11_session() {
+        assert!(on_x11(Choice::X11, true));
+        assert!(!on_x11(Choice::NoX11Display, true));
+        // An X11 session: winit picks X11.
+        assert!(on_x11(Choice::Default, false));
+        // The user kept Wayland on a Wayland session.
+        assert!(!on_x11(Choice::Default, true));
     }
 
     #[test]

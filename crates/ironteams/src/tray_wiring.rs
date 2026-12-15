@@ -232,11 +232,21 @@ pub(crate) fn show_and_raise(w: &AppWindow) {
     w.window().with_winit_window(|ww| ww.focus_window());
 }
 
+/// The tray's Open (a left click, or its Open entry): back to the call stage while a call runs
+/// (the desktop call window closes), else the window as it was.
+pub(crate) fn open(w: &AppWindow) {
+    if crate::ui::desktop_call::call_running(w) {
+        crate::ui::desktop_call::back_to_call(w);
+    } else {
+        show_and_raise(w);
+    }
+}
+
 fn on_tray_event(ev: TrayEvent, weak: &slint::Weak<AppWindow>) {
     match ev {
         TrayEvent::Open => {
             if let Some(w) = weak.upgrade() {
-                show_and_raise(&w);
+                open(&w);
             }
         }
         TrayEvent::ToggleMute(m) => MUTED.store(m, Ordering::Relaxed),

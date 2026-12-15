@@ -243,6 +243,8 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     s.set_found(model(d.found.into_iter().map(call_found).collect()));
     s.set_invite_status(d.invite_status.into());
     REACTIONS_MODEL.with(|m| sync_reactions(m, &d.reactions));
+    // The desktop call window follows every update (at least once a second: the timer).
+    super::desktop_call::call_changed(w);
 }
 
 /// A reaction's emoji and the name read out.
@@ -378,6 +380,7 @@ fn call_person(p: Person, images: &HashMap<String, Image>, video: bool) -> CallP
         photo: photo.cloned().unwrap_or_default(),
         video,
         gallery_slot: p.video_slot.map_or(0, |i| int(i + 1)),
+        camera_on: p.camera_on,
         initials: initials(&p.name).into(),
         name: p.name.into(),
         muted: p.muted,
@@ -529,14 +532,15 @@ fn in_sight() -> bool {
     !matches!(current_mode(), Some(Mode::Minimized | Mode::Hidden))
 }
 
-/// Who the window shows now and how large ([`view_plan::visible_roles`]), in a live call. Nobody
-/// while the main window is out of sight: a meeting then asks for no camera at all.
+/// Who the window shows now and how large ([`view_plan::visible_roles`]), in a live call. While
+/// the main window is out of sight only the desktop call window's person, at the `Strip` size,
+/// when their camera sends; else nobody, and a meeting asks for no camera at all.
 fn view_now(s: &CallStore) -> Option<Vec<(String, view_plan::TileRole)>> {
     if !live(s) {
         return None;
     }
     if !in_sight() {
-        return Some(Vec::new());
+        return Some(super::desktop_call::view_for_window());
     }
     let (mode, pinned, filmstrip) = (s.get_view_mode(), s.get_pinned(), s.get_filmstrip_pos());
     let view = ViewState {
@@ -566,17 +570,20 @@ fn send_view(s: &CallStore) {
 }
 
 /// Tells the call which unsubscribed lines some surface shows, when that changes: the other
-/// side's camera only the main window in sight, a shared screen also the share pop-out. A line
-/// nobody sees is decoded but not drawn. No live call: the next one starts with every line seen.
+/// side's camera the main window in sight or the desktop call window showing them, a shared
+/// screen also the share pop-out or the desktop call window. A line nobody sees is decoded but
+/// not drawn. No live call: the next one starts with every line seen.
 fn send_seen(s: &CallStore) {
+    use super::desktop_call::{Line, shown_line};
     if !live(s) {
         SEEN_SENT.with(|x| x.set(Seen::ALL));
         return;
     }
     let main = in_sight();
+    let line = shown_line();
     let now = Seen {
-        remote: main,
-        content: main || super::share_window::is_open(),
+        remote: main || line == Some(Line::Remote),
+        content: main || super::share_window::is_open() || line == Some(Line::Content),
     };
     if SEEN_SENT.with(|x| x.replace(now)) != now {
         tracing::info!(
@@ -914,6 +921,7 @@ impl UiHandle {
                 VideoSlot::Remote => {
                     s.set_remote_video(image);
                     s.set_has_remote_video(shown);
+                    super::desktop_call::frame(&w);
                 }
                 VideoSlot::Content => {
                     let was = shared(&s);
@@ -921,19 +929,23 @@ impl UiHandle {
                     s.set_has_content(shown);
                     follow_share(&s, was);
                     super::share_window::update(&s);
+                    super::desktop_call::frame(&w);
                 }
-                VideoSlot::Gallery(i) => GALLERY.with(|g| {
-                    use slint::Model;
-                    if i < g.row_count() {
-                        g.set_row_data(
-                            i,
-                            crate::CallVideo {
-                                frame: image,
-                                shown,
-                            },
-                        );
-                    }
-                }),
+                VideoSlot::Gallery(i) => {
+                    GALLERY.with(|g| {
+                        use slint::Model;
+                        if i < g.row_count() {
+                            g.set_row_data(
+                                i,
+                                crate::CallVideo {
+                                    frame: image,
+                                    shown,
+                                },
+                            );
+                        }
+                    });
+                    super::desktop_call::frame(&w);
+                }
             }
         });
     }

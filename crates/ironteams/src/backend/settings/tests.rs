@@ -885,6 +885,31 @@ fn confirm_leave_is_off_until_switched_on_and_kept() {
 }
 
 #[test]
+fn the_desktop_call_window_is_on_without_a_settings_file() {
+    assert!(CallsPrefs::default().desktop_window);
+}
+
+#[test]
+fn a_calls_file_without_the_desktop_call_window_reads_as_on() {
+    let p: CallsPrefs = serde_json::from_str("{}").unwrap();
+    assert!(p.desktop_window);
+    let p: CallsPrefs = serde_json::from_str(r#"{"push_to_talk":true}"#).unwrap();
+    assert!(p.desktop_window, "an old file has none");
+}
+
+#[test]
+fn the_desktop_call_window_switched_off_stays_off() {
+    let p: CallsPrefs = serde_json::from_str(r#"{"desktop_window":false}"#).unwrap();
+    assert!(!p.desktop_window);
+    let dir = tempfile_dir("desktop-window");
+    let mut l = Local::load(&dir);
+    l.calls.desktop_window = false;
+    l.save_calls().unwrap();
+    assert!(!Local::load(&dir).calls.desktop_window);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn push_to_talk_is_off_until_switched_on() {
     assert!(!CallsPrefs::default().push_to_talk);
     let p: CallsPrefs = serde_json::from_str(r#"{"ask_feedback":"never"}"#).unwrap();

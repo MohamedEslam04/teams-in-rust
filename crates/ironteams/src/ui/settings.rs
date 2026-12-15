@@ -20,7 +20,7 @@
 //! refresh-license, restart, sign-out, view-account, report-problem, check-now,
 //! release-notes, status, work-location, status-note, notification-style, banner-photo, banner-actions, notify-sound,
 //! meeting-chat, check-spelling, spell-language-add, spell-language-remove, enter-shows,
-//! confirm-leave, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
+//! confirm-leave, desktop-call-window, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
 //! focus-duration, keyword-add, keyword-remove, open-chat-at, link-previews, photo-change,
 //! photo-remove, check-updates-menu, beta-updates, crash-reports, restart-update,
 //! media-cache-limit, clear-media-cache, clear-all-cache, delete-update-backups, call-rule

@@ -28,7 +28,7 @@ pub(crate) fn apply_look(lk: &Look) {
 }
 
 /// Who presents, as the content stage says it.
-fn who(s: &CallStore) -> String {
+pub(super) fn who(s: &CallStore) -> String {
     let presenter = s.get_presenter();
     if !presenter.is_empty() {
         presenter.to_string()
