@@ -116,6 +116,19 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     confirmed live.
   - live captions (0.2.24): a sentence no longer shows twice (its last partial, then the final):
     each speaker's line is replaced as the caption is refined. Not yet confirmed live.
+  - screen share in a 1:1 call (0.2.25): a share from the Teams desktop app now arrives (IronTeams
+    asks for the shared screen the way the Teams desktop app does), and your own share reaches the
+    other person when they placed the call from the Teams desktop app. Not yet confirmed live.
+  - calls that drop (0.2.25): IronTeams now also finds its public address through the Teams relay,
+    so a call connects on networks where it failed at once, and a 1:1 call that loses its network
+    tries to reconnect for up to a minute instead of ending after 25 seconds. Not yet confirmed live.
+  - video you cannot see (0.2.25): while the window is minimized, in the tray or on another page,
+    incoming video is no longer drawn, which saves CPU. Not yet confirmed live.
+  - call window above other apps (0.2.25): while IronTeams is minimized or in the tray during a
+    call, a small window stays on top of other apps with the person speaking or the shared screen,
+    the call time, Mute, Camera, Leave, Back to call and Hide (on Linux, your own share shows a
+    "You are sharing" bar instead, so the window does not end up in what you share). Settings ›
+    Calls › Call window (on). Not on a native Wayland window. Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
     changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
     message pinned or unpinned and an app added say so. Not yet confirmed live.
@@ -845,4 +858,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit afecf527 ("chore(release): version 0.2.24", 2026-12-14)
+Docs synced to commit 0593ddfc ("chore(release): version 0.2.25", 2026-12-15)
