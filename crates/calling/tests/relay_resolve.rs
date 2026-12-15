@@ -4,7 +4,7 @@
 mod relay_common;
 
 use calling::relay::allocate::find_relay;
-use calling::relay::{RelayGrant, relay_hosts, resolved_ice_servers};
+use calling::relay::{RelayGrant, relay_hosts, resolved_ice_servers, udp_ice_servers};
 use relay_common::{creds, fake_relay};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -44,6 +44,49 @@ fn resolved_ice_servers_name_the_relay_by_address() {
         resolved_ice_servers(&grant, v6)[0].urls,
         vec!["turn:[2001:db8::7]:3478?transport=udp"]
     );
+}
+
+// webrtc-rs gathers server reflexive candidates only from `stun:` URLs. Without one we never
+// advertised our public address, and a native caller with no UDP server reflexive candidate had no
+// path to us (410/3808 `MediaError`, live 2026-12-15). The relay found over UDP also serves STUN.
+#[test]
+fn udp_ice_servers_add_stun_on_the_relay_found() {
+    let grant = RelayGrant {
+        credentials: vec![creds()],
+        expires_in: Duration::from_secs(60),
+    };
+    let v4: SocketAddr = "198.51.100.7:3478".parse().unwrap();
+    let s = udp_ice_servers(&grant, v4);
+    assert_eq!(s.len(), 2);
+    assert_eq!(s[0].urls, vec!["turn:198.51.100.7:3478?transport=udp"]);
+    assert_eq!(s[0].username.as_deref(), Some("relay-user"));
+    // No query on a `stun:` URL (webrtc-rs refuses one), no credentials.
+    assert_eq!(s[1].urls, vec!["stun:198.51.100.7:3478"]);
+    assert_eq!(s[1].username, None);
+    assert_eq!(s[1].credential, None);
+    let v6: SocketAddr = "[2001:db8::7]:3478".parse().unwrap();
+    assert_eq!(
+        udp_ice_servers(&grant, v6)[1].urls,
+        vec!["stun:[2001:db8::7]:3478"]
+    );
+}
+
+// The TLS shim's servers are `resolved_ice_servers`: a Binding through the loopback shim would
+// report the TLS connection's mapping, so no STUN there.
+#[test]
+fn resolved_ice_servers_name_no_stun() {
+    let grant = RelayGrant {
+        credentials: vec![creds()],
+        expires_in: Duration::from_secs(60),
+    };
+    let shim: SocketAddr = "127.0.0.1:40123".parse().unwrap();
+    for server in resolved_ice_servers(&grant, shim) {
+        assert!(
+            server.urls.iter().all(|u| u.starts_with("turn:")),
+            "{:?}",
+            server.urls
+        );
+    }
 }
 
 #[tokio::test]

@@ -590,6 +590,64 @@ fn to_teams_carries_one_relay_candidate_per_transport_and_no_duplicates() {
     }
 }
 
+/// [`seven_relays`] plus what webrtc-rs gathers from a `stun:` server on the relay: one Binding
+/// per local socket, so seven server reflexive candidates on one public address under one
+/// foundation and one priority, apart from their ports and `raddr`s, each with its RTCP twin.
+fn seven_relays_and_srflx(sdp: &str) -> String {
+    let mut srflx = String::new();
+    for i in 0..7 {
+        srflx += &format!(
+            "a=candidate:3540187418 1 udp 1694498815 203.0.113.9 {} typ srflx raddr 192.0.2.{} rport {}\r\n\
+             a=candidate:3540187418 2 udp 1694498814 203.0.113.9 {} typ srflx raddr 192.0.2.{} rport {}\r\n",
+            61000 + i,
+            30 + i,
+            40000 + i,
+            61000 + i,
+            30 + i,
+            40000 + i,
+        );
+    }
+    let first_relay = "a=candidate:2919870434 1 udp 16777215 198.51.100.7 52000 ";
+    seven_relays(sdp).replacen(first_relay, &format!("{srflx}{first_relay}"), 1)
+}
+
+// Our server reflexive candidates (a `stun:` server on the relay, after a native caller with no
+// UDP server reflexive candidate of his own could not reach us, 410/3808 live 2026-12-15) go out
+// the way relays do: one per transport, the first, and the relay stays on the m-line.
+#[test]
+fn to_teams_carries_one_server_reflexive_candidate_per_transport() {
+    let answer = seven_relays_and_srflx(LOCAL_OFFER)
+        .replace("a=setup:actpass", "a=setup:active")
+        .replace("a=mid:0", "a=mid:audio_0")
+        .replace("BUNDLE 0", "BUNDLE audio_0");
+    for out in [
+        to_teams_answer(&answer, NATIVE_OFFER),
+        to_teams_offer(&seven_relays_and_srflx(LOCAL_OFFER)),
+    ] {
+        let c = native_candidates(&out);
+        let srflx: Vec<&Vec<String>> = c.iter().filter(|f| f[7] == "srflx").collect();
+        assert_eq!(srflx.len(), 1, "{out}");
+        assert_eq!(
+            (srflx[0][4].as_str(), srflx[0][5].as_str()),
+            ("203.0.113.9", "61000"),
+            "{out}"
+        );
+        assert_eq!(c.iter().filter(|f| f[7] == "relay").count(), 1, "{out}");
+        assert_eq!(c.iter().filter(|f| f[7] == "host").count(), 7, "{out}");
+        let mut foundations: Vec<&str> = c.iter().map(|f| f[0].as_str()).collect();
+        foundations.sort_unstable();
+        foundations.dedup();
+        assert_eq!(
+            foundations.len(),
+            c.len(),
+            "one foundation per candidate: {out}"
+        );
+        let l = lines(&out);
+        assert!(l.iter().any(|x| x.starts_with("m=audio 52000 ")), "{out}");
+        assert!(l.contains(&"c=IN IP4 198.51.100.7"), "{out}");
+    }
+}
+
 const REOFFER: &str = include_str!("fixtures/media/teams_meeting_reoffer.sdp");
 
 fn m_lines(sdp: &str) -> Vec<&str> {
