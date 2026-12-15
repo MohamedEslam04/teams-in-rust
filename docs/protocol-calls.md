@@ -1008,6 +1008,54 @@ the application only through an interceptor that marks it; IronTeams still sends
   would still leave no path); the effect with Cloudflare WARP on (the server reflexive address is
   then WARP's egress, which may not take unsolicited packets).
 
+## A running 1:1 call that dropped after a short network break (live 2026-12-15; fix UNVERIFIED live)
+
+- **2026-12-15 13:11 (v0.2.24).** An incoming native 1:1 call connected at 13:11:47
+  (`relay -> srflx over udp`, 0% loss). At 13:12:53 ICE went `Disconnected` and the call showed
+  Reconnecting: audio in fell to 36 packets, then 0, per 12 s, while audio out kept 600. No
+  signalling either way for 25 s: no `mediaRenegotiation` from the peer, nothing from us. At
+  13:13:18 webrtc-rs said `Failed`, and IronTeams logged `media lost`, ended the call
+  (`lost=true`) and left its leg (`end_call_leg`). The peer called back 13 s later and that call
+  worked; the local network showed no change (no WARP drop, wifi up).
+- **Root cause (in code).** IronTeams never restarted ICE itself: only the other side's restart
+  offer was answered (on a fresh session, `live/renegotiate.rs`). And the run loop ended a 1:1
+  call on the first `Failed` (`live/run.rs`), which webrtc-rs 0.21.1 reports 25 s after
+  `Disconnected` (its defaults: `Disconnected` after 5 s without traffic, `Failed` 25 s later,
+  keep-alive every 2 s; IronTeams does not change them). Why the old path died is not known: the
+  log shows no local change.
+- **Now (`call/reconnect.rs`, `live/run.rs`, `live/reoffers.rs`).** A connected 1:1 call whose media
+  goes `Disconnected` (or `Failed`) opens a reconnect window of 60 s (`RECONNECT_WINDOW`). At 3,
+  10 and 20 s (`RESTARTS`) we send our own ICE-restart re-offer: `MediaSession::create_ice_restart_offer`
+  (webrtc-rs `create_offer` with `ice_restart: true` on the same peer connection: new ufrag and
+  password, candidates gathered again and waited for, same m-lines and DTLS) through the same
+  `mediaRenegotiation` request and the same one-at-a-time re-offer queue as camera and share
+  re-offers. Its answer (inline or `call/mediaAnswer`) is applied as any re-offer's. `Failed`
+  inside the window is waited out; the call ends (`lost=true`, leg left) only when the window
+  passes without the media connecting again.
+- **Same session, not a fresh one.** The peer's restart is answered on a fresh `MediaSession`
+  because webrtc-rs would answer a media server's new audio mid with a receive-only line. For our
+  own restart the m-lines stay, and a fresh session would bring a new DTLS certificate the peer's
+  running DTLS association would likely not take
+  (UNVERIFIED); webrtc-rs restarts ICE in place (and rebinds nothing:
+  local candidates are kept and new ones added).
+- **Glare.** No restart of ours goes out while the other side's restart session waits
+  (`Call::next`) or another re-offer of ours waits for its answer (up to 30 s); that attempt is
+  skipped and the next one waits for its time. Their offer supersedes our pending restart as it
+  supersedes any re-offer of ours. A refused restart is rolled back and the next attempt goes at
+  its time.
+- **Meetings and group calls** are unchanged: their lost media ends in a rejoin (`ending::connection_lost`,
+  the join loop).
+- **Logs (INFO):** `media disconnected; reconnecting window_s=60`, `ice restart sent attempt=N
+  after_ms=… id=…` (with `re-offer sent … ice_restart=true`), `ice restart skipped: …`,
+  `ice restart answered id=…`, `ice restart refused: backing off`, `media failed; still
+  reconnecting`, `reconnected after_ms=…`, `reconnect window over after_ms=…`.
+- **UNVERIFIED live:** that native Teams (desktop or web) takes an ICE-restart re-offer from us on
+  a direct call and answers it with new credentials; which `negotiationTag` and `callModalities`
+  it expects for one (we send the camera re-offer's: `;v_1`/`;v_2` with the lines' modalities, or
+  none while held); glare when both sides restart at once (our own client answers a peer's
+  restart on a fresh session, so two IronTeams clients restarting together are untested); that the
+  call comes back after a real network break.
+
 ## The content-sharing session: presenting in a meeting (2026-11-20, everything UNVERIFIED)
 
 Facts only from teams-lite (`NATIVE-CALLING.md` § 10.3-10.6 and its measured notes of 2026-08-06
