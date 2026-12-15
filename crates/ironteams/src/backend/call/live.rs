@@ -19,6 +19,7 @@ use super::bots::Bots;
 use super::camera::{self, Camera, CameraMsg};
 use super::ending::{self, Ending};
 use super::fallback;
+use super::reconnect::{self, Reconnect};
 use super::remote_control::{self, Ctx, RemoteControl, Step};
 use super::remote_video::{self, RemoteVideo};
 use super::share::{self, Sending, SessionNews, Share, ShareMsg};

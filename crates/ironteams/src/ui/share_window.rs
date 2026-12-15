@@ -97,12 +97,11 @@ pub(super) fn update(s: &CallStore) {
     });
 }
 
-/// Whether the window is open (the UI tests).
-#[cfg(test)]
+/// Whether the window is open: the shared screen is seen there even while the main window is
+/// out of sight (`call::send_seen`).
 pub(crate) fn is_open() -> bool {
     WINDOW.with(|w| {
-        w.borrow()
-            .as_ref()
-            .is_some_and(|win| win.window().is_visible())
+        w.try_borrow()
+            .is_ok_and(|w| w.as_ref().is_some_and(|win| win.window().is_visible()))
     })
 }

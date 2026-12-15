@@ -2,7 +2,7 @@
 
 use super::{UiHandle, model, model_sync};
 use crate::backend::call::caption_language;
-use crate::backend::call::view_plan::{self, ViewSend, ViewState, speaker_order};
+use crate::backend::call::view_plan::{self, Seen, ViewSend, ViewState, speaker_order};
 use crate::backend::call::{
     Absent, CallData, Floating, Found, Person, REACTIONS, is_meeting_chat, matches_query,
 };
@@ -17,7 +17,7 @@ use crate::{
 #[cfg(feature = "calls")]
 use crate::{ShareScreenRow, ShareWindowRow};
 use slint::{ComponentHandle, Image, SharedString};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 fn int(n: usize) -> i32 {
@@ -513,12 +513,30 @@ fn mini_people(people: &[Person]) -> (Vec<Person>, usize) {
 thread_local! {
     /// The view last told to the call ([`send_view`]).
     static VIEW_SEND: RefCell<ViewSend> = RefCell::default();
+    /// The lines last told to the call as seen ([`send_seen`]): a call starts with every line seen.
+    static SEEN_SENT: Cell<Seen> = const { Cell::new(Seen::ALL) };
 }
 
-/// Who the window shows now and how large ([`view_plan::visible_roles`]), in a live call.
+/// A call whose video is live: connected, or reconnecting.
+fn live(s: &CallStore) -> bool {
+    matches!(s.get_phase().as_str(), "connected" | "reconnecting")
+}
+
+/// Whether the main window is in sight: not minimized nor closed to the tray (not read yet
+/// counts as in sight).
+fn in_sight() -> bool {
+    use crate::window_watch::{Mode, current_mode};
+    !matches!(current_mode(), Some(Mode::Minimized | Mode::Hidden))
+}
+
+/// Who the window shows now and how large ([`view_plan::visible_roles`]), in a live call. Nobody
+/// while the main window is out of sight: a meeting then asks for no camera at all.
 fn view_now(s: &CallStore) -> Option<Vec<(String, view_plan::TileRole)>> {
-    if !matches!(s.get_phase().as_str(), "connected" | "reconnecting") {
+    if !live(s) {
         return None;
+    }
+    if !in_sight() {
+        return Some(Vec::new());
     }
     let (mode, pinned, filmstrip) = (s.get_view_mode(), s.get_pinned(), s.get_filmstrip_pos());
     let view = ViewState {
@@ -544,6 +562,29 @@ fn send_view(s: &CallStore) {
     let now = view_now(s);
     if let Some(plan) = VIEW_SEND.with(|v| v.borrow_mut().look(now)) {
         s.invoke_command("video-view".into(), view_plan::encode(&plan).into());
+    }
+}
+
+/// Tells the call which unsubscribed lines some surface shows, when that changes: the other
+/// side's camera only the main window in sight, a shared screen also the share pop-out. A line
+/// nobody sees is decoded but not drawn. No live call: the next one starts with every line seen.
+fn send_seen(s: &CallStore) {
+    if !live(s) {
+        SEEN_SENT.with(|x| x.set(Seen::ALL));
+        return;
+    }
+    let main = in_sight();
+    let now = Seen {
+        remote: main,
+        content: main || super::share_window::is_open(),
+    };
+    if SEEN_SENT.with(|x| x.replace(now)) != now {
+        tracing::info!(
+            remote = now.remote,
+            content = now.content,
+            "video lines seen"
+        );
+        s.invoke_command("video-seen".into(), view_plan::encode_seen(now).into());
     }
 }
 
@@ -711,7 +752,7 @@ pub(crate) fn meter_level(peak: f32) -> f32 {
     peak.clamp(0.0, 1.0).sqrt()
 }
 
-/// Looks at the call window's open menus and its view every [`WATCH_EVERY`].
+/// Looks at the call window's open menus, its view and what is seen every [`WATCH_EVERY`].
 fn start_watch(window: &AppWindow) {
     let weak = window.as_weak();
     let timer = slint::Timer::default();
@@ -729,6 +770,7 @@ fn start_watch(window: &AppWindow) {
 pub(crate) fn watch(w: &AppWindow) {
     let s = w.global::<CallStore>();
     send_view(&s);
+    send_seen(&s);
     let menu = s.get_menu();
 
     let camera = menu == "camera";

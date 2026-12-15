@@ -42,6 +42,7 @@ mod chat_note;
 mod clip;
 mod composer_apps;
 pub(crate) mod crash_notice;
+pub(crate) mod desktop_call;
 mod dictation;
 pub(crate) mod drive;
 mod engage;

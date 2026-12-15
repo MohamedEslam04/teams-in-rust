@@ -38,6 +38,7 @@ use rtc::ice::mdns::MulticastDnsMode;
 use rtc::interceptor::{Registry, Slot};
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
+use rtc::peer_connection::configuration::RTCOfferOptions;
 use rtc::peer_connection::configuration::interceptor_registry::register_default_interceptors;
 use rtc::peer_connection::configuration::media_engine::MIME_TYPE_H264;
 use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
@@ -518,6 +519,47 @@ impl MediaSession {
             .await
             .map_err(media_err("create offer"))?;
         let local = self.set_local(offer).await?;
+        let offer = match self.negotiated() {
+            Some(negotiated) => sdp::to_teams_reoffer(&local, &negotiated),
+            None => sdp::to_teams_offer(&local),
+        };
+        *lock(&self.offered) = Some(offer.clone());
+        Ok(offer)
+    }
+
+    /// Our re-offer that restarts ICE on this session (new ufrag and password, the candidates
+    /// gathered again; the DTLS session and the m-lines stay), for a call whose media went away
+    /// while signalling still works. The other side's answer goes to [`Self::set_answer`] as any
+    /// re-offer's does. Unlike [`Self::create_offer`] it waits for the gathering this offer starts,
+    /// not the first one's, so a new relay or server reflexive address is in it.
+    pub async fn create_ice_restart_offer(&self) -> Result<String> {
+        let offer = self
+            .pc
+            .create_offer(Some(RTCOfferOptions { ice_restart: true }))
+            .await
+            .map_err(media_err("create ice restart offer"))?;
+        // Every gathering ends with `Complete` (the handler sends it again each time): wait for
+        // the next one.
+        let mut gathered = self.gathered.clone();
+        gathered.mark_unchanged();
+        self.pc
+            .set_local_description(offer)
+            .await
+            .map_err(media_err("set local description"))?;
+        if tokio::time::timeout(GATHER_TIMEOUT, gathered.changed())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "ICE gathering after a restart still running after {GATHER_TIMEOUT:?}; sending what we have"
+            );
+        }
+        let local = self
+            .pc
+            .local_description()
+            .await
+            .map(|d| d.sdp)
+            .ok_or_else(|| Error::Media("no local description".into()))?;
         let offer = match self.negotiated() {
             Some(negotiated) => sdp::to_teams_reoffer(&local, &negotiated),
             None => sdp::to_teams_offer(&local),
