@@ -2,7 +2,7 @@
 //! is ever dialled).
 
 use calling::media::codec::{AudioCodec, AudioFormat};
-use calling::media::sdp::{direct_answer, source_request_lines};
+use calling::media::sdp::{direct_answer, source_request_lines, with_role_direction};
 use calling::media::{MediaOptions, MediaSession};
 use calling::video::VideoRole;
 
@@ -271,6 +271,79 @@ async fn takes_a_native_caller_s_share_listed_in_its_bundle() {
 #[tokio::test]
 async fn takes_a_native_caller_s_share_its_bundle_does_not_list() {
     answers_a_native_share_reoffer("audio_0 video_1").await;
+}
+
+/// Our share on a 1:1 call a native caller placed (its offer has `audio_0` and `video_1`, no
+/// sharing line): the re-offer adds our sharing line after the caller's, on its own mid, with
+/// its own range, and the camera line stays. Live 2026-12-15 the re-offer went without it and
+/// the caller declined its video. Once answered, the next re-offer keeps it on the same mid.
+#[tokio::test]
+async fn our_share_on_a_native_call_adds_a_sharing_line() {
+    let options = MediaOptions {
+        video: vec![VideoRole::MainVideo, VideoRole::ApplicationSharing],
+        ..local()
+    };
+    let (session, _events) = MediaSession::with_options(vec![], options.clone())
+        .await
+        .unwrap();
+    session.accept_offer(NATIVE_OFFER).await.unwrap();
+    let ours = session.create_offer().await.unwrap();
+    let share = with_role_direction(&ours, VideoRole::ApplicationSharing, "sendonly");
+    let mids: Vec<String> = section_lines(&share)
+        .iter()
+        .filter_map(|x| x.strip_prefix("a=mid:"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(mids.len(), 3, "{share}");
+    assert_eq!(mids[..2], ["audio_0", "video_1"], "{share}");
+    let line = section_of(&share, &mids[2]);
+    assert!(
+        line[0].starts_with("m=video ") && !line[0].starts_with("m=video 0 "),
+        "{share}"
+    );
+    assert!(
+        line.contains(&"a=label:applicationsharing-video"),
+        "{share}"
+    );
+    assert!(line.contains(&"a=sendonly"), "{share}");
+    assert!(
+        line.iter()
+            .any(|l| l.starts_with("a=msid:applicationsharing-video ")),
+        "the screen goes out on the sharing line: {share}"
+    );
+    let range = |s: &[&str]| {
+        s.iter()
+            .find_map(|l| l.strip_prefix("a=x-ssrc-range:"))
+            .map(str::to_owned)
+    };
+    let camera = section_of(&share, "video_1");
+    assert!(camera.contains(&"a=label:main-video"), "{share}");
+    assert!(!camera[0].starts_with("m=video 0 "), "{share}");
+    assert!(range(&line).is_some_and(|r| r != "1-1"), "{share}");
+    assert_ne!(range(&line), range(&camera), "{share}");
+    let bundle = section_lines(&share)
+        .into_iter()
+        .find(|l| l.starts_with("a=group:BUNDLE "))
+        .unwrap_or_default();
+    assert!(bundle.split(' ').any(|m| m == mids[2]), "{share}");
+    // The caller answers it (a session of ours stands in for it); the next re-offer keeps the
+    // line on its mid.
+    let (peer, _peer_events) = MediaSession::with_options(vec![], options).await.unwrap();
+    let answer = peer.accept_offer(&share).await.unwrap();
+    session.set_answer(&answer).await.unwrap();
+    let again = session.create_offer().await.unwrap();
+    let again_mids: Vec<String> = section_lines(&again)
+        .iter()
+        .filter_map(|x| x.strip_prefix("a=mid:"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(again_mids, mids, "{again}");
+    assert_eq!(
+        session.video_mid(VideoRole::ApplicationSharing).await,
+        Some(mids[2].clone())
+    );
+    peer.close().await.unwrap();
+    session.close().await.unwrap();
 }
 
 #[tokio::test]
