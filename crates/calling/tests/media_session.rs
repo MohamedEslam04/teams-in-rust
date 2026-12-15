@@ -2,7 +2,7 @@
 //! is ever dialled).
 
 use calling::media::codec::{AudioCodec, AudioFormat};
-use calling::media::sdp::direct_answer;
+use calling::media::sdp::{direct_answer, source_request_lines};
 use calling::media::{MediaOptions, MediaSession};
 use calling::video::VideoRole;
 
@@ -239,6 +239,23 @@ async fn answers_a_native_share_reoffer(bundle: &str) {
         bundle_line.split(' ').any(|m| m == "appsharing_3"),
         "{wire}"
     );
+    // A native sender sends once asked by an RTCP video source request (live 2026-12-15: no
+    // packet without one): the answer declares we send them, and the share is the line asked
+    // for, at the first SSRC of its range, in the H.264 payload type webrtc-rs took.
+    assert!(
+        share.contains(&"a=rtcp-fb:* x-message app send:src recv:src"),
+        "{wire}"
+    );
+    assert!(share.contains(&"a=rtcp-rsize"), "{wire}");
+    let asked = source_request_lines(&reoffer, &wire);
+    assert_eq!(asked.len(), 1, "{asked:?} {wire}");
+    assert_eq!(asked[0].mid, "appsharing_3");
+    assert_eq!(asked[0].role, VideoRole::ApplicationSharing);
+    assert_eq!(asked[0].ssrc, 32549);
+    let h264 = format!("a=rtpmap:{} H264/90000", asked[0].payload_type);
+    assert!(share.contains(&h264.as_str()), "{asked:?} {wire}");
+    // Not connected: the request's copies go nowhere, and closing stops them.
+    session.request_video_sources(&reoffer, &wire);
     // The camera line and the dropped data line stay as they were.
     let camera = section_of(&wire, "video_1");
     assert!(!camera[0].starts_with("m=video 0 "), "{wire}");

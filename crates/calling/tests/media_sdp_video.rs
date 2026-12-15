@@ -3,9 +3,9 @@
 //! and the directions and labels Teams sees.
 
 use calling::media::sdp::{
-    answer_direction, direct_answer, directions, from_teams, from_teams_with, live_role_direction,
-    mid_of_role, non_audio_payload_types, source_stream_ids, to_teams_answer_with, to_teams_offer,
-    to_teams_reoffer, with_role_direction,
+    RequestedLine, answer_direction, direct_answer, directions, from_teams, from_teams_with,
+    live_role_direction, mid_of_role, non_audio_payload_types, source_request_lines,
+    source_stream_ids, to_teams_answer_with, to_teams_offer, to_teams_reoffer, with_role_direction,
 };
 use calling::video::VideoRole;
 
@@ -598,8 +598,125 @@ fn a_native_caller_s_video_lines_are_answered_with_signaling_feedback() {
         .expect("camera line answered");
     assert_eq!(signaling_fb(camera), 1, "{camera:?}");
     assert_eq!(signaling_fb(&ours[0]), 0, "audio: {:?}", ours[0]);
-    // Their RTCP source-request feedback is theirs: our answer does not claim it.
+    // Microsoft's extended PLI is not ours to claim: IronTeams sends RFC 4585's.
     assert!(!teams.contains("x-pli"), "{teams}");
+}
+
+/// What our answer to a native caller declares on each live video line: we send RTCP video
+/// source requests (and take theirs), reduced-size as [MS-SDPEXT] §3.1.5.30.3 requires.
+const SOURCE_REQUEST_FB: &str = "a=rtcp-fb:* x-message app send:src recv:src";
+
+fn source_request_fb(section: &[&str]) -> usize {
+    section
+        .iter()
+        .filter(|l| l.starts_with("a=rtcp-fb:* x-message"))
+        .count()
+}
+
+/// Live 2026-12-15 a native caller's share (`appsharing_3`, `sendonly`, our answer `recvonly`
+/// with the signalling feedback) still sent not one packet: a native sender sends a line's video
+/// once asked by an RTCP video source request, which its offer takes (`recv:src`) and our answer
+/// never declared it sends. Our answer to a native caller now declares it, with
+/// `a=rtcp-rsize`, on each live video line; audio gets none.
+#[test]
+fn a_native_caller_s_video_lines_are_answered_with_source_request_feedback() {
+    let offer = native_share_reoffer();
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    let teams = to_teams_answer_with(NATIVE_WEBRTC_ANSWER, &offer, &roles);
+    let ours = sections(&teams);
+    for mid in ["video_1", "appsharing_3"] {
+        let line = ours
+            .iter()
+            .find(|s| value(s, "mid") == Some(mid))
+            .expect("video line answered");
+        assert!(has(line, SOURCE_REQUEST_FB), "{mid}: {line:?}");
+        assert_eq!(source_request_fb(line), 1, "{mid}: {line:?}");
+        assert_eq!(
+            line.iter().filter(|l| **l == "a=rtcp-rsize").count(),
+            1,
+            "{mid}: {line:?}"
+        );
+    }
+    assert_eq!(source_request_fb(&ours[0]), 0, "audio: {:?}", ours[0]);
+    assert!(!has(&ours[0], "a=rtcp-rsize"), "audio: {:?}", ours[0]);
+}
+
+/// A browser's and a media server's offers take no source request: their answers declare none.
+#[test]
+fn browser_and_media_server_answers_declare_no_source_requests() {
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    let browser = to_teams_answer_with(WEBRTC_ANSWER, WEB_VIDEO_OFFER, &roles);
+    let server = to_teams_answer_with(OUR_ANSWER, FULL_REOFFER, SHARE);
+    for teams in [browser, server] {
+        for s in sections(&teams) {
+            assert_eq!(source_request_fb(&s), 0, "{s:?}");
+            assert!(!has(&s, "a=rtcp-rsize"), "{s:?}");
+        }
+    }
+}
+
+/// The native caller's sharing line, sent and received, is the one asked for: their first SSRC
+/// (the one webrtc-rs takes) and the H.264 payload type our answer took. Their camera line,
+/// `inactive`, is not.
+#[test]
+fn a_native_share_received_is_asked_for_by_a_source_request() {
+    let offer = native_share_reoffer();
+    let answer = direct_answer(
+        &to_teams_answer_with(
+            NATIVE_WEBRTC_ANSWER,
+            &offer,
+            &[VideoRole::MainVideo, VideoRole::ApplicationSharing],
+        ),
+        &offer,
+        false,
+        false,
+    );
+    assert_eq!(
+        source_request_lines(&offer, &answer),
+        [RequestedLine {
+            mid: "appsharing_3".to_owned(),
+            role: VideoRole::ApplicationSharing,
+            ssrc: 32649,
+            payload_type: 107,
+        }]
+    );
+}
+
+/// Their camera, sent, is asked for the same way, at the first SSRC of its range (its FID
+/// group's media SSRC), H.264 and not their X-H264UC listed first.
+#[test]
+fn a_native_camera_received_is_asked_for_too() {
+    let offer = NATIVE_OFFER.replace("a=recvonly", "a=sendonly");
+    let answer = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n\
+a=group:BUNDLE audio_0 video_1\r\n\
+m=audio 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\na=mid:audio_0\r\na=sendrecv\r\n\
+a=rtpmap:102 opus/48000/2\r\na=ssrc:1111 cname:x\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 107\r\nc=IN IP4 0.0.0.0\r\na=mid:video_1\r\na=recvonly\r\n\
+a=rtpmap:107 H264/90000\r\na=ssrc:2222 cname:x\r\n";
+    let teams = to_teams_answer_with(answer, &offer, &[VideoRole::MainVideo]);
+    let lines = source_request_lines(&offer, &teams);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].mid, "video_1");
+    assert_eq!(lines[0].role, VideoRole::MainVideo);
+    assert_eq!(lines[0].ssrc, 32449);
+    assert_eq!(lines[0].payload_type, 107);
+}
+
+/// Nothing is asked for where nothing would come or nobody takes the request: a held call (our
+/// answer `inactive`), their line not sending, a browser's offer, a media server's.
+#[test]
+fn no_source_request_without_a_native_line_sent_and_received() {
+    let offer = native_share_reoffer();
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    let answer = to_teams_answer_with(NATIVE_WEBRTC_ANSWER, &offer, &roles);
+    let held = answer.replace("a=recvonly", "a=inactive");
+    assert!(source_request_lines(&offer, &held).is_empty(), "{held}");
+    let stopped = offer.replace("a=sendonly", "a=inactive");
+    assert!(source_request_lines(&stopped, &answer).is_empty());
+    let browser = to_teams_answer_with(WEBRTC_ANSWER, WEB_VIDEO_OFFER, &roles);
+    assert!(source_request_lines(WEB_VIDEO_OFFER, &browser).is_empty());
+    let server = to_teams_answer_with(OUR_ANSWER, FULL_REOFFER, SHARE);
+    assert!(source_request_lines(FULL_REOFFER, &server).is_empty());
 }
 
 /// The native caller's first offer (no sharing line yet) is answered with the feedback too.

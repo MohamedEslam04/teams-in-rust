@@ -25,9 +25,11 @@ pub mod codec;
 pub mod dtmf;
 pub mod inbound_probe;
 pub mod sdp;
+pub mod source_request;
 pub mod stats;
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -198,6 +200,11 @@ pub struct MediaSession {
     /// Our audio line's sender, and the codec its track states (see [`Self::set_formats`]).
     audio_rtp_sender: Arc<dyn RtpSender>,
     audio_track_codec: Mutex<AudioCodec>,
+    /// The RTCP video source requests going out, by mid: the line asked for, and the task that
+    /// sends the request's copies ([`Self::request_video_sources`]).
+    source_requests: Mutex<HashMap<String, (sdp::RequestedLine, tokio::task::JoinHandle<()>)>>,
+    /// The next source request's id.
+    source_request_id: AtomicU16,
 }
 
 /// The negotiated audio formats ([`sdp::audio_formats`] of the SDP in force), shared by the
@@ -488,6 +495,8 @@ impl MediaSession {
                 not_audio,
                 audio_rtp_sender,
                 audio_track_codec: Mutex::new(AudioCodec::Opus),
+                source_requests: Mutex::new(HashMap::new()),
+                source_request_id: AtomicU16::new(rand::random()),
             },
             MediaEvents {
                 state: state_rx,
@@ -766,6 +775,73 @@ impl MediaSession {
         self.video.iter().find(|v| v.role == role).cloned()
     }
 
+    /// Asks a native Teams peer for the video of each line of its 1:1 `offer` it sends on and our
+    /// `answer` (as it went on the wire) receives on ([`sdp::source_request_lines`]), with an
+    /// RTCP video source request ([`source_request`]) on [`source_request::SCHEDULE`]: a native
+    /// sender sends a line's video only once asked, and in a call no media server routes nobody
+    /// else asks (live 2026-12-15). A line asked for before is not asked again while it stays
+    /// the same; a new share or camera (a new line, SSRC or payload type) gets a new request,
+    /// and a line that stops sending or receiving has its request stopped. Nothing for a browser's
+    /// or a media server's offer.
+    pub fn request_video_sources(&self, offer: &str, answer: &str) {
+        let wanted = sdp::source_request_lines(offer, answer);
+        let mut running = lock(&self.source_requests);
+        running.retain(|_, (line, task)| {
+            let keep = wanted.contains(line);
+            if !keep {
+                task.abort();
+            }
+            keep
+        });
+        for line in wanted {
+            if running.contains_key(&line.mid) {
+                continue;
+            }
+            // From our line's sender when we have one for the role, else from our audio's; the
+            // packet goes out on the bundle either way (through the audio track, whose line
+            // always sends).
+            let sender_ssrc = self
+                .video
+                .iter()
+                .find(|v| v.role == line.role)
+                .map_or(self.sender.ssrc, |v| v.ssrc);
+            let request = source_request::VideoSourceRequest {
+                sender_ssrc,
+                media_ssrc: line.ssrc,
+                msi: source_request::SOURCE_ANY,
+                request_id: self.source_request_id.fetch_add(1, Ordering::Relaxed),
+                keyframe: true,
+                role: line.role,
+                payload_type: line.payload_type,
+            };
+            let track = Arc::clone(&self.sender.track);
+            let mid = line.mid.clone();
+            let task = tokio::spawn(async move {
+                let start = tokio::time::Instant::now();
+                for (n, at) in source_request::SCHEDULE.iter().enumerate() {
+                    tokio::time::sleep_until(start + *at).await;
+                    let sent = track.write_rtcp(vec![Box::new(request.packet())]).await;
+                    match sent {
+                        Ok(()) => tracing::info!(
+                            mid = %mid,
+                            ssrc = request.media_ssrc,
+                            request_id = request.request_id,
+                            attempt = n + 1,
+                            "video source request sent"
+                        ),
+                        Err(e) => tracing::warn!(
+                            mid = %mid,
+                            request_id = request.request_id,
+                            %e,
+                            "video source request not sent"
+                        ),
+                    }
+                }
+            });
+            running.insert(line.mid.clone(), (line, task));
+        }
+    }
+
     /// Queues keypad tones; see [`AudioSender::send_dtmf`].
     pub fn send_dtmf(&self, keys: &str) -> Result<()> {
         self.sender.send_dtmf(keys)
@@ -778,6 +854,9 @@ impl MediaSession {
 
     /// Ends the session: ICE, DTLS and the sockets are released and the state goes `Closed`.
     pub async fn close(&self) -> Result<()> {
+        for (_, task) in lock(&self.source_requests).values() {
+            task.abort();
+        }
         self.pc.close().await.map_err(media_err("close"))?;
         // webrtc-rs does not report its own close to the handler.
         self.state.send(MediaState::Closed);

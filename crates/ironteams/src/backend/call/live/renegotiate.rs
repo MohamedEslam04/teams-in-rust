@@ -188,6 +188,11 @@ impl Call {
                         if self.video.set_peer_share(shares) {
                             tracing::info!(shares, "the other side's share, by its re-offer");
                         }
+                        // A native peer sends a line's video only once asked (an RTCP video
+                        // source request); nothing for a browser's offer.
+                        if !self.meeting && !self.video.subscribes() {
+                            self.media.request_video_sources(&sdp, &ans);
+                        }
                     }
                 }
                 // A 1:1 answer says what its lines do, as the web client's does: `ScreenViewer`
