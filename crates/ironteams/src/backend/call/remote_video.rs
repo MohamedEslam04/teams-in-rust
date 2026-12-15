@@ -18,8 +18,12 @@
 //! latest speakers get the slots at the gallery size, as before. Should the service refuse a
 //! role-sized subscription, or a resized line stop sending, every slot goes back to the gallery
 //! size for the rest of the call ([`RemoteVideo::check_fallback`]).
+//!
+//! The two lines nobody subscribes to, `Remote` and `Content`, follow what is seen instead
+//! ([`RemoteVideo::set_seen`]): a line no surface shows (the main window out of sight, no
+//! pop-out) is still decoded, so it needs no keyframe when seen again, but not drawn.
 
-use super::view_plan::TileRole;
+use super::view_plan::{Seen, TileRole};
 use super::{EventSink, VideoSlot};
 use calling::media::sdp::{
     live_mid_of_role, live_role_direction, mid_of_role, source_stream_ids, video_mids,
@@ -211,6 +215,57 @@ fn width_for(slot: VideoSlot) -> usize {
     }
 }
 
+/// How wide the `Remote` and `Content` lines draw: their full width while some surface shows
+/// them, 0 (decoded, not drawn) while none does. One pair per call, handed to every such line it
+/// starts: the `Remote` line can come without a mid, so `RemoteVideo::widths` cannot hold it.
+#[derive(Clone)]
+struct SeenWidths {
+    remote: Arc<AtomicUsize>,
+    content: Arc<AtomicUsize>,
+}
+
+/// A call starts with every line seen.
+impl Default for SeenWidths {
+    fn default() -> Self {
+        SeenWidths {
+            remote: Arc::new(AtomicUsize::new(REMOTE_WIDTH)),
+            content: Arc::new(AtomicUsize::new(CONTENT_WIDTH)),
+        }
+    }
+}
+
+impl SeenWidths {
+    /// The lines `seen` names draw at full width from their next picture on, the others not at
+    /// all; nothing changes unless the lines `follow` what is seen.
+    fn set(&self, seen: Seen, follow: bool) {
+        if !follow {
+            return;
+        }
+        let width = |on: bool, full: usize| if on { full } else { 0 };
+        self.remote
+            .store(width(seen.remote, REMOTE_WIDTH), Ordering::Relaxed);
+        self.content
+            .store(width(seen.content, CONTENT_WIDTH), Ordering::Relaxed);
+    }
+}
+
+/// The width a new line on `slot` draws at, which may change while it runs: a gallery line's
+/// is its subscription's (by mid), the `Remote` and `Content` lines' what is seen; any other
+/// line's is fixed.
+fn line_width_for(
+    slot: VideoSlot,
+    mid: Option<&str>,
+    widths: &Mutex<HashMap<String, Arc<AtomicUsize>>>,
+    seen: &SeenWidths,
+) -> Arc<AtomicUsize> {
+    match (slot, mid) {
+        (VideoSlot::Gallery(_), Some(mid)) => line_width(widths, mid),
+        (VideoSlot::Remote, _) => Arc::clone(&seen.remote),
+        (VideoSlot::Content, _) => Arc::clone(&seen.content),
+        _ => Arc::new(AtomicUsize::new(width_for(slot))),
+    }
+}
+
 /// The call leg's `applyChannelParameters` link, or `{callLeg}/applyChannelParameters` (as the
 /// `updateMediaDescriptions` fallback; UNVERIFIED).
 fn apply_link(links: &Links) -> Option<String> {
@@ -241,6 +296,8 @@ pub struct RemoteVideo {
     view: Option<Vec<(String, TileRole)>>,
     /// How wide each gallery line's decoder draws (by mid): its subscription's tile width.
     widths: Arc<Mutex<HashMap<String, Arc<AtomicUsize>>>>,
+    /// How wide the `Remote` and `Content` lines draw ([`Self::set_seen`]).
+    seen: SeenWidths,
     /// When each line (by mid) last drew a picture.
     frames: Arc<Mutex<HashMap<String, Instant>>>,
     /// The service refused a role-sized subscription (set by the sending task).
@@ -276,6 +333,7 @@ impl RemoteVideo {
         }
         let routes = Arc::clone(&self.routes);
         let widths = Arc::clone(&self.widths);
+        let seen = self.seen.clone();
         let drawn_at = Arc::clone(&self.frames);
         let sink = sink.clone();
         self.router = Some(tokio::spawn(async move {
@@ -286,16 +344,15 @@ impl RemoteVideo {
                     // Which line carries what (a meeting's unasked stream comes as `Remote`).
                     tracing::info!(mid = ?p.mid, ?slot, "remote video line started");
                     let (tx, rx) = mpsc::channel(LINE_QUEUE);
-                    // A gallery line draws at the width its subscription asked for, which may
-                    // change while it runs; the other lines at their fixed width.
-                    let width = match (slot, p.mid.as_deref()) {
-                        (VideoSlot::Gallery(_), Some(mid)) => line_width(&widths, mid),
-                        _ => Arc::new(AtomicUsize::new(width_for(slot))),
-                    };
-                    let frames = spawn_decoder_sized(rx, p.mid.clone(), width);
+                    // A gallery line draws at the width its subscription asked for, the
+                    // `Remote` and `Content` lines at the width of what is seen; both may change
+                    // while it runs.
+                    let width = line_width_for(slot, p.mid.as_deref(), &widths, &seen);
+                    let frames = spawn_decoder_sized(rx, p.mid.clone(), Arc::clone(&width));
                     tokio::spawn(forward_frames(
                         frames,
                         p.mid.clone(),
+                        width,
                         Arc::clone(&routes),
                         Arc::clone(&drawn_at),
                         sink.clone(),
@@ -406,6 +463,13 @@ impl RemoteVideo {
         }
         self.view = Some(view);
         true
+    }
+
+    /// Which of the `Remote` and `Content` lines some surface shows: a line nobody sees is
+    /// decoded but not drawn, from its next picture on. Does nothing with
+    /// `IRONTEAMS_VIDEO_SUBSCRIBE=static`, where every line is drawn as before.
+    pub fn set_seen(&self, seen: Seen) {
+        self.seen.set(seen, follows_view());
     }
 
     /// Whether the slots must give up role sizes now: the service refused one (the sending task
@@ -823,10 +887,12 @@ fn lock(routes: &Mutex<Routes>) -> std::sync::MutexGuard<'_, Routes> {
 
 /// Draws one line's pictures where the line's route says, until its decoder ends; a line idle
 /// for [`IDLE`] is cleared until it sends again, and so is one whose route moved on (a share's
-/// line a re-offer declined: its last picture must not stay on the stage).
+/// line a re-offer declined: its last picture must not stay on the stage). A line nobody sees
+/// (`width` 0) sends nothing and is not idle: its last picture stays until it is seen again.
 async fn forward_frames(
     mut frames: mpsc::Receiver<RgbFrame>,
     mid: Option<Arc<str>>,
+    width: Arc<AtomicUsize>,
     routes: Arc<Mutex<Routes>>,
     drawn_at: Arc<Mutex<HashMap<String, Instant>>>,
     sink: EventSink,
@@ -860,6 +926,9 @@ async fn forward_frames(
                 sink.video(slot, Some(f));
             }
             _ = check.tick() => {
+                if width.load(Ordering::Relaxed) == 0 {
+                    last = tokio::time::Instant::now();
+                }
                 let slot = lock(&routes).slot_for(mid.as_deref());
                 if (drawn.is_some_and(|old| old != slot) || last.elapsed() >= IDLE)
                     && let Some(old) = drawn.take()
@@ -1153,6 +1222,45 @@ mod tests {
         assert_eq!(
             v.resized[0], None,
             "no pictures before: a slow start is no refusal"
+        );
+    }
+
+    #[test]
+    fn a_line_nobody_sees_draws_nothing_until_it_is_seen_again() {
+        let v = RemoteVideo::default();
+        let line =
+            |slot: VideoSlot, mid: Option<&str>| line_width_for(slot, mid, &v.widths, &v.seen);
+        let drawn = || {
+            [
+                line(VideoSlot::Remote, None),
+                line(VideoSlot::Content, Some("2")),
+            ]
+            .map(|w| w.load(Ordering::Relaxed))
+        };
+        assert_eq!(drawn(), [1280, 1920], "a call starts with every line seen");
+        let running = line(VideoSlot::Remote, Some("1"));
+        let share_only = Seen {
+            remote: false,
+            content: true,
+        };
+        v.seen.set(share_only, true);
+        assert_eq!(drawn(), [0, 1920], "a line started now");
+        assert_eq!(running.load(Ordering::Relaxed), 0, "a line already drawing");
+        v.seen.set(Seen::ALL, true);
+        assert_eq!(drawn(), [1280, 1920], "seen again");
+        // The gallery lines follow their subscriptions, not what is seen.
+        v.seen.set(share_only, true);
+        assert_eq!(
+            line(VideoSlot::Gallery(0), Some("3")).load(Ordering::Relaxed),
+            TILE_WIDTH
+        );
+        // `IRONTEAMS_VIDEO_SUBSCRIBE=static`: every line drawn as before.
+        let fresh = RemoteVideo::default();
+        fresh.seen.set(share_only, false);
+        assert_eq!(
+            fresh.seen.remote.load(Ordering::Relaxed),
+            REMOTE_WIDTH,
+            "static"
         );
     }
 

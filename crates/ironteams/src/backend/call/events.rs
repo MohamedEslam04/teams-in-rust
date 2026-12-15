@@ -147,6 +147,9 @@ pub enum Control {
     /// Who the window shows and how large ([`CallCmd::VideoView`]): the meeting's camera
     /// subscriptions follow it.
     VideoView(Vec<(String, view_plan::TileRole)>),
+    /// Which unsubscribed video lines some surface shows ([`CallCmd::VideoSeen`]): a line nobody
+    /// sees is decoded but not drawn.
+    VideoSeen(view_plan::Seen),
     /// "Join room": move into the open breakout room we are assigned to.
     JoinRoom,
     /// "Return to main meeting" from a breakout room.

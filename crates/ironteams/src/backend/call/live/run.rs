@@ -122,6 +122,7 @@ impl Call {
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
                     Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),
+                    Some(Control::VideoSeen(seen)) => self.video.set_seen(seen),
                     Some(Control::Moderate(m @ Moderate::EndForAll)) => {
                         if unless_left(self.moderate(m, &sink), ctl, &mut later).await != Some(false) {
                             break None;

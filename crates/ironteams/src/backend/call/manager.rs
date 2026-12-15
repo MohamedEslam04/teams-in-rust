@@ -473,6 +473,14 @@ impl CallManager {
                     }
                     return;
                 }
+                CallCmd::VideoSeen(seen) => {
+                    let active = m.phase.active();
+                    drop(m);
+                    if active {
+                        self.shared.control(Control::VideoSeen(seen));
+                    }
+                    return;
+                }
                 CallCmd::Fx(c) => {
                     drop(m);
                     #[cfg(feature = "calls")]

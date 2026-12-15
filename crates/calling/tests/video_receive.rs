@@ -481,6 +481,44 @@ mod decoding {
         assert_eq!(frames.blocking_recv().unwrap().width, 160, "halved");
     }
 
+    /// A line nobody sees (width 0) keeps decoding but converts and sends nothing; seen again, its
+    /// next picture shows without a new keyframe (the reference chain stayed whole).
+    #[test]
+    fn an_unseen_line_sends_nothing_and_shows_again_without_a_keyframe() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let units = encoded(&mut encoder(), &mut 0, 3);
+        let width = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = mpsc::channel(4096);
+        let mut frames = spawn_decoder_sized(rx, None, Arc::clone(&width));
+        let ask = KeyframeRequest::default();
+        let mut sequence = 0u16;
+        let mut send = |timestamp: u32, payloads: Vec<Vec<u8>>| {
+            let last = payloads.len() - 1;
+            for (j, payload) in payloads.iter().enumerate() {
+                sequence = sequence.wrapping_add(1);
+                tx.blocking_send(VideoPacket {
+                    keyframe: ask.clone(),
+                    ..packet(sequence, timestamp, j == last, payload)
+                })
+                .unwrap();
+            }
+        };
+        send(0, packetize(&units[0]));
+        send(6000, packetize(&units[1]));
+        // A padding packet (no payload): once the decoder has taken it, it is done with both
+        // units before it.
+        send(9000, vec![Vec::new()]);
+        while tx.capacity() < tx.max_capacity() {
+            std::thread::yield_now();
+        }
+        assert!(frames.try_recv().is_err(), "nothing sent while unseen");
+        width.store(320, Ordering::Relaxed);
+        send(12000, packetize(&units[2]));
+        assert_eq!(frames.blocking_recv().unwrap().width, 320, "seen again");
+        assert!(!ask.take(), "no keyframe asked for");
+    }
+
     #[test]
     fn a_lost_keyframe_packet_asks_for_another_and_its_picture_shows() {
         let (mut enc, mut n) = (encoder(), 0);

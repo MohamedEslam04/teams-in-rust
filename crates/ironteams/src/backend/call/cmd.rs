@@ -101,6 +101,9 @@ pub enum CallCmd {
     /// Who the window shows now, and how large (see [`view_plan::visible_roles`]): a meeting's
     /// camera subscriptions follow it. Sent by `ui/call.rs`, not by a click.
     VideoView(Vec<(String, view_plan::TileRole)>),
+    /// Which unsubscribed video lines some surface shows (see [`view_plan::Seen`]): a line
+    /// nobody sees is decoded but not drawn. Sent by `ui/call.rs`, not by a click.
+    VideoSeen(view_plan::Seen),
 }
 
 /// Whether `keys` are keypad keys only (`0`-`9`, `*`, `#`, `A`-`D`), and there is one.
@@ -150,6 +153,7 @@ impl CallCmd {
             "audio-refresh" => CallCmd::AudioRefresh,
             "computer-sound" => CallCmd::ComputerSound(arg == "on"),
             "video-view" => CallCmd::VideoView(view_plan::decode(arg)?),
+            "video-seen" => CallCmd::VideoSeen(view_plan::decode_seen(arg)?),
             "leave" => CallCmd::Leave,
             "close" => CallCmd::Close,
             "feedback" => CallCmd::Feedback(Feedback::parse(arg)?),

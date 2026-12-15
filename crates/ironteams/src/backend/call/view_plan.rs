@@ -196,6 +196,49 @@ pub fn decode(text: &str) -> Option<Vec<(String, TileRole)>> {
         .collect()
 }
 
+/// Which of the two unsubscribed video lines some surface shows (the `video-seen` command): the
+/// other side's camera in a 1:1 call (`Remote`) and a shared screen (`Content`). A line nobody
+/// sees is decoded but not drawn (`remote_video.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Seen {
+    pub remote: bool,
+    pub content: bool,
+}
+
+impl Seen {
+    /// Both lines: how every call starts.
+    pub const ALL: Seen = Seen {
+        remote: true,
+        content: true,
+    };
+}
+
+/// The `video-seen` command's argument: the seen lines' names (`remote`, `content`),
+/// space-separated; empty for neither.
+pub fn encode_seen(seen: Seen) -> String {
+    [(seen.remote, "remote"), (seen.content, "content")]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Reads [`encode_seen`]'s text back; `None` when a word is not a line's name.
+pub fn decode_seen(text: &str) -> Option<Seen> {
+    let mut seen = Seen {
+        remote: false,
+        content: false,
+    };
+    for word in text.split_whitespace() {
+        match word {
+            "remote" => seen.remote = true,
+            "content" => seen.content = true,
+            _ => return None,
+        }
+    }
+    Some(seen)
+}
+
 /// Coalesces the window's view into the updates worth sending: a plan goes out once it has held
 /// for two looks in a row (the window looks every 150 ms) and differs from the one sent last, so
 /// a burst of changes (page flips, a pin and a mode change) sends one update, the settled one.
@@ -425,6 +468,32 @@ mod tests {
             )]))
         );
         assert_eq!(super::super::CallCmd::parse("video-view", "tiny x"), None);
+    }
+
+    #[test]
+    fn the_seen_lines_read_back() {
+        for remote in [false, true] {
+            for content in [false, true] {
+                let seen = Seen { remote, content };
+                assert_eq!(decode_seen(&encode_seen(seen)), Some(seen));
+            }
+        }
+        assert_eq!(encode_seen(Seen::ALL), "remote content");
+        let none = Seen {
+            remote: false,
+            content: false,
+        };
+        assert_eq!(encode_seen(none), "", "no line seen");
+        assert_eq!(decode_seen(""), Some(none));
+        assert_eq!(decode_seen("remote gallery"), None, "an unknown word");
+        assert_eq!(
+            super::super::CallCmd::parse("video-seen", "content"),
+            Some(super::super::CallCmd::VideoSeen(Seen {
+                remote: false,
+                content: true
+            }))
+        );
+        assert_eq!(super::super::CallCmd::parse("video-seen", "stage"), None);
     }
 
     #[test]

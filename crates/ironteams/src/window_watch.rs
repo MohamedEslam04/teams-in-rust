@@ -5,6 +5,7 @@
 //! showing are known at the moment they happen (`hidden`, `shown`), and the winit focus events
 //! prompt a re-read. A minimize has no event on every platform, so a Slint timer reads the
 //! window every 400 ms while it is on screen, and not at all while hidden to the tray.
+//! The last mode read is [`current_mode`]: the call's video follows it.
 //! The decisions are pure helpers with unit tests.
 
 use crate::AppWindow;
@@ -80,6 +81,29 @@ struct Watch {
 
 thread_local! {
     static WATCH: RefCell<Option<Rc<Watch>>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The mode [`current_mode`] reports in the tests, which have no watch.
+    static TEST_MODE: Cell<Option<Mode>> = const { Cell::new(None) };
+}
+
+/// Where the main window was at the last read: `None` before the first read, and without
+/// [`install`] (the UI tests, unless they [`set_test_mode`]). The call's video follows it: a
+/// window out of sight shows no video.
+pub fn current_mode() -> Option<Mode> {
+    #[cfg(test)]
+    let set = TEST_MODE.with(Cell::get);
+    #[cfg(not(test))]
+    let set = None;
+    set.or_else(|| WATCH.with(|w| w.borrow().as_ref().and_then(|w| w.mode.get())))
+}
+
+/// Tests: [`current_mode`] says `mode`.
+#[cfg(test)]
+pub fn set_test_mode(mode: Option<Mode>) {
+    TEST_MODE.with(|m| m.set(mode));
 }
 
 /// Starts watching (read the window with [`update`] once it is shown). The receiver is the
