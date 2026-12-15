@@ -54,6 +54,10 @@ Files:
 - `[guard.rs:healthy_in]` also called by `relaunch::run_if_requested` before the new process is spawned, so an intentional relaunch (account switch, restart) never counts as an unclean run; a real crash still does
 - `[guard.rs:skip_in/set_skip_in/clear_skip_in]` pub fns on the `skip-version` file in the data dir: the version a rollback left
 - `[guard.rs:would_pause_in]` pub fn(&Path,&str)->bool; whether a start of that version now would be a crash loop, nothing written
+- `[feed.rs:parse_releases]` pub(super) fn(&str) -> Result<Vec<Release>,String>; the GitHub releases list (tag_name, name, prerelease, published_at, assets[name, browser_download_url])
+- `[feed.rs:eligible]` pub(super) fn(Vec<Release>, beta) -> Vec<Release>; the releases an update may come from, newest first by `published_at`, pre-releases only when beta (GithubSource's rule)
+- `[feed.rs:find_asset_url]` pub(super) fn(&[Release], file_name) -> Option<&str>; the github.com download address of a file (name compared without case) in the first release that has it; no network. Run it on the list `eligible` returned and `checked_feed_url` the result before requesting it
+- `[feed.rs:Release::asset_url]` pub(super) fn(&self, file_name) -> Option<&str>; the same for one release (the package files of a feed are in the release the feed was read from, or an older one for the previous full package)
 - `[feed.rs:newest_feed]` pub(super) fn(&[Release], channel, &mut dyn FnMut(&str)->Result<String,String>) -> Result<Option<Chosen>,String>; `Ok(None)` when no release has the channel feed, `Err` (last error) when some had one and every read failed; `Chosen {release, feed, skipped}`
 - `[installed.rs:pending_version]` pub fn() -> Option<String>
 - `[guard.rs:LIMIT/HEALTHY_AFTER]` pub consts: 3 unclean runs; 60 s
