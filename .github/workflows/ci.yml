@@ -334,9 +334,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           # A cold build of the workspace takes long here; keep what compiled even when a check
-          # fails. Only dev saves, so these large caches don't evict the Linux ones.
+          # fails. Only dev saves, and only Windows (release-add.yml and cache-warm.yml use it):
+          # the two macOS test caches (0.75 GB each) would push the release caches out of the
+          # 10 GB, and cache-warm.yml's macOS release caches are what the macOS add-on restores.
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' && matrix.os == 'windows-latest' }}
       - run: cargo test --workspace --no-fail-fast
       # The MCP server (docs/designs/mcp-access-control.md): its tests, which the workspace run
       # above does not build (the `server` feature is off there), and the app with the feature on.
