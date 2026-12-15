@@ -51,16 +51,17 @@ impl Desk {
             .to_string()
     }
 
-    /// The labels of the window's buttons.
+    /// The labels of the window's buttons. A query reaches a nested element once per level above
+    /// it, so the labels are deduplicated.
     fn buttons(&self) -> Vec<String> {
         let mut v: Vec<_> = ElementQuery::from_root(&self.window())
-            .match_descendants()
             .match_accessible_role(AccessibleRole::Button)
             .find_all()
             .iter()
             .map(label)
             .collect();
         v.sort();
+        v.dedup();
         v
     }
 
