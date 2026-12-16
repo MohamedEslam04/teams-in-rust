@@ -1366,3 +1366,62 @@ fn caption_results_key_on_the_speaker_not_the_changing_id() {
         ("Speaker Two", "Speaker Two")
     );
 }
+
+/// meetings #4 / one-to-one #5: an answered group call that dropped ended for good. It joins
+/// again through its chat when the drop is one a meeting rejoins after; a call without a group
+/// chat, or a drop that does not rejoin, shows its end.
+#[test]
+fn an_answered_group_call_that_dropped_rejoins_through_its_chat() {
+    let group = "19:00000000000000000000000000000000@thread.v2";
+    let lost = ending::connection_lost(true);
+    assert_eq!(
+        rejoin_target(Some(group), &lost),
+        Some(JoinTarget::Chat(group.into()))
+    );
+    let media = ending::by_service(
+        true,
+        &calling::invitation::EndReason {
+            code: 410,
+            sub_code: 301005,
+            phrase: "MediaConnectivityFailure".into(),
+        },
+    );
+    assert_eq!(
+        rejoin_target(Some(group), &media),
+        Some(JoinTarget::Chat(group.into()))
+    );
+    assert_eq!(rejoin_target(None, &lost), None, "no group chat");
+    assert_eq!(rejoin_target(Some(""), &lost), None);
+    let over = Ending::Over("The meeting ended.".into());
+    assert_eq!(rejoin_target(Some(group), &over), None, "it ended");
+    assert_eq!(
+        rejoin_target(Some(group), &ending::connection_lost(false)),
+        None,
+        "a 1:1 call's drop does not rejoin"
+    );
+}
+
+/// one-to-one #3: a 1:1 chat's call answered as a participant ends when the other person
+/// leaves; a group chat's never does.
+#[test]
+fn a_ring_names_a_1_1_chat_or_a_group_chat() {
+    let ring = |raw: serde_json::Value| CallInvitation {
+        call_id: "c".into(),
+        from: calling::Participant::default(),
+        modalities: vec![Modality::Audio],
+        links: Links::default(),
+        offer: None,
+        raw,
+    };
+    let one_on_one = "19:00000000-0000-0000-0000-00000000000a_00000000-0000-0000-0000-00000000000b@unq.gbl.spaces";
+    assert!(rings_for_one_on_one_chat(&ring(
+        json!({"groupChat": {"threadId": one_on_one}})
+    )));
+    assert!(rings_for_one_on_one_chat(&ring(
+        json!({"groupContext": {"threadId": one_on_one}})
+    )));
+    assert!(!rings_for_one_on_one_chat(&ring(
+        json!({"groupChat": {"threadId": "19:00000000000000000000000000000001@thread.v2"}})
+    )));
+    assert!(!rings_for_one_on_one_chat(&ring(json!({}))));
+}

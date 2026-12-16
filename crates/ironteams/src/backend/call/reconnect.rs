@@ -9,8 +9,10 @@
 //! So once a connected 1:1 call's media goes away ([`Reconnect::lost`]) the run loop sends our
 //! own ICE-restart re-offer at each of [`RESTARTS`] (counted from the loss) and hangs up only when
 //! [`RECONNECT_WINDOW`] passes without the media coming back ([`Reconnect::back`]); webrtc-rs's
-//! `Failed` inside the window is waited out ([`Reconnect::waits`]). A meeting (and a group call)
-//! rejoins instead (`ending::connection_lost`), so this is off there.
+//! `Failed` inside the window is waited out ([`Reconnect::waits`]). A meeting we joined rejoins
+//! instead (`ending::connection_lost`), so this is off there; an answered ring (a group call, or a
+//! call answered as a meeting participant) restarts ICE too, and a group call that stays lost
+//! rejoins through its chat afterwards ([`Reconnect::for_call`]).
 //!
 //! Pure: the run loop (`live/run.rs`) sends the re-offers (`live/reoffers.rs`).
 
@@ -60,6 +62,14 @@ impl Reconnect {
             on: direct,
             ..Default::default()
         }
+    }
+
+    /// A call's reconnection: a 1:1 call, and any answered ring (`adopted`: a group call, or a
+    /// call answered as a meeting participant), restart ICE; a meeting we joined rejoins instead.
+    /// Answered calls had no recovery at all before the re-offers kept the session's SDP version
+    /// (an ICE restart labelled `sdp-ngc-1.0` on a `sdp-ngc-0.5` session ended the call).
+    pub fn for_call(meeting: bool, adopted: bool) -> Self {
+        Self::new(!meeting || adopted)
     }
 
     /// The media went away at `now` (ICE `Disconnected` or `Failed`): opens the window, when the
@@ -272,6 +282,23 @@ mod tests {
         assert!(!r.active());
         assert!(!r.waits(t0 + s(26)));
         assert_eq!(r.deadline(), None);
+    }
+
+    #[test]
+    fn an_answered_group_call_restarts_ice_but_a_joined_meeting_does_not() {
+        // meetings #4 / one-to-one #5: an answered group (or participant) call dropped for good on
+        // the first network blip.
+        let t0 = Instant::now();
+        let mut answered = Reconnect::for_call(true, true);
+        answered.back(t0);
+        assert!(answered.lost(t0 + s(1)));
+        assert!(answered.waits(t0 + s(26)));
+        let mut joined = Reconnect::for_call(true, false);
+        joined.back(t0);
+        assert!(!joined.lost(t0 + s(1)), "a joined meeting rejoins instead");
+        let mut direct = Reconnect::for_call(false, false);
+        direct.back(t0);
+        assert!(direct.lost(t0 + s(1)));
     }
 
     #[test]

@@ -434,7 +434,11 @@ impl Call {
     ) -> u64 {
         let camera_line = self.media.video_sender(VideoRole::MainVideo).is_some();
         let offer = reoffer_sdp(&ours, to, self.meeting, camera_line);
-        let tag = tag_line(from, to).map(|(role, on)| negotiation_tag(&self.s, role, on));
+        // A meeting's re-offers (hold, resume, an answered group call's ICE restart) go untagged,
+        // as its holds always did.
+        let tag = tag_line(from, to)
+            .filter(|_| !self.meeting)
+            .map(|(role, on)| negotiation_tag(&self.s, role, on));
         let mut sending = Vec::new();
         if to.camera {
             sending.push(VideoRole::MainVideo);
@@ -462,6 +466,7 @@ impl Call {
             ice_restart,
             offered = %calling::media::sdp::directions(&offer),
             transport = %calling::media::sdp::transport_summary(&offer),
+            content_type = %self.content_type,
             "re-offer sent"
         );
         let id = self.reoffers.send(to, tag.clone(), ours, now);
@@ -471,7 +476,9 @@ impl Call {
             self.links.clone(),
             posted.clone(),
         );
-        let blob = SdpBlob::ngc(offer);
+        // In the version the call's session negotiated: a native `sdp-ngc-0.5` session refuses a
+        // `sdp-ngc-1.0` re-offer and ends the call (410/301028 `OfferContentTypeNotConsistent`).
+        let blob = SdpBlob::with_type(self.content_type.as_str(), offer);
         tokio::spawn(async move {
             let r = match tag {
                 Some(tag) => {

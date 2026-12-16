@@ -18,6 +18,9 @@
 //! registers again on another address (the join's callback links point at the old one). Then it
 //! leaves that leg and joins once more ([`RETRIES`]), on a fresh trouter connection when the old
 //! one may be the dead one ([`Next::Rejoin`]); a second miss ends the call with [`FAILED`].
+//!
+//! A join that lands in the lobby gets its answer only once someone admits it: the wait pauses
+//! while the roster shows us there, and starts over when we leave it ([`AnswerWait::lobby`]).
 
 use std::time::{Duration, Instant};
 
@@ -51,6 +54,8 @@ pub struct AnswerWait {
     since: Option<Instant>,
     /// The calling trouter address the join's callback links were built on.
     surl: String,
+    /// The roster shows us waiting in the lobby: the wait is paused.
+    lobby: bool,
 }
 
 impl AnswerWait {
@@ -60,6 +65,7 @@ impl AnswerWait {
         AnswerWait {
             since: (!answered).then_some(at),
             surl: surl.to_owned(),
+            lobby: false,
         }
     }
 
@@ -68,6 +74,7 @@ impl AnswerWait {
         AnswerWait {
             since: None,
             surl: String::new(),
+            lobby: false,
         }
     }
 
@@ -80,9 +87,23 @@ impl AnswerWait {
         self.since.is_some()
     }
 
-    /// When the wait runs out; `None` once answered.
+    /// When the wait runs out; `None` once answered, and while we wait in the lobby.
     pub fn deadline(&self) -> Option<Instant> {
-        self.since.map(|s| s + ANSWER_WAIT)
+        self.since.filter(|_| !self.lobby).map(|s| s + ANSWER_WAIT)
+    }
+
+    /// The roster shows us in the lobby (`in_lobby`) at `now`: the wait pauses there (the answer
+    /// comes once someone admits us, which can take minutes), and the full wait starts over from
+    /// when we leave it without an answer. True when it paused or started over now.
+    pub fn lobby(&mut self, in_lobby: bool, now: Instant) -> bool {
+        if self.since.is_none() || self.lobby == in_lobby {
+            return false;
+        }
+        self.lobby = in_lobby;
+        if !in_lobby {
+            self.since = Some(now);
+        }
+        true
     }
 
     /// The deadline came at `now`: gives up when still waiting.
@@ -95,6 +116,34 @@ impl AnswerWait {
     pub fn registered(&self, surl: &str) -> Option<Why> {
         (self.waiting() && trimmed(surl) != trimmed(&self.surl)).then_some(Why::TrouterMoved)
     }
+}
+
+/// What a connected call does when the calling trouter registers on another address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moved {
+    /// Leave and join again on the new address (a meeting, or a group call with a chat to join
+    /// through): every callback of the call is built on the new one.
+    Rejoin,
+    /// Point the call's callback links at the new address and restart ICE: the re-offer carries
+    /// them (a 1:1 call, or an answered call that cannot be joined again). UNVERIFIED live that
+    /// the service then sends the call's other callbacks there too.
+    Restart,
+}
+
+/// The calling trouter registered on `surl` while the call was connected, its callbacks built
+/// as `callback` (one of its callback links): what to do, when the address is not theirs
+/// (meetings #5 / edge #8: a connected meeting silently stopped getting its roster and its end
+/// once the trouter moved). `rejoinable`: the call can be joined again.
+pub fn moved_while_connected(callback: &str, surl: &str, rejoinable: bool) -> Option<Moved> {
+    let base = trimmed(surl);
+    if base.is_empty() || callback.starts_with(&format!("{base}/")) {
+        return None;
+    }
+    Some(if rejoinable {
+        Moved::Rejoin
+    } else {
+        Moved::Restart
+    })
 }
 
 /// `CallbackLinks` adds the trailing slash an address may lack.
@@ -166,6 +215,35 @@ mod tests {
         assert_eq!(AnswerWait::done().deadline(), None);
     }
 
+    /// meetings #6: a join that lands in the lobby was given up 15 s later, while it waited to be
+    /// admitted (its answer comes with the admission).
+    #[test]
+    fn the_wait_pauses_in_the_lobby_and_starts_over_once_admitted() {
+        let t0 = Instant::now();
+        let mut wait = AnswerWait::joined(t0, SURL, false);
+        assert!(wait.lobby(true, t0 + Duration::from_secs(1)));
+        assert!(wait.waiting(), "still waiting for the answer");
+        assert_eq!(wait.deadline(), None);
+        assert_eq!(wait.expired(t0 + Duration::from_secs(600)), None);
+        assert!(!wait.lobby(true, t0 + Duration::from_secs(2)), "no change");
+        // Admitted ten minutes later: the full wait from then on.
+        let admitted = t0 + Duration::from_secs(600);
+        assert!(wait.lobby(false, admitted));
+        assert_eq!(wait.deadline(), Some(admitted + ANSWER_WAIT));
+        assert_eq!(wait.expired(admitted + ANSWER_WAIT), Some(Why::TimedOut));
+        // The trouter moving while in the lobby still gives up: the admission goes there too.
+        let mut wait = AnswerWait::joined(t0, SURL, false);
+        wait.lobby(true, t0);
+        assert_eq!(
+            wait.registered("https://elsewhere.invalid/v4/f/xyz/"),
+            Some(Why::TrouterMoved)
+        );
+        // Nothing to pause once answered.
+        let mut done = AnswerWait::done();
+        assert!(!done.lobby(true, t0));
+        assert!(!done.waiting());
+    }
+
     #[test]
     fn the_trouter_registering_elsewhere_gives_up_at_once() {
         // Live 2026-12-08: reset 0.25 s after the join's 200, registered again 4 s later.
@@ -182,6 +260,33 @@ mod tests {
         let wait = AnswerWait::joined(Instant::now(), SURL, false);
         assert_eq!(wait.registered(SURL), None);
         assert_eq!(wait.registered(SURL.trim_end_matches('/')), None);
+    }
+
+    #[test]
+    fn a_connected_call_follows_the_trouter_to_its_new_address() {
+        let ours = format!("{SURL}callAgent/sess-1/0000abcd/call/callEnd/");
+        let elsewhere = "https://pub-ent-euno-02-t.trouter.teams.microsoft.com:3443/v4/f/def/";
+        assert_eq!(
+            moved_while_connected(&ours, elsewhere, true),
+            Some(Moved::Rejoin)
+        );
+        assert_eq!(
+            moved_while_connected(&ours, elsewhere, false),
+            Some(Moved::Restart)
+        );
+        // The same address (a renewal, with or without the slash): nothing to do.
+        assert_eq!(moved_while_connected(&ours, SURL, true), None);
+        assert_eq!(
+            moved_while_connected(&ours, SURL.trim_end_matches('/'), true),
+            None
+        );
+        // An address that only starts like ours is another one.
+        let longer = format!("{}x/", SURL.trim_end_matches('/'));
+        assert_eq!(
+            moved_while_connected(&ours, &longer, true),
+            Some(Moved::Rejoin)
+        );
+        assert_eq!(moved_while_connected(&ours, "", true), None);
     }
 
     #[test]

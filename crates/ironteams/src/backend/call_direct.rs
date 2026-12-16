@@ -1332,6 +1332,7 @@ impl Engine {
                 declared: answered.declared,
                 offer: answered.offer,
                 roster: answered.roster,
+                one_on_one: call::live::rings_for_one_on_one_chat(inv),
             };
             if group.declared.is_empty() {
                 self.ui.banner(GROUP_CALL_AUDIO_ONLY.into());
@@ -1345,6 +1346,7 @@ impl Engine {
                 current,
                 Some(group),
                 early,
+                answered.content_type,
             );
         }
         // The ring names the 1:1 chat; else it follows from both of us.
@@ -1365,6 +1367,7 @@ impl Engine {
             current,
             None,
             early,
+            answered.content_type,
         )
     }
 
@@ -1915,7 +1918,7 @@ impl Engine {
                             // started meanwhile), and the callee must not stay in a call with
                             // nobody (the media is closed by `adopt` then).
                             let placed = (s.clone(), links.clone());
-                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, early);
+                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, early, calling::media::sdp::CONTENT_TYPE_NGC.into());
                             if let Err(err) = adopted {
                                 if video {
                                     call::camera::take_accept_with_video();

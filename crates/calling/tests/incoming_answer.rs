@@ -381,6 +381,37 @@ fn a_ring_with_an_offer_and_acceptance_is_answered_at_once() {
     assert!(a.links().get("callLeg").is_some());
 }
 
+/// Live 2026-12-07 and 2026-12-13: a group call answered `sdp-ngc-0.5` ended at our hold
+/// re-offer labelled `sdp-ngc-1.0` (410/301028 `OfferContentTypeNotConsistent`). The answer keeps
+/// the version its session negotiated, for every re-offer after it.
+#[test]
+fn an_answered_call_keeps_the_ngc_version_of_the_offer_it_answered() {
+    let native = |acceptance: bool| {
+        let mut inv = with_offer(no_offer_invitation(), acceptance);
+        inv.offer = Some(SdpBlob::with_type(
+            "application/sdp-ngc-0.5",
+            "v=0\r\nring-offer\r\n",
+        ));
+        inv
+    };
+    // Answered at once.
+    let a = Answering::new(&native(true), NoOffer::default());
+    assert_eq!(a.content_type(), "application/sdp-ngc-0.5");
+    // A forked ring: the offer is answered once the attach answer is in.
+    let mut a = Answering::new(&native(false), NoOffer::default());
+    a.on_attached(attach_answer());
+    assert!(matches!(a.step(), Step::AnswerOffer(_)));
+    assert_eq!(a.content_type(), "application/sdp-ngc-0.5");
+    // The web client's (and the media servers') offers stay `sdp-ngc-1.0`.
+    let a = Answering::new(&with_offer(no_offer_invitation(), true), NoOffer::default());
+    assert_eq!(a.content_type(), "application/sdp-ngc-1.0");
+    // We offered: the session is in our offer's version.
+    let mut a = Answering::new(&no_offer_invitation(), NoOffer::NewOffer);
+    a.on_attached(attached_without_offer());
+    assert!(matches!(a.step(), Step::SendOffer(_)));
+    assert_eq!(a.content_type(), "application/sdp-ngc-1.0");
+}
+
 #[test]
 fn a_forked_ring_with_an_offer_attaches_without_asking() {
     let mut a = Answering::new(
