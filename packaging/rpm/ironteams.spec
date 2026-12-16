@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.27
+Version:        0.2.28
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Wed Dec 16 2026 IronTeams contributors - 0.2.28-1
+- 0.2.28: the call, screen share and camera fixes of 0.2.27 for macOS too (that version has no macOS build); nothing changes in the app on Linux and Windows. Known problem: a screen share still does not show in a 1:1 call that the other person placed from the Teams desktop app; it shows when you place the call
+
 * Wed Dec 16 2026 IronTeams contributors - 0.2.27-1
 - 0.2.27: calls: a screen share shows in a 1:1 call the other person placed; an outgoing call rings until the other person really joins, and a call answered elsewhere or declined ends with the right reason; a dropped call is joined again by itself, and waiting in the lobby does not end it; 1:1 calls with Teams free accounts; calls work on networks that allow only HTTPS or need a proxy; your video and share recover faster after packet loss and follow the limits the other side asks for; the camera picture keeps its shape, a camera that stops or is in use says so, no camera picture is sent while on hold, and closing a shared window stops the share with a notice
 
