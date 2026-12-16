@@ -154,6 +154,18 @@ impl SdpBlob {
         }
     }
 
+    /// A blob of plain SDP labelled `content_type`: a re-offer of ours (hold, resume, camera,
+    /// share, an ICE restart) goes out in the NGC version its session negotiated
+    /// ([`negotiated_content_type`]). Live 2026-12-07 and 2026-12-13: a group call answered
+    /// `sdp-ngc-0.5` ended at our `sdp-ngc-1.0` hold re-offer with 410/301028
+    /// `OfferContentTypeNotConsistent`.
+    pub fn with_type(content_type: impl Into<String>, sdp: impl Into<String>) -> Self {
+        Self {
+            content_type: content_type.into(),
+            blob: sdp.into(),
+        }
+    }
+
     /// Our answer to `offer`, labelled with the offer's own NGC version: a native Teams caller
     /// offers `application/sdp-ngc-0.5` (named mids `audio_0`/`video_1`, SDES and a fingerprint,
     /// no `a=setup`), and every answer we labelled `sdp-ngc-1.0` to such an offer was refused
@@ -165,15 +177,7 @@ impl SdpBlob {
     /// `CandidateCut` (UNVERIFIED-LIVE). An offer labelled otherwise (`application/sdp`, or
     /// none) is answered `sdp-ngc-1.0` as before.
     pub fn ngc_answer(offer: &SdpBlob, sdp: impl Into<String>) -> Self {
-        let content_type = if offer.content_type.starts_with(NGC_PREFIX) {
-            offer.content_type.clone()
-        } else {
-            CONTENT_TYPE_NGC.to_owned()
-        };
-        Self {
-            content_type,
-            blob: sdp.into(),
-        }
+        Self::with_type(negotiated_content_type(&offer.content_type), sdp)
     }
 
     /// The SDP text of a blob of either content type: plain text, or base64 raw deflate.
@@ -184,6 +188,19 @@ impl SdpBlob {
     /// [`Self::decode`], also reading a blob deflated with a preset dictionary.
     pub fn decode_with_dictionary(&self, dictionary: &[u8]) -> Result<String> {
         decode(&self.blob, Some(dictionary))
+    }
+}
+
+/// The NGC version a session takes when we answer an offer labelled `offer_type`: the offer's
+/// own (`sdp-ngc-0.5` from a native caller, `sdp-ngc-1.0` from the web client and the media
+/// servers), else `sdp-ngc-1.0`. Our answer and every later re-offer of ours on that session carry
+/// it ([`SdpBlob::ngc_answer`], [`SdpBlob::with_type`]); a session we offered ourselves is
+/// `sdp-ngc-1.0`.
+pub fn negotiated_content_type(offer_type: &str) -> &str {
+    if offer_type.starts_with(NGC_PREFIX) {
+        offer_type
+    } else {
+        CONTENT_TYPE_NGC
     }
 }
 

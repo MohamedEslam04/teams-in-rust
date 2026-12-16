@@ -7,8 +7,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use calling::SdpBlob;
 use calling::media::sdp::{
-    CONTENT_TYPE_NGC, CONTENT_TYPE_SDP, from_teams, from_teams_with, redacted, to_teams_answer,
-    to_teams_offer,
+    CONTENT_TYPE_NGC, CONTENT_TYPE_SDP, from_teams, from_teams_with, negotiated_content_type,
+    redacted, to_teams_answer, to_teams_offer,
 };
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
@@ -119,6 +119,24 @@ fn an_answer_carries_the_offers_ngc_version() {
     // A plain (or unlabelled, read as plain) offer is answered `sdp-ngc-1.0`, as before.
     let answer = SdpBlob::ngc_answer(&offer(CONTENT_TYPE_SDP), "v=0\r\n");
     assert_eq!(answer.content_type, CONTENT_TYPE_NGC);
+}
+
+/// Live 2026-12-07 and 2026-12-13: a group call answered `sdp-ngc-0.5` ended at our hold
+/// re-offer, labelled `sdp-ngc-1.0`, with 410/301028 `OfferContentTypeNotConsistent`. A re-offer
+/// keeps the version the session negotiated.
+#[test]
+fn a_re_offer_keeps_the_ngc_version_its_session_negotiated() {
+    assert_eq!(
+        negotiated_content_type("application/sdp-ngc-0.5"),
+        "application/sdp-ngc-0.5"
+    );
+    assert_eq!(negotiated_content_type(CONTENT_TYPE_NGC), CONTENT_TYPE_NGC);
+    assert_eq!(negotiated_content_type(CONTENT_TYPE_SDP), CONTENT_TYPE_NGC);
+    assert_eq!(negotiated_content_type(""), CONTENT_TYPE_NGC);
+    let reoffer = SdpBlob::with_type("application/sdp-ngc-0.5", "v=0\r\n");
+    assert_eq!(reoffer.content_type, "application/sdp-ngc-0.5");
+    assert_eq!(reoffer.blob, "v=0\r\n");
+    assert_eq!(reoffer.decode().unwrap(), "v=0\r\n");
 }
 
 #[test]

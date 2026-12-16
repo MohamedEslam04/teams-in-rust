@@ -345,6 +345,7 @@ pub(super) async fn join_meeting(
         declared,
         keep_alive: None,
         reoffers: Reoffers::default(),
+        content_type: calling::media::sdp::CONTENT_TYPE_NGC.to_owned(),
         next: None,
         transferring: None,
         link: Link::New,
@@ -367,7 +368,8 @@ pub(super) async fn join_meeting(
 /// call whose ring was answered as a meeting participant. `early`: the roster updates that came
 /// while the ring was being answered (the first ones list who is already in the call; before
 /// 2026-12-02 they were dropped, and a group call showed only the people who changed something
-/// later).
+/// later). `content_type`: the NGC version the call's session negotiated, which labels our
+/// re-offers.
 #[allow(clippy::too_many_arguments)]
 pub fn adopt(
     hub: Arc<Hub>,
@@ -379,6 +381,7 @@ pub fn adopt(
     sink: EventSink,
     group: Option<Participating>,
     early: Vec<serde_json::Value>,
+    content_type: String,
 ) -> Box<dyn CallHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
     let pushes = hub.add_session(session.callbacks.session_id());
@@ -409,6 +412,7 @@ pub fn adopt(
             snapshot = snapshot.is_some(),
             early_roster_updates = early.len(),
             people = roster.participants().len(),
+            %content_type,
             "answered call adopted"
         );
         let mut call = Call {
@@ -427,6 +431,7 @@ pub fn adopt(
             declared: group.declared,
             keep_alive: None,
             reoffers: Reoffers::default(),
+            content_type,
             next: None,
             transferring: None,
             link: Link::Connected,

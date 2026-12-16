@@ -462,6 +462,7 @@ impl Call {
             ice_restart,
             offered = %calling::media::sdp::directions(&offer),
             transport = %calling::media::sdp::transport_summary(&offer),
+            content_type = %self.content_type,
             "re-offer sent"
         );
         let id = self.reoffers.send(to, tag.clone(), ours, now);
@@ -471,7 +472,9 @@ impl Call {
             self.links.clone(),
             posted.clone(),
         );
-        let blob = SdpBlob::ngc(offer);
+        // In the version the call's session negotiated: a native `sdp-ngc-0.5` session refuses a
+        // `sdp-ngc-1.0` re-offer and ends the call (410/301028 `OfferContentTypeNotConsistent`).
+        let blob = SdpBlob::with_type(self.content_type.as_str(), offer);
         tokio::spawn(async move {
             let r = match tag {
                 Some(tag) => {

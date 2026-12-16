@@ -130,6 +130,8 @@ pub struct Answering {
     links: Links,
     media_leg_id: Option<String>,
     answer: Option<SdpBlob>,
+    /// The NGC version the call's session takes ([`Answering::content_type`]).
+    content_type: String,
 }
 
 impl Answering {
@@ -141,12 +143,13 @@ impl Answering {
             links: Links::default(),
             media_leg_id: None,
             answer: None,
+            content_type: crate::media::sdp::CONTENT_TYPE_NGC.to_owned(),
         };
         a.step = match (&inv.offer, inv.links.get("acceptance")) {
             // An invitation that is not forked: answer it straight away.
             (Some(offer), Some(_)) => {
                 a.links = inv.links.clone();
-                Step::AnswerOffer(offer.clone())
+                a.answering(offer.clone())
             }
             (Some(_), None) => Step::Attach {
                 require_media: false,
@@ -183,6 +186,22 @@ impl Answering {
         self.answer.as_ref()
     }
 
+    /// The NGC version (`application/sdp-ngc-*`) the call's session takes: the caller's offer's
+    /// when we answer one (a native caller's `sdp-ngc-0.5`), else `sdp-ngc-1.0`, the label of our
+    /// own offer. Every later re-offer of ours on the call carries it: live 2026-12-07 and
+    /// 2026-12-13, a hold re-offer labelled `sdp-ngc-1.0` on a call answered `sdp-ngc-0.5` ended
+    /// it (410/301028 `OfferContentTypeNotConsistent`).
+    pub fn content_type(&self) -> &str {
+        &self.content_type
+    }
+
+    /// The step that answers `offer`, which sets the session's NGC version.
+    fn answering(&mut self, offer: SdpBlob) -> Step {
+        self.content_type =
+            crate::media::sdp::negotiated_content_type(&offer.content_type).to_owned();
+        Step::AnswerOffer(offer)
+    }
+
     /// We are the offerer on this call.
     pub fn offering(&self) -> bool {
         matches!(self.step, Step::SendOffer(_) | Step::AwaitAnswer)
@@ -209,7 +228,7 @@ impl Answering {
             return;
         }
         self.step = match self.ring_offer.take().or(a.offer) {
-            Some(o) => Step::AnswerOffer(o),
+            Some(o) => self.answering(o),
             None => Step::SendOffer(self.offer_via()),
         };
     }
@@ -320,6 +339,9 @@ pub struct Answered {
     /// Who is already in the call: the roster snapshot the attach answer carried
     /// ([`Attached::roster`]), when it carried one.
     pub roster: Option<serde_json::Value>,
+    /// The NGC version the call's session negotiated ([`Answering::content_type`]): every
+    /// re-offer of ours on the call is labelled with it.
+    pub content_type: String,
 }
 
 /// Answers `inv` with audio on `media`: attach (when forked), report ringing, then either answer
@@ -596,11 +618,13 @@ async fn drive(
                     media.set_answer(&sdp).await?;
                     step(observe, "caller's answer applied");
                 }
+                let content_type = a.content_type().to_owned();
                 return Ok(Answered {
                     links: a.into_links(),
                     declared,
                     offer: answered_offer,
                     roster,
+                    content_type,
                 });
             }
             Step::Failed(why) => return Err(Error::Protocol(why)),

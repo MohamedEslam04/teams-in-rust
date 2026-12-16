@@ -294,6 +294,10 @@ struct Call {
     /// Our re-offers (hold, resume, camera, share): one out at a time, and what the other side
     /// was last told ([`Reoffers`]).
     reoffers: Reoffers,
+    /// The NGC version (`application/sdp-ngc-*`) the call's session negotiated: every re-offer
+    /// of ours carries it ([`Call::post_reoffer`]). An answered ring takes the caller's offer's
+    /// (`sdp-ngc-0.5` from a native client); a join or a call we placed is `sdp-ngc-1.0`.
+    content_type: String,
     /// The session answering a media restart, until it connects or fails ([`NextMedia`]).
     next: Option<NextMedia>,
     /// Who we are transferring the call to, until `call/transferCompletion`.
