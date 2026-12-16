@@ -235,7 +235,7 @@ impl CallModel {
             }
             #[cfg(any(test, feature = "calls"))]
             Event::ControlChannel(available) => {
-                return replace(&mut self.no_control_channel, !available) != !available;
+                return replace(&mut self.no_control_channel, !available);
             }
             #[cfg(any(test, feature = "calls"))]
             Event::Notice(text) => return replace(&mut self.notice, text),
