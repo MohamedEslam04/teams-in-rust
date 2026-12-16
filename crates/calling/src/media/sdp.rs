@@ -1187,6 +1187,79 @@ pub fn live_role_direction(sdp: &str, role: VideoRole) -> Option<String> {
         .map(|s| direction_of(s).to_owned())
 }
 
+/// The first SSRC of the other side's sharing line when its 1:1 `offer` leaves that line out of
+/// its BUNDLE group while it sends on it and our `answer` (as it went on the wire) receives on
+/// it. Such a line is offered on a transport of its own; webrtc-rs has one transport, so
+/// [`from_teams_with_data`] bundles the line onto the audio's and the answer names it in the
+/// group, which only the offerer may ask for (RFC 9143 §7.3). A native caller's share re-offer adds
+/// `appsharing_3` so (live 2026-12-06) and not one packet of it came in any such call (live
+/// 2026-12-10 to 2026-12-16), while the same peer's share on a line our own offer bundled came
+/// every time: only a re-offer of ours brings the line into the bundle. `None` for an offer with
+/// no BUNDLE group, a line inside it, one that does not send or one we do not receive on.
+pub fn share_outside_bundle(offer: &str, answer: &str) -> Option<u32> {
+    let role = VideoRole::ApplicationSharing;
+    let parsed = Parsed::new(offer);
+    let group = parsed
+        .session
+        .iter()
+        .find_map(|l| l.strip_prefix("a=group:BUNDLE"))?;
+    let theirs = parsed.sections.iter().find(|s| {
+        role_of(s) == Some(role) && MediaLine::parse(&s[0]).is_some_and(|m| m.port != "0")
+    })?;
+    let mid = theirs.iter().find_map(|l| attr(l, "mid"))?;
+    if group.split_whitespace().any(|m| m == mid)
+        || !matches!(direction_of(theirs), "sendonly" | "sendrecv")
+    {
+        return None;
+    }
+    let ours = Parsed::new(answer);
+    let received = ours.sections.iter().any(|s| {
+        MediaLine::parse(&s[0]).is_some_and(|m| m.port != "0")
+            && s.iter().find_map(|l| attr(l, "mid")) == Some(mid)
+            && matches!(direction_of(s), "recvonly" | "sendrecv")
+    });
+    if !received {
+        return None;
+    }
+    // As [`source_request_lines`] names it: their first `a=ssrc`, else the first of the range.
+    theirs
+        .iter()
+        .find_map(|l| attr(l, "ssrc"))
+        .and_then(|v| v.split(' ').next()?.parse().ok())
+        .or_else(|| range_ssrc(theirs))
+}
+
+/// The BUNDLE group of `sdp` and each live section it leaves out, with that section's port and
+/// [`short_hash`] of its ICE ufrag, for the live log of a 1:1 re-offer:
+/// `[audio_0 video_1] outside [appsharing_3 port 50012 ufrag #1a2b3c]`. Tells whether the other
+/// side put a line on a transport of its own ([`share_outside_bundle`]).
+pub fn bundle_summary(sdp: &str) -> String {
+    let parsed = Parsed::new(sdp);
+    let group: Vec<&str> = parsed
+        .session
+        .iter()
+        .find_map(|l| l.strip_prefix("a=group:BUNDLE"))
+        .map(|g| g.split_whitespace().collect())
+        .unwrap_or_default();
+    let outside: Vec<String> = parsed
+        .sections
+        .iter()
+        .filter_map(|s| {
+            let m = MediaLine::parse(&s[0]).filter(|m| m.port != "0")?;
+            let mid = s.iter().find_map(|l| attr(l, "mid"))?;
+            if group.contains(&mid) {
+                return None;
+            }
+            let ufrag = s
+                .iter()
+                .find_map(|l| attr(l, "ice-ufrag"))
+                .map_or("-".to_owned(), |u| format!("#{}", short_hash(u)));
+            Some(format!("{mid} port {} ufrag {ufrag}", m.port))
+        })
+        .collect();
+    format!("[{}] outside [{}]", group.join(" "), outside.join(", "))
+}
+
 fn direction_of(section: &[String]) -> &str {
     section
         .iter()
