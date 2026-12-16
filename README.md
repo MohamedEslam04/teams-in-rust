@@ -138,6 +138,15 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     still running closes the older one and opens the new one, so an update installed by hand (as on
     Windows) takes effect; during a call the older one stays and says a newer version is waiting.
     Not yet confirmed live.
+  - calls (0.2.27): a screen share shows in a 1:1 call the other person placed; an outgoing call
+    keeps ringing until the other person has really joined, and a call that is declined or answered
+    on another device says so; a dropped call is joined again by itself, and waiting in the lobby no
+    longer ends it; 1:1 calls with Teams free accounts; calls also work on networks that allow only
+    HTTPS or need a proxy. Not yet confirmed live.
+  - call video and camera (0.2.27): your video and share recover faster after lost packets and follow
+    the size and speed the other side asks for; the camera picture keeps its shape; a camera that is
+    in use, not allowed or unplugged says so; no camera picture is sent while the call is on hold;
+    closing a window you share stops the share with a notice. Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
     changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
     message pinned or unpinned and an app added say so. Not yet confirmed live.
@@ -876,4 +885,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit f7337703 ("chore(release): version 0.2.26", 2026-12-16)
+Docs synced to commit 505b6f36 ("chore(release): version 0.2.27", 2026-12-16)
