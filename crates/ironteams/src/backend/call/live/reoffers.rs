@@ -434,7 +434,11 @@ impl Call {
     ) -> u64 {
         let camera_line = self.media.video_sender(VideoRole::MainVideo).is_some();
         let offer = reoffer_sdp(&ours, to, self.meeting, camera_line);
-        let tag = tag_line(from, to).map(|(role, on)| negotiation_tag(&self.s, role, on));
+        // A meeting's re-offers (hold, resume, an answered group call's ICE restart) go untagged,
+        // as its holds always did.
+        let tag = tag_line(from, to)
+            .filter(|_| !self.meeting)
+            .map(|(role, on)| negotiation_tag(&self.s, role, on));
         let mut sending = Vec::new();
         if to.camera {
             sending.push(VideoRole::MainVideo);

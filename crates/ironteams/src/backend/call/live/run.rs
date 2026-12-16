@@ -108,9 +108,9 @@ impl Call {
         // trouter registers on another address ([`answer_wait`]); the join loop joins again.
         let mut trouter = self.hub.surl_watch();
         let mut no_answer: Option<answer_wait::Why> = None;
-        // A 1:1 call whose media went away restarts ICE itself and waits a while before it ends
-        // as lost ([`reconnect`]); a meeting rejoins instead.
-        let mut reconnect = Reconnect::new(!self.meeting);
+        // A 1:1 call, or an answered ring, whose media went away restarts ICE itself and waits a
+        // while before it ends as lost ([`reconnect`]); a meeting we joined rejoins instead.
+        let mut reconnect = Reconnect::for_call(self.meeting, self.adopted);
         let ended: Option<Ending> = loop {
             let mut roster_changed = first_pass;
             let mut standing_changed = false;

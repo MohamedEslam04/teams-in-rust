@@ -319,6 +319,10 @@ struct Call {
     rooms: breakout::Rooms,
     /// A meeting join still waiting for its media answer ([`answer_wait`]).
     answer_wait: AnswerWait,
+    /// An answered ring handed over by the ringing flows ([`adopt`]), not a join: it restarts
+    /// ICE when its media goes away ([`Reconnect::for_call`]), and a group call that stays lost
+    /// is joined again through its chat ([`rejoin_target`]).
+    adopted: bool,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.
