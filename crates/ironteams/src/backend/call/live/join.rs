@@ -2,20 +2,56 @@ use super::*;
 
 pub(super) async fn run_meeting(
     hub: Arc<Hub>,
+    target: JoinTarget,
+    opts: JoinOptions,
+    sink: EventSink,
+    ctl: mpsc::UnboundedReceiver<Control>,
+) {
+    sink.send(Event::Connecting);
+    meeting_loop(hub, target, opts, sink, ctl, None).await
+}
+
+/// A call that dropped (`ending`, on hold when `held`) and is joined again at `target`: the
+/// window already shows "Reconnecting…" ([`forget_call`]). The drop uses up one of its
+/// [`ending::REJOINS`] ([`Ending::rejoins_used`]).
+async fn rejoin_meeting(
+    hub: Arc<Hub>,
+    target: JoinTarget,
+    opts: JoinOptions,
+    sink: EventSink,
+    ctl: mpsc::UnboundedReceiver<Control>,
+    ending: Ending,
+    held: bool,
+) {
+    meeting_loop(hub, target, opts, sink, ctl, Some((ending, held))).await
+}
+
+/// Joins `target` and runs it until it is over, joining again after a drop, a breakout move or a
+/// join whose answer never came. `dropped`: the call starts as a rejoin after that drop.
+async fn meeting_loop(
+    hub: Arc<Hub>,
     mut target: JoinTarget,
     mut opts: JoinOptions,
     sink: EventSink,
     mut ctl: mpsc::UnboundedReceiver<Control>,
+    dropped: Option<(Ending, bool)>,
 ) {
-    sink.send(Event::Connecting);
     // The join declares its video lines unless a refusal was seen in this session; a refusal
     // makes one more, audio-only attempt (see [`fallback`]).
     let mut video = hub.video.video_allowed() && (camera::wanted() || share::wanted());
     // The drop being rejoined, how many more rejoins this meeting may make, and whether it was
     // on hold when it dropped (see [`ending`]).
-    let mut dropped: Option<Ending> = None;
     let mut rejoins = ending::REJOINS;
-    let mut held = false;
+    let (mut dropped, mut held) = match dropped {
+        Some((end, held)) => {
+            rejoins = rejoins.saturating_sub(end.rejoins_used());
+            (Some(end), held)
+        }
+        None => (None, false),
+    };
+    // A rejoin that fails on the network tries again, backing off ([`ending::RejoinBackoff`]).
+    let mut backoff = ending::RejoinBackoff::default();
+    let mut rejoin_wait = ending::REJOIN_AFTER;
     // How many more times a join whose media answer never came is redone ([`answer_wait`]).
     let mut retries = answer_wait::RETRIES;
     // Breakout rooms: where this meeting's moves stand, and whether the call joined next is the
@@ -24,7 +60,7 @@ pub(super) async fn run_meeting(
     let mut moved = false;
     loop {
         let wait = if dropped.is_some() {
-            ending::REJOIN_AFTER
+            rejoin_wait
         } else {
             Duration::ZERO
         };
@@ -63,6 +99,9 @@ pub(super) async fn run_meeting(
                     breakout::arrived(&call.rooms, &sink);
                 }
                 if dropped.take().is_some() {
+                    // A later drop backs off from the start again.
+                    backoff = ending::RejoinBackoff::default();
+                    rejoin_wait = ending::REJOIN_AFTER;
                     tracing::info!(left = rejoins, "rejoined the meeting after a drop");
                     sink.send(Event::Notice(ending::REJOINED.into()));
                 }
@@ -88,7 +127,7 @@ pub(super) async fn run_meeting(
                             sink.send(Event::Ended(end.text().to_owned()));
                             return;
                         }
-                        rejoins -= 1;
+                        rejoins = rejoins.saturating_sub(end.rejoins_used());
                         tracing::info!(left = rejoins, "the meeting dropped; rejoining");
                         (opts, held) = (now, was_held);
                         forget_call(&sink);
@@ -130,8 +169,22 @@ pub(super) async fn run_meeting(
                 if !fallback::join_refused_video(video, &text) {
                     tracing::warn!("join failed: {}", teams_proto::logsafe::text(&text));
                     match dropped.take() {
-                        // The window still shows the call (reconnecting): its end says why.
-                        Some(d) => sink.send(Event::Ended(d.rejoin_failed())),
+                        // The window still shows "Reconnecting…": the network may still be
+                        // coming back, so the rejoin tries again for a while.
+                        Some(d) => match backoff.retry(&text, &mut rejoins) {
+                            Some(after) => {
+                                tracing::info!(
+                                    wait_s = after.as_secs(),
+                                    left = rejoins,
+                                    "rejoin failed; trying again"
+                                );
+                                dropped = Some(d);
+                                rejoin_wait = after;
+                                continue;
+                            }
+                            // Its end says why.
+                            None => sink.send(Event::Ended(d.rejoin_failed())),
+                        },
                         None => {
                             sink.send(Event::Error(format!("Couldn't join: {text}")));
                             sink.send(Event::Ended("Couldn't join the meeting.".into()));
@@ -344,6 +397,7 @@ pub(super) async fn join_meeting(
         declared,
         keep_alive: None,
         reoffers: Reoffers::default(),
+        content_type: calling::media::sdp::CONTENT_TYPE_NGC.to_owned(),
         next: None,
         transferring: None,
         link: Link::New,
@@ -357,6 +411,9 @@ pub(super) async fn join_meeting(
         join_locked: meeting_locked(&conv.raw),
         rooms: breakout::Rooms::default(),
         answer_wait: AnswerWait::joined(Instant::now(), &surl, answered),
+        adopted: false,
+        one_on_one: false,
+        rejoinable: true,
     };
     session.keep();
     Ok((call, events, pushes))
@@ -366,7 +423,8 @@ pub(super) async fn join_meeting(
 /// call whose ring was answered as a meeting participant. `early`: the roster updates that came
 /// while the ring was being answered (the first ones list who is already in the call; before
 /// 2026-12-02 they were dropped, and a group call showed only the people who changed something
-/// later).
+/// later). `content_type`: the NGC version the call's session negotiated, which labels our
+/// re-offers.
 #[allow(clippy::too_many_arguments)]
 pub fn adopt(
     hub: Arc<Hub>,
@@ -378,6 +436,7 @@ pub fn adopt(
     sink: EventSink,
     group: Option<Participating>,
     early: Vec<serde_json::Value>,
+    content_type: String,
 ) -> Box<dyn CallHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
     let pushes = hub.add_session(session.callbacks.session_id());
@@ -400,6 +459,8 @@ pub fn adopt(
             .to_owned();
         let meeting = group.is_some();
         let mut group = group.unwrap_or_default();
+        // A group call that drops is joined again through its chat.
+        let thread = group.thread.clone();
         let snapshot = group.roster.take();
         let roster = adopted_roster(snapshot.as_ref(), &early);
         tracing::info!(
@@ -408,6 +469,7 @@ pub fn adopt(
             snapshot = snapshot.is_some(),
             early_roster_updates = early.len(),
             people = roster.participants().len(),
+            %content_type,
             "answered call adopted"
         );
         let mut call = Call {
@@ -425,6 +487,7 @@ pub fn adopt(
             declared: group.declared,
             keep_alive: None,
             reoffers: Reoffers::default(),
+            content_type,
             next: None,
             transferring: None,
             link: Link::Connected,
@@ -438,6 +501,9 @@ pub fn adopt(
             join_locked: None,
             rooms: breakout::Rooms::default(),
             answer_wait: AnswerWait::done(),
+            adopted: true,
+            one_on_one: meeting && group.one_on_one,
+            rejoinable: meeting && thread.is_some(),
         };
         // A test call's echo bot may be in the roster already (the updates that came with the
         // add): seen now, its leaving ends the call.
@@ -465,8 +531,8 @@ pub fn adopt(
         {
             // An answered call follows no breakout moves, and has its answer already.
             Outcome::Over | Outcome::Moved { .. } | Outcome::NoAnswer { .. } => {}
-            // No join is known for a group chat's call, so neither is redone here: the ended
-            // screen says what happened.
+            // The audio-only join after a refusal is not redone here: the ended screen says what
+            // happened.
             Outcome::VideoRefused => {
                 tracing::info!(
                     "the group call refused our video lines; next rings answer audio only"
@@ -474,10 +540,35 @@ pub fn adopt(
                 hub.video.remember_refusal();
                 sink.send(Event::Ended(GROUP_VIDEO_REFUSED.into()));
             }
-            Outcome::Dropped { ending, .. } => sink.send(Event::Ended(ending.text().to_owned())),
+            // A group call gets back in through its chat, as Join on the chat joins it; any
+            // other shows why it ended.
+            Outcome::Dropped { ending, opts, held } => {
+                match rejoin_target(thread.as_deref(), &ending) {
+                    Some(target) => {
+                        tracing::info!(
+                            "the answered group call dropped; rejoining through its chat"
+                        );
+                        forget_call(&sink);
+                        sink.send(Event::Notice(ending::REJOINING.into()));
+                        rejoin_meeting(hub, target, opts, sink, rx, ending, held).await;
+                    }
+                    None => sink.send(Event::Ended(ending.text().to_owned())),
+                }
+            }
         }
     });
     Box::new(LiveHandle(tx))
+}
+
+/// Where an answered call that dropped (`ending`) gets back in: a group call through its chat
+/// (`thread`), as Join on the chat joins it (meetings #4 / one-to-one #5: an answered group call
+/// had no recovery, every drop ended it). `None` for a call without a group chat (a 1:1 call, a
+/// ring that named none) or a drop that does not rejoin: its ended screen says why.
+pub(super) fn rejoin_target(thread: Option<&str>, ending: &Ending) -> Option<JoinTarget> {
+    let thread = thread.filter(|t| !t.is_empty())?;
+    ending
+        .rejoins(ending::REJOINS)
+        .then(|| JoinTarget::Chat(thread.to_owned()))
 }
 
 /// The roster an answered call starts with: the attach answer's snapshot (everyone already in

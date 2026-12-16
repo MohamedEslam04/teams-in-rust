@@ -45,3 +45,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## webrtc-rs rtc-rtcp (vendored, patched)
+
+Source: <https://github.com/webrtc-rs/rtc> (crate `rtc-rtcp` 0.21.1), MIT or Apache-2.0.
+
+`third_party/rtc-rtcp-0.21.1-patched/` is a copy of that crate with one change of ours, used in
+place of the crates.io copy through `[patch.crates-io]`. Its license files and the change
+(`PATCHES.md`) are in that directory.

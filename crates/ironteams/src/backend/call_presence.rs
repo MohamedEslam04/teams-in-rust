@@ -11,6 +11,8 @@
 //! left us shown "In a call" until the next call. Each publish also asks for our own presence to
 //! be read again, so the status shown follows at once.
 
+pub mod lock;
+
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use teams_proto::Client;
@@ -84,6 +86,8 @@ fn current(last: &Mutex<Published>, change: u64) -> bool {
 
 /// Publishes the presence for the current call state, in the background.
 pub fn update(connected: bool, meeting: bool) {
+    // The other account windows of this user learn they are busy.
+    lock::set_busy(connected);
     let want = activity(connected, meeting);
     let Some(change) = changed(&PUBLISHED, want) else {
         return;

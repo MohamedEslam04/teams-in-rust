@@ -4,6 +4,8 @@ pub const RECORDING_NOTICE: &str =
     "Recording has started. By attending this meeting, you consent to being included.";
 pub const TRANSCRIPTION_NOTICE: &str =
     "Transcription has started. By attending this meeting, you consent to being included.";
+/// What a meeting says while nobody else is in it (it goes on: a meeting never ends by itself).
+pub const ALONE_NOTICE: &str = "You're the only one here.";
 /// What the call says while part of our shared picture shows black to the others.
 pub const SHARE_HIDDEN_NOTICE: &str =
     "Part of your screen can't be shared, such as protected video.";

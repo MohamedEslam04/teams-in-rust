@@ -438,6 +438,26 @@ fn a_group_call_ring_is_multi_party_and_names_its_group_chat() {
     assert!(is_multi_party(&parse_invitation(&body).unwrap()));
 }
 
+/// A work account called by a Teams free user (or a guest): the ring names the 1:1 chat they
+/// share, a `19:uni01_…@thread.v2` thread. It is no group chat, so the ring is answered as a 1:1
+/// call and not as a meeting participant (which kept the call without media).
+#[test]
+fn a_one_to_one_uni01_thread_ring_is_not_multi_party() {
+    for path in ["groupChat", "groupContext"] {
+        let mut body = fixture("call_invitation");
+        body["groupChat"] = Value::Null;
+        body[path] = json!({"threadId": "19:uni01_testthread0001@thread.v2"});
+        let inv = parse_invitation(&body).unwrap();
+        assert_eq!(group_thread(&inv), None, "{path}");
+        assert!(!is_multi_party(&inv), "{path}");
+    }
+    // The ring's own flag still makes it a group call.
+    let mut body = fixture("call_invitation");
+    body["groupChat"]["threadId"] = json!("19:uni01_testthread0001@thread.v2");
+    body["conversationInvitation"]["isMultiParty"] = json!(true);
+    assert!(is_multi_party(&parse_invitation(&body).unwrap()));
+}
+
 /// The callee's voicemail answering an unanswered 1:1 call, as live 2026-11-25 (ids redacted):
 /// `acceptedBy` is the callee's own MRI, so only its `endpointType` tells the voicemail from the
 /// person. The acceptance carries it, and its log line names it.

@@ -1,7 +1,8 @@
 //! What our video encoder is told while it sends, and how it answers.
 //!
-//! - **Keyframes.** The other side's receiver asks with an RTCP PLI or FIR ([`crate::media`]'s
-//!   feedback interceptor routes them here by our SSRC), the media controller with `KeyFrame=1`
+//! - **Keyframes.** The other side's receiver asks with an RTCP PLI, a FIR or an MS video source
+//!   request ([`crate::media`]'s feedback interceptor routes them here by our SSRC), the media
+//!   controller with `KeyFrame=1`
 //!   (`controlVideoStreaming`), and the session asks itself when a negotiation places our line
 //!   (the first keyframe went out before the other side could read it). A keyframe asked for is
 //!   the last picture encoded again at once, so a still source (a share of a window nobody
@@ -9,15 +10,17 @@
 //!   keyframe goes out every [`KEYFRAME_EVERY`], by the clock rather than by a count of frames
 //!   (a still window at 1 frame a second once waited 30 s for one).
 //! - **Limits.** `controlVideoStreaming` `max-fs` (the picture is shrunk by a whole factor to fit),
-//!   `max-fps` and `max-br`; 0 in any pauses the line until a later control lifts it.
+//!   `max-fps` and `max-br`; 0 in any pauses the line until a later control lifts it. A native
+//!   viewer's video source request sets the same limits (never a pause); the tighter of the two
+//!   holds.
 //! - **Bitrate.** The other side's estimate (REMB) caps it, and loss in its receiver reports steps
 //!   it down (and back up while the loss stays low). The encoder is reopened for a new bitrate, a
 //!   keyframe each time, so changes are few: see [`worth_changing`].
 //!
 //! UNVERIFIED live: which of these a Teams media server or native peer sends. A native peer's MS
-//! video source request (PSFB FMT=15) never gets here: webrtc-rs 0.21 parses every PSFB FMT=15 as
-//! REMB and drops the whole RTCP datagram it came in when it is not one, so the asks above and the
-//! clock are what a native viewer can count on.
+//! video source request (PSFB FMT=15) reaches us only through our patched `rtc-rtcp`
+//! (`third_party/rtc-rtcp-0.21.1-patched`): webrtc-rs 0.21 dropped it with the whole RTCP datagram
+//! it came in.
 //!
 //! [`SendLoop`] keeps one sending line's state, without a clock of its own: every step takes
 //! `now`, so the tests drive it with one of theirs. [`super::pump`] drives it on the encoder's
@@ -64,6 +67,8 @@ pub enum KeyframeReason {
     Pli,
     /// An RTCP full intra request.
     Fir,
+    /// The key frame flag of an MS video source request (PSFB FMT=15, [MS-RTP] §2.2.12.2).
+    SourceRequest,
     /// `KeyFrame=1` in a `controlVideoStreaming` sender control.
     Control,
     /// A negotiation placed our line (an answer or a re-offer applied).
@@ -77,7 +82,10 @@ impl KeyframeReason {
     pub fn from_receiver(self) -> bool {
         matches!(
             self,
-            KeyframeReason::Pli | KeyframeReason::Fir | KeyframeReason::Control
+            KeyframeReason::Pli
+                | KeyframeReason::Fir
+                | KeyframeReason::SourceRequest
+                | KeyframeReason::Control
         )
     }
 }
@@ -103,6 +111,19 @@ impl SendLimits {
     pub fn is_empty(&self) -> bool {
         *self == SendLimits::default()
     }
+
+    /// Each limit the tighter of `self`'s and `other`'s.
+    pub fn within(self, other: SendLimits) -> SendLimits {
+        let min = |a: Option<u32>, b: Option<u32>| match (a, b) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        SendLimits {
+            max_fs: min(self.max_fs, other.max_fs),
+            max_fps: min(self.max_fps, other.max_fps),
+            max_bitrate: min(self.max_bitrate, other.max_bitrate),
+        }
+    }
 }
 
 /// What reaches a sending line's encoder from outside.
@@ -116,6 +137,8 @@ pub enum SenderRequest {
         alone: bool,
         limits: SendLimits,
     },
+    /// The limits a viewer's MS video source request puts on our line (never 0: no pause).
+    Requested(SendLimits),
     /// The other side's estimate of what it can receive (REMB), bit/s.
     Estimate(u32),
     /// The loss the other side's receiver reports (a fraction of 256).
@@ -281,7 +304,12 @@ pub struct SendLoop<E> {
     last_sent: Instant,
     sent_any: bool,
     keyframes: KeyframeClock,
+    /// The limits in force: [`Self::controlled`] within [`Self::requested`].
     limits: SendLimits,
+    /// The media controller's (`controlVideoStreaming`).
+    controlled: SendLimits,
+    /// The latest video source request's.
+    requested: SendLimits,
     rate: RateControl,
     /// The bitrate cap the encoder runs with, and when it was set.
     cap: Option<u32>,
@@ -303,6 +331,8 @@ impl<E: Encode> SendLoop<E> {
             sent_any: false,
             keyframes: KeyframeClock::default(),
             limits: SendLimits::default(),
+            controlled: SendLimits::default(),
+            requested: SendLimits::default(),
             rate: RateControl::default(),
             cap: None,
             capped_at: None,
@@ -369,7 +399,12 @@ impl<E: Encode> SendLoop<E> {
                 if !self.is_for_us(source_id, alone) {
                     return None;
                 }
-                self.set_limits(limits, now)
+                self.controlled = limits;
+                self.set_limits(self.controlled.within(self.requested), now)
+            }
+            SenderRequest::Requested(limits) => {
+                self.requested = limits;
+                self.set_limits(self.controlled.within(self.requested), now)
             }
             SenderRequest::Estimate(bps) => {
                 self.rate.estimate(bps);
@@ -405,7 +440,9 @@ impl<E: Encode> SendLoop<E> {
             max_fps = ?limits.max_fps,
             max_bitrate = ?limits.max_bitrate,
             paused = limits.paused(),
-            "media controller limits our video"
+            controlled = !self.controlled.is_empty(),
+            requested = !self.requested.is_empty(),
+            "limits on our video"
         );
         self.rate.limit(limits.max_bitrate.filter(|b| *b > 0));
         self.follow_rate(now);
@@ -722,6 +759,42 @@ mod tests {
             .expect("resumes at once");
         assert!(resumed.keyframe);
         assert_eq!(s.encoder().caps.last(), Some(&None), "no cap any more");
+    }
+
+    /// A native viewer's video source request limits our video as the media controller does,
+    /// and the tighter of the two holds; a request never lifts the controller's pause.
+    #[test]
+    fn a_source_requests_limits_hold_within_the_controllers() {
+        let t0 = Instant::now();
+        let mut s = send_loop(Fake::default(), t0);
+        let requested = SendLimits {
+            max_fs: Some(920),
+            max_fps: Some(1500),
+            max_bitrate: Some(600_000),
+        };
+        s.request(SenderRequest::Requested(requested), t0);
+        assert_eq!(s.encoder().caps, [Some(600_000)]);
+        let sent = s.frame(picture(1280, 720), t0).unwrap();
+        assert_eq!((sent.width, sent.height), (640, 360), "920 macroblocks");
+
+        s.request(
+            limits(SendLimits {
+                max_bitrate: Some(300_000),
+                ..SendLimits::default()
+            }),
+            t0 + ms(3000),
+        );
+        assert_eq!(s.encoder().caps.last(), Some(&Some(300_000)), "the tighter");
+        let sent = s.frame(picture(1280, 720), t0 + ms(3100)).unwrap();
+        assert_eq!(sent.width, 640, "the request's size still holds");
+
+        let paused = SendLimits {
+            max_fs: Some(0),
+            ..SendLimits::default()
+        };
+        s.request(limits(paused), t0 + ms(4000));
+        s.request(SenderRequest::Requested(requested), t0 + ms(4100));
+        assert!(s.frame(small(), t0 + ms(5000)).is_none(), "still paused");
     }
 
     #[test]

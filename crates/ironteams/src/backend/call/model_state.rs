@@ -733,6 +733,16 @@ impl CallModel {
             })
     }
 
+    /// A connected meeting (or group call) where the roster shows us and nobody else in the call
+    /// (the lobby and bots aside): it says "You're the only one here" and goes on, as Teams does
+    /// (meetings #7). `people`: the call's people without the bots.
+    fn alone(&self, people: &[Person]) -> bool {
+        matches!(self.kind, CallKind::Meeting { .. })
+            && self.phase == Phase::Connected
+            && people.iter().any(|p| p.me)
+            && !people.iter().any(|p| !p.me && !p.lobby)
+    }
+
     pub fn data(&self, now: Instant) -> CallData {
         // The header counts the meeting's own time; the ended screen's "Call duration" is ours.
         let elapsed = match (self.phase, self.connected_at, self.duration) {
@@ -761,6 +771,11 @@ impl CallModel {
         let hands_up = people.iter().any(|p| !p.me && !p.lobby && p.hand);
         let other_device = self.phase.active() && people.iter().any(|p| p.me && p.elsewhere);
         let (invited, chat_people) = self.absent_people(&people);
+        let notice = match self.breakout.moving_text(now) {
+            Some(moving) => moving,
+            None if self.notice.is_empty() && self.alone(&people) => ALONE_NOTICE.into(),
+            None => self.notice.clone(),
+        };
         CallData {
             phase: self.phase.name(),
             kind: self.kind.name(),
@@ -793,11 +808,9 @@ impl CallModel {
             caption_language: self.caption_language().to_owned(),
             caption_translation: self.caption_prefs.translation.clone(),
             can_set_caption_language: self.may_change_spoken(),
-            // A breakout move under way counts down in the notice bar.
-            notice: self
-                .breakout
-                .moving_text(now)
-                .unwrap_or_else(|| self.notice.clone()),
+            // A breakout move under way counts down in the notice bar; a meeting with nobody else
+            // in it says so.
+            notice,
             breakout_room: self.breakout.room.clone(),
             breakout_left: self.breakout.left(now),
             can_return: self.phase.active() && self.breakout.can_return,

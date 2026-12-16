@@ -237,6 +237,19 @@ pub struct Participating {
     /// Who was already in the call when we answered: the roster snapshot of the attach answer
     /// (`calling::incoming::Answered::roster`). The roster updates only name who changes.
     pub roster: Option<serde_json::Value>,
+    /// The ring was for a 1:1 chat's call ([`rings_for_one_on_one_chat`]): it ends when the other
+    /// person leaves, as a 1:1 call does, instead of keeping us alone in it.
+    pub one_on_one: bool,
+}
+
+/// A multi-party ring (`isMultiParty`) whose chat is a 1:1 chat (`19:<a>_<b>@unq.gbl.spaces`): a
+/// 1:1 chat's call run on a media server, which stays up with only us in it once the other
+/// person hangs up (live 2026-12-14 13:40).
+pub fn rings_for_one_on_one_chat(inv: &CallInvitation) -> bool {
+    ["/groupChat/threadId", "/groupContext/threadId"]
+        .iter()
+        .find_map(|p| inv.raw.pointer(p).and_then(serde_json::Value::as_str))
+        .is_some_and(|t| t.starts_with("19:") && t.ends_with("@unq.gbl.spaces"))
 }
 
 /// How [`Call::run`] ended, for the join loop ([`run_meeting`]).
@@ -293,6 +306,10 @@ struct Call {
     /// Our re-offers (hold, resume, camera, share): one out at a time, and what the other side
     /// was last told ([`Reoffers`]).
     reoffers: Reoffers,
+    /// The NGC version (`application/sdp-ngc-*`) the call's session negotiated: every re-offer
+    /// of ours carries it ([`Call::post_reoffer`]). An answered ring takes the caller's offer's
+    /// (`sdp-ngc-0.5` from a native client); a join or a call we placed is `sdp-ngc-1.0`.
+    content_type: String,
     /// The session answering a media restart, until it connects or fails ([`NextMedia`]).
     next: Option<NextMedia>,
     /// Who we are transferring the call to, until `call/transferCompletion`.
@@ -315,6 +332,17 @@ struct Call {
     rooms: breakout::Rooms,
     /// A meeting join still waiting for its media answer ([`answer_wait`]).
     answer_wait: AnswerWait,
+    /// An answered ring handed over by the ringing flows ([`adopt`]), not a join: it restarts
+    /// ICE when its media goes away ([`Reconnect::for_call`]), and a group call that stays lost
+    /// is joined again through its chat ([`rejoin_target`]).
+    adopted: bool,
+    /// A 1:1 chat's call answered as a meeting participant ([`Participating::one_on_one`]): it
+    /// ends once the other person left ([`ending::other_left`]).
+    one_on_one: bool,
+    /// The call can be joined again (a meeting we joined, a group call with its chat): a calling
+    /// trouter that moved to a new address during it rejoins it, else restarts ICE
+    /// ([`answer_wait::moved_while_connected`]).
+    rejoinable: bool,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.

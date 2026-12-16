@@ -37,7 +37,7 @@ export component HeaderMenu inherits Rectangle {
     callback done();
     // Share screen calls the other person, so only a 1:1 chat in a build with calls can use it;
     // other chats show it greyed out, as Teams does outside a call.
-    property <bool> can-share: !root.channel && DirectCallStore.available && DirectCallStore.is-direct(root.chat-id);
+    property <bool> can-share: !root.channel && DirectCallStore.available && DirectCallStore.direct-tick >= 0 && DirectCallStore.is-direct(root.chat-id);
     property <bool> can-people: !root.channel && (PeopleStore.header-group || PeopleStore.member-count > 0);
     property <string> view: "main";
     out property <length> menu-height: lay.preferred-height + 2px;

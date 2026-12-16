@@ -5,14 +5,15 @@
 //! nothing until the next timed keyframe (share audit 2026-12-16 #1). [`SenderFeedback`] sits at
 //! the wire end of the interceptor chain, reads every RTCP packet and sends what concerns one of
 //! our video SSRCs to the encoder registered for it in [`Routes`]: a keyframe for a PLI or a FIR
-//! (a FIR repeated with the same sequence number is one), the estimate of a REMB, and the loss of
-//! a receiver report. Everything passes on unchanged.
+//! (a FIR repeated with the same sequence number is one), the estimate of a REMB, the loss of
+//! a receiver report, and the keyframe and limits of an MS video source request (a native Teams
+//! viewer's, [`super::source_request::ReceivedRequest`]; its copies, with the same request id,
+//! ask once). Everything passes on unchanged.
 //!
-//! Not here: an MS video source request (PSFB FMT=15 that is no REMB). webrtc-rs parses every
-//! PSFB FMT=15 as REMB, fails on it, and drops the whole RTCP datagram before any interceptor sees
-//! it (`rtc-rtcp` `packet::unmarshaller`, `rtc` `SrtpHandler`). Reading one needs a patched
-//! `rtc-rtcp`; until then the keyframes asked on negotiation and the 2 s clock answer such a
-//! viewer ([`crate::video::send`]).
+//! webrtc-rs 0.21 parsed every PSFB FMT=15 as REMB, failed on a video source request, and dropped
+//! the whole RTCP datagram before any interceptor saw it (`rtc-rtcp` `packet::unmarshaller`, `rtc`
+//! `SrtpHandler`), a PLI in the same datagram too. Our patched `rtc-rtcp`
+//! (`third_party/rtc-rtcp-0.21.1-patched`) hands such a packet over raw instead.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -22,6 +23,7 @@ use rtc::rtcp;
 use rtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest;
 use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
 use rtc::rtcp::payload_feedbacks::receiver_estimated_maximum_bitrate::ReceiverEstimatedMaximumBitrate;
+use rtc::rtcp::raw_packet::RawPacket;
 use rtc::rtcp::receiver_report::ReceiverReport;
 use rtc::rtcp::reception_report::ReceptionReport;
 use rtc::rtcp::sender_report::SenderReport;
@@ -29,6 +31,7 @@ use rtc::sansio::Protocol;
 use rtc::shared::error::Error;
 use tokio::sync::mpsc;
 
+use super::source_request::ReceivedRequest;
 use crate::video::send::{KeyframeReason, SenderRequest};
 
 /// Where the interceptor sits: just after [`super::inbound_probe`], before every named slot.
@@ -80,11 +83,12 @@ impl Routes {
     }
 }
 
-/// Reads feedback packets; remembers each FIR source's last sequence number, so a repeated FIR
-/// asks once.
+/// Reads feedback packets; remembers each FIR source's last sequence number and each source's
+/// last video source request id, so a repeated FIR or a request's copies ask once.
 #[derive(Debug, Default)]
 pub struct Feedback {
     fir_seen: HashMap<u32, u8>,
+    request_seen: HashMap<u32, u16>,
 }
 
 impl Feedback {
@@ -123,9 +127,49 @@ impl Feedback {
                 reports(&rr.reports, &mut out);
             } else if let Some(sr) = any.downcast_ref::<SenderReport>() {
                 reports(&sr.reports, &mut out);
+            } else if let Some(raw) = any.downcast_ref::<RawPacket>()
+                && let Some(request) = ReceivedRequest::parse(&raw.0)
+            {
+                self.source_request(&request, &ours, &mut out);
             }
         }
         out
+    }
+
+    /// A video source request for one of ours: a keyframe when it asks for one, and its limits.
+    fn source_request(
+        &mut self,
+        request: &ReceivedRequest,
+        ours: impl Fn(u32) -> bool,
+        out: &mut Vec<(u32, SenderRequest)>,
+    ) {
+        let ssrc = request.media_ssrc;
+        if !ours(ssrc) {
+            tracing::debug!(
+                ssrc,
+                request_id = request.request_id,
+                "video source request not for our video"
+            );
+            return;
+        }
+        if self.request_seen.insert(ssrc, request.request_id) == Some(request.request_id) {
+            return;
+        }
+        let limits = request.limits();
+        tracing::info!(
+            ssrc,
+            request_id = request.request_id,
+            keyframe = request.keyframe,
+            entries = request.entries.len(),
+            ?limits,
+            "video source request for our video"
+        );
+        if request.keyframe {
+            out.push((ssrc, SenderRequest::Keyframe(KeyframeReason::SourceRequest)));
+        }
+        if let Some(limits) = limits {
+            out.push((ssrc, SenderRequest::Requested(limits)));
+        }
     }
 }
 
@@ -191,7 +235,11 @@ impl Interceptor for SenderFeedback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media::source_request::CAMERA_REQUEST;
+    use crate::video::send::SendLimits;
+    use rtc::interceptor::AttributedPacket;
     use rtc::rtcp::payload_feedbacks::full_intra_request::FirEntry;
+    use rtc::shared::{TransportContext, TransportMessage};
 
     const OURS: u32 = 4100;
     const THEIRS: u32 = 77;
@@ -274,6 +322,100 @@ mod tests {
                 (OURS, SenderRequest::Loss(2)),
             ]
         );
+    }
+
+    /// What [`CAMERA_REQUEST`] (for [`OURS`]) asks of our encoder.
+    fn camera_request() -> [SenderRequest; 2] {
+        [
+            SenderRequest::Keyframe(KeyframeReason::SourceRequest),
+            SenderRequest::Requested(SendLimits {
+                max_fs: Some(40 * 23),
+                max_fps: Some(1500),
+                max_bitrate: Some(600_000),
+            }),
+        ]
+    }
+
+    /// A native Teams viewer's RTCP: a receiver report, a video source request (PSFB FMT=15, no
+    /// REMB) and a PLI in one compound datagram. webrtc-rs 0.21 failed on the request and dropped
+    /// the datagram, the PLI with it; through the patched `rtc-rtcp` all of it reaches the
+    /// encoder's channel.
+    #[test]
+    fn a_compound_with_a_source_request_and_a_pli_reaches_the_encoder() {
+        let rr: [u8; 32] = [
+            0x81, 0xc9, 0x00, 0x07, // RR, one report block
+            0x00, 0x00, 0x00, 0x4d, // sender: THEIRS
+            0x00, 0x00, 0x10, 0x04, // about OURS
+            0x0a, 0x00, 0x00, 0x00, // 10/256 lost
+            0x00, 0x00, 0x00, 0x00, //
+            0x00, 0x00, 0x00, 0x00, //
+            0x00, 0x00, 0x00, 0x00, //
+            0x00, 0x00, 0x00, 0x00, //
+        ];
+        let pli: [u8; 12] = [
+            0x81, 0xce, 0x00, 0x02, // PLI
+            0x00, 0x00, 0x00, 0x4d, // THEIRS
+            0x00, 0x00, 0x10, 0x04, // OURS
+        ];
+        let datagram = [&rr[..], &CAMERA_REQUEST, &pli].concat();
+        let packets = rtcp::packet::unmarshal(&mut bytes::Bytes::from(datagram))
+            .expect("the whole compound parses");
+        assert_eq!(packets.len(), 3);
+
+        let routes = Routes::default();
+        let mut encoder = routes.subscribe(OURS);
+        let mut interceptor = SenderFeedback::new(routes);
+        interceptor
+            .handle_read(TransportMessage {
+                now: std::time::Instant::now(),
+                transport: TransportContext::default(),
+                message: AttributedPacket::new(Packet::Rtcp(packets)),
+            })
+            .unwrap();
+        assert!(interceptor.poll_read().is_some(), "passed on");
+        let mut got = Vec::new();
+        while let Ok(request) = encoder.try_recv() {
+            got.push(request);
+        }
+        let [keyframe, limits] = camera_request();
+        assert_eq!(
+            got,
+            [
+                SenderRequest::Loss(10),
+                keyframe,
+                limits,
+                SenderRequest::Keyframe(KeyframeReason::Pli),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_source_requests_copies_ask_once_and_another_sources_none() {
+        let mut f = Feedback::default();
+        let request = || -> Vec<Box<dyn rtcp::Packet>> {
+            vec![Box::new(RawPacket(bytes::Bytes::from_static(
+                &CAMERA_REQUEST,
+            )))]
+        };
+        let asked: Vec<(u32, SenderRequest)> =
+            camera_request().into_iter().map(|r| (OURS, r)).collect();
+        assert_eq!(f.read(&request(), ours), asked);
+        assert!(
+            f.read(&request(), ours).is_empty(),
+            "a copy, same request id"
+        );
+
+        let mut next = CAMERA_REQUEST;
+        next[21] = 43;
+        let next: Vec<Box<dyn rtcp::Packet>> =
+            vec![Box::new(RawPacket(bytes::Bytes::copy_from_slice(&next)))];
+        assert_eq!(f.read(&next, ours), asked, "a new request");
+
+        let mut theirs = CAMERA_REQUEST;
+        theirs[8..12].copy_from_slice(&THEIRS.to_be_bytes());
+        let theirs: Vec<Box<dyn rtcp::Packet>> =
+            vec![Box::new(RawPacket(bytes::Bytes::copy_from_slice(&theirs)))];
+        assert!(f.read(&theirs, ours).is_empty(), "not our video");
     }
 
     #[test]

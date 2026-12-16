@@ -165,12 +165,18 @@ pub fn conversation_controller(inv: &CallInvitation) -> Option<&str> {
 }
 
 /// The group chat thread a ring names (`groupChat.threadId`, else `groupContext.threadId`), when it
-/// is not a 1:1 chat's (`19:<a>_<b>@unq.gbl.spaces`, which a 1:1 ring names too).
+/// is not a 1:1 chat's: `19:<a>_<b>@unq.gbl.spaces`, or `19:uni01_…@thread.v2`, the 1:1 chat of a
+/// Teams free user or a guest with someone from a work account. A 1:1 ring names either.
 pub fn group_thread(inv: &CallInvitation) -> Option<&str> {
     ["/groupChat/threadId", "/groupContext/threadId"]
         .iter()
         .find_map(|p| inv.raw.pointer(p).and_then(Value::as_str))
-        .filter(|t| t.starts_with("19:") && !t.ends_with("@unq.gbl.spaces"))
+        .filter(|t| t.starts_with("19:") && !is_one_on_one_thread(t))
+}
+
+/// A 1:1 chat's thread id by its shape (a ring carries no member list to ask).
+fn is_one_on_one_thread(thread: &str) -> bool {
+    thread.ends_with("@unq.gbl.spaces") || thread.starts_with("19:uni01_")
 }
 
 /// The ring is for a call of more than two people: a group chat's call or a meeting

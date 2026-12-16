@@ -108,9 +108,9 @@ impl Call {
         // trouter registers on another address ([`answer_wait`]); the join loop joins again.
         let mut trouter = self.hub.surl_watch();
         let mut no_answer: Option<answer_wait::Why> = None;
-        // A 1:1 call whose media went away restarts ICE itself and waits a while before it ends
-        // as lost ([`reconnect`]); a meeting rejoins instead.
-        let mut reconnect = Reconnect::new(!self.meeting);
+        // A 1:1 call, or an answered ring, whose media went away restarts ICE itself and waits a
+        // while before it ends as lost ([`reconnect`]); a meeting we joined rejoins instead.
+        let mut reconnect = Reconnect::for_call(self.meeting, self.adopted);
         let ended: Option<Ending> = loop {
             let mut roster_changed = first_pass;
             let mut standing_changed = false;
@@ -187,13 +187,40 @@ impl Call {
                         reconnect::Step::Wait => {}
                     }
                 }
-                surl = registered(&mut trouter), if self.answer_wait.waiting() => {
-                    if let Some(why) = self.answer_wait.registered(&surl) {
-                        tracing::warn!(
-                            "meeting join: the calling trouter registered on a new address before the media answer came; leaving this leg"
-                        );
-                        no_answer = Some(why);
-                        break Some(Ending::Over(answer_wait::FAILED.into()));
+                surl = registered(&mut trouter) => {
+                    if self.answer_wait.waiting() {
+                        if let Some(why) = self.answer_wait.registered(&surl) {
+                            tracing::warn!(
+                                "meeting join: the calling trouter registered on a new address before the media answer came; leaving this leg"
+                            );
+                            no_answer = Some(why);
+                            break Some(Ending::Over(answer_wait::FAILED.into()));
+                        }
+                    } else {
+                        // Connected: the call's callbacks were built on the old address.
+                        let ours = self.s.callbacks.call("callEnd");
+                        match answer_wait::moved_while_connected(&ours, &surl, self.rejoinable) {
+                            Some(answer_wait::Moved::Rejoin) => {
+                                tracing::warn!(
+                                    "the calling trouter registered on a new address during the call; joining again on it"
+                                );
+                                lost = true;
+                                break Some(ending::callbacks_moved(self.meeting));
+                            }
+                            Some(answer_wait::Moved::Restart) => {
+                                tracing::warn!(
+                                    "the calling trouter registered on a new address during the call; callbacks moved there, restarting ICE"
+                                );
+                                let session = self.s.callbacks.session_id().to_owned();
+                                self.s.callbacks = calling::signaling::CallbackLinks::new(&surl, &session);
+                                match unless_left(self.ice_restart(1, Duration::ZERO, &posted_tx), ctl, &mut later).await {
+                                    None => break None,
+                                    Some(Some(id)) => tracing::info!(id, "callbacks re-armed by an ICE restart"),
+                                    Some(None) => {}
+                                }
+                            }
+                            None => {}
+                        }
                     }
                 }
                 // Role sizes refused or a resized line stalled: the slots go back to the gallery
@@ -491,6 +518,10 @@ impl Call {
                                 hang_up = true;
                                 break Some(Ending::Over(TEST_CALL_OVER.into()));
                             }
+                            if let Some(name) = self.other_left(&before) {
+                                hang_up = true;
+                                break Some(Ending::Over(ending::left_the_call(&name)));
+                            }
                         }
                         CallEvent::ConversationUpdate(body) => {
                             if let Some(snapshot) = roster_snapshot(&body) {
@@ -507,6 +538,10 @@ impl Call {
                                 if self.echo_left() {
                                     hang_up = true;
                                     break Some(Ending::Over(TEST_CALL_OVER.into()));
+                                }
+                                if let Some(name) = self.other_left(&before) {
+                                    hang_up = true;
+                                    break Some(Ending::Over(ending::left_the_call(&name)));
                                 }
                             }
                             if let Some(on) = recording_state(&body) {
@@ -715,6 +750,13 @@ impl Call {
                 }
                 if let Some(p) = self.roster.get(&me) {
                     in_lobby = p.presence == Presence::Lobby;
+                    // A join's answer comes once someone admits us: no giving up meanwhile.
+                    if self.answer_wait.lobby(in_lobby, std::time::Instant::now()) {
+                        tracing::info!(
+                            in_lobby,
+                            "meeting join: the media answer wait follows the lobby"
+                        );
+                    }
                     let hand = p.hand.is_some();
                     if own_hand.replace(hand).is_some_and(|h| h != hand) {
                         sink.send(Event::Hand(hand));
@@ -939,6 +981,17 @@ impl Call {
         } else {
             self.ngc.leave_controller(&self.s, &self.controller).await
         }
+    }
+
+    /// A 1:1 chat's call answered as a participant whose other person left (the roster was
+    /// `before`): their name, and the call ends as a 1:1 call does. Never for a meeting.
+    pub(super) fn other_left(&self, before: &Roster) -> Option<String> {
+        if !self.one_on_one {
+            return None;
+        }
+        let name = ending::other_left(before, &self.roster, &self.s.me.mri)?;
+        tracing::info!("the other person left the 1:1 chat's call; it ends");
+        Some(name)
     }
 
     /// Whether Teams' echo bot, once in the roster, has left it: the test call is over and we

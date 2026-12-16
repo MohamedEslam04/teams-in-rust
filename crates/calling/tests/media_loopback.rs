@@ -6,7 +6,7 @@ use std::time::Duration;
 use calling::OpusPacket;
 use calling::media::{MediaEvents, MediaOptions, MediaSession, MediaState};
 use calling::video::VideoRole;
-use calling::video::send::{KeyframeReason, SenderRequest};
+use calling::video::send::{KeyframeReason, SendLimits, SenderRequest};
 use tokio::time::timeout;
 
 fn local() -> MediaOptions {
@@ -573,6 +573,63 @@ async fn a_viewers_keyframe_request_reaches_our_encoder() {
     );
     ironteams.close().await.unwrap();
     service.close().await.unwrap();
+}
+
+/// `offer` as a native Teams client writes it: each live video line takes RTCP video source
+/// requests ([MS-SDPEXT] §3.1.5.30), so the answering side asks for its video with one.
+fn as_native(offer: &str) -> String {
+    let mut out = String::new();
+    for line in offer.split("\r\n").filter(|l| !l.is_empty()) {
+        out.push_str(line);
+        out.push_str("\r\n");
+        if line.starts_with("m=video ") && !line.starts_with("m=video 0 ") {
+            out.push_str("a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli\r\n");
+        }
+    }
+    out
+}
+
+/// A native Teams viewer asks for our video with an RTCP video source request (PSFB FMT=15,
+/// [MS-RTP] §2.2.12.2). webrtc-rs 0.21 parsed it as a REMB, failed, and dropped the datagram; with
+/// the patched `rtc-rtcp` its key frame request reaches the encoder of the line it names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_native_viewers_video_source_request_reaches_our_encoder() {
+    let with_share = || MediaOptions {
+        video: vec![VideoRole::ApplicationSharing],
+        ..local()
+    };
+    let (ironteams, mut ironteams_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let (viewer, mut viewer_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let offer = as_native(&ironteams.create_offer().await.unwrap());
+    let answer = viewer.accept_offer(&offer).await.unwrap();
+    ironteams.set_answer(&answer).await.unwrap();
+    wait_for(&mut ironteams_events, MediaState::Connected).await;
+    wait_for(&mut viewer_events, MediaState::Connected).await;
+
+    let mut feedback = ironteams
+        .video_sender(VideoRole::ApplicationSharing)
+        .unwrap()
+        .feedback();
+    viewer.request_video_sources(&offer, &answer);
+    // What our own request for a share asks: 1920x1080 at up to 15 fps, the top of ten
+    // 250 kbit/s levels above 150 kbit/s (`media::source_request`).
+    let limits = SenderRequest::Requested(SendLimits {
+        max_fs: Some(120 * 68),
+        max_fps: Some(1500),
+        max_bitrate: Some(2_650_000),
+    });
+    let got = requests_until(&mut feedback, limits, Duration::from_secs(3)).await;
+    assert!(
+        got.contains(&SenderRequest::Keyframe(KeyframeReason::SourceRequest)),
+        "no video source request reached the encoder: {got:?}"
+    );
+    assert!(got.contains(&limits), "nor its limits: {got:?}");
+    ironteams.close().await.unwrap();
+    viewer.close().await.unwrap();
 }
 
 /// Our offer as a G.711-only endpoint (Teams voicemail) sees it once Opus is taken out: PCMU,
