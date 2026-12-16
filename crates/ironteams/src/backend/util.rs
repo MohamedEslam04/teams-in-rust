@@ -248,6 +248,65 @@ pub(super) fn one_on_one_members(id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The 1:1 chats whose id does not name the two people (a chat with a Teams free user or a guest
+/// is a `19:uni01_…@thread.v2` thread), as chat id to the other person's MRI. Filled from the
+/// stored conversations at each sync ([`note_direct_chat`]); the call buttons and a call's ring
+/// read it ([`direct_peer`], [`is_known_direct`]). One map per process: an account is one window.
+static DIRECT_PEERS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, String>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Whether the conversation `chat` is a 1:1 chat with one other person, told from what is stored
+/// of it (its kind, its members, whether it has a name) and not from the shape of its id: that
+/// person's MRI. A group of two people with a name is a group chat; a channel, a meeting and the
+/// notes chat are never one.
+pub(super) fn direct_peer_of(
+    kind: ConvKind,
+    named: bool,
+    one_on_one_flag: bool,
+    members: &[String],
+    me: &str,
+) -> Option<String> {
+    if !matches!(kind, ConvKind::OneOnOne | ConvKind::Group) || members.len() > 2 {
+        return None;
+    }
+    if named && !one_on_one_flag && kind != ConvKind::OneOnOne {
+        return None;
+    }
+    let mut others = members.iter().filter(|m| m.as_str() != me);
+    let peer = others.next()?;
+    (others.next().is_none() && !is_bot_mri(peer)).then(|| peer.clone())
+}
+
+/// Remembers, or forgets, that `chat` is a 1:1 chat with `peer`.
+pub(super) fn note_direct_chat(chat: &str, peer: Option<String>) {
+    let mut m = DIRECT_PEERS.lock().unwrap();
+    match peer {
+        Some(p) => {
+            m.insert(chat.to_owned(), p);
+        }
+        None => {
+            m.remove(chat);
+        }
+    }
+}
+
+/// The other person of the 1:1 chat `chat`: from its id when it names the two, else from what the
+/// sync stored of it.
+#[cfg(feature = "calls")]
+pub(super) fn direct_peer(chat: &str, me: &str) -> Option<String> {
+    one_on_one_members(chat)
+        .into_iter()
+        .find(|m| m != me)
+        .or_else(|| DIRECT_PEERS.lock().unwrap().get(chat).cloned())
+}
+
+/// A 1:1 chat the sync stored that is no `@unq.gbl.spaces` one.
+#[cfg(feature = "calls")]
+pub(super) fn is_known_direct(chat: &str) -> bool {
+    DIRECT_PEERS.lock().unwrap().contains_key(chat)
+}
+
 /// The 1:1 chat id of two people (`8:orgid:` MRIs): `19:<a>_<b>@unq.gbl.spaces`, the GUIDs in
 /// sorted order. `None` for anyone else (guests, bots).
 #[cfg(feature = "calls")]
@@ -375,6 +434,8 @@ pub(super) fn system_text(m: &MessageRow) -> Option<String> {
             }
             .into(),
         )
+    } else if t.starts_with("Event/Call") && missed_call(&m.content_html) {
+        Some("Missed call".into())
     } else if t.starts_with("Event/Call") || t.starts_with("RichText/Media_Call") {
         // "Meeting ended · 1h 3m", "Recording: …"; what cannot be read keeps the old words.
         let old = if t.starts_with("Event/Call") {
@@ -389,6 +450,16 @@ pub(super) fn system_text(m: &MessageRow) -> Option<String> {
     } else {
         None
     }
+}
+
+/// Whether the content of an `Event/Call` message says the call was missed (nobody answered):
+/// a Teams free account does not ring, so its chat's own call-event messages are where a call
+/// shows. UNVERIFIED live: the three shapes are the ones Teams and Skype clients write.
+fn missed_call(content: &str) -> bool {
+    let c = content.to_ascii_lowercase();
+    c.contains("<missed")
+        || c.contains("type=\"missed\"")
+        || c.contains("<calleventtype>callmissed</calleventtype>")
 }
 
 /// The sentence of an activity whose content says more than its type: the new name, the
@@ -720,6 +791,101 @@ mod tests {
             Some("The settings were changed.")
         );
         assert_eq!(system_text(&row("RichText/Html")), None);
+    }
+
+    const ME: &str = "8:orgid:00000000-0000-0000-0000-00000000000a";
+    const GUEST: &str = "8:live:.cid.0000000000000001";
+
+    fn people(m: &[&str]) -> Vec<String> {
+        m.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_two_person_thread_chat_is_one_on_one_from_its_members_not_its_id() {
+        // A chat with a Teams free user is a `19:uni01_…@thread.v2` thread (kind Group).
+        let peer = direct_peer_of(ConvKind::Group, false, false, &people(&[ME, GUEST]), ME);
+        assert_eq!(peer.as_deref(), Some(GUEST));
+        // The aggregator's own flag counts even when the chat has a name.
+        let flagged = direct_peer_of(ConvKind::Group, true, true, &people(&[ME, GUEST]), ME);
+        assert_eq!(flagged.as_deref(), Some(GUEST));
+        // A named group of two, three people, a bot, a channel, a meeting: not a 1:1 chat.
+        assert_eq!(
+            direct_peer_of(ConvKind::Group, true, false, &people(&[ME, GUEST]), ME),
+            None
+        );
+        let three = people(&[ME, GUEST, "8:orgid:00000000-0000-0000-0000-00000000000b"]);
+        assert_eq!(
+            direct_peer_of(ConvKind::Group, false, false, &three, ME),
+            None
+        );
+        assert_eq!(
+            direct_peer_of(ConvKind::Group, false, false, &people(&[ME, "28:bot"]), ME),
+            None
+        );
+        assert_eq!(
+            direct_peer_of(ConvKind::Channel, false, true, &people(&[ME, GUEST]), ME),
+            None
+        );
+        assert_eq!(
+            direct_peer_of(ConvKind::Meeting, false, true, &people(&[ME, GUEST]), ME),
+            None
+        );
+        assert_eq!(
+            direct_peer_of(ConvKind::Group, false, false, &people(&[ME]), ME),
+            None
+        );
+    }
+
+    #[cfg(feature = "calls")]
+    #[test]
+    fn a_remembered_one_on_one_thread_gets_the_call_buttons_and_a_peer() {
+        let chat = "19:uni01_testchatremembered@thread.v2";
+        assert!(!is_known_direct(chat));
+        assert_eq!(direct_peer(chat, ME), None);
+        note_direct_chat(chat, Some(GUEST.into()));
+        assert!(is_known_direct(chat));
+        assert_eq!(direct_peer(chat, ME).as_deref(), Some(GUEST));
+        // The chat grew into a group (or was renamed): it is forgotten.
+        note_direct_chat(chat, None);
+        assert!(!is_known_direct(chat));
+        // An `@unq.gbl.spaces` id still names its two people.
+        let unq = "19:aaa_bbb@unq.gbl.spaces";
+        assert_eq!(
+            direct_peer(unq, "8:orgid:aaa").as_deref(),
+            Some("8:orgid:bbb")
+        );
+    }
+
+    #[test]
+    fn a_missed_call_event_reads_as_a_missed_call() {
+        let row = |content: &str| MessageRow {
+            id: "m1".into(),
+            conversation_id: "19:uni01_x@thread.v2".into(),
+            parent_id: None,
+            sender_mri: GUEST.into(),
+            sender_name: "Sam Example".into(),
+            compose_ms: 1,
+            edited_ms: None,
+            deleted: false,
+            message_type: "Event/Call".into(),
+            content_html: content.into(),
+            client_message_id: None,
+            reactions_json: String::new(),
+        };
+        for content in [
+            "<partlist type=\"missed\" alt=\"\"><part identity=\"8:live:x\"><name>Sam</name></part></partlist>",
+            "<missed/><partlist alt=\"\"></partlist>",
+            "<callEventType>callMissed</callEventType>\n<callId>c-1</callId>",
+        ] {
+            assert_eq!(
+                system_text(&row(content)).as_deref(),
+                Some("Missed call"),
+                "{content}"
+            );
+        }
+        // An ended call keeps its own line.
+        let ended = "<ended/><partlist alt=\"\" count=\"1\"></partlist><callEventType>callEnded</callEventType>";
+        assert_ne!(system_text(&row(ended)).as_deref(), Some("Missed call"));
     }
 
     #[test]

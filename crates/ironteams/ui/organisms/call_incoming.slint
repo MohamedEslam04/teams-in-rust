@@ -29,6 +29,10 @@ export global DirectCallStore {
     in property <string> incoming-status;
     // It rings while another call runs (call waiting).
     in property <bool> incoming-waiting: false;
+    // It rings while the user is in a call in another account window: it can only be declined here.
+    in property <bool> incoming-elsewhere: false;
+    // Counts the syncs of the chat list: the Call buttons ask again which chats are 1:1 ones.
+    in property <int> direct-tick: 0;
 
     // Outgoing call (the ringing screen).
     in property <bool> outgoing-open: false;
@@ -159,6 +163,7 @@ export component CallIncoming inherits Rectangle {
                 }
                 Text {
                     text: DirectCallStore.incoming-status != "" ? DirectCallStore.incoming-status-text(DirectCallStore.incoming-status)
+                        : DirectCallStore.incoming-elsewhere ? @tr("Incoming call · You're in a call in another window")
                         : DirectCallStore.incoming-waiting ? @tr("Incoming call · You're in a call")
                         : DirectCallStore.incoming-video ? @tr("Incoming video call") : @tr("Incoming call");
                     color: root.c.fg-muted;
@@ -169,7 +174,7 @@ export component CallIncoming inherits Rectangle {
                 }
             }
         }
-        if DirectCallStore.incoming-status == "" && DirectCallStore.incoming-waiting: HorizontalLayout {
+        if DirectCallStore.incoming-status == "" && DirectCallStore.incoming-waiting && !DirectCallStore.incoming-elsewhere: HorizontalLayout {
             alignment: space-around;
             CallRoundButton {
                 c: root.c;
@@ -195,7 +200,17 @@ export component CallIncoming inherits Rectangle {
                 clicked => { DirectCallStore.command("decline", ""); }
             }
         }
-        if DirectCallStore.incoming-status == "" && !DirectCallStore.incoming-waiting: HorizontalLayout {
+        if DirectCallStore.incoming-status == "" && DirectCallStore.incoming-elsewhere: HorizontalLayout {
+            alignment: space-around;
+            CallRoundButton {
+                c: root.c;
+                icon: @image-url("../icons/call-direct-end.svg");
+                label: @tr("Decline");
+                tone: root.c.danger;
+                clicked => { DirectCallStore.command("decline", ""); }
+            }
+        }
+        if DirectCallStore.incoming-status == "" && !DirectCallStore.incoming-waiting && !DirectCallStore.incoming-elsewhere: HorizontalLayout {
             alignment: space-around;
             CallRoundButton {
                 c: root.c;
@@ -220,7 +235,7 @@ export component CallIncoming inherits Rectangle {
                 clicked => { DirectCallStore.command("decline", ""); }
             }
         }
-        if DirectCallStore.incoming-status == "" && !DirectCallStore.incoming-waiting && !CallStore.camera-available: Text {
+        if DirectCallStore.incoming-status == "" && !DirectCallStore.incoming-waiting && !DirectCallStore.incoming-elsewhere && !CallStore.camera-available: Text {
             text: @tr("Video isn't available yet: Accept with video answers with audio.");
             color: root.c.fg-subtle;
             font-size: 11px * Theme.font-scale;

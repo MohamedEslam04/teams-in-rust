@@ -26,6 +26,14 @@ impl UiHandle {
         self.run(move |w: AppWindow| super::settings::call_banner(&w, text, button, cmd));
     }
 
+    /// The stored chats were synced: the Call buttons ask again which chats are 1:1 ones.
+    pub fn direct_chats_changed(&self) {
+        self.run(|w: AppWindow| {
+            let s = w.global::<DirectCallStore>();
+            s.set_direct_tick(s.get_direct_tick() + 1);
+        });
+    }
+
     /// Opens, fills or closes (`open: false`) the incoming-call toast.
     pub fn call_incoming(&self, v: CallView) {
         self.run(move |w: AppWindow| {
@@ -39,6 +47,7 @@ impl UiHandle {
             s.set_incoming_video(v.video);
             s.set_incoming_status(v.status.into());
             s.set_incoming_waiting(v.waiting);
+            s.set_incoming_elsewhere(v.elsewhere);
             s.set_incoming_open(v.open);
             if !v.open {
                 s.set_incoming_shown(true);
