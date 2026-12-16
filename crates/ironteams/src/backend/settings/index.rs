@@ -473,7 +473,5 @@ pub fn audio_rows(
 }
 
 pub fn camera_rows(list: &[devices::Camera]) -> Vec<DeviceRow> {
-    list.iter()
-        .map(|c| (c.id(), c.name.clone()))
-        .collect()
+    list.iter().map(|c| (c.id(), c.name.clone())).collect()
 }
