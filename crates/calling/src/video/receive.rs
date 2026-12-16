@@ -777,7 +777,7 @@ mod decoder {
             drawn_width = s.drawn.0,
             drawn_height = s.drawn.1,
             step = s.step,
-            fps = %fps_text(s.fps_tenths),
+            fps = %super::fps_text(s.fps_tenths),
             kbit_s = s.kbit_s,
             packets = s.packets,
             lost = s.lost,
