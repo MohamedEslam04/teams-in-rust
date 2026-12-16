@@ -920,7 +920,13 @@ impl UiHandle {
     }
 
     pub fn connected(&self, ok: bool) {
-        self.run(move |w| w.set_connected(ok));
+        self.run(move |w| {
+            let back = ok && !w.get_connected();
+            w.set_connected(ok);
+            if back {
+                settings::network_back(&w);
+            }
+        });
     }
 
     /// The first sync after start-up has finished ("While you were away" can show).

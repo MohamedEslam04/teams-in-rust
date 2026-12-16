@@ -1,20 +1,32 @@
 //! The real [`Source`]: Velopack's `UpdateManager` over the GitHub releases of [`REPO_URL`], read
 //! by [`GithubReleases`] (an update check reads the feed of the newest release only; see `feed`).
 //!
+//! The package is downloaded here, not by Velopack: Velopack 1.2.161 reports a delta download's
+//! progress only per delta file (0, 70, 100 %) and its call cannot be cancelled. [`Velopack`]
+//! downloads the full package named by the feed (`TargetFullRelease`; deltas are never used)
+//! with `pinned_download` into `<packages>/<FileName>.ironteams.part`, resuming with HTTP Range,
+//! checking size and SHA-256 against the feed and renaming it to `<FileName>.ironteams`; `fetch`
+//! retries. Velopack's `download_updates` then asks the source for the file
+//! (`download_release_entry`), which hands it over by a rename; Velopack checks it again, moves it
+//! to `<FileName>`, keeps `Update.exe` current on Windows and deletes older packages. Applying it
+//! stays Velopack's (`apply_on_exit`).
+//!
 //! Only a copy Velopack installed has the files it needs next to the executable (`Update.exe`
 //! one level up on Windows, `UpdateMac` in the bundle, `UpdateNix` in the AppImage); for every
 //! other copy `UpdateManager::new` fails and [`system`] answers `None`. The channel is the one the
 //! package was built for, so each system and architecture reads its own feed.
 
 use super::feed::{self, Release};
-use super::{Found, REPO_URL, Source, checked_feed_url};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use super::fetch::{self, Attempt, Tried};
+use super::{Found, REPO_URL, Report, Source, Trouble, checked_feed_url};
+use crate::backend::pinned_download::{self, DownloadEnv, DownloadError, PinnedFile};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use velopack::bundle::Manifest;
-use velopack::download::{download_url_as_string, download_url_to_file};
+use velopack::download::download_url_as_string;
 use velopack::sources::{NoneSource, UpdateSource};
 use velopack::{
     HttpHeader, HttpOptions, UpdateCheck, UpdateInfo, UpdateManager, UpdateOptions, VelopackAsset,
@@ -26,10 +38,19 @@ use velopack::{
 /// which a list, a feed and one fallback feed fit in.
 const REQUEST_TIMEOUT_MS: u64 = 10_000;
 
+/// The lock file that keeps a second IronTeams process (an account in a window of its own) from
+/// writing the same partial file; next to Velopack's own `.velopack_lock`.
+const LOCK_FILE: &str = ".ironteams-download.lock";
+/// How often a process that waits for another one's download looks at it.
+const OTHER_PROCESS_EVERY: Duration = Duration::from_secs(1);
+
 /// What downloading and applying one update needs.
 pub(crate) struct Package {
     manager: UpdateManager,
     info: UpdateInfo,
+    /// The source inside `manager`: where the package file is, and the hand-over of the file
+    /// downloaded here.
+    source: Arc<GithubReleases>,
 }
 
 /// The Velopack source when this copy can update itself; `None` for every other install.
@@ -40,7 +61,7 @@ pub fn system() -> Option<Arc<dyn Source>> {
     match UpdateManager::new(NoneSource {}, None, None) {
         Ok(m) => {
             tracing::info!(version = %m.get_current_version_as_string(), "updates: Velopack install");
-            Some(Arc::new(Velopack::default()))
+            Some(Arc::new(Velopack))
         }
         Err(e) => {
             tracing::debug!(error = %e, "updates: not a Velopack install, no self-update");
@@ -77,29 +98,9 @@ pub fn status() -> Result<String, String> {
     ))
 }
 
-/// The real source. `downloading` is set while a download runs: an abandoned (stalled) one keeps
-/// running after the updater gave up on it, and a new one must not write the same `.partial`.
-#[derive(Default)]
-struct Velopack {
-    downloading: AtomicBool,
-}
-
-/// Holds `flag` set until dropped; `None` when it was set already.
-struct InFlight<'a>(&'a AtomicBool);
-
-impl<'a> InFlight<'a> {
-    fn take(flag: &'a AtomicBool) -> Option<InFlight<'a>> {
-        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-            .then_some(InFlight(flag))
-    }
-}
-
-impl Drop for InFlight<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
+/// The real source. One download at a time is the updater's (`Core::busy`); [`LOCK_FILE`] keeps
+/// other IronTeams processes off the same files.
+struct Velopack;
 
 /// The GitHub releases as an update source. Velopack's `GithubSource` reads the feed of each of
 /// the 10 newest releases one after the other (15 s measured for the Windows feeds, so a check on a
@@ -112,6 +113,8 @@ struct GithubReleases {
     beta: bool,
     all_feeds: bool,
     list: Mutex<Option<Arc<Vec<Release>>>>,
+    /// The checked package file `download_release_entry` hands to Velopack.
+    handover: Mutex<Option<PathBuf>>,
 }
 
 impl GithubReleases {
@@ -121,6 +124,7 @@ impl GithubReleases {
             beta,
             all_feeds,
             list: Mutex::new(None),
+            handover: Mutex::new(None),
         }
     }
 
@@ -221,51 +225,230 @@ impl UpdateSource for GithubReleases {
         })
     }
 
+    /// Velopack asks for the package: the file [`Velopack::download`] downloaded and checked is
+    /// moved to where it wants it. Nothing is downloaded here.
+    fn download_release_entry(
+        &self,
+        asset: &VelopackAsset,
+        local_file: &Path,
+        _progress_sender: Option<Sender<i16>>,
+    ) -> Result<(), velopack::Error> {
+        let file = self
+            .handover
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let Some(file) = file else {
+            return Err(velopack::Error::Other(format!(
+                "{} was not downloaded by IronTeams first",
+                asset.FileName
+            )));
+        };
+        std::fs::rename(&file, local_file)?;
+        Ok(())
+    }
+}
+
+/// [`GithubReleases`] shared with the [`Package`] that needs it after the check.
+struct Shared(Arc<GithubReleases>);
+
+impl UpdateSource for Shared {
+    fn get_release_feed(
+        &self,
+        channel: &str,
+        app: &Manifest,
+        staged_user_id: &str,
+    ) -> Result<VelopackAssetFeed, velopack::Error> {
+        self.0.get_release_feed(channel, app, staged_user_id)
+    }
+
     fn download_release_entry(
         &self,
         asset: &VelopackAsset,
         local_file: &Path,
         progress_sender: Option<Sender<i16>>,
     ) -> Result<(), velopack::Error> {
-        let address = self
-            .address_of(&asset.FileName)
-            .map_err(velopack::Error::Other)?;
-        let address = checked_feed_url(&address).map_err(velopack::Error::Other)?;
-        tracing::info!(file = %asset.FileName, "updates: downloading the package");
-        // No timeout: the package is large, and `DOWNLOAD_STALL` ends one that goes quiet.
-        download_url_to_file(
-            address,
-            local_file,
-            Some(&Self::options("application/octet-stream", 0)),
-            move |p| {
-                if let Some(tx) = &progress_sender {
-                    let _ = tx.send(p);
-                }
-            },
-        )
+        self.0
+            .download_release_entry(asset, local_file, progress_sender)
     }
 }
 
-/// `all_feeds`: read every release feed (for a rollback), not only the newest one.
-fn manager(beta: bool, downgrade: bool) -> Result<UpdateManager, String> {
+/// Velopack's packages folder of this install.
+fn packages_dir() -> Result<PathBuf, String> {
+    velopack::locator::auto_locate_app_manifest(velopack::locator::LocationContext::FromCurrentExe)
+        .map(|l| l.get_packages_dir())
+        .map_err(|e| e.to_string())
+}
+
+/// The checked package waiting for Velopack, and the partial file it grows in.
+fn our_files(dir: &Path, file_name: &str) -> (PathBuf, PathBuf) {
+    (
+        dir.join(format!("{file_name}.ironteams")),
+        dir.join(format!("{file_name}.ironteams.part")),
+    )
+}
+
+/// Deletes what earlier downloads of other versions left of ours in `dir` (never Velopack's
+/// files): a newer release replaced the one they were for.
+fn sweep_stale(dir: &Path, file_name: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let ours = name.ends_with(".ironteams") || name.ends_with(".ironteams.part");
+        if ours && !name.starts_with(&format!("{file_name}.")) {
+            tracing::info!(file = %name, "update download: deleting a left-over of an older download");
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Velopack is given only the full package: no delta is downloaded or applied.
+fn full_only(info: &UpdateInfo) -> UpdateInfo {
+    UpdateInfo {
+        TargetFullRelease: info.TargetFullRelease.clone(),
+        BaseRelease: None,
+        DeltasToTarget: Vec::new(),
+        IsDowngrade: info.IsDowngrade,
+    }
+}
+
+/// Holds [`LOCK_FILE`] while this process downloads; another process's download is mirrored
+/// (its partial file's size) until it ends or the lock is free.
+fn take_lock(
+    dir: &Path,
+    finished: &Path,
+    part: &Path,
+    total: u64,
+    report: &(dyn Fn(Report) + Sync),
+) -> Result<Option<std::fs::File>, Trouble> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK_FILE))
+        .map_err(|e| {
+            tracing::warn!(error = %e, "update download: no lock file");
+            Trouble::Disk
+        })?;
+    let mut told = false;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(Some(lock)),
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(e)) => {
+                tracing::warn!(error = %e, "update download: could not lock");
+                return Err(Trouble::Disk);
+            }
+        }
+        if finished.exists() {
+            return Ok(None);
+        }
+        if !told {
+            tracing::info!("update download: another IronTeams window downloads it; waiting");
+            told = true;
+        }
+        if let Ok(m) = std::fs::metadata(part) {
+            report(Report::Bytes {
+                done: m.len(),
+                total,
+            });
+        }
+        std::thread::sleep(OTHER_PROCESS_EVERY);
+    }
+}
+
+/// Downloads `asset` from `url` to `dest` (checked), attempt after attempt (`fetch`).
+fn fetch_package(
+    version: &str,
+    url: &str,
+    asset: &VelopackAsset,
+    dest: &Path,
+    part: &Path,
+    report: &(dyn Fn(Report) + Sync),
+) -> Result<(), Trouble> {
+    let sha256 = asset.SHA256.to_ascii_lowercase();
+    if sha256.is_empty() {
+        return Err(Trouble::Other(
+            "the feed has no SHA-256 for the package".into(),
+        ));
+    }
+    let pin = PinnedFile {
+        url,
+        sha256: &sha256,
+        bytes: asset.Size,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Trouble::Other(format!("no runtime for the download: {e}")))?;
+    let env = DownloadEnv::real();
+    let cancel = AtomicBool::new(false);
+    let best = AtomicU64::new(0);
+    let from = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    tracing::info!(
+        version,
+        file = %asset.FileName,
+        size = asset.Size,
+        resume_from = from,
+        "update download: starting"
+    );
+    fetch::with_retries(
+        || {
+            let before = best.load(Ordering::Relaxed);
+            let got = runtime.block_on(pinned_download::download(
+                &pin,
+                dest,
+                |done, total| {
+                    best.fetch_max(done, Ordering::Relaxed);
+                    report(Report::Bytes { done, total });
+                },
+                &cancel,
+                &env,
+            ));
+            let outcome = match got {
+                Ok(_) => Attempt::Done,
+                Err(DownloadError::Network | DownloadError::Cancelled) => Attempt::Network,
+                Err(DownloadError::Damaged) => Attempt::Damaged,
+                Err(DownloadError::Disk) => Attempt::Failed(Trouble::Disk),
+                Err(DownloadError::NoSpace { free, needed }) => {
+                    tracing::warn!(free, needed, "update download: not enough free disk space");
+                    Attempt::Failed(Trouble::NoSpace)
+                }
+            };
+            Tried {
+                outcome,
+                gained: best.load(Ordering::Relaxed) > before,
+            }
+        },
+        report,
+        &mut std::thread::sleep,
+    )
+}
+
+/// `downgrade`: read every release feed (for a rollback), not only the newest one.
+fn manager(beta: bool, downgrade: bool) -> Result<(UpdateManager, Arc<GithubReleases>), String> {
     let repo = checked_feed_url(REPO_URL)?;
     let options = UpdateOptions {
         AllowVersionDowngrade: downgrade,
         ..Default::default()
     };
-    UpdateManager::new(
-        GithubReleases::new(repo, beta, downgrade),
-        Some(options),
-        None,
-    )
-    .map_err(|e| e.to_string())
+    let source = Arc::new(GithubReleases::new(repo, beta, downgrade));
+    let manager = UpdateManager::new(Shared(source.clone()), Some(options), None)
+        .map_err(|e| e.to_string())?;
+    Ok((manager, source))
 }
 
-fn found(manager: UpdateManager, info: UpdateInfo) -> Found {
+fn found((manager, source): (UpdateManager, Arc<GithubReleases>), info: UpdateInfo) -> Found {
     let version = info.TargetFullRelease.Version.clone();
     Found {
         downgrade: info.IsDowngrade,
-        package: Some(Arc::new(Package { manager, info })),
+        package: Some(Arc::new(Package {
+            manager,
+            info,
+            source,
+        })),
         ..Found::new(version)
     }
 }
@@ -279,29 +462,59 @@ fn package(f: &Found) -> Result<&Package, String> {
 impl Source for Velopack {
     fn check(&self, beta: bool) -> Result<Option<Found>, String> {
         let m = manager(beta, false)?;
-        match m.check_for_updates().map_err(|e| e.to_string())? {
+        match m.0.check_for_updates().map_err(|e| e.to_string())? {
             UpdateCheck::UpdateAvailable(info) => Ok(Some(found(m, *info))),
             UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty => Ok(None),
         }
     }
 
-    fn download(&self, f: &Found, progress: &dyn Fn(u8)) -> Result<(), String> {
-        let p = package(f)?;
-        let Some(_running) = InFlight::take(&self.downloading) else {
-            return Err("an earlier download is still running".into());
-        };
-        let (tx, rx) = std::sync::mpsc::channel::<i16>();
-        // Velopack reports progress on a channel while it downloads; it closes when it returns.
-        std::thread::scope(|s| {
-            let job = s.spawn(|| p.manager.download_updates(&p.info, Some(tx)));
-            for pct in rx {
-                progress(pct.clamp(0, 100) as u8);
+    fn download(&self, f: &Found, report: &(dyn Fn(Report) + Sync)) -> Result<(), Trouble> {
+        let p = package(f).map_err(Trouble::Other)?;
+        let asset = &p.info.TargetFullRelease;
+        let dir = packages_dir().map_err(Trouble::Other)?;
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            tracing::warn!(error = %e, "update download: no packages folder");
+            Trouble::Disk
+        })?;
+        let finished = dir.join(&asset.FileName);
+        let (checked, part) = our_files(&dir, &asset.FileName);
+        let _lock = take_lock(&dir, &finished, &part, asset.Size, report)?;
+        sweep_stale(&dir, &asset.FileName);
+        if finished.exists() {
+            tracing::info!(file = %asset.FileName, "update download: the package is here already");
+        } else if checked.exists() {
+            tracing::info!(file = %asset.FileName, "update download: the checked package is here already");
+        } else {
+            let url = p
+                .source
+                .address_of(&asset.FileName)
+                .map_err(Trouble::Other)?;
+            let url = checked_feed_url(&url).map_err(Trouble::Other)?;
+            fetch_package(&f.version, url, asset, &checked, &part, report)?;
+            tracing::info!(version = %f.version, size = asset.Size, "update download: complete, size and SHA-256 match the feed");
+        }
+        report(Report::Verifying);
+        if !finished.exists() {
+            *p.source.handover.lock().unwrap_or_else(|e| e.into_inner()) = Some(checked.clone());
+        }
+        // Velopack checks the file again, moves it into place and deletes older packages; with
+        // the file already in place it returns at once.
+        let handed = p.manager.download_updates(&full_only(&p.info), None);
+        p.source
+            .handover
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        match handed {
+            Ok(()) => {
+                tracing::info!(version = %f.version, "update download: Velopack checked the package and has it");
+                Ok(())
             }
-            match job.join() {
-                Ok(r) => r.map_err(|e| e.to_string()),
-                Err(_) => Err("the download stopped unexpectedly".into()),
+            Err(e) => {
+                tracing::warn!(error = %e, version = %f.version, "update download: Velopack did not take the package");
+                Err(Trouble::Other(e.to_string()))
             }
-        })
+        }
     }
 
     fn apply_on_exit(&self, f: &Found, restart: bool) -> Result<(), String> {
@@ -315,7 +528,7 @@ impl Source for Velopack {
     fn find_version(&self, version: &str) -> Result<Option<Found>, String> {
         // Betas too: the version to go back to may have been one.
         let m = manager(true, true)?;
-        let feed = m.get_release_feed().map_err(|e| e.to_string())?;
+        let feed = m.0.get_release_feed().map_err(|e| e.to_string())?;
         let Some(asset) = feed
             .Assets
             .into_iter()
@@ -334,7 +547,7 @@ impl Source for Velopack {
 
     fn pending(&self) -> Option<Found> {
         let m = manager(false, false).ok()?;
-        let asset = m.get_update_pending_restart()?;
+        let asset = m.0.get_update_pending_restart()?;
         let info = UpdateInfo {
             TargetFullRelease: asset,
             ..Default::default()
@@ -347,12 +560,132 @@ impl Source for Velopack {
 mod tests {
     use super::*;
 
+    fn temp_dir(tag: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("ironteams-installed-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn asset(name: &str) -> VelopackAsset {
+        VelopackAsset {
+            FileName: name.into(),
+            Type: "Full".into(),
+            ..VelopackAsset::default()
+        }
+    }
+
     #[test]
-    fn a_second_download_is_refused_while_the_first_runs() {
-        let flag = AtomicBool::new(false);
-        let first = InFlight::take(&flag).expect("free");
-        assert!(InFlight::take(&flag).is_none(), "one at a time");
+    fn velopack_gets_the_full_package_only() {
+        let info = UpdateInfo {
+            TargetFullRelease: asset("IronTeams-0.2.25-linux-full.nupkg"),
+            BaseRelease: Some(asset("IronTeams-0.2.24-linux-full.nupkg")),
+            DeltasToTarget: vec![asset("IronTeams-0.2.25-linux-delta.nupkg")],
+            IsDowngrade: false,
+        };
+        let full = full_only(&info);
+        assert_eq!(
+            full.TargetFullRelease.FileName,
+            "IronTeams-0.2.25-linux-full.nupkg"
+        );
+        assert!(full.BaseRelease.is_none());
+        assert!(full.DeltasToTarget.is_empty());
+    }
+
+    #[test]
+    fn the_checked_file_is_handed_to_velopack_by_a_rename_once() {
+        let dir = temp_dir("handover");
+        let name = "IronTeams-9.0.0-linux-full.nupkg";
+        let (checked, part) = our_files(&dir, name);
+        assert_eq!(
+            checked.file_name().unwrap(),
+            "IronTeams-9.0.0-linux-full.nupkg.ironteams"
+        );
+        assert_eq!(
+            part.file_name().unwrap(),
+            "IronTeams-9.0.0-linux-full.nupkg.ironteams.part"
+        );
+        std::fs::write(&checked, b"package").unwrap();
+        let source = GithubReleases::new(REPO_URL, false, false);
+        *source.handover.lock().unwrap() = Some(checked.clone());
+        let velopack_partial = dir.join("IronTeams-9.0.0-linux-full.partial");
+        source
+            .download_release_entry(&asset(name), &velopack_partial, None)
+            .expect("handed over");
+        assert_eq!(std::fs::read(&velopack_partial).unwrap(), b"package");
+        assert!(!checked.exists());
+        assert!(
+            source
+                .download_release_entry(&asset(name), &velopack_partial, None)
+                .is_err(),
+            "nothing is downloaded behind IronTeams' back"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn left_overs_of_other_versions_go_and_velopack_files_stay() {
+        let dir = temp_dir("sweep");
+        let keep = "IronTeams-9.1.0-linux-full.nupkg";
+        let files = [
+            "IronTeams-9.0.0-linux-full.nupkg.ironteams.part",
+            "IronTeams-9.0.0-linux-full.nupkg.ironteams",
+            "IronTeams-9.1.0-linux-full.nupkg.ironteams.part",
+            "IronTeams-9.0.0-linux-full.nupkg",
+            "IronTeams-9.1.0-linux-delta.partial",
+            ".velopack_lock",
+        ];
+        for f in files {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        sweep_stale(&dir, keep);
+        let mut left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                ".velopack_lock",
+                "IronTeams-9.0.0-linux-full.nupkg",
+                "IronTeams-9.1.0-linux-delta.partial",
+                "IronTeams-9.1.0-linux-full.nupkg.ironteams.part",
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_process_waits_for_the_first_and_takes_its_finished_package() {
+        let dir = temp_dir("lock");
+        let finished = dir.join("IronTeams-9.1.0-linux-full.nupkg");
+        let part = dir.join("IronTeams-9.1.0-linux-full.nupkg.ironteams.part");
+        let first = take_lock(&dir, &finished, &part, 10, &|_| {})
+            .unwrap()
+            .expect("the lock is free");
+        std::fs::write(&part, b"12345").unwrap();
+        let seen = Mutex::new(vec![]);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(1500));
+                std::fs::write(&finished, b"done").unwrap();
+            });
+            let second = take_lock(&dir, &finished, &part, 10, &|r| {
+                seen.lock().unwrap().push(r)
+            })
+            .unwrap();
+            assert!(second.is_none(), "the other one's package is here");
+        });
+        assert!(
+            seen.lock()
+                .unwrap()
+                .contains(&Report::Bytes { done: 5, total: 10 }),
+            "its progress is shown meanwhile"
+        );
         drop(first);
-        assert!(InFlight::take(&flag).is_some(), "free again once it ended");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

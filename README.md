@@ -587,17 +587,26 @@ the Xcode command line tools). The installers are not signed yet: Windows SmartS
 Copies installed from `Setup.exe`, the `.pkg` or the AppImage update themselves
 ([Velopack](https://velopack.io)):
 
-- About 45 seconds after the start, then every 6 hours, IronTeams looks at the GitHub releases
-  for a newer version. It downloads it in the background, and only the parts that changed (a
-  delta package) when it can. Velopack checks the size and SHA-256 of every download, and the
-  feed is only read over HTTPS from github.com.
-- Nothing is installed while you work: the top bar shows the download ("Updating 45%") and then
-  **Restart to update**; if you don't click it, the update is installed when you quit, or (since
-  0.2.23) at the next start, so a copy that lives in the tray or is shut down with the computer
-  still updates. A newer release found meanwhile replaces the waiting one. If a download or the
-  install fails, or a download makes no progress for 3 minutes, the current version keeps running
-  and the next check tries again; after 3 failed checks in a row Settings › About › Updates says
-  so. The checks follow the clock, so a computer that slept past a check looks at once.
+- About 45 seconds after the start, then every hour, IronTeams looks at the GitHub releases for a
+  newer version (one releases list and one feed request); also when the computer wakes up or the
+  connection comes back, at most once every 10 minutes. The feed is only read over HTTPS from
+  github.com.
+- A newer version is downloaded at once in the background, always the full package (a delta of
+  0.2.25 was 88 of its 93 MB). IronTeams downloads it itself: the top bar shows it on every page
+  ("Updating 45% · 40 MB of 88 MB · 1.2 MB/s") and Settings › About › Updates has the bar with the
+  time left. With no bytes for 10 seconds it says "Waiting for the network…" and waits: a slow
+  link is never given up on, and a stopped download goes on from where it stopped (HTTP Range),
+  also after a restart. The size and SHA-256 are checked against the feed (a damaged download is
+  deleted and fetched again) before Velopack takes the package.
+- Nothing is installed while you work: once downloaded the top bar shows **Restart to update**; if
+  you don't click it, the update is installed when you quit, or (since 0.2.23) at the next start,
+  so a copy that lives in the tray or is shut down with the computer still updates. A newer release
+  found meanwhile replaces the waiting one. The first start of the new version says "Updated to
+  IronTeams X" with a **What's new** link.
+- An automatic check or download that fails is only logged, and the next check tries again (15
+  minutes after a download that had no connection for a long while, going on from the bytes
+  kept). A **Check now** that fails says why, with **Try again**; after 3 failed automatic checks in
+  a row Settings › About › Updates says so too.
 - Before a new version first opens its data, the message caches and settings are copied to
   `backup-<old version>` in the data folder (the last two are kept).
 - If a new version fails to start three times in a row, automatic updates pause and a banner

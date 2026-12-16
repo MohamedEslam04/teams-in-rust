@@ -8,9 +8,12 @@
 //!   version on its channel (`win`, `osx-arm64`, `osx-x64`, `linux`); pre-releases only with
 //!   "Get beta updates" on. The check reads the releases list once and the feed of the newest
 //!   release that has one for the channel (`feed`), not the feed of every release.
-//! - A newer version is downloaded in the background: the delta packages from the installed version
-//!   when the feed has them (only the changed bytes), else the full package. Velopack checks the
-//!   size and SHA-256 of what it downloaded before it keeps it.
+//! - A newer version is downloaded in the background: always the full package (the delta of
+//!   0.2.25 was 88 MB of a 93 MB full one, and Velopack reported its progress only per delta file).
+//!   IronTeams downloads it itself (`installed`, `fetch`): bytes, speed and time left for Settings
+//!   (`progress`), a resume with HTTP Range from the bytes kept, a wait for the network when no
+//!   bytes come, and a check of size and SHA-256 against the feed. Velopack then moves the checked
+//!   file into its packages folder (checking it once more) and applies it later.
 //! - It is never applied while IronTeams is in use: when the user clicks "Restart to update", when
 //!   IronTeams quits, or at the next start (`apply_at_start`: a copy that stays in the tray for
 //!   weeks, or is killed at a logoff, still gets there). A failure at any step is logged, the
@@ -18,8 +21,11 @@
 //!   update is ready: a newer release replaces it.
 //!
 //! A check that gets no answer within [`CHECK_TIMEOUT`] is a failed check ("timed out"), so the
-//! button works again; its late answer is dropped and never starts a download. A download that
-//! reports no progress for [`DOWNLOAD_STALL`] fails as "stalled" the same way.
+//! button works again; its late answer is dropped and never starts a download. A download is
+//! never abandoned: one runs at a time, and a check (automatic or "Check now") while it runs
+//! starts nothing. It waits for the network as long as bytes still come; only a long stretch
+//! without a single byte (`fetch::QUIET_ATTEMPTS`) ends it, and the next check, [`RETRY_SOON`]
+//! later, goes on from the bytes kept.
 //!
 //! [`Core`] is the state and the schedule, [`run_cycle`] and [`run_rollback`] the blocking steps
 //! (run on a thread), both pure over the small [`Source`] trait so tests use a fake one.
@@ -27,33 +33,42 @@
 mod at_start;
 pub mod backup;
 mod feed;
+mod fetch;
 pub mod guard;
 mod installed;
+pub mod progress;
 pub mod self_check;
 
 pub use at_start::apply_at_start;
 pub use installed::system;
 
+use progress::{Meter, Transfer};
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The repository whose releases carry the update feeds. GitHub redirects the old name.
 pub const REPO_URL: &str = "https://github.com/MohamedEslam04/teams-in-rust";
 
 /// The first automatic check after the start, once the app has settled.
 pub const FIRST_CHECK: Duration = Duration::from_secs(45);
-/// The automatic checks after that.
-pub const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// The automatic checks after that: one releases list and one feed request an hour, well inside
+/// GitHub's 60 unauthenticated requests an hour (0.2.25 came out at 18:50 and a copy checking
+/// every 6 h saw it at 00:38).
+pub const INTERVAL: Duration = Duration::from_secs(60 * 60);
+/// A nudge (the computer woke up, the connection came back) checks at once, unless a check ran
+/// within this long.
+pub const NUDGE_GAP: Duration = Duration::from_secs(10 * 60);
+/// The wall clock moved on this much more than a timer tick: the computer slept.
+pub const SLEPT_AFTER: Duration = Duration::from_secs(2 * 60);
 /// How long a check may take before it counts as failed. Velopack's HTTP client has no timeout
 /// of its own (a connect to a stalled address hangs for minutes; `installed.rs` sets one on each
 /// request) and its call cannot be cancelled, so the check runs on a thread of its own and is
 /// abandoned after this.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a download may go without a progress report before it counts as failed ("stalled").
-/// Velopack's HTTP client has no timeout either, so a connection that goes quiet would keep
-/// the updater busy for ever.
-pub const DOWNLOAD_STALL: Duration = Duration::from_secs(3 * 60);
+/// The next automatic check after a download that ended without the package (no network for a
+/// long while, say): it goes on from the bytes kept.
+pub const RETRY_SOON: Duration = Duration::from_secs(15 * 60);
 
 /// Automatic checks that fail in a row before Settings says so (about 18 h at the 6 h interval).
 /// The Velopack source reads the GitHub API without a token (60 requests an hour for an address,
@@ -107,13 +122,42 @@ impl PartialEq for Found {
     }
 }
 
+/// What a running download tells the cycle that waits for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Report {
+    /// `done` of `total` bytes are on disk.
+    Bytes { done: u64, total: u64 },
+    /// An attempt failed for want of a network; the next one waits.
+    NoNetwork,
+    /// The bytes were not the package (deleted): the download starts over.
+    Damaged,
+    /// Every byte is here; the package is being checked.
+    Verifying,
+}
+
+/// Why a download ended without a verified package; Settings says it in plain words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    /// No connection to the update server for a long while; the bytes kept are used next time.
+    Network,
+    /// The bytes were not the package the feed describes, again and again.
+    Damaged,
+    /// Not enough free disk space for the package.
+    NoSpace,
+    /// The package could not be written or read.
+    Disk,
+    /// Anything else (the log has the details).
+    Other(String),
+}
+
 /// Where updates come from: Velopack and the GitHub releases (`installed`), or a fake in tests.
 /// Every call blocks; the UI calls them from a thread.
 pub trait Source: Send + Sync {
     /// A newer version on the feed; pre-releases too when `beta`.
     fn check(&self, beta: bool) -> Result<Option<Found>, String>;
-    /// Downloads and verifies `found`, reporting progress in percent.
-    fn download(&self, found: &Found, progress: &dyn Fn(u8)) -> Result<(), String>;
+    /// Downloads and verifies `found`, reporting what happens. Returns only when the package is
+    /// ready or the download cannot go on: it waits for the network itself.
+    fn download(&self, found: &Found, report: &(dyn Fn(Report) + Sync)) -> Result<(), Trouble>;
     /// Starts the updater, which waits for this process to exit, applies `found` and starts the
     /// new version when `restart`. The caller then quits normally.
     fn apply_on_exit(&self, found: &Found, restart: bool) -> Result<(), String>;
@@ -123,25 +167,44 @@ pub trait Source: Send + Sync {
     fn pending(&self) -> Option<Found>;
 }
 
-/// Where the update stands, for the About page and the banner.
+/// Where the update stands, for the About page and the top bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Phase {
     Idle,
     Checking,
     UpToDate,
-    Downloading(u8),
+    Downloading(Transfer),
+    /// No bytes for a while ([`progress::NETWORK_WAIT`]): the download waits and goes on.
+    WaitingForNetwork(Transfer),
+    /// Every byte is here; the package is being checked and handed to Velopack.
+    Verifying,
     /// Downloaded and verified: applied on restart, quit or the next start.
     Ready(String),
-    /// The last check, download or apply failed; the next check tries again.
+    /// The last check, download or apply failed ([`Core::failure`]); the next check tries again.
     Failed,
+}
+
+/// What failed last, for Settings' line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Check,
+    Download(Trouble),
+    /// The updater could not be started ("Restart to update").
+    Apply,
 }
 
 /// What a background step reports back to the UI thread.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Checked(Result<Option<Found>, String>),
-    Progress(u8),
-    Downloaded(Found, Result<(), String>),
+    /// The download moves (at most 4 a second).
+    Progress(Transfer),
+    /// The download has had no bytes for a while.
+    Waiting(Transfer),
+    /// The download was damaged and starts over.
+    Damaged,
+    Verifying,
+    Downloaded(Found, Result<(), Trouble>),
 }
 
 /// The update state and schedule. Runs on the UI thread; the slow steps run in [`run_cycle`].
@@ -160,6 +223,14 @@ pub struct Core {
     failed_by_hand: bool,
     /// Checks that failed in a row since the last one that got an answer.
     check_failures: u32,
+    /// What failed last; `None` once a new run begins.
+    failure: Option<Failure>,
+    /// The running download was damaged once and started over.
+    damaged: bool,
+    /// The last download ended without the package: the next check is due after [`RETRY_SOON`].
+    retry_soon: bool,
+    /// The version the running (or last) download is for.
+    downloading_version: Option<String>,
 }
 
 impl Core {
@@ -174,12 +245,17 @@ impl Core {
             by_hand: false,
             failed_by_hand: false,
             check_failures: 0,
+            failure: None,
+            damaged: false,
+            retry_soon: false,
+            downloading_version: None,
         }
     }
 
     /// Whether the automatic check is due: automatic updates on, not paused by the crash-loop
     /// guard, nothing running or being applied, and 45 s after the start or 6 h after the last
-    /// check. It is due while an update is ready too: a newer release replaces it.
+    /// check ([`RETRY_SOON`] after a download that ended without the package). It is due while
+    /// an update is ready too: a newer release replaces it.
     /// The times are wall-clock ones: a monotonic clock stops while the computer sleeps, so a
     /// laptop closed overnight would wait another 6 h after waking. A clock set back counts as
     /// due (never a wait of days).
@@ -187,29 +263,70 @@ impl Core {
         if !auto || paused || self.busy() || self.applying {
             return false;
         }
+        let every = if self.retry_soon {
+            RETRY_SOON
+        } else {
+            INTERVAL
+        };
         match self.last_check {
             None => now.duration_since(self.started).unwrap_or(FIRST_CHECK) >= FIRST_CHECK,
-            Some(t) => now.duration_since(t).unwrap_or(INTERVAL) >= INTERVAL,
+            Some(t) => now.duration_since(t).unwrap_or(every) >= every,
         }
     }
 
-    pub fn busy(&self) -> bool {
-        matches!(self.phase, Phase::Checking | Phase::Downloading(_))
+    /// Whether a nudge (the computer woke up, the connection came back) should check now: as
+    /// [`Core::due`], but already when the last check is [`NUDGE_GAP`] old, so a laptop opened
+    /// after an hour of sleep looks at once and a flapping network checks at most every 10 min.
+    pub fn due_on_nudge(&self, now: SystemTime, auto: bool, paused: bool) -> bool {
+        if !auto || paused || self.busy() || self.applying {
+            return false;
+        }
+        match self.last_check {
+            None => self.due(now, auto, paused),
+            Some(t) => now.duration_since(t).unwrap_or(NUDGE_GAP) >= NUDGE_GAP,
+        }
     }
 
-    /// Starts a check (automatic or "Check now"). `false` when one is running or an update is being
-    /// applied.
+    /// A check or a download runs: nothing else starts.
+    pub fn busy(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Checking
+                | Phase::Downloading(_)
+                | Phase::WaitingForNetwork(_)
+                | Phase::Verifying
+        )
+    }
+
+    /// The package is on its way (bytes or a wait for the network), not checked yet.
+    fn downloading(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Downloading(_) | Phase::WaitingForNetwork(_)
+        )
+    }
+
+    /// Starts a check (automatic or "Check now"). `false` when one is running (a download
+    /// included: one at a time) or an update is being applied.
     pub fn begin(&mut self, now: SystemTime) -> bool {
         self.begin_as(now, false)
     }
 
     /// [`Core::begin`] for a check the user asked for: if it fails, About says so. `false` too
     /// when an update is ready already: "Restart to update" is what the button offers then.
+    /// While a check or download runs nothing new starts; the running one is the user's from
+    /// then on, so its failure is shown too.
     pub fn begin_by_hand(&mut self, now: SystemTime) -> bool {
         self.begin_as(now, true)
     }
 
     fn begin_as(&mut self, now: SystemTime, by_hand: bool) -> bool {
+        if self.busy() && by_hand && !self.by_hand {
+            tracing::info!(
+                "update: Check now while a check or download runs; it goes on, nothing new starts"
+            );
+            self.by_hand = true;
+        }
         if self.busy() || self.applying || (by_hand && self.ready.is_some()) {
             return false;
         }
@@ -218,6 +335,9 @@ impl Core {
         self.generation += 1;
         self.by_hand = by_hand;
         self.failed_by_hand = false;
+        self.failure = None;
+        self.damaged = false;
+        self.retry_soon = false;
         true
     }
 
@@ -230,6 +350,32 @@ impl Core {
     /// one, not a failed download).
     pub fn check_failed_by_hand(&self) -> bool {
         self.phase == Phase::Failed && self.failed_by_hand
+    }
+
+    /// What failed, while the phase is [`Phase::Failed`].
+    pub fn failure(&self) -> Option<&Failure> {
+        self.failure
+            .as_ref()
+            .filter(|_| self.phase == Phase::Failed)
+    }
+
+    /// Whether the failure is shown (Settings' line, and "Update failed" in the top bar for a
+    /// download or apply): an apply always (the user clicked), a download or check only when the
+    /// user started the run or clicked "Check now" while it ran. An automatic run that fails is
+    /// logged and nothing more; the next check tries again. Checks that keep failing
+    /// ([`Core::checks_keep_failing`]) are said in Settings too.
+    pub fn failure_shown(&self) -> bool {
+        match self.failure() {
+            Some(Failure::Apply) => true,
+            Some(Failure::Download(_)) => self.by_hand,
+            Some(Failure::Check) => self.failed_by_hand || self.checks_keep_failing(),
+            None => false,
+        }
+    }
+
+    /// The running download was damaged and started over.
+    pub fn damaged(&self) -> bool {
+        self.damaged && self.busy()
     }
 
     /// Whether the checks keep failing: [`FAILING_AFTER`] in a row, the last one still the state.
@@ -256,7 +402,9 @@ impl Core {
             Event::Checked(Ok(Some(found))) => {
                 self.check_failures = 0;
                 tracing::info!(version = %found.version, downgrade = found.downgrade, "update: found, downloading");
-                self.phase = Phase::Downloading(0);
+                self.phase = Phase::Downloading(Transfer::default());
+                self.damaged = false;
+                self.downloading_version = Some(found.version.clone());
             }
             Event::Checked(Ok(None)) => {
                 self.check_failures = 0;
@@ -273,20 +421,40 @@ impl Core {
                 }
                 self.phase = self.resting(Phase::Failed);
                 self.failed_by_hand = self.by_hand;
+                self.failure = Some(Failure::Check);
             }
-            Event::Progress(p) => {
-                if let Phase::Downloading(_) = self.phase {
-                    self.phase = Phase::Downloading(p.min(100));
+            Event::Progress(t) => {
+                if self.downloading() {
+                    self.phase = Phase::Downloading(t);
+                }
+            }
+            Event::Waiting(t) => {
+                if self.downloading() {
+                    self.phase = Phase::WaitingForNetwork(t);
+                }
+            }
+            Event::Damaged => {
+                if self.downloading() {
+                    self.damaged = true;
+                }
+            }
+            Event::Verifying => {
+                if self.downloading() {
+                    self.phase = Phase::Verifying;
                 }
             }
             Event::Downloaded(found, Ok(())) => {
-                tracing::info!(version = %found.version, "update: downloaded, ready to apply");
+                tracing::info!(version = %found.version, "update: downloaded and checked, ready to apply");
                 self.phase = Phase::Ready(found.version.clone());
                 self.ready = Some(found);
+                self.damaged = false;
             }
-            Event::Downloaded(found, Err(err)) => {
-                tracing::warn!(error = %err, version = %found.version, "update download failed");
+            Event::Downloaded(found, Err(trouble)) => {
+                tracing::warn!(?trouble, version = %found.version, "update download failed");
                 self.phase = self.resting(Phase::Failed);
+                self.failure = Some(Failure::Download(trouble));
+                self.damaged = false;
+                self.retry_soon = true;
             }
         }
     }
@@ -304,6 +472,14 @@ impl Core {
     pub fn restore_pending(&mut self, found: Found) {
         self.phase = Phase::Ready(found.version.clone());
         self.ready = Some(found);
+    }
+
+    /// The version Settings names: the ready one, else the one downloading.
+    pub fn version(&self) -> Option<&str> {
+        self.ready
+            .as_ref()
+            .map(|f| f.version.as_str())
+            .or(self.downloading_version.as_deref())
     }
 
     pub fn ready(&self) -> Option<&Found> {
@@ -327,8 +503,16 @@ impl Core {
         self.applying = false;
         self.ready = None;
         self.failed_by_hand = false;
+        self.failure = Some(Failure::Apply);
         self.phase = Phase::Failed;
     }
+}
+
+/// Whether the computer slept between two timer ticks `tick` apart: the wall clock moved on
+/// [`SLEPT_AFTER`] more than the tick (a monotonic timer stands still during a sleep).
+pub fn slept(last_tick: SystemTime, now: SystemTime, tick: Duration) -> bool {
+    now.duration_since(last_tick)
+        .is_ok_and(|gone| gone >= tick + SLEPT_AFTER)
 }
 
 /// `a` is a newer version than `b` (semantic versioning, pre-releases included: `1.0.0-beta.2` is
@@ -426,9 +610,9 @@ fn check_within(
 }
 
 /// Check, then download what was found. Blocking; reports every step through `send`. The check
-/// is bounded by [`CHECK_TIMEOUT`], the download by [`DOWNLOAD_STALL`] without progress.
+/// is bounded by [`CHECK_TIMEOUT`]; the download runs until the package is ready or cannot come.
 pub fn run_cycle(source: Arc<dyn Source>, beta: bool, known: &Known, send: &dyn Fn(Event)) {
-    run_cycle_within(source, beta, known, CHECK_TIMEOUT, DOWNLOAD_STALL, send);
+    run_cycle_within(source, beta, known, CHECK_TIMEOUT, send);
 }
 
 fn run_cycle_within(
@@ -436,7 +620,6 @@ fn run_cycle_within(
     beta: bool,
     known: &Known,
     limit: Duration,
-    stall: Duration,
     send: &dyn Fn(Event),
 ) {
     let checked = check_within(source.clone(), beta, limit).map(|found| {
@@ -454,20 +637,19 @@ fn run_cycle_within(
     };
     send(Event::Checked(checked));
     if let Some(found) = next {
-        download(source, found, stall, send);
+        download(source, found, send);
     }
 }
 
 /// Finds and downloads the full package of `version` (after a crash loop, on the user's click).
 pub fn run_rollback(source: Arc<dyn Source>, version: &str, send: &dyn Fn(Event)) {
-    run_rollback_within(source, version, CHECK_TIMEOUT, DOWNLOAD_STALL, send);
+    run_rollback_within(source, version, CHECK_TIMEOUT, send);
 }
 
 fn run_rollback_within(
     source: Arc<dyn Source>,
     version: &str,
     limit: Duration,
-    stall: Duration,
     send: &dyn Fn(Event),
 ) {
     let wanted = version.to_string();
@@ -489,53 +671,93 @@ fn run_rollback_within(
         }
     };
     send(Event::Checked(Ok(Some(found.clone()))));
-    download(source, found, stall, send);
+    download(source, found, send);
 }
 
 /// What the download thread reports to the one waiting for it.
 enum Step {
-    Progress(u8),
-    Done(Result<(), String>),
+    Report(Report),
+    Done(Result<(), Trouble>),
 }
 
-/// `source.download` on a thread of its own: no report for `stall` (a connection that went
-/// quiet; Velopack's HTTP client has no timeout and the call cannot be cancelled) ends it as
-/// `Err("stalled")`, so the updater is free again and the next check starts over. The abandoned
-/// thread runs on and reports to nobody; the source keeps a second download from writing the
-/// same partial file meanwhile (`installed::InFlight`).
-fn download(source: Arc<dyn Source>, found: Found, stall: Duration, send: &dyn Fn(Event)) {
+/// `source.download` on a thread of its own; this thread turns its byte counts into [`Event`]s
+/// for the window: at most 4 a second ([`progress::UI_EVERY`]), with the speed and the time
+/// left, `Waiting` once no bytes came for [`progress::NETWORK_WAIT`], and an INFO line every
+/// 10 %. It waits for the download however long it takes: the source gives up on its own.
+fn download(source: Arc<dyn Source>, found: Found, send: &dyn Fn(Event)) {
     let (tx, rx) = channel();
     let job = found.clone();
     let spawned = std::thread::Builder::new()
         .name("update-download".into())
         .spawn(move || {
-            let r = source.download(&job, &|p| {
-                let _ = tx.send(Step::Progress(p));
+            let r = source.download(&job, &|rep| {
+                let _ = tx.send(Step::Report(rep));
             });
             let _ = tx.send(Step::Done(r));
         });
     if let Err(e) = spawned {
         send(Event::Downloaded(
             found,
-            Err(format!("could not start the download: {e}")),
+            Err(Trouble::Other(format!("could not start the download: {e}"))),
         ));
         return;
     }
+    let mut meter = Meter::new(Instant::now());
+    let mut shown: Option<Event> = None;
+    let mut verifying = false;
+    let mut logged_tenth: Option<u8> = None;
     let ended = loop {
-        match rx.recv_timeout(stall) {
-            Ok(Step::Progress(p)) => send(Event::Progress(p)),
+        let step = rx.recv_timeout(progress::UI_EVERY);
+        let now = Instant::now();
+        match step {
+            Ok(Step::Report(Report::Bytes { done, total })) => meter.bytes(now, done, total),
+            Ok(Step::Report(Report::NoNetwork)) => meter.no_network(),
+            Ok(Step::Report(Report::Damaged)) => send(Event::Damaged),
+            Ok(Step::Report(Report::Verifying)) => {
+                verifying = true;
+                send(Event::Verifying);
+            }
             Ok(Step::Done(r)) => break r,
-            Err(RecvTimeoutError::Timeout) => {
-                tracing::warn!(
-                    seconds = stall.as_secs_f32(),
-                    version = %found.version,
-                    "update download stalled, giving up"
-                );
-                break Err("stalled".into());
-            }
+            Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                break Err("the download stopped unexpectedly".into());
+                break Err(Trouble::Other("the download stopped unexpectedly".into()));
             }
+        }
+        if verifying || !meter.due(now) {
+            continue;
+        }
+        let t = meter.transfer(now);
+        let waiting = meter.waiting(now);
+        let was_waiting = matches!(shown, Some(Event::Waiting(_)));
+        if waiting && !was_waiting {
+            tracing::info!(version = %found.version, done = t.done, total = t.total, "update download: waiting for the network");
+        } else if was_waiting && !waiting {
+            tracing::info!(version = %found.version, done = t.done, "update download: bytes are coming again");
+        }
+        let tenth = t.percent() / 10;
+        match logged_tenth {
+            None => logged_tenth = Some(tenth),
+            Some(last) if tenth > last => {
+                logged_tenth = Some(tenth);
+                tracing::info!(
+                    version = %found.version,
+                    done = t.done,
+                    total = t.total,
+                    per_sec = t.per_sec,
+                    "update download: {} %",
+                    u32::from(tenth) * 10
+                );
+            }
+            Some(_) => {}
+        }
+        let e = if waiting {
+            Event::Waiting(t)
+        } else {
+            Event::Progress(t)
+        };
+        if shown.as_ref() != Some(&e) {
+            send(e.clone());
+            shown = Some(e);
         }
     };
     send(Event::Downloaded(found, ended));
@@ -555,10 +777,12 @@ pub mod fake {
         pub hang_check: Mutex<Option<Duration>>,
         /// `find_version` sleeps this long before it answers.
         pub hang_find: Mutex<Option<Duration>>,
-        /// `download` goes quiet this long before it reports anything, as a stalled connection.
-        pub hang_download: Mutex<Option<Duration>>,
+        /// `download` loses the network halfway and gets it back after this long.
+        pub quiet_download: Mutex<Option<Duration>>,
         /// `download` reports 10 to 100 % with this pause before each report.
         pub drip_download: Mutex<Option<Duration>>,
+        /// `download` is damaged once and starts over.
+        pub damaged_once: Mutex<bool>,
         pub fail_download: Mutex<bool>,
         pub fail_apply: Mutex<bool>,
         pub pending: Mutex<Option<String>>,
@@ -595,25 +819,37 @@ pub mod fake {
             Ok(self.latest.lock().unwrap().clone().map(Found::new))
         }
 
-        fn download(&self, found: &Found, progress: &dyn Fn(u8)) -> Result<(), String> {
+        fn download(&self, found: &Found, report: &(dyn Fn(Report) + Sync)) -> Result<(), Trouble> {
             self.log(format!("download {}", found.version));
-            let hang = *self.hang_download.lock().unwrap();
-            if let Some(d) = hang {
-                std::thread::sleep(d);
-            }
+            let bytes = |percent: u64| Report::Bytes {
+                done: percent * 1000,
+                total: 100_000,
+            };
             let drip = *self.drip_download.lock().unwrap();
             if let Some(d) = drip {
                 for p in (10..=100).step_by(10) {
                     std::thread::sleep(d);
-                    progress(p);
+                    report(bytes(p));
                 }
                 return Ok(());
             }
-            progress(50);
-            if *self.fail_download.lock().unwrap() {
-                return Err("checksum did not match".into());
+            report(bytes(0));
+            if *self.damaged_once.lock().unwrap() {
+                report(bytes(40));
+                report(Report::Damaged);
+                report(bytes(0));
             }
-            progress(100);
+            report(bytes(50));
+            let quiet = *self.quiet_download.lock().unwrap();
+            if let Some(d) = quiet {
+                report(Report::NoNetwork);
+                std::thread::sleep(d);
+            }
+            if *self.fail_download.lock().unwrap() {
+                return Err(Trouble::Damaged);
+            }
+            report(bytes(100));
+            report(Report::Verifying);
             Ok(())
         }
 
@@ -668,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_check_is_45_seconds_after_the_start_then_every_6_hours() {
+    fn the_first_check_is_45_seconds_after_the_start_then_every_hour() {
         let t0 = SystemTime::now();
         let mut c = Core::new(t0);
         assert!(!c.due(t0, true, false));
@@ -678,7 +914,8 @@ mod tests {
         assert!(c.begin(t1));
         c.event(Event::Checked(Ok(None)));
         assert_eq!(c.phase, Phase::UpToDate);
-        assert!(!c.due(t1 + Duration::from_secs(3600), true, false));
+        assert_eq!(INTERVAL, Duration::from_secs(3600));
+        assert!(!c.due(t1 + Duration::from_secs(1800), true, false));
         assert!(!c.due(t1 + INTERVAL - Duration::from_secs(1), true, false));
         assert!(c.due(t1 + INTERVAL, true, false));
     }
@@ -691,7 +928,7 @@ mod tests {
         assert!(c.begin(t0));
         c.event(Event::Checked(Ok(None)));
         let woke = t0 + Duration::from_secs(7 * 60 * 60);
-        assert!(c.due(woke, true, false), "6 h passed on the clock");
+        assert!(c.due(woke, true, false), "7 h passed on the clock");
         // A clock set back before the last check never waits days for the next one.
         assert!(c.due(t0 - Duration::from_secs(3600), true, false));
         let fresh = Core::new(t0);
@@ -709,7 +946,7 @@ mod tests {
         assert!(!c.due(later, true, false), "a check is running");
         assert!(!c.begin(t0), "one at a time");
         c.event(Event::Checked(Ok(Some(Found::new("9.0.0")))));
-        assert_eq!(c.phase, Phase::Downloading(0));
+        assert_eq!(c.phase, Phase::Downloading(Transfer::default()));
         assert!(!c.due(later + INTERVAL, true, false), "downloading");
         c.event(Event::Downloaded(Found::new("9.0.0"), Ok(())));
         assert!(
@@ -742,7 +979,7 @@ mod tests {
         // A newer one is downloaded; if that fails the old one is still there.
         assert!(c.begin(t0));
         c.event(Event::Checked(Ok(Some(Found::new("9.2.0")))));
-        assert_eq!(c.phase, Phase::Downloading(0));
+        assert_eq!(c.phase, Phase::Downloading(Transfer::default()));
         assert_eq!(
             c.ready(),
             Some(&Found::new("9.1.0")),
@@ -750,7 +987,7 @@ mod tests {
         );
         c.event(Event::Downloaded(
             Found::new("9.2.0"),
-            Err("stalled".into()),
+            Err(Trouble::Network),
         ));
         assert_eq!(c.phase, Phase::Ready("9.1.0".into()));
         assert!(c.begin(t0));
@@ -783,32 +1020,165 @@ mod tests {
         let src = Arc::new(FakeSource::with_latest("9.1.0"));
         let events = collect(|send| run_cycle(src.clone(), false, &Known::default(), send));
         assert_eq!(
-            events,
-            [
-                Event::Checked(Ok(Some(Found::new("9.1.0")))),
-                Event::Progress(50),
-                Event::Progress(100),
-                Event::Downloaded(Found::new("9.1.0"), Ok(())),
-            ]
+            events.first(),
+            Some(&Event::Checked(Ok(Some(Found::new("9.1.0")))))
         );
+        assert_eq!(
+            events.last(),
+            Some(&Event::Downloaded(Found::new("9.1.0"), Ok(())))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Progress(t) if t.total == 100_000)),
+            "the bytes and the size are shown: {events:?}"
+        );
+        assert!(events.contains(&Event::Verifying));
         assert_eq!(src.calls(), ["check beta=false", "download 9.1.0"]);
         let mut c = Core::new(SystemTime::now());
         assert!(c.begin(SystemTime::now()));
-        let mut phases = vec![];
         for e in events {
             c.event(e);
-            phases.push(c.phase.clone());
         }
-        assert_eq!(
-            phases,
-            [
-                Phase::Downloading(0),
-                Phase::Downloading(50),
-                Phase::Downloading(100),
-                Phase::Ready("9.1.0".into()),
-            ]
-        );
+        assert_eq!(c.phase, Phase::Ready("9.1.0".into()));
         assert_eq!(c.ready(), Some(&Found::new("9.1.0")));
+    }
+
+    #[test]
+    fn the_phase_follows_the_download_through_a_network_wait_and_the_check() {
+        let mut c = Core::new(SystemTime::now());
+        assert!(c.begin(SystemTime::now()));
+        c.event(Event::Checked(Ok(Some(Found::new("9.1.0")))));
+        let t = |done| Transfer {
+            done,
+            total: 88,
+            ..Transfer::default()
+        };
+        c.event(Event::Progress(t(10)));
+        assert_eq!(c.phase, Phase::Downloading(t(10)));
+        c.event(Event::Waiting(t(10)));
+        assert_eq!(c.phase, Phase::WaitingForNetwork(t(10)));
+        assert!(c.busy(), "a wait is still the download");
+        c.event(Event::Progress(t(40)));
+        assert_eq!(c.phase, Phase::Downloading(t(40)), "back when bytes come");
+        assert!(!c.damaged());
+        c.event(Event::Damaged);
+        assert!(c.damaged(), "\"The download was damaged; trying again\"");
+        c.event(Event::Verifying);
+        assert_eq!(c.phase, Phase::Verifying);
+        assert!(c.busy());
+        c.event(Event::Progress(t(88)));
+        assert_eq!(c.phase, Phase::Verifying, "no step back once checking");
+        c.event(Event::Downloaded(Found::new("9.1.0"), Ok(())));
+        assert_eq!(c.phase, Phase::Ready("9.1.0".into()));
+        assert!(!c.damaged());
+    }
+
+    #[test]
+    fn a_check_during_a_download_starts_nothing_and_check_now_makes_its_failure_shown() {
+        let t0 = SystemTime::now();
+        let mut c = Core::new(t0);
+        assert!(c.begin(t0), "the automatic check");
+        let run = c.generation();
+        c.event(Event::Checked(Ok(Some(Found::new("9.1.0")))));
+        assert!(!c.begin(t0), "the schedule again: one download at a time");
+        assert!(!c.due(t0 + INTERVAL, true, false));
+        assert!(!c.begin_by_hand(t0), "Check now: the same");
+        assert_eq!(c.generation(), run, "the running download is the one");
+        assert_eq!(c.phase, Phase::Downloading(Transfer::default()));
+        c.event(Event::Downloaded(
+            Found::new("9.1.0"),
+            Err(Trouble::Network),
+        ));
+        assert_eq!(c.failure(), Some(&Failure::Download(Trouble::Network)));
+        assert!(c.failure_shown(), "the user asked while it ran");
+    }
+
+    #[test]
+    fn an_automatic_download_that_fails_stays_quiet_and_is_tried_again_soon() {
+        let t0 = SystemTime::now();
+        let mut c = Core::new(t0);
+        assert!(c.begin(t0));
+        c.event(Event::Checked(Ok(Some(Found::new("9.1.0")))));
+        c.event(Event::Downloaded(
+            Found::new("9.1.0"),
+            Err(Trouble::Network),
+        ));
+        assert_eq!(c.phase, Phase::Failed);
+        assert!(!c.failure_shown(), "log only");
+        assert!(!c.due(t0 + RETRY_SOON - Duration::from_secs(1), true, false));
+        assert!(
+            c.due(t0 + RETRY_SOON, true, false),
+            "goes on from the bytes kept"
+        );
+        assert!(c.begin(t0 + RETRY_SOON));
+        c.event(Event::Checked(Ok(None)));
+        assert!(
+            !c.due(t0 + RETRY_SOON + RETRY_SOON, true, false),
+            "back to the hourly checks"
+        );
+
+        // The same failure of a check the user started says so.
+        assert!(c.begin_by_hand(t0 + INTERVAL * 2));
+        c.event(Event::Checked(Ok(Some(Found::new("9.1.0")))));
+        c.event(Event::Downloaded(
+            Found::new("9.1.0"),
+            Err(Trouble::NoSpace),
+        ));
+        assert_eq!(c.failure(), Some(&Failure::Download(Trouble::NoSpace)));
+        assert!(c.failure_shown());
+    }
+
+    #[test]
+    fn a_wake_or_a_new_connection_checks_at_once_but_at_most_every_10_minutes() {
+        let t0 = SystemTime::now();
+        let mut c = Core::new(t0);
+        assert!(
+            !c.due_on_nudge(t0, true, false),
+            "not before the first check"
+        );
+        assert!(c.begin(t0 + FIRST_CHECK));
+        c.event(Event::Checked(Ok(None)));
+        let t1 = t0 + FIRST_CHECK;
+        assert!(!c.due_on_nudge(t1 + Duration::from_secs(9 * 60), true, false));
+        assert!(c.due_on_nudge(t1 + NUDGE_GAP, true, false));
+        assert!(
+            !c.due(t1 + NUDGE_GAP, true, false),
+            "the hourly one is not due yet"
+        );
+        assert!(!c.due_on_nudge(t1 + NUDGE_GAP, false, false), "updates off");
+        assert!(!c.due_on_nudge(t1 + NUDGE_GAP, true, true), "paused");
+        assert!(c.begin(t1 + NUDGE_GAP));
+        assert!(!c.due_on_nudge(t1 + NUDGE_GAP * 2, true, false), "busy");
+    }
+
+    #[test]
+    fn a_jump_of_the_wall_clock_between_ticks_is_a_sleep() {
+        let t0 = SystemTime::now();
+        let tick = Duration::from_secs(30);
+        assert!(!slept(t0, t0 + tick, tick));
+        assert!(
+            !slept(t0, t0 + tick + Duration::from_secs(60), tick),
+            "a slow tick"
+        );
+        assert!(slept(t0, t0 + tick + SLEPT_AFTER, tick));
+        assert!(slept(t0, t0 + Duration::from_secs(8 * 3600), tick));
+        assert!(
+            !slept(t0, t0 - Duration::from_secs(3600), tick),
+            "a clock set back"
+        );
+    }
+
+    #[test]
+    fn a_damaged_download_says_so_and_still_ends_ready() {
+        let src = Arc::new(FakeSource::with_latest("9.1.0"));
+        *src.damaged_once.lock().unwrap() = true;
+        let events = collect(|send| run_cycle(src.clone(), false, &Known::default(), send));
+        assert!(events.contains(&Event::Damaged));
+        assert_eq!(
+            events.last(),
+            Some(&Event::Downloaded(Found::new("9.1.0"), Ok(())))
+        );
     }
 
     #[test]
@@ -899,7 +1269,6 @@ mod tests {
                 false,
                 &Known::default(),
                 Duration::from_millis(30),
-                Duration::from_secs(10),
                 send,
             )
         });
@@ -928,7 +1297,6 @@ mod tests {
                 false,
                 &Known::default(),
                 Duration::from_secs(10),
-                Duration::from_secs(10),
                 send,
             )
         });
@@ -940,62 +1308,62 @@ mod tests {
     }
 
     #[test]
-    fn a_download_that_goes_quiet_fails_as_stalled_and_the_next_check_can_start() {
+    fn a_download_that_loses_the_network_waits_for_it_and_is_not_abandoned() {
         let t0 = SystemTime::now();
         let src = Arc::new(FakeSource::with_latest("9.1.0"));
-        *src.hang_download.lock().unwrap() = Some(Duration::from_millis(500));
+        // Longer than two ticks of the waiting cycle, so it sees the wait.
+        *src.quiet_download.lock().unwrap() = Some(Duration::from_millis(800));
         let mut c = Core::new(t0);
         assert!(c.begin(t0));
-        let started = std::time::Instant::now();
         let events = collect(|send| {
             run_cycle_within(
                 src.clone(),
                 false,
                 &Known::default(),
                 Duration::from_secs(10),
-                Duration::from_millis(40),
                 send,
             )
         });
+        let waited = events
+            .iter()
+            .position(|e| matches!(e, Event::Waiting(t) if t.done == 50_000))
+            .expect("Waiting for the network, with the bytes so far");
         assert!(
-            started.elapsed() < Duration::from_millis(400),
-            "gave up long before the download answered"
+            events[..waited]
+                .iter()
+                .any(|e| matches!(e, Event::Progress(_))),
+            "it was moving before: {events:?}"
         );
         assert_eq!(
-            events,
-            [
-                Event::Checked(Ok(Some(Found::new("9.1.0")))),
-                Event::Downloaded(Found::new("9.1.0"), Err("stalled".into())),
-            ]
+            events.last(),
+            Some(&Event::Downloaded(Found::new("9.1.0"), Ok(()))),
+            "the same download went on"
         );
-        drive(&mut c, events);
-        assert_eq!(c.phase, Phase::Failed);
-        assert_eq!(c.ready(), None, "nothing half-downloaded is ready");
-        assert!(!c.busy(), "the updater is free again");
-        assert!(c.begin(t0), "the next check starts over");
-        // The abandoned download ends later and reports to nobody.
-        std::thread::sleep(Duration::from_millis(600));
-        assert_eq!(c.phase, Phase::Checking);
+        assert_eq!(src.calls(), ["check beta=false", "download 9.1.0"]);
+        let mut phases = vec![];
+        for e in events {
+            c.event(e);
+            phases.push(c.phase.clone());
+        }
+        assert!(
+            phases
+                .iter()
+                .any(|p| matches!(p, Phase::WaitingForNetwork(_)))
+        );
+        assert_eq!(c.phase, Phase::Ready("9.1.0".into()));
     }
 
     #[test]
-    fn a_slow_download_that_keeps_reporting_is_not_a_stall() {
+    fn a_slow_download_reaches_the_window_at_most_four_times_a_second() {
         let src = Arc::new(FakeSource::with_latest("9.1.0"));
-        // 10 reports 150 ms apart: 1.5 s in all, longer than the 1 s stall limit, but each gap
-        // well inside it, with room for a slow CI runner (macOS Intel overshot a 30 ms / 150 ms
-        // pair).
-        *src.drip_download.lock().unwrap() = Some(Duration::from_millis(150));
-        let events = collect(|send| {
-            run_cycle_within(
-                src.clone(),
-                false,
-                &Known::default(),
-                Duration::from_secs(10),
-                Duration::from_secs(1),
-                send,
-            )
-        });
-        assert_eq!(events.len(), 12, "checked, ten reports, downloaded");
+        // 10 reports 30 ms apart: 300 ms in all.
+        *src.drip_download.lock().unwrap() = Some(Duration::from_millis(30));
+        let events = collect(|send| run_cycle(src.clone(), false, &Known::default(), send));
+        let shown = events
+            .iter()
+            .filter(|e| matches!(e, Event::Progress(_) | Event::Waiting(_)))
+            .count();
+        assert!((1..10).contains(&shown), "{shown} updates for 10 reports");
         assert_eq!(
             events.last(),
             Some(&Event::Downloaded(Found::new("9.1.0"), Ok(())))
@@ -1008,13 +1376,7 @@ mod tests {
         src.versions.lock().unwrap().push("1.0.0".into());
         *src.hang_find.lock().unwrap() = Some(Duration::from_millis(400));
         let events = collect(|send| {
-            run_rollback_within(
-                src.clone(),
-                "1.0.0",
-                Duration::from_millis(30),
-                Duration::from_secs(10),
-                send,
-            )
+            run_rollback_within(src.clone(), "1.0.0", Duration::from_millis(30), send)
         });
         assert_eq!(events, [Event::Checked(Err("timed out".into()))]);
     }
@@ -1082,7 +1444,7 @@ mod tests {
         c.event(Event::Checked(Ok(Some(Found::new("9.1.0")))));
         c.event(Event::Downloaded(
             Found::new("9.1.0"),
-            Err("checksum".into()),
+            Err(Trouble::Damaged),
         ));
         assert_eq!(c.phase, Phase::Failed);
         assert!(

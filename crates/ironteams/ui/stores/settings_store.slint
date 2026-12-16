@@ -478,10 +478,26 @@ export global SettingsStore {
     in property <bool> reports-env-off: false;
     // A downloaded update waits for "Restart to update" (or the next quit).
     in-out property <bool> update-ready: false;
-    // The download shown in the top bar: -1 shows nothing, 0 to 100 is the percent. It follows the
-    // download once that has lasted a second. `update-failed` shows "Update failed" for 10 s.
+    // The download shown in the top bar: -1 shows nothing, 0 to 100 is the percent, from the
+    // moment it starts (automatic downloads too). `update-failed` shows "Update failed" for 10 s.
     in-out property <int> update-progress: -1;
     in-out property <bool> update-failed: false;
+    // About > Updates of a self-updating copy (ui/settings/updates.rs `update_state`): "" |
+    // checking | up-to-date | downloading | waiting | verifying | ready | failed, and for failed
+    // which sentence: check | network | damaged | space | disk | apply | other.
+    in-out property <string> update-state;
+    in-out property <string> update-error;
+    // The version downloading or ready.
+    in-out property <string> update-version;
+    // The download: bytes so far and in all ("64 MB", "88 MB"), the speed ("1.2 MB/s", "" while
+    // not known), seconds left (-1 while not known), the share done (0 to 1) and whether it was
+    // damaged once and started over.
+    in-out property <string> update-done;
+    in-out property <string> update-total;
+    in-out property <string> update-speed;
+    in-out property <int> update-secs-left: -1;
+    in-out property <float> update-fraction: 0;
+    in-out property <bool> update-damaged: false;
 
     // Graphics (General > Performance): the saved choice and the renderer drawing now, "cpu" or
     // "gpu". A change applies on the next start (`renderer-restart`); `renderer-fallback`: the GPU
@@ -492,6 +508,19 @@ export global SettingsStore {
     in-out property <bool> renderer-fallback: false;
 
     // The line under the Focus switch and in the indicator's description; "" when Focus is off.
+    // "64 MB of 88 MB · 1.2 MB/s · about 20 s left", or the bytes so far while the download
+    // waits for the network: the line under the bar in About and the chip's words.
+    pure public function update-bytes-line() -> string {
+        if root.update-state == "waiting" {
+            return @tr("{} of {} so far", root.update-done, root.update-total);
+        }
+        return @tr("{} of {}", root.update-done, root.update-total)
+            + (root.update-speed != "" ? " · " + root.update-speed : "")
+            + (root.update-secs-left < 0 ? ""
+                : root.update-secs-left < 60 ? " · " + @tr("about {} s left", root.update-secs-left)
+                : " · " + @tr("about {} min left", Math.ceil(root.update-secs-left / 60)));
+    }
+
     pure public function focus-label() -> string {
         return root.focus-end-kind == "forever" ? @tr("Until you turn it off")
             : root.focus-end-kind == "today" ? @tr("Until {}", root.focus-end-time)
