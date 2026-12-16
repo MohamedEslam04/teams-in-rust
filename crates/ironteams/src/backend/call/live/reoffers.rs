@@ -207,10 +207,9 @@ impl Reoffers {
         };
         self.told = to;
         // Not held, a 1:1 re-offer says the sharing line `recvonly` or `sendonly`
-        // ([`reoffer_sdp`]): it is open again. The one that stops our share ([`closes_share`])
-        // says it `inactive`: closed, and opened again once someone presents.
+        // ([`reoffer_sdp`]): it is open again.
         if !to.held {
-            self.share_closed = closes_share(sent.from, to);
+            self.share_closed = false;
             // Our offer names every live line in its BUNDLE group, their sharing line too.
             if let Some(ssrc) = self.share_unbundled.take() {
                 self.bundled_share = Some(ssrc);
@@ -303,34 +302,11 @@ pub(crate) fn tag_line(from: Said, to: Said) -> Option<(VideoRole, bool)> {
 /// call the camera line sends only while the camera is on (`camera_line`: the call has one) and
 /// the sharing line only while we share ([`share::direct_offer`]); while held every line is
 /// `inactive` ([`hold_offer`]). A meeting's lines stay as the session made them.
-#[cfg(test)]
 pub(crate) fn reoffer_sdp(ours: &str, to: Said, meeting: bool, camera_line: bool) -> String {
-    reoffer_sdp_after(ours, Said::default(), to, meeting, camera_line)
-}
-
-/// Whether the 1:1 re-offer saying `to` after `from` stops our share: the sharing line then says
-/// `inactive` and not `recvonly` (the viewer is told on the line itself; audit 2026-12-16).
-pub(crate) fn closes_share(from: Said, to: Said) -> bool {
-    from.share && !to.share && !to.held
-}
-
-/// [`reoffer_sdp`] for the re-offer that follows `from` (what the other side was last told).
-pub(crate) fn reoffer_sdp_after(
-    ours: &str,
-    from: Said,
-    to: Said,
-    meeting: bool,
-    camera_line: bool,
-) -> String {
     let sdp = if meeting {
         ours.to_owned()
     } else {
-        share::direct_offer_closing(
-            ours,
-            to.share,
-            camera_line.then_some(to.camera),
-            closes_share(from, to),
-        )
+        share::direct_offer(ours, to.share, camera_line.then_some(to.camera))
     };
     if to.held { hold_offer(&sdp) } else { sdp }
 }
@@ -457,7 +433,7 @@ impl Call {
         posted: &mpsc::UnboundedSender<Posted>,
     ) -> u64 {
         let camera_line = self.media.video_sender(VideoRole::MainVideo).is_some();
-        let offer = reoffer_sdp_after(&ours, from, to, self.meeting, camera_line);
+        let offer = reoffer_sdp(&ours, to, self.meeting, camera_line);
         // What the media session logs as ours is what goes on the wire, not its own offer.
         self.media.note_offer_sent(&offer);
         let tag = tag_line(from, to).map(|(role, on)| negotiation_tag(&self.s, role, on));

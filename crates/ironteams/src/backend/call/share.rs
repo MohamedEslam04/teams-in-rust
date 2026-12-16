@@ -561,30 +561,16 @@ pub async fn tell_meeting(
 
 /// A 1:1 re-offer's lines (`offer`, as the media session made it; every 1:1 re-offer, hold and
 /// camera too, goes through the run loop's queue, `live::reoffers`): the sharing line
-/// `sendonly` while we send and `recvonly` otherwise (the peer can then still present to us
-/// without a renegotiation it does not start), and the camera line, when there is
+/// `sendonly` while we send and `recvonly` otherwise (never `inactive`: the peer could not then
+/// present to us without a renegotiation it does not start), and the camera line, when there is
 /// one (`camera_on` is `Some`), as the camera is ([`super::camera::direct_direction`]): webrtc-rs leaves it `sendonly` from
 /// the answer to a caller who offered it `recvonly`, which said our camera sends while it was off.
 pub fn direct_offer(offer: &str, sending: bool, camera_on: Option<bool>) -> String {
-    direct_offer_closing(offer, sending, camera_on, false)
-}
-
-/// [`direct_offer`], and `closes_share` (the re-offer that stops our share) says the sharing line
-/// `inactive`, so the viewer is told the share ended on the line itself and not left on a line
-/// that still looks open (audit 2026-12-16). Their next presentation to us reopens it
-/// (`Reoffers::reopen_due`, or their own re-offer).
-pub fn direct_offer_closing(
-    offer: &str,
-    sending: bool,
-    camera_on: Option<bool>,
-    closes_share: bool,
-) -> String {
-    let share = match (sending, closes_share) {
-        (true, _) => "sendonly",
-        (false, true) => "inactive",
-        (false, false) => "recvonly",
-    };
-    let mut offer = calling::media::sdp::with_role_direction(offer, ROLE, share);
+    let mut offer = calling::media::sdp::with_role_direction(
+        offer,
+        ROLE,
+        if sending { "sendonly" } else { "recvonly" },
+    );
     if let Some(on) = camera_on {
         offer = calling::media::sdp::with_role_direction(
             &offer,
@@ -898,31 +884,6 @@ mod tests {
             .unwrap();
         assert!(share_line.contains("a=recvonly"), "{stopped}");
         assert!(!stopped.contains("a=inactive"), "{stopped}");
-    }
-
-    /// Audit 2026-12-16: the re-offer that stops a 1:1 share says the sharing line `inactive`, so
-    /// the viewer is told on the line itself. Any other re-offer without a share keeps it
-    /// `recvonly`, and a share sends on it.
-    #[test]
-    fn the_re_offer_that_stops_a_direct_share_closes_the_sharing_line() {
-        let sharing = "v=0\r\n\
-            m=audio 9 RTP/SAVP 111\r\na=mid:0\r\na=sendrecv\r\n\
-            m=video 9 RTP/SAVP 107\r\na=mid:2\r\na=recvonly\r\na=label:main-video\r\n\
-            m=video 9 RTP/SAVP 107\r\na=mid:3\r\na=sendonly\r\n\
-            a=label:applicationsharing-video\r\n";
-        let share_line = |sdp: &str| -> String {
-            sdp.split("m=video")
-                .find(|m| m.contains("a=label:applicationsharing-video"))
-                .unwrap()
-                .to_owned()
-        };
-        let stopped = direct_offer_closing(sharing, false, Some(false), true);
-        assert!(share_line(&stopped).contains("a=inactive"), "{stopped}");
-        assert!(!share_line(&stopped).contains("a=recvonly"), "{stopped}");
-        let idle = direct_offer_closing(sharing, false, Some(false), false);
-        assert!(share_line(&idle).contains("a=recvonly"), "{idle}");
-        let on = direct_offer_closing(sharing, true, Some(false), true);
-        assert!(share_line(&on).contains("a=sendonly"), "sending wins: {on}");
     }
 
     /// The 1:1 answer that gives our share no line ends the share (audit 2026-12-16, live
