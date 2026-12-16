@@ -40,31 +40,6 @@ fn is_capture(device_caps: u32) -> bool {
     device_caps & (VIDEO_CAPTURE | VIDEO_CAPTURE_MPLANE) != 0
 }
 
-impl Camera {
-    /// What tells this camera from every other one, and is what the pickers and Settings
-    /// remember: its bus and its device node. One webcam's colour and infrared nodes share the
-    /// bus, so the bus alone named the first of them for both. A camera with no bus (found
-    /// through sysfs) is named by its node.
-    pub fn id(&self) -> String {
-        if self.bus.is_empty() {
-            self.path.clone()
-        } else {
-            format!("{}#{}", self.bus, self.path)
-        }
-    }
-
-    /// Whether `wanted` names this camera: its [`Self::id`], or the bus alone as an older version
-    /// remembered it.
-    pub fn is_called(&self, wanted: &str) -> bool {
-        self.id() == wanted || (!self.bus.is_empty() && self.bus == wanted)
-    }
-
-    /// An infrared node: it offers nothing but 8-bit grey (`GREY`), which is no picture to send.
-    pub fn is_infrared(&self) -> bool {
-        !self.formats.is_empty() && self.formats.iter().all(|f| f.fourcc.trim() == "GREY")
-    }
-}
-
 /// `0x47504a4d` -> `"MJPG"`.
 fn fourcc(code: u32) -> String {
     code.to_le_bytes().iter().map(|&b| b as char).collect()

@@ -7,7 +7,9 @@
 //!
 //! The counters are process-wide (IronTeams runs one call at a time): the playout and the
 //! decoders run on threads and tasks of their own, which tell them what they did, and the call's
-//! stats monitor reads them every few seconds. They only grow; the reader takes differences.
+//! stats monitor reads them every few seconds. They only grow; the reader takes differences, and
+//! a session counts from what they were when it started ([`AudioCounts::since`],
+//! [`VideoOut::since`]).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -169,6 +171,23 @@ static AUDIO: AudioCounters = AudioCounters {
     late_dropped: AtomicU64::new(0),
 };
 
+impl AudioCounts {
+    /// What was counted after `start` (an earlier reading): the totals less `start`'s; the
+    /// latest packet length as it is.
+    pub fn since(&self, start: &AudioCounts) -> AudioCounts {
+        AudioCounts {
+            underruns: self.underruns.saturating_sub(start.underruns),
+            overflows: self.overflows.saturating_sub(start.overflows),
+            dropped_ms: self.dropped_ms.saturating_sub(start.dropped_ms),
+            decode_errors: self.decode_errors.saturating_sub(start.decode_errors),
+            packet_ms: self.packet_ms,
+            concealments: self.concealments.saturating_sub(start.concealments),
+            concealed_ms: self.concealed_ms.saturating_sub(start.concealed_ms),
+            late_dropped: self.late_dropped.saturating_sub(start.late_dropped),
+        }
+    }
+}
+
 /// The playout adds what it went through since it last said.
 pub fn playout(underruns: u64, overflows: u64, dropped_ms: u64) {
     AUDIO.underruns.fetch_add(underruns, Ordering::Relaxed);
@@ -219,8 +238,28 @@ pub struct VideoOut {
     /// The size of the latest one.
     pub width: u32,
     pub height: u32,
-    /// Keyframes the other side asked of us (a PLI, or `KeyFrame=1` in a sender control).
+    /// Keyframes the other side asked of us that reached the encoder (a PLI, a FIR, or
+    /// `KeyFrame=1` in a sender control).
     pub keyframes_asked: u64,
+}
+
+impl VideoOut {
+    /// What went out after `start` (an earlier reading); the size is the latest picture's, or 0
+    /// x 0 when none went out since.
+    pub fn since(&self, start: &VideoOut) -> VideoOut {
+        let frames = self.frames.saturating_sub(start.frames);
+        let (width, height) = if frames > 0 {
+            (self.width, self.height)
+        } else {
+            (0, 0)
+        };
+        VideoOut {
+            frames,
+            width,
+            height,
+            keyframes_asked: self.keyframes_asked.saturating_sub(start.keyframes_asked),
+        }
+    }
 }
 
 struct VideoOutCounters {
@@ -371,6 +410,46 @@ mod tests {
             (1280, 720, 30)
         );
         assert!(mine(video_in(t0 + VIDEO_IN_STALE)).is_empty());
+    }
+
+    /// One-to-one audit #9: a session's summary counted the calls before it too.
+    #[test]
+    fn a_session_counts_from_where_the_counters_were_when_it_started() {
+        let start = AudioCounts {
+            underruns: 5,
+            decode_errors: 2,
+            packet_ms: 20,
+            ..AudioCounts::default()
+        };
+        let now = AudioCounts {
+            underruns: 7,
+            decode_errors: 2,
+            packet_ms: 60,
+            ..AudioCounts::default()
+        };
+        let session = now.since(&start);
+        assert_eq!(
+            (session.underruns, session.decode_errors, session.packet_ms),
+            (2, 0, 60)
+        );
+        let before = VideoOut {
+            frames: 900,
+            width: 1280,
+            height: 720,
+            keyframes_asked: 4,
+        };
+        let idle = before.since(&before);
+        assert_eq!((idle.frames, idle.width, idle.keyframes_asked), (0, 0, 0));
+        let sent = VideoOut {
+            frames: 930,
+            keyframes_asked: 5,
+            ..before
+        }
+        .since(&before);
+        assert_eq!(
+            (sent.frames, sent.width, sent.height, sent.keyframes_asked),
+            (30, 1280, 720, 1)
+        );
     }
 
     #[test]

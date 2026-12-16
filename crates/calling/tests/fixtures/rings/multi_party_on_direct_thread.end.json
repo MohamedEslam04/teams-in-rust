@@ -1,0 +1,10 @@
+{
+  "callEnd": {
+    "code": 0,
+    "phrase": "Removing",
+    "resultCategories": [
+      "ExpectedError"
+    ],
+    "subCode": 5003
+  }
+}

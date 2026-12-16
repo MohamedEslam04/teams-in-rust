@@ -24,6 +24,7 @@ use crate::media::sdp::live_role_direction;
 use crate::signaling::bodies;
 use crate::types::{Links, Modality, SdpBlob};
 use crate::video::VideoRole;
+use crate::video::send::{KeyframeReason, SendLimits, SenderRequest};
 
 /// The `requestId` of the media descriptions a meeting join declares; every later
 /// `UpdateMediaDescriptions` counts on from it.
@@ -187,20 +188,82 @@ impl SenderControl {
             .find(|(k, _)| k.trim().eq_ignore_ascii_case(name))
             .map(|(_, v)| v.trim())
     }
+
+    fn number(&self, name: &str) -> Option<u32> {
+        self.param(name)?.parse().ok()
+    }
+
+    /// The limits it sets: `max-fs` (macroblocks), `max-fps` (hundredths) and `max-br` (units of
+    /// 1200 bit/s, rusty-teams `send_control.rs`). 0 in any pauses the source.
+    pub fn limits(&self) -> SendLimits {
+        SendLimits {
+            max_fs: self.number("max-fs"),
+            max_fps: self.number("max-fps"),
+            max_bitrate: self.number("max-br").map(|br| br.saturating_mul(1200)),
+        }
+    }
 }
 
-/// The requests in a `controlVideoStreaming` callback body.
+/// The requests in a `controlVideoStreaming` callback body. `controlInfo` may be one request or a
+/// list, and `fmtParams` a `name=value;…` string or a list of objects (as our own subscriptions
+/// write it).
 pub fn parse_sender_controls(body: &Value) -> Vec<SenderControl> {
     let holder = body.get("controlVideoStreaming").unwrap_or(body);
-    holder["controlInfo"]
-        .as_array()
+    let info = &holder["controlInfo"];
+    let controls = match info.as_array() {
+        Some(list) => list.iter().collect(),
+        None if info.is_object() => vec![info],
+        None => Vec::new(),
+    };
+    controls
         .into_iter()
-        .flatten()
         .map(|c| SenderControl {
             source_id: c["sourceId"].as_u64().unwrap_or_default(),
-            fmt_params: c["fmtParams"].as_str().unwrap_or_default().to_owned(),
+            fmt_params: fmt_params(&c["fmtParams"]),
         })
         .collect()
+}
+
+/// `fmtParams` as one `name=value;…` string.
+fn fmt_params(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_object)
+            .flatten()
+            .map(|(k, v)| match v {
+                Value::String(s) => format!("{k}={s}"),
+                other => format!("{k}={other}"),
+            })
+            .collect::<Vec<_>>()
+            .join(";"),
+        _ => String::new(),
+    }
+}
+
+/// What a `controlVideoStreaming` callback asks of our encoders: one keyframe when any control
+/// asks for it, then each control's limits (named by its `sourceId`, 0 being none). Every running
+/// encoder is given them all; each takes the limits that are its own
+/// ([`crate::video::send::SendLoop`]).
+pub fn sender_requests(body: &Value) -> Vec<SenderRequest> {
+    let controls = parse_sender_controls(body);
+    let alone = controls.len() == 1;
+    let mut out = Vec::new();
+    if controls.iter().any(SenderControl::keyframe) {
+        out.push(SenderRequest::Keyframe(KeyframeReason::Control));
+    }
+    for c in &controls {
+        let limits = c.limits();
+        if !limits.is_empty() {
+            out.push(SenderRequest::Limits {
+                source_id: (c.source_id != 0).then_some(c.source_id),
+                alone,
+                limits,
+            });
+        }
+    }
+    out
 }
 
 /// What a subscription asks the media server for: the largest picture (`max-fs`, macroblocks),
@@ -400,6 +463,69 @@ mod tests {
 
     fn who(mri: &str, msi: u32) -> (String, u32) {
         (mri.to_owned(), msi)
+    }
+
+    /// Camera audit #2 / share audit #4: the media controller's `max-fs`, `max-fps` and `max-br`
+    /// were read for `KeyFrame` only.
+    #[test]
+    fn a_sender_control_gives_a_keyframe_and_its_limits() {
+        let body = json!({"controlVideoStreaming": {"controlInfo": [
+            {"sourceId": 5, "fmtParams": "max-fs=920;max-fps=1500;max-br=500;KeyFrame=1"},
+        ]}});
+        assert_eq!(
+            sender_requests(&body),
+            [
+                SenderRequest::Keyframe(KeyframeReason::Control),
+                SenderRequest::Limits {
+                    source_id: Some(5),
+                    alone: true,
+                    limits: SendLimits {
+                        max_fs: Some(920),
+                        max_fps: Some(1500),
+                        max_bitrate: Some(600_000),
+                    },
+                },
+            ]
+        );
+        let keyframe_only = json!({"controlInfo": [{"sourceId": 5, "fmtParams": "KeyFrame=1"}]});
+        assert_eq!(
+            sender_requests(&keyframe_only),
+            [SenderRequest::Keyframe(KeyframeReason::Control)]
+        );
+    }
+
+    #[test]
+    fn controls_for_two_sources_are_not_alone_and_a_zero_pauses() {
+        let body = json!({"controlInfo": [
+            {"sourceId": 5, "fmtParams": [{"max-fs": 0}]},
+            {"fmtParams": "max-br=1000"},
+        ]});
+        let requests = sender_requests(&body);
+        assert_eq!(requests.len(), 2);
+        let SenderRequest::Limits {
+            source_id,
+            alone,
+            limits,
+        } = requests[0]
+        else {
+            panic!("{requests:?}");
+        };
+        assert_eq!((source_id, alone), (Some(5), false));
+        assert!(limits.paused());
+        assert!(matches!(
+            requests[1],
+            SenderRequest::Limits {
+                source_id: None,
+                limits: SendLimits {
+                    max_bitrate: Some(1_200_000),
+                    ..
+                },
+                ..
+            }
+        ));
+        // One control as an object, not a list.
+        let one = json!({"controlInfo": {"sourceId": 9, "fmtParams": "max-fps=750"}});
+        assert_eq!(parse_sender_controls(&one)[0].limits().max_fps, Some(750));
     }
 
     #[test]

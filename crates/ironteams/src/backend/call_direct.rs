@@ -35,7 +35,7 @@ use super::test_call::{TEST_CALL_FAILED, TEST_CALL_NAME};
 use crate::data::{Pixels, color_for, initials};
 use anyhow::Context;
 use calling::incoming::{AnswerAs, NoOffer};
-use calling::invitation::{CallEvent, NgcPush, classify};
+use calling::invitation::{CallEvent, EndReason, NgcPush, classify};
 use calling::media::{MediaOptions, MediaSession};
 use calling::ngc_trouter::CallPush;
 use calling::signaling::bodies::reject_request;
@@ -72,6 +72,8 @@ pub enum IncomingState {
     Connected,
     Declined,
     CallerCancelled,
+    /// Answered on another of our devices: the ring closes quietly, it is not a missed call.
+    AnsweredElsewhere,
     /// Rang out without an answer.
     Missed,
     Failed(String),
@@ -82,6 +84,8 @@ pub enum IncomingEvent {
     Accept,
     Decline,
     CallerCancelled,
+    /// The ring ended because another of our devices answered it ([`answered_elsewhere`]).
+    AnsweredElsewhere,
     RingTimeout,
     Connected,
     Failed(String),
@@ -97,6 +101,7 @@ impl IncomingState {
             (S::Ringing | S::Accepting, E::Decline) => S::Declined,
             (S::Ringing, E::RingTimeout) => S::Missed,
             (S::Ringing | S::Accepting, E::CallerCancelled) => S::CallerCancelled,
+            (S::Ringing | S::Accepting, E::AnsweredElsewhere) => S::AnsweredElsewhere,
             (S::Accepting, E::Connected) => S::Connected,
             (S::Ringing | S::Accepting, E::Failed(e)) => S::Failed(e),
             (s, _) => s.clone(),
@@ -123,6 +128,9 @@ pub enum OutgoingState {
     Cancelled,
     Rejected,
     NoAnswer,
+    /// Ended before it was answered, for a reason the screen says in plain words
+    /// ([`outgoing_end`]).
+    Unreached(String),
     Ended,
     Failed(String),
 }
@@ -134,6 +142,10 @@ pub enum OutgoingEvent {
     Voicemail,
     Accepted,
     Rejected,
+    /// The service ended the ring unanswered (a no-answer code, [`outgoing_end`]).
+    NoAnswer,
+    /// The service ended the call before it was answered, with this reason ([`outgoing_end`]).
+    Unreached(String),
     Cancel,
     RingTimeout,
     Ended,
@@ -150,7 +162,8 @@ impl OutgoingState {
             (S::Placing | S::Ringing | S::Voicemail, E::Accepted) => S::Connected,
             (S::Placing | S::Ringing | S::Voicemail, E::Rejected) => S::Rejected,
             (S::Placing | S::Ringing | S::Voicemail, E::Cancel) => S::Cancelled,
-            (S::Placing | S::Ringing | S::Voicemail, E::RingTimeout) => S::NoAnswer,
+            (S::Placing | S::Ringing | S::Voicemail, E::RingTimeout | E::NoAnswer) => S::NoAnswer,
+            (S::Placing | S::Ringing | S::Voicemail, E::Unreached(why)) => S::Unreached(why),
             (S::Placing | S::Ringing | S::Voicemail | S::Connected, E::Ended) => S::Ended,
             (S::Placing | S::Ringing | S::Voicemail, E::Failed(e)) => S::Failed(e),
             (s, _) => s.clone(),
@@ -175,6 +188,7 @@ impl OutgoingState {
             OutgoingState::Cancelled => "Cancelled".into(),
             OutgoingState::Rejected => "Declined".into(),
             OutgoingState::NoAnswer => "No answer".into(),
+            OutgoingState::Unreached(why) => why.clone(),
             OutgoingState::Ended => "Call ended".into(),
             OutgoingState::Failed(e) => format!("Call failed: {e}"),
         }
@@ -183,6 +197,45 @@ impl OutgoingState {
 
 /// SIP-style codes a `call/end` may carry when the callee refused: decline and busy.
 const REFUSED_CODES: [i64; 2] = [603, 486];
+/// The sub-code of a declined ring, whatever its code (rusty-teams `end.rs`).
+const DECLINED_SUB_CODE: i64 = 10603;
+/// Sub-codes of a ring nobody answered (rusty-teams `end.rs`).
+const NO_ANSWER_SUB_CODES: [i64; 2] = [10408, 10486];
+
+/// The ringing screen's line for a call the callee's organization does not take from ours.
+pub const OTHER_ORGANIZATION: &str = "Can't be called from your organization";
+/// For any other call the service refused to put through.
+pub const NOT_ALLOWED: &str = "Teams didn't allow this call";
+/// The callee is signed in nowhere that can take the call (480).
+pub const UNAVAILABLE: &str = "Unavailable";
+/// The media connection failed before the callee answered (410).
+pub const NETWORK_BLOCKING: &str = "Couldn't connect: your network may be blocking calls";
+/// No audio format both sides take (1000 `CannotSupportAnyMedia`, live 2026-11-25).
+pub const NO_COMMON_AUDIO: &str = "Couldn't connect: the call couldn't agree on audio";
+/// A failure on the service's side (5xx).
+pub const TEAMS_PROBLEM: &str = "Couldn't connect: Teams had a problem on its side";
+
+/// Why the service ended (or refused) our call before it was answered, as the ringing screen
+/// says it (edge #5: every end said "Call ended"): declined, not answered, or a plain reason.
+/// `None` for an end that says nothing more than that the call ended.
+pub fn outgoing_end(r: &EndReason) -> Option<OutgoingEvent> {
+    if REFUSED_CODES.contains(&r.code) || r.sub_code == DECLINED_SUB_CODE {
+        return Some(OutgoingEvent::Rejected);
+    }
+    if r.code == 408 || NO_ANSWER_SUB_CODES.contains(&r.sub_code) {
+        return Some(OutgoingEvent::NoAnswer);
+    }
+    let why = match r.code {
+        403 if r.phrase.to_ascii_lowercase().contains("federat") => OTHER_ORGANIZATION,
+        403 => NOT_ALLOWED,
+        480 => UNAVAILABLE,
+        410 => NETWORK_BLOCKING,
+        1000 => NO_COMMON_AUDIO,
+        500..=599 => TEAMS_PROBLEM,
+        _ => return None,
+    };
+    Some(OutgoingEvent::Unreached(why.into()))
+}
 
 /// What a callback of our outgoing call means for the ringing screen.
 pub fn outgoing_event(ev: &CallEvent) -> Option<OutgoingEvent> {
@@ -192,10 +245,148 @@ pub fn outgoing_event(ev: &CallEvent) -> Option<OutgoingEvent> {
         }
         CallEvent::Progress { .. } => Some(OutgoingEvent::Ringing),
         CallEvent::Accepted { .. } => Some(OutgoingEvent::Accepted),
-        CallEvent::Rejected(_) => Some(OutgoingEvent::Rejected),
-        CallEvent::Ended(r) if REFUSED_CODES.contains(&r.code) => Some(OutgoingEvent::Rejected),
-        CallEvent::Ended(_) => Some(OutgoingEvent::Ended),
+        CallEvent::Rejected(r) => Some(outgoing_end(r).unwrap_or(OutgoingEvent::Rejected)),
+        CallEvent::Ended(r) => Some(outgoing_end(r).unwrap_or(OutgoingEvent::Ended)),
         _ => None,
+    }
+}
+
+/// The end code a body carries anywhere in it (`addParticipantFailure` nests it under the
+/// participant that failed): the first object with a numeric `code`.
+fn embedded_end(body: &Value) -> Option<EndReason> {
+    match body {
+        Value::Object(m) => {
+            if let Some(code) = m.get("code").and_then(Value::as_i64) {
+                return Some(EndReason {
+                    code,
+                    sub_code: m.get("subCode").and_then(Value::as_i64).unwrap_or_default(),
+                    phrase: m
+                        .get("phrase")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                });
+            }
+            m.values().find_map(embedded_end)
+        }
+        Value::Array(a) => a.iter().find_map(embedded_end),
+        _ => None,
+    }
+}
+
+/// Someone other than us is in the call with a device (an endpoint with a `call`).
+fn callee_in(roster: &calling::signaling::Roster, me: &str) -> bool {
+    use calling::signaling::roster::Presence;
+    roster.participants().iter().any(|p| {
+        !p.mri.eq_ignore_ascii_case(me)
+            && p.presence == Presence::Connected
+            && p.endpoints.iter().any(|e| e.in_call)
+    })
+}
+
+/// Our placed call between the media server taking it and the callee picking up (one-to-one #4).
+///
+/// The conversation's media server accepts every call we place about a second after it is
+/// placed (`call/acceptance` with an answer and no `acceptedBy`, on every outgoing call in the
+/// logs 2026-12-01..16), while the callee's devices still ring; the callee appears in the roster
+/// only once they pick up (live 2026-12-14: 11 s later, with `addParticipantSuccess`). Taken as
+/// the answer, the call window opened on "Connected" with nobody in it. So the call stays
+/// Ringing, ringback on, until someone else is in the roster with a device in the call (or an
+/// acceptance names who took it: the callee, or their voicemail), as rusty-teams'
+/// `callee_gate.rs` does. Ungated (the test call) every callback reads as [`outgoing_event`].
+pub struct CalleeGate {
+    me: String,
+    gated: bool,
+    roster: calling::signaling::Roster,
+    /// The roster updates seen while it rang: they go to the adopted call, so it knows who is in.
+    deltas: Vec<Value>,
+    /// The media server's answer to our offer came.
+    media: bool,
+    /// The callee is in the roster.
+    joined: bool,
+}
+
+impl CalleeGate {
+    /// `gated`: wait for the callee (every call but the test call, whose echo bot is added
+    /// once the media server answered).
+    pub fn new(me: &str, gated: bool) -> Self {
+        CalleeGate {
+            me: me.to_owned(),
+            gated,
+            roster: calling::signaling::Roster::default(),
+            deltas: Vec::new(),
+            media: false,
+            joined: false,
+        }
+    }
+
+    /// What a callback of our placed call means for the ringing screen.
+    pub fn on(&mut self, ev: &CallEvent) -> Option<OutgoingEvent> {
+        if !self.gated {
+            return outgoing_event(ev);
+        }
+        match ev {
+            CallEvent::RosterUpdate(delta) => {
+                self.deltas.push(delta.clone());
+                self.roster.apply(delta);
+                if !callee_in(&self.roster, &self.me) {
+                    return None;
+                }
+                self.callee_joined("roster")
+            }
+            // Came with the callee's roster entry when they picked up (live 2026-12-14).
+            CallEvent::Other { event, .. } if event == "addParticipantSuccess" => {
+                self.callee_joined("addParticipantSuccess")
+            }
+            CallEvent::Accepted {
+                answer,
+                accepted_by,
+                ..
+            } => {
+                self.media |= answer.is_some();
+                let by_someone = accepted_by
+                    .as_ref()
+                    .is_some_and(|p| !p.mri.eq_ignore_ascii_case(&self.me));
+                if by_someone || (self.joined && self.media) {
+                    Some(OutgoingEvent::Accepted)
+                } else {
+                    tracing::info!("1:1 outgoing call: the media server took it; still ringing");
+                    Some(OutgoingEvent::Ringing)
+                }
+            }
+            CallEvent::MediaAnswer { .. } => {
+                let first = !self.media;
+                self.media = true;
+                (first && self.joined).then_some(OutgoingEvent::Accepted)
+            }
+            // The service could not add the callee: the end it names, else unavailable.
+            CallEvent::Other { event, body, .. } if event == "addParticipantFailure" => Some(
+                embedded_end(body)
+                    .and_then(|r| outgoing_end(&r))
+                    .unwrap_or_else(|| OutgoingEvent::Unreached(UNAVAILABLE.into())),
+            ),
+            ev => outgoing_event(ev),
+        }
+    }
+
+    /// The callee is in the call: connected now if the media server's answer came, else once it
+    /// does. `None` after the first time.
+    fn callee_joined(&mut self, seen_in: &str) -> Option<OutgoingEvent> {
+        if self.joined {
+            return None;
+        }
+        self.joined = true;
+        tracing::info!(
+            media = self.media,
+            seen_in,
+            "1:1 outgoing call: the callee joined"
+        );
+        self.media.then_some(OutgoingEvent::Accepted)
+    }
+
+    /// The roster updates seen so far, for the call that adopts this one.
+    pub fn take_roster(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.deltas)
     }
 }
 
@@ -205,7 +396,12 @@ pub fn outgoing_event(ev: &CallEvent) -> Option<OutgoingEvent> {
 /// voicemail's.
 pub fn answered_by_voicemail(ev: &CallEvent, before: &OutgoingState) -> bool {
     let CallEvent::Accepted { accepted_by, .. } = ev else {
-        return false;
+        // Connected by the roster ([`CalleeGate`]): after a forward to voicemail, it is the
+        // voicemail that joined.
+        return matches!(
+            ev,
+            CallEvent::RosterUpdate(_) | CallEvent::MediaAnswer { .. }
+        ) && *before == OutgoingState::Voicemail;
     };
     match accepted_by
         .as_ref()
@@ -254,6 +450,63 @@ pub fn cancels_invitation(call_id: &str, url: &str, body: &Value) -> bool {
         return false;
     }
     has_key(body, &END_KEYS) && body.to_string().contains(call_id)
+}
+
+/// Whether a push that ends a ringing invitation says another of our devices answered it: an
+/// `acceptedElsewhere` / `acceptedElsewhereBy` field, or an end with code 450 (rusty-teams
+/// `end.rs`, `trouter_events.rs`; UNVERIFIED here). Such a ring closes quietly instead of
+/// reading as a missed call (one-to-one #7).
+pub fn answered_elsewhere(body: &Value) -> bool {
+    match body {
+        Value::Object(m) => m.iter().any(|(k, v)| {
+            k.to_ascii_lowercase().starts_with("acceptedelsewhere")
+                || (END_KEYS.contains(&k.as_str()) && v["code"].as_i64() == Some(450))
+                || answered_elsewhere(v)
+        }),
+        Value::Array(a) => a.iter().any(answered_elsewhere),
+        _ => false,
+    }
+}
+
+/// `8:orgid:<id>`, `28:<bot>`, `4:+<number>`: a type number, a colon, then the id.
+fn looks_like_mri(s: &str) -> bool {
+    s.split_once(':').is_some_and(|(t, rest)| {
+        !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) && !rest.is_empty()
+    })
+}
+
+/// `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
+fn looks_like_guid(s: &str) -> bool {
+    s.len() == 36
+        && s.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// A name a person could read: not empty, not an id.
+fn is_a_name(name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty() && !looks_like_mri(n) && !looks_like_guid(n)
+}
+
+/// What a ring, a missed call and the ringing screen call the other side (edge #7: a ring
+/// showed the caller's raw id): `name` when it is one, else a phone caller's number, else a
+/// plain word for an app, a guest, or someone unknown. Never an MRI or a GUID.
+pub fn caller_label(mri: &str, name: Option<&str>) -> String {
+    if let Some(n) = name.filter(|n| is_a_name(n)) {
+        return n.trim().to_owned();
+    }
+    if calling::pstn::is_pstn(mri) {
+        return mri.trim_start_matches("4:").to_owned();
+    }
+    if mri.starts_with("28:") {
+        "A Teams app".into()
+    } else if mri.contains("teamsvisitor") {
+        "Guest".into()
+    } else {
+        "Unknown caller".into()
+    }
 }
 
 /// A 1:1 chat id (`19:<a>_<b>@unq.gbl.spaces`): its header offers Call and Video.
@@ -408,6 +661,9 @@ struct IncomingCall {
     video: bool,
     /// It rang while another call ran (call waiting).
     waiting: bool,
+    /// The group chat whose call rings ([`calling::invitation::group_thread`]): Join there
+    /// answers this ring instead of joining a second time.
+    thread: Option<String>,
     state: IncomingState,
     /// `None` for the fake (demo and test) invitation.
     inv: Option<Box<CallInvitation>>,
@@ -636,15 +892,15 @@ impl Engine {
     }
 
     fn person_name(&self, mri: &str) -> String {
-        self.store
+        let stored = self
+            .store
             .lock()
             .unwrap()
             .user(mri)
             .ok()
             .flatten()
-            .map(|u| u.display_name)
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| mri.to_owned())
+            .map(|u| u.display_name);
+        caller_label(mri, stored.as_deref())
     }
 
     fn call_view(self: &Arc<Self>, mri: &str, name: &str) -> CallView {
@@ -749,7 +1005,7 @@ impl Engine {
             .from
             .display_name
             .clone()
-            .filter(|n| !n.is_empty())
+            .filter(|n| is_a_name(n))
             .unwrap_or_else(|| self.person_name(&mri));
         let video = inv.modalities.contains(&Modality::Video);
         let call_id = inv.call_id.clone();
@@ -764,6 +1020,16 @@ impl Engine {
         call_id: String,
         inv: Option<Box<CallInvitation>>,
     ) -> bool {
+        // A group call we run, join or hold here rings us too (meetings #2, live 2026-12-13):
+        // answering it would put us in the call a second time.
+        let thread = inv
+            .as_deref()
+            .and_then(calling::invitation::group_thread)
+            .map(str::to_owned);
+        if thread.as_deref().is_some_and(|t| self.calls.has_call_on(t)) {
+            tracing::info!("incoming call ignored: it is the group call already running here");
+            return false;
+        }
         // Call waiting: a call runs in the call window. Two already (one on hold) is the limit.
         let waiting = self.calls.in_call();
         let full = waiting && self.calls.has_held();
@@ -784,6 +1050,7 @@ impl Engine {
             name: name.clone(),
             video,
             waiting,
+            thread,
             state: IncomingState::Ringing,
             inv,
             session: None,
@@ -898,7 +1165,8 @@ impl Engine {
                 self.ui.call_incoming(CallView::default());
                 self.ui.banner(format!("Couldn't answer the call: {e}"));
             }
-            IncomingState::Declined | IncomingState::Ringing => {
+            // Taken on another of our devices: nothing was missed.
+            IncomingState::Declined | IncomingState::AnsweredElsewhere | IncomingState::Ringing => {
                 self.ui.call_incoming(CallView::default());
             }
         }
@@ -996,16 +1264,15 @@ impl Engine {
             i.session = Some(s.callbacks.session_id().to_owned());
             i.events = Some(tx);
         }
-        let ice =
-            match calling::relay::resolve_ice_servers(&self.client, &ngc.endpoints().region, None)
-                .await
-            {
-                Ok((ice, _)) => ice,
-                Err(err) => {
-                    tracing::warn!(%err, "no TURN relay; host candidates only");
-                    vec![]
-                }
-            };
+        // UDP raced against TLS 443, cached per region: no 10-21 s probe before the answer.
+        let relay = match calling::relay::resolve(&self.client, &ngc.endpoints().region, None).await
+        {
+            Ok(relay) => relay,
+            Err(err) => {
+                tracing::warn!(%err, "no TURN relay; host candidates only");
+                calling::relay::Relay::none()
+            }
+        };
         let multi_party = calling::invitation::is_multi_party(inv);
         let how = answer_as(multi_party, m.video_allowed());
         tracing::info!(multi_party, answer_as = ?how, "answering a ring");
@@ -1016,7 +1283,7 @@ impl Engine {
             }
             AnswerAs::Direct => call::share::media_options(),
         };
-        let (media, media_events) = MediaSession::with_options(ice, options).await?;
+        let (media, media_events) = MediaSession::with_relay(relay, options).await?;
         let observe = |name: &str, text: &str| call::live::dump_answer(name, text);
         let answered = match calling::incoming::answer_invitation_as(
             &ngc,
@@ -1197,8 +1464,27 @@ impl Engine {
                 .map(|i| i.id)
         };
         if let Some(id) = cancelled {
-            self.incoming_event(id, IncomingEvent::CallerCancelled);
+            let ev = if answered_elsewhere(&push.body) {
+                tracing::info!("the ringing call was answered on another device");
+                IncomingEvent::AnsweredElsewhere
+            } else {
+                IncomingEvent::CallerCancelled
+            };
+            self.incoming_event(id, ev);
         }
+    }
+
+    /// Join on the chat whose group call rings here: the ring is answered instead, so the call
+    /// is not joined a second time beside it (meetings #2). True when a ring was answered.
+    pub(super) fn accept_ring_of(self: &Arc<Self>, thread: &str) -> bool {
+        let ringing = self.direct().incoming.as_ref().is_some_and(|i| {
+            i.state == IncomingState::Ringing && i.thread.as_deref() == Some(thread)
+        });
+        if !ringing {
+            return false;
+        }
+        tracing::info!("Join on the chat whose call rings: answering the ring instead");
+        self.accept_incoming(false, None).is_ok()
     }
 
     /// Rings the incoming call on one banner only: the toast in the window while it is in sight
@@ -1436,16 +1722,15 @@ impl Engine {
         let m = manager()?;
         let ngc = m.ngc().await?;
         let surl = m.surl().context("the calling connection is down")?;
-        let ice =
-            match calling::relay::resolve_ice_servers(&self.client, &ngc.endpoints().region, None)
-                .await
-            {
-                Ok((ice, _)) => ice,
-                Err(err) => {
-                    tracing::warn!(%err, "no TURN relay; host candidates only");
-                    vec![]
-                }
-            };
+        // UDP raced against TLS 443, cached per region: no 10-21 s probe before the answer.
+        let relay = match calling::relay::resolve(&self.client, &ngc.endpoints().region, None).await
+        {
+            Ok(relay) => relay,
+            Err(err) => {
+                tracing::warn!(%err, "no TURN relay; host candidates only");
+                calling::relay::Relay::none()
+            }
+        };
         // A test call talks to Teams' echo bot: audio only, as rusty-teams runs it live.
         let test = mri == ECHO_BOT_MRI;
         let options = if test {
@@ -1453,7 +1738,7 @@ impl Engine {
         } else {
             call::share::media_options()
         };
-        let (media, media_events) = MediaSession::with_options(ice, options).await?;
+        let (media, media_events) = MediaSession::with_relay(relay, options).await?;
         // Nothing is shared yet: the sharing line receives only. The camera line receives only,
         // unless this is a Video call (see `dial_offer`).
         let camera_line = media.video_sender(VideoRole::MainVideo).is_some();
@@ -1525,6 +1810,8 @@ impl Engine {
         let ring = tokio::time::sleep(OUTGOING_RING);
         tokio::pin!(ring);
         let mut answered = false;
+        // Connected once the callee picks up, not when the media server takes the call.
+        let mut gate = CalleeGate::new(&self.me, !test);
         loop {
             if !self.outgoing_live(id) {
                 // Cancelled while the call was being placed.
@@ -1585,7 +1872,7 @@ impl Engine {
                     let refused = callee_pstn.then(|| super::dial::refusal_of_event(&ev)).flatten();
                     let oe = match refused {
                         Some(r) => Some(OutgoingEvent::Failed(self.pstn_refused(r).to_owned())),
-                        None => outgoing_event(&ev),
+                        None => gate.on(&ev),
                     };
                     let Some(oe) = oe else { continue };
                     let before = self.direct().outgoing.as_ref().filter(|o| o.id == id).map_or(OutgoingState::Placing, |o| o.state.clone());
@@ -1608,7 +1895,7 @@ impl Engine {
                             };
                             // A test call runs once the media server answered: the echo bot is
                             // added now; the roster updates that bring it go to the call.
-                            let mut early = Vec::new();
+                            let mut early = gate.take_roster();
                             if let Some(t) = &echo_thread {
                                 if let Err(err) = ngc.add_echo_bot(&s, &links, &conv.controller, t).await {
                                     tracing::warn!(%err, "test call: adding the echo bot failed");
@@ -2394,6 +2681,392 @@ mod tests {
         assert!(!cancels_invitation("", "https://t/NGCallManagerWin", &body));
         let no_end = json!({"debugContent": {"callId": "abc-123"}});
         assert!(!cancels_invitation("abc-123", "https://t/x", &no_end));
+    }
+
+    // --- ring and ending fixes (calls audit 2026-12-16) -----------------------------------------
+
+    const GROUP: &str = "19:00000000000000000000000000000001@thread.v2";
+    const OTHER_GROUP: &str = "19:00000000000000000000000000000002@thread.v2";
+
+    /// A ring of the group chat `thread`'s call, as the manager hands it over.
+    fn group_ring(thread: &str) -> Box<CallInvitation> {
+        Box::new(CallInvitation {
+            call_id: "group-call".into(),
+            from: Participant {
+                mri: PEER.into(),
+                display_name: Some("Sara Example".into()),
+                ..Participant::default()
+            },
+            modalities: vec![Modality::Audio],
+            links: Default::default(),
+            offer: None,
+            raw: json!({"groupChat": {"threadId": thread}}),
+        })
+    }
+
+    /// The fake ring of `PEER` marked as the group chat `thread`'s call.
+    fn fake_group_ring(e: &Arc<Engine>, thread: &str) {
+        e.fake_incoming_call(PEER, "Sara Example", false);
+        e.direct().incoming.as_mut().unwrap().thread = Some(thread.into());
+    }
+
+    /// Meetings #2 (live 2026-12-13): joining a group chat's call, its ring came too, and
+    /// answering it put us in the call twice. A ring of the call we join is not shown.
+    #[test]
+    fn a_ring_of_the_group_call_being_joined_is_ignored() {
+        let (e, _window) = offline();
+        e.calls.prejoin(
+            "Team sync".into(),
+            call::JoinTarget::Chat(GROUP.into()),
+            GROUP.into(),
+        );
+        e.calls.join_now();
+        assert!(e.calls.has_call_on(GROUP), "joining");
+        assert!(!e.on_invitation(group_ring(GROUP)), "the same call rang");
+        assert_eq!(e.incoming_call_state(), None, "nothing rings");
+        // Another group's call still rings (call waiting).
+        assert!(!e.calls.has_call_on(OTHER_GROUP));
+        assert!(e.on_invitation(group_ring(OTHER_GROUP)));
+        assert_eq!(e.incoming_call_state(), Some(IncomingState::Ringing));
+    }
+
+    /// Nothing runs on the chat: its ring rings, and a call on the pre-join screen is not one.
+    #[test]
+    fn a_ring_of_a_chat_with_no_call_here_rings() {
+        let (e, _window) = offline();
+        e.calls.prejoin(
+            "Team sync".into(),
+            call::JoinTarget::Chat(GROUP.into()),
+            GROUP.into(),
+        );
+        assert!(
+            !e.calls.has_call_on(GROUP),
+            "the pre-join screen joins nothing"
+        );
+        assert!(!e.calls.has_call_on(""));
+        assert!(e.on_invitation(group_ring(GROUP)));
+        assert_eq!(
+            e.direct().incoming.as_ref().unwrap().thread.as_deref(),
+            Some(GROUP),
+            "the ring knows its chat"
+        );
+    }
+
+    /// Meetings #2: Join on the chat whose call rings answers the ring instead of joining the
+    /// call a second time.
+    #[test]
+    fn join_on_a_ringing_chat_answers_the_ring() {
+        let (e, _window) = offline();
+        fake_group_ring(&e, GROUP);
+        e.call_cmd(call::CallCmd::JoinOngoing(GROUP.into()))
+            .unwrap();
+        assert_eq!(e.call_log(), ["accept audio"], "the ring was answered");
+        assert_eq!(e.calls.prejoin_chat(), None, "no pre-join screen");
+        assert_eq!(e.incoming_call_state(), None);
+        // The same from the chat's own Join (a meeting chat's header).
+        fake_group_ring(&e, GROUP);
+        e.call_cmd(call::CallCmd::JoinChat(GROUP.into())).unwrap();
+        assert_eq!(e.call_log(), ["accept audio", "accept audio"]);
+        assert_eq!(e.calls.prejoin_chat(), None);
+    }
+
+    /// The same from the pre-join screen: Join now on the ringing chat answers the ring, and the
+    /// pre-join screen closes; no second join goes out.
+    #[test]
+    fn join_now_on_a_ringing_chat_answers_the_ring() {
+        let (e, _window) = offline();
+        e.calls.prejoin(
+            "Team sync".into(),
+            call::JoinTarget::Chat(GROUP.into()),
+            GROUP.into(),
+        );
+        fake_group_ring(&e, GROUP);
+        e.call_cmd(call::CallCmd::JoinNow).unwrap();
+        assert_eq!(e.call_log(), ["accept audio"]);
+        assert_eq!(e.calls.prejoin_chat(), None, "the pre-join screen closed");
+        assert!(!e.calls.in_call(), "not joined a second time");
+    }
+
+    /// Join on another chat, or with nothing ringing, joins as before.
+    #[test]
+    fn join_elsewhere_still_joins() {
+        let (e, _window) = offline();
+        fake_group_ring(&e, GROUP);
+        e.call_cmd(call::CallCmd::JoinChat(OTHER_GROUP.into()))
+            .unwrap();
+        assert!(e.call_log().is_empty(), "the ring was left alone");
+        assert_eq!(e.calls.prejoin_chat().as_deref(), Some(OTHER_GROUP));
+        assert_eq!(e.incoming_call_state(), Some(IncomingState::Ringing));
+    }
+
+    /// A mixer's answer to our offer, as every placed call got about a second in (live
+    /// 2026-12-14: `acceptance answer=yes by=-`).
+    fn mixer_acceptance() -> CallEvent {
+        CallEvent::Accepted {
+            answer: Some(SdpBlob::ngc("v=0\r\n")),
+            links: Default::default(),
+            accepted_by: None,
+            keep_alive_interval_s: Some(2700),
+        }
+    }
+
+    const ME: &str = "8:orgid:00000000-0000-0000-0000-000000000001";
+
+    /// A roster delta with `mri`, in the call with a device (`in_call`) or not yet.
+    fn roster(mri: &str, in_call: bool) -> CallEvent {
+        let endpoint = if in_call {
+            json!({"call": {"mediaStreams": []}})
+        } else {
+            json!({})
+        };
+        CallEvent::RosterUpdate(json!({"participants": {mri: {
+            "state": "active", "version": 1, "endpoints": {"e1": endpoint}
+        }}}))
+    }
+
+    /// One-to-one #4 (live 2026-12-14 09:22 and 13:29): the media server took the call, and the
+    /// call showed Connected while the callee's phone still rang. It stays Ringing until the
+    /// callee is in the roster.
+    #[test]
+    fn a_placed_call_rings_until_the_callee_joins() {
+        let mut gate = CalleeGate::new(ME, true);
+        assert_eq!(gate.on(&mixer_acceptance()), Some(OutgoingEvent::Ringing));
+        let s = OutgoingState::Placing.on(OutgoingEvent::Ringing);
+        assert_eq!(s.label(), "Ringing…", "ringback on");
+        // Only us in the roster, then the callee listed with no device in the call yet.
+        assert_eq!(gate.on(&roster(ME, true)), None);
+        assert_eq!(gate.on(&roster(PEER, false)), None);
+        assert_eq!(gate.on(&roster(PEER, true)), Some(OutgoingEvent::Accepted));
+        assert_eq!(s.on(OutgoingEvent::Accepted), OutgoingState::Connected);
+        // Once only, and the adopted call learns who is in it.
+        assert_eq!(gate.on(&roster(PEER, true)), None);
+        assert_eq!(gate.take_roster().len(), 4);
+        assert!(gate.take_roster().is_empty());
+        // `addParticipantSuccess` (it came with the callee's roster entry) says the same.
+        let mut gate = CalleeGate::new(ME, true);
+        gate.on(&mixer_acceptance());
+        let added = CallEvent::Other {
+            scope: "conversation".into(),
+            event: "addParticipantSuccess".into(),
+            body: json!({"participantInfos": []}),
+        };
+        assert_eq!(gate.on(&added), Some(OutgoingEvent::Accepted));
+        assert_eq!(gate.on(&roster(PEER, true)), None, "once");
+    }
+
+    /// The callee in the roster before the media server answered: connected once the answer
+    /// comes, so the call never runs without media.
+    #[test]
+    fn a_callee_before_the_answer_connects_with_the_answer() {
+        let mut gate = CalleeGate::new(ME, true);
+        assert_eq!(gate.on(&roster(PEER, true)), None);
+        assert_eq!(gate.on(&mixer_acceptance()), Some(OutgoingEvent::Accepted));
+        let mut gate = CalleeGate::new(ME, true);
+        assert_eq!(gate.on(&roster(PEER, true)), None);
+        let answer = CallEvent::MediaAnswer {
+            answer: SdpBlob::ngc("v=0\r\n"),
+            links: Default::default(),
+        };
+        assert_eq!(gate.on(&answer), Some(OutgoingEvent::Accepted));
+        assert_eq!(gate.on(&answer), None, "once");
+    }
+
+    /// An acceptance that names who took the call (the callee, or their voicemail under the
+    /// callee's id) connects at once; the test call's echo bot comes after the media server's
+    /// acceptance, so the test call is not gated.
+    #[test]
+    fn a_named_acceptance_and_the_test_call_connect_at_once() {
+        let mut gate = CalleeGate::new(ME, true);
+        let by_callee = CallEvent::Accepted {
+            answer: Some(SdpBlob::ngc("v=0\r\n")),
+            links: Default::default(),
+            accepted_by: Some(Participant {
+                mri: PEER.into(),
+                endpoint_type: Some("voicemail".into()),
+                ..Participant::default()
+            }),
+            keep_alive_interval_s: None,
+        };
+        assert_eq!(gate.on(&by_callee), Some(OutgoingEvent::Accepted));
+        let mut test_call = CalleeGate::new(ME, false);
+        assert_eq!(
+            test_call.on(&mixer_acceptance()),
+            Some(OutgoingEvent::Accepted)
+        );
+        // After a forward to voicemail, the one joining by the roster is the voicemail.
+        assert!(answered_by_voicemail(
+            &roster(PEER, true),
+            &OutgoingState::Voicemail
+        ));
+        assert!(!answered_by_voicemail(
+            &roster(PEER, true),
+            &OutgoingState::Ringing
+        ));
+    }
+
+    /// While it rings, the ends say declined or not answered, not "Call ended".
+    #[test]
+    fn a_ring_that_ends_says_declined_or_no_answer() {
+        let mut gate = CalleeGate::new(ME, true);
+        gate.on(&mixer_acceptance());
+        let end = |code, sub_code| {
+            CallEvent::Ended(EndReason {
+                code,
+                sub_code,
+                ..EndReason::default()
+            })
+        };
+        assert_eq!(gate.on(&end(603, 0)), Some(OutgoingEvent::Rejected));
+        assert_eq!(gate.on(&end(0, 10603)), Some(OutgoingEvent::Rejected));
+        assert_eq!(gate.on(&end(408, 0)), Some(OutgoingEvent::NoAnswer));
+        assert_eq!(gate.on(&end(487, 10408)), Some(OutgoingEvent::NoAnswer));
+        let failure = |body: Value| CallEvent::Other {
+            scope: "conversation".into(),
+            event: "addParticipantFailure".into(),
+            body,
+        };
+        assert_eq!(
+            gate.on(&failure(
+                json!({"participantInfos": [{"code": 603, "subCode": 10603}]})
+            )),
+            Some(OutgoingEvent::Rejected)
+        );
+        assert_eq!(
+            gate.on(&failure(json!({"participantInfos": [{"code": 408}]}))),
+            Some(OutgoingEvent::NoAnswer)
+        );
+        assert_eq!(
+            gate.on(&failure(json!({"participantInfos": []}))),
+            Some(OutgoingEvent::Unreached(UNAVAILABLE.into()))
+        );
+        let s = OutgoingState::Ringing.on(OutgoingEvent::NoAnswer);
+        assert_eq!(s, OutgoingState::NoAnswer);
+        assert_eq!(s.label(), "No answer");
+        assert_eq!(
+            OutgoingState::Ringing.on(OutgoingEvent::Rejected).label(),
+            "Declined"
+        );
+    }
+
+    /// Edge #5: an outgoing call that ends before it is answered says why in plain words.
+    #[test]
+    fn an_unanswered_end_says_why() {
+        let end = |code, sub_code, phrase: &str| EndReason {
+            code,
+            sub_code,
+            phrase: phrase.into(),
+        };
+        let why = |r: EndReason| match outgoing_event(&CallEvent::Ended(r)) {
+            Some(OutgoingEvent::Unreached(t)) => t,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            why(end(403, 0, "Call blocked by the Federation policy")),
+            OTHER_ORGANIZATION
+        );
+        assert_eq!(why(end(403, 0, "Forbidden")), NOT_ALLOWED);
+        assert_eq!(why(end(480, 0, "")), UNAVAILABLE);
+        assert_eq!(
+            why(end(410, 301005, "MediaConnectivityFailure")),
+            NETWORK_BLOCKING
+        );
+        // Live 2026-11-25.
+        assert_eq!(
+            why(end(
+                1000,
+                0,
+                "InternalDiagCode: CannotSupportAnyMedia, InternalErrorPhrase: Invalid SDP offer: no media acceptable"
+            )),
+            NO_COMMON_AUDIO
+        );
+        assert_eq!(why(end(503, 0, "")), TEAMS_PROBLEM);
+        // A rejection with such a code says the same.
+        assert_eq!(
+            outgoing_event(&CallEvent::Rejected(end(480, 0, ""))),
+            Some(OutgoingEvent::Unreached(UNAVAILABLE.into()))
+        );
+        // A plain end stays "Call ended".
+        assert_eq!(
+            outgoing_event(&CallEvent::Ended(end(0, 0, ""))),
+            Some(OutgoingEvent::Ended)
+        );
+        let s = OutgoingState::Ringing.on(OutgoingEvent::Unreached(UNAVAILABLE.into()));
+        assert_eq!(s.label(), "Unavailable");
+        assert!(!s.is_live());
+        assert_eq!(
+            OutgoingState::Connected.on(OutgoingEvent::Unreached(UNAVAILABLE.into())),
+            OutgoingState::Connected,
+            "nothing after it connected"
+        );
+    }
+
+    /// One-to-one #7: a ring answered on another of our devices closes without "Missed call".
+    #[test]
+    fn a_ring_answered_on_another_device_closes_quietly() {
+        assert!(answered_elsewhere(&json!({"callEnd": {"code": 450}})));
+        assert!(answered_elsewhere(
+            &json!({"callEnd": {"code": 0, "acceptedElsewhereBy": {"id": "8:orgid:x"}}})
+        ));
+        assert!(!answered_elsewhere(&json!({"callEnd": {"code": 487}})));
+        assert!(!answered_elsewhere(&json!({"debugContent": {"code": 450}})));
+
+        let push = |body: Value| CallPush {
+            id: 0,
+            url: "https://t/NGCallManagerWin".into(),
+            headers: Default::default(),
+            body,
+        };
+        let (e, window, _) = ringing();
+        e.on_unmatched(&push(json!({
+            "callEnd": {"code": 450, "subCode": 0},
+            "debugContent": {"callId": "fake-call"}
+        })));
+        assert_eq!(e.incoming_call_state(), None, "the ring closed");
+        assert!(
+            !window.get_banner().starts_with("Missed call"),
+            "{}",
+            window.get_banner()
+        );
+        // The caller giving up is still a missed call.
+        e.fake_incoming_call(PEER, "Sara Example", false);
+        e.on_unmatched(&push(json!({
+            "callEnd": {"code": 487},
+            "debugContent": {"callId": "fake-call"}
+        })));
+        assert_eq!(e.incoming_call_state(), None);
+        assert_eq!(window.get_banner(), "Missed call from Sara Example");
+        assert_eq!(
+            IncomingState::Accepting.on(IncomingEvent::AnsweredElsewhere),
+            IncomingState::AnsweredElsewhere
+        );
+    }
+
+    /// Edge #7: a ring never shows a raw id.
+    #[test]
+    fn a_caller_is_named_never_shown_as_an_id() {
+        let guid = "00000000-0000-0000-0000-000000000009";
+        let mri = format!("8:orgid:{guid}");
+        assert_eq!(caller_label(&mri, Some(" Sara Example ")), "Sara Example");
+        assert_eq!(caller_label(&mri, None), "Unknown caller");
+        assert_eq!(caller_label(&mri, Some("")), "Unknown caller");
+        assert_eq!(caller_label(&mri, Some(mri.as_str())), "Unknown caller");
+        assert_eq!(caller_label(&mri, Some(guid)), "Unknown caller");
+        assert_eq!(caller_label("4:+15550100000", None), "+15550100000");
+        assert_eq!(caller_label("28:00000000-bot", None), "A Teams app");
+        assert_eq!(caller_label("8:teamsvisitor:abc", None), "Guest");
+        assert_eq!(
+            caller_label("8:live:someone", Some("+15550100000")),
+            "+15550100000"
+        );
+
+        let (e, _window) = offline();
+        assert_eq!(e.person_name(&mri), "Unknown caller", "not in the store");
+        let mut inv = group_ring(GROUP);
+        inv.from.mri = mri.clone();
+        inv.from.display_name = Some(mri.clone());
+        inv.raw = json!({});
+        assert!(e.on_invitation(inv));
+        assert_eq!(e.direct().incoming.as_ref().unwrap().name, "Unknown caller");
     }
 
     #[test]

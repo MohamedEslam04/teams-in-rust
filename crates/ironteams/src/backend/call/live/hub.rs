@@ -200,12 +200,14 @@ impl Hub {
         self.sessions.lock().unwrap().remove(session_id);
     }
 
-    pub(super) async fn ice_servers(&self, region: &str) -> Vec<IceServer> {
-        match calling::relay::resolve_ice_servers(&self.client, region, None).await {
-            Ok((ice, _)) => ice,
+    /// The relay for one media session (UDP raced against TLS 443, cached per region). Each
+    /// session needs its own: over TLS it owns the shim its ICE servers name.
+    pub(super) async fn relay(&self, region: &str) -> calling::relay::Relay {
+        match calling::relay::resolve(&self.client, region, None).await {
+            Ok(relay) => relay,
             Err(e) => {
                 tracing::warn!(%e, "TURN unavailable; host candidates only");
-                vec![]
+                calling::relay::Relay::none()
             }
         }
     }

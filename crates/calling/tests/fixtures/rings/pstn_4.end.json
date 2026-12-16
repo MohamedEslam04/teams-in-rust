@@ -1,0 +1,10 @@
+{
+  "callEnd": {
+    "code": 1000,
+    "phrase": "InternalDiagCode",
+    "resultCategories": [
+      "ExpectedError"
+    ],
+    "subCode": 0
+  }
+}

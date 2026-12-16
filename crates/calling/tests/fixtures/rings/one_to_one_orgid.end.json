@@ -1,0 +1,10 @@
+{
+  "callEnd": {
+    "code": 0,
+    "phrase": "CallEndReasonLocalUserInitiated",
+    "resultCategories": [
+      "ExpectedError"
+    ],
+    "subCode": 0
+  }
+}

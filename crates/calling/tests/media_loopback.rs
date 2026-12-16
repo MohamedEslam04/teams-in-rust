@@ -6,6 +6,7 @@ use std::time::Duration;
 use calling::OpusPacket;
 use calling::media::{MediaEvents, MediaOptions, MediaSession, MediaState};
 use calling::video::VideoRole;
+use calling::video::send::{KeyframeReason, SenderRequest};
 use tokio::time::timeout;
 
 fn local() -> MediaOptions {
@@ -475,6 +476,100 @@ async fn a_share_that_starts_while_audio_plays_reaches_the_video_not_the_audio()
     assert_eq!(
         leaked, 0,
         "{leaked} share packets reached the audio decoder"
+    );
+    ironteams.close().await.unwrap();
+    service.close().await.unwrap();
+}
+
+/// What reaches a video line's encoder within `wait`, until `want` does.
+async fn requests_until(
+    feedback: &mut tokio::sync::mpsc::UnboundedReceiver<SenderRequest>,
+    want: SenderRequest,
+    wait: Duration,
+) -> Vec<SenderRequest> {
+    let mut got = Vec::new();
+    let _ = timeout(wait, async {
+        while let Some(r) = feedback.recv().await {
+            got.push(r);
+            if r == want {
+                return;
+            }
+        }
+    })
+    .await;
+    got
+}
+
+/// Share audit 2026-12-16 #1 (b): the first keyframe of a share goes out before the answer that
+/// places its line, so applying that answer asks the line's encoder for another one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_applied_answer_asks_our_video_for_a_keyframe() {
+    let with_share = || MediaOptions {
+        video: vec![VideoRole::ApplicationSharing],
+        ..local()
+    };
+    let (ironteams, _ironteams_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let (service, _service_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let mut feedback = ironteams
+        .video_sender(VideoRole::ApplicationSharing)
+        .unwrap()
+        .feedback();
+    let offer = ironteams.create_offer().await.unwrap();
+    let answer = service.accept_offer(&offer).await.unwrap();
+    ironteams.set_answer(&answer).await.unwrap();
+    let negotiated = SenderRequest::Keyframe(KeyframeReason::Negotiated);
+    let got = requests_until(&mut feedback, negotiated, Duration::from_secs(3)).await;
+    assert!(got.contains(&negotiated), "{got:?}");
+    ironteams.close().await.unwrap();
+    service.close().await.unwrap();
+}
+
+/// Share audit 2026-12-16 #1 (a): a viewer's PLI reaches the encoder of the line it is about.
+/// webrtc-rs hands inbound RTCP to nobody without an interceptor, so our 1:1 share never answered
+/// one and stayed black until the next timed keyframe.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_viewers_keyframe_request_reaches_our_encoder() {
+    let with_share = || MediaOptions {
+        video: vec![VideoRole::ApplicationSharing],
+        ..local()
+    };
+    let (ironteams, mut ironteams_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let (service, mut service_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let offer = ironteams.create_offer().await.unwrap();
+    let answer = service.accept_offer(&offer).await.unwrap();
+    ironteams.set_answer(&answer).await.unwrap();
+    wait_for(&mut ironteams_events, MediaState::Connected).await;
+    wait_for(&mut service_events, MediaState::Connected).await;
+
+    let sender = ironteams
+        .video_sender(VideoRole::ApplicationSharing)
+        .unwrap();
+    let mut feedback = sender.feedback();
+    // The viewer's reader asks for a keyframe at the first packet it gets.
+    let send = async move {
+        for i in 0..45u8 {
+            let idr = vec![0, 0, 0, 1, 0x65, 0x88, i, i, i, i];
+            let _ = sender.send(idr, Duration::from_millis(66)).await;
+            tokio::time::sleep(Duration::from_millis(66)).await;
+        }
+    };
+    let pli = SenderRequest::Keyframe(KeyframeReason::Pli);
+    let (_, got) = tokio::join!(
+        send,
+        requests_until(&mut feedback, pli, Duration::from_secs(3))
+    );
+    assert!(got.contains(&pli), "no PLI reached the encoder: {got:?}");
+    assert!(
+        service_events.video.try_recv().is_ok(),
+        "the viewer got our share"
     );
     ironteams.close().await.unwrap();
     service.close().await.unwrap();

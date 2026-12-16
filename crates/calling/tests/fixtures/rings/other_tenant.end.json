@@ -1,0 +1,10 @@
+{
+  "callEnd": {
+    "code": 410,
+    "phrase": "MediaError",
+    "resultCategories": [
+      "ExpectedError"
+    ],
+    "subCode": 3808
+  }
+}
