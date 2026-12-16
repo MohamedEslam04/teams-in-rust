@@ -77,6 +77,9 @@ use ui_api::UiHandle;
 
 /// The engine runs and answers commands (so quitting has something to wait for).
 static ENGINE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// This process quits because a newer version started (`instance::Answer::Yield`): the newer
+/// one takes the data, so no downloaded update is applied over it.
+static HANDED_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Signs in (stored session or device code), then runs the engine until the app quits.
 async fn app_main(
@@ -773,7 +776,22 @@ fn main() -> anyhow::Result<()> {
     // `msteams:` link): the running instance is handed it, or this one opens it once it is up.
     let link = args.iter().find(|a| teams_link::is_link_arg(a)).cloned();
     let (mut single, lock_error) = match single_instance(link.as_deref(), &args) {
-        Ok(Some(instance::Acquired::Activated)) => return Ok(()),
+        Ok(Some(instance::Acquired::Activated(reply))) => {
+            // The log belongs to the running instance (a newer one logs its answer): one line
+            // on stderr for a launch from a terminal.
+            let this = env!("CARGO_PKG_VERSION");
+            match reply {
+                Some(r) => eprintln!(
+                    "IronTeams {} is running and came forward ({:?}); this is {this}",
+                    r.version, r.answer
+                ),
+                None => eprintln!(
+                    "IronTeams is running and came forward; it is a build that cannot hand over to \
+                     {this}: quit it and start IronTeams again to use {this}"
+                ),
+            }
+            return Ok(());
+        }
         Ok(Some(instance::Acquired::Primary(held))) => (Some(held), None),
         Ok(None) => (None, None),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
@@ -795,7 +813,17 @@ fn main() -> anyhow::Result<()> {
         backend::reports::crash::early_init(data_dir);
     }
     match (&single, lock_error) {
-        (Some(_), _) => tracing::info!("instance: this is the only IronTeams on this data folder"),
+        (Some(held), _) => {
+            tracing::info!("instance: this is the only IronTeams on this data folder");
+            if let Some(t) = held.took_over() {
+                tracing::info!(
+                    from = %t.from,
+                    to = env!("CARGO_PKG_VERSION"),
+                    waited_ms = u64::try_from(t.waited.as_millis()).unwrap_or(u64::MAX),
+                    "instance: took over from an older version that quit for this one"
+                );
+            }
+        }
         // The data folder cannot be locked (a read-only folder, a file system without locks):
         // start anyway, as before the lock existed.
         (None, Some(e)) => tracing::warn!(error = %e, "instance: no lock, starting without it"),
@@ -924,14 +952,41 @@ fn main() -> anyhow::Result<()> {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Cmd>();
     // A second launch raises this window, and opens the Teams link it was given, if any. The
     // listener runs on its own thread, so the request is handed to the UI thread and the engine.
+    // A newer version that starts (an installer that launched it while this one ran) takes over:
+    // this one quits the normal way, unless a call is on (`instance::answer`).
     if let Some(held) = single.as_mut() {
         let weak = window.as_weak();
         let links = tx.clone();
-        if let Err(e) = held.listen(move |request| {
+        let notices = ui.clone();
+        if let Err(e) = held.listen(move |request, launch| {
+            let running = env!("CARGO_PKG_VERSION");
+            let answer = instance::answer(running, launch, || call_in_progress(&weak));
+            tracing::info!(
+                running,
+                launch = launch.unwrap_or("not sent"),
+                ?answer,
+                "instance: a second launch"
+            );
+            if answer == instance::Answer::Yield {
+                HANDED_OVER.store(true, Ordering::SeqCst);
+                tracing::info!("instance: quitting for the newer version, which takes over");
+                let _ = slint::invoke_from_event_loop(|| {
+                    let _ = slint::quit_event_loop();
+                });
+                return answer;
+            }
+            if answer == instance::Answer::StayInCall {
+                notices.info(
+                    "A newer version of IronTeams was installed. After the call, quit IronTeams \
+                     and open it again to use it."
+                        .into(),
+                );
+            }
             if let instance::Request::Open(url) = request {
                 let _ = links.send(Cmd::OpenLink(url));
             }
             let _ = weak.upgrade_in_event_loop(|w| tray_wiring::show_and_raise(&w));
+            answer
         }) {
             tracing::warn!(error = %e, "instance: not listening, a second launch cannot raise this window");
         }
@@ -1436,7 +1491,11 @@ fn main() -> anyhow::Result<()> {
     // A downloaded update is installed once this process has exited. Not when IronTeams starts
     // again right away (an account switch, a restart): the new process applies it at its start
     // (`updater::apply_at_start`), and an updater waiting here would meet it.
-    if !relaunch::requested() {
+    // Nor when a newer version that started took over: it is installed already, and an older
+    // download must not go over it.
+    if HANDED_OVER.load(Ordering::SeqCst) {
+        tracing::info!("quitting for a newer version: no downloaded update is applied");
+    } else if !relaunch::requested() {
         ui::settings::apply_update_on_quit();
     }
     // The engine ends a live call (the service keeps a call that was only dropped for its keepAlive,
@@ -1475,6 +1534,21 @@ fn main() -> anyhow::Result<()> {
     // account switch, a restart) this also starts it, with the guard marked healthy first.
     relaunch::run_if_requested(relaunch_dir.as_deref(), single);
     Ok(())
+}
+
+/// Whether a call is on in this window (the pre-join screen through reconnecting), asked from the
+/// instance listener's thread. A window that does not answer within a second counts as in a call:
+/// a newer version taking over must never drop one.
+fn call_in_progress(weak: &slint::Weak<AppWindow>) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = weak.upgrade_in_event_loop(move |w| {
+        let phase = w.global::<CallStore>().get_phase();
+        let _ = tx.send(!matches!(phase.as_str(), "" | "ended"));
+    });
+    asked.is_err()
+        || rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap_or(true)
 }
 
 /// Takes the lock of the account this start runs (see `instance`), or hands `link` (a Teams link
