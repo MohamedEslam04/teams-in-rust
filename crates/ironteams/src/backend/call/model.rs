@@ -44,6 +44,9 @@ pub struct CallModel {
     pub control_mode: String,
     /// The other person of remote control.
     pub control_name: String,
+    /// The call has no way to carry remote control (a 1:1 call without a data channel): the
+    /// control choices are hidden ([`Event::ControlChannel`]). Not known to be missing until told.
+    pub no_control_channel: bool,
     pub recording: bool,
     pub transcribing: bool,
     /// The meeting is locked: nobody new can join ([`Event::Locked`]).

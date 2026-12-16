@@ -30,6 +30,13 @@ pub fn wanted() -> bool {
     super::remote_control_wanted()
 }
 
+/// Whether a call can carry remote control at all: a meeting does it through its content-sharing
+/// session; a 1:1 call needs the data channel, which IronTeams declines (live 2026-12-15), so
+/// "Request control" there could never be answered. The control choices are hidden without one.
+pub fn channel_available(meeting: bool, data_channel: bool) -> bool {
+    meeting || data_channel
+}
+
 /// Two Escapes this close together take control back.
 const DOUBLE_ESCAPE: Duration = Duration::from_millis(1000);
 /// A key event this soon after we injected a key is taken for the injected one.
@@ -314,6 +321,8 @@ pub struct RemoteControl {
     /// The grant waiting for the desktop's input consent.
     pub asking: Option<ControlAction>,
     shown: Option<(&'static str, String)>,
+    /// Whether the UI was last told the call can carry control ([`Self::channel_changed`]).
+    channel: Option<bool>,
     /// The `sequenceNumber` of the last message sent.
     sequence: u64,
     /// What our share covers (from its capture).
@@ -396,6 +405,12 @@ impl RemoteControl {
             out.push(Event::Error(e));
         }
         out
+    }
+
+    /// Whether the call can carry control, when that changed since last told.
+    pub fn channel_changed(&mut self, available: bool) -> Option<Event> {
+        (self.channel.replace(available) != Some(available))
+            .then_some(Event::ControlChannel(available))
     }
 
     /// The control banner's state, when it changed since last shown.

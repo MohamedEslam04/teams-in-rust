@@ -64,6 +64,10 @@ pub enum Event {
         mode: &'static str,
         name: String,
     },
+    /// Whether the call has a way to carry remote control ([`remote_control::channel_available`]):
+    /// without one the "Request control" and "Give control" choices are hidden, not shown dead.
+    #[cfg(any(test, feature = "calls"))]
+    ControlChannel(bool),
     /// A calm note on the call (the blue bar; dismissable): something the call did for the user.
     #[cfg(any(test, feature = "calls"))]
     Notice(String),

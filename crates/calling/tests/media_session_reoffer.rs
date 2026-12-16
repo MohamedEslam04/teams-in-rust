@@ -241,3 +241,22 @@ async fn a_share_after_the_sharing_line_was_refused_offers_it_again_on_its_own_m
     );
     session.close().await.unwrap();
 }
+
+/// The negotiation log names our offer: it is the one that went on the wire (the directions the
+/// application rewrote), not the session's own, and nothing is kept once it is answered.
+#[tokio::test]
+async fn the_offer_the_log_names_is_the_one_sent_on_the_wire() {
+    let (session, _events) = MediaSession::with_options(vec![], camera_and_share())
+        .await
+        .unwrap();
+    session.accept_offer(OFFER).await.unwrap();
+    session.note_offer_sent("not in flight");
+    assert_eq!(session.offer_in_flight(), None, "no offer of ours is out");
+    let ours = session.create_offer().await.unwrap();
+    assert_eq!(session.offer_in_flight().as_deref(), Some(ours.as_str()));
+    let wire = with_role_direction(&ours, VideoRole::ApplicationSharing, "sendonly") + "a=wire\r\n";
+    assert_ne!(wire, ours);
+    session.note_offer_sent(&wire);
+    assert_eq!(session.offer_in_flight().as_deref(), Some(wire.as_str()));
+    session.close().await.unwrap();
+}

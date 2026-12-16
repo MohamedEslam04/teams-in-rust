@@ -469,6 +469,44 @@ fn a_sharing_line_their_offer_closed_is_reopened_once_someone_presents() {
     assert_eq!(r.reopen_due(idle, true, false, t0 + secs(2)), None);
 }
 
+/// Audit 2026-12-16: the 1:1 re-offer that stops our share says the sharing line `inactive` (the
+/// viewer is told on the line itself), and the line is then closed until someone presents; any
+/// other re-offer says it `recvonly` again.
+#[test]
+fn the_re_offer_that_stops_a_share_closes_the_sharing_line_until_someone_presents() {
+    let t0 = Instant::now();
+    let mut r = Reoffers::default();
+    let sharing = said(false, false, true);
+    let idle = said(false, false, false);
+    assert!(closes_share(sharing, idle));
+    assert!(!closes_share(idle, idle), "nothing was shared");
+    assert!(!closes_share(sharing, sharing));
+    assert!(
+        !closes_share(sharing, said(true, false, false)),
+        "a hold says every line inactive anyway"
+    );
+    r.send(sharing, Some("p;ss_1".into()), OURS.into(), t0);
+    assert!(!r.share_closed, "a share sends on the line");
+    assert!(matches!(r.answer(Some("p;ss_1")), Answered::Pending(_)));
+    assert_eq!(
+        line_directions(&reoffer_sdp_after(OURS, sharing, idle, false, true)),
+        ["a=sendrecv", "a=recvonly", "a=inactive"]
+    );
+    assert_eq!(
+        line_directions(&reoffer_sdp_after(OURS, idle, idle, false, true)),
+        ["a=sendrecv", "a=recvonly", "a=recvonly"],
+        "later re-offers open the line again"
+    );
+    // The stop goes out: the line is closed, and opened again by one re-offer once they present.
+    r.send(idle, Some("p;ss_1".into()), OURS.into(), t0 + secs(2));
+    assert!(r.share_closed);
+    assert!(matches!(r.answer(Some("p;ss_1")), Answered::Pending(_)));
+    assert_eq!(r.reopen_due(idle, false, false, t0 + secs(3)), None);
+    assert_eq!(r.reopen_due(idle, true, false, t0 + secs(3)), Some(idle));
+    r.send(idle, None, OURS.into(), t0 + secs(3));
+    assert!(!r.share_closed, "said recvonly again");
+}
+
 /// A native caller's share re-offer leaves its sharing line out of its BUNDLE group, and not one
 /// packet of that share came (live 2026-12-10 to 2026-12-16): the peer keeps the line on a
 /// transport of its own, where webrtc-rs has one. Its share on a line our offer bundled came every

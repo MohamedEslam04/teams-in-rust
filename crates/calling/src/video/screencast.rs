@@ -111,6 +111,11 @@ pub struct Sources {
 /// the system's own picker is missing ([`system_picker`]).
 pub const LISTS_SOURCES: bool = cfg!(windows);
 
+/// Whether Share can share one window rather than the screen. macOS has no window picker here
+/// ([`pick`] captures the main screen whatever was chosen), so the Share picker hides Window
+/// there: a choice that shares the whole screen without saying so is a privacy risk.
+pub const CAN_SHARE_WINDOW: bool = cfg!(any(target_os = "linux", windows));
+
 /// The start of the error [`pick`] gives when Windows' own share picker did not open; the next
 /// share lists the screens and windows in the app instead ([`system_picker`] is false from then).
 pub const NO_SYSTEM_PICKER: &str = "the system share picker did not open";
@@ -874,6 +879,8 @@ mod tests {
         assert!(!ShareKind::Any.window());
         // Only Windows lists them itself; elsewhere the desktop's dialog chooses.
         assert_eq!(LISTS_SOURCES, cfg!(windows));
+        // macOS shares the whole screen whatever was picked, so it offers no Window.
+        assert_eq!(CAN_SHARE_WINDOW, cfg!(any(target_os = "linux", windows)));
         if !cfg!(windows) {
             assert_eq!(sources(), None);
             assert!(!system_picker());

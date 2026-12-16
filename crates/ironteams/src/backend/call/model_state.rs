@@ -234,6 +234,10 @@ impl CallModel {
                 return replace(&mut self.control_name, name) || m;
             }
             #[cfg(any(test, feature = "calls"))]
+            Event::ControlChannel(available) => {
+                return replace(&mut self.no_control_channel, !available) != !available;
+            }
+            #[cfg(any(test, feature = "calls"))]
             Event::Notice(text) => return replace(&mut self.notice, text),
             Event::Error(e) => {
                 // A failed add says so as the error; "Calling …" would contradict it.
@@ -776,7 +780,7 @@ impl CallModel {
             } else {
                 String::new()
             },
-            remote_control: remote_control_wanted(),
+            remote_control: remote_control_wanted() && !self.no_control_channel,
             control_mode: self.control_mode.clone(),
             control_name: self.control_name.clone(),
             prejoin_mic: self.mic_on,
