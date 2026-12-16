@@ -618,6 +618,7 @@ pub fn wire(window: &AppWindow) {
     #[cfg(feature = "calls")]
     {
         s.set_share_can_list(calling::video::screencast::LISTS_SOURCES);
+        s.set_share_no_window(!calling::video::screencast::CAN_SHARE_WINDOW);
         let weak = window.as_weak();
         s.on_list_share_sources(move || {
             if let Some(w) = weak.upgrade() {

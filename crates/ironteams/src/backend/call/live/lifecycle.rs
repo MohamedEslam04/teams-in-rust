@@ -42,6 +42,21 @@ impl Call {
         false
     }
 
+    /// After a 1:1 answer was applied: our share stops, and says so, when the other side left it
+    /// no sharing line (it answered the line with port 0). Without this the call kept saying we
+    /// present while nobody could see the screen (live 2026-12-15 13:15 and 14:44). A meeting's
+    /// refusal is caught when its update is posted ([`Call::tell_share`]).
+    pub(super) async fn check_share_taken(&mut self, sink: &EventSink) {
+        if self.meeting || !share::declined(&self.media, self.share.sharing()).await {
+            return;
+        }
+        tracing::warn!("the other side declined our sharing line: the share is stopped");
+        self.share.stop().await;
+        share::leave_session(&self.ngc, &self.s, &mut self.share).await;
+        let name = remote_video::other_name(&self.roster, &self.s.me.mri);
+        sink.send(Event::Error(share::cant_see_text(name.as_deref())));
+    }
+
     pub(super) async fn control(&mut self, c: Control, audio: &mut Audio, sink: &EventSink) {
         let (s, links, controller) = (&self.s, &self.links, self.controller.as_str());
         match c {

@@ -681,17 +681,26 @@ impl Call {
                         &sink,
                     );
                 }
-                if let Some(name) = self.video.presenter_changed(&self.roster, &me) {
+                let presenter = self.video.presenter_changed(&self.roster, &me);
+                if let Some(name) = &presenter {
                     tracing::info!(
                         presenting = !name.is_empty(),
                         can_show = self.video.can_show_share(),
+                        answered = self.answered,
                         "someone else's share"
                     );
-                    // Nothing can arrive: say so, instead of a stage that waits for good.
-                    if !name.is_empty() && !self.video.can_show_share() {
-                        tracing::warn!("someone presents, but no sharing line is open to show it");
-                        sink.send(Event::Notice(share_unavailable_text(&name)));
-                    }
+                }
+                // Nothing can arrive: say so, instead of a stage that waits for good. Not before
+                // the join's media answer is applied (its lines are not known yet): the check
+                // is kept and made again once it is.
+                if let Some(name) = self
+                    .video
+                    .check_share_line(presenter.as_deref(), self.answered)
+                {
+                    tracing::warn!("someone presents, but no sharing line is open to show it");
+                    sink.send(Event::Notice(share_unavailable_text(&name)));
+                }
+                if let Some(name) = presenter {
                     sink.send(Event::Presenter(name));
                 }
                 sink.send(Event::Roster(with_self(
@@ -759,6 +768,12 @@ impl Call {
                 && share::available(&self.media, &self.links, self.declared_lines()).await;
             if let Some((available, sharing)) = self.share.changed(can_share) {
                 sink.send(Event::Share { available, sharing });
+            }
+            // A 1:1 call without a data channel cannot carry control: its choices are hidden.
+            let channel =
+                remote_control::channel_available(self.meeting, self.media.data_sender().is_some());
+            if let Some(ev) = self.control.channel_changed(channel) {
+                sink.send(ev);
             }
             if remote_control::wanted() {
                 if !self.share.sharing() {

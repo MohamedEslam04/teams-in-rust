@@ -434,6 +434,8 @@ impl Call {
     ) -> u64 {
         let camera_line = self.media.video_sender(VideoRole::MainVideo).is_some();
         let offer = reoffer_sdp(&ours, to, self.meeting, camera_line);
+        // What the media session logs as ours is what goes on the wire, not its own offer.
+        self.media.note_offer_sent(&offer);
         // A meeting's re-offers (hold, resume, an answered group call's ICE restart) go untagged,
         // as its holds always did.
         let tag = tag_line(from, to)
@@ -542,6 +544,10 @@ impl Call {
         self.answered = false;
         let applied = self.apply_answer(answer).await;
         self.answered = true;
+        if applied {
+            // The answer may have declined the sharing line of a share that just started.
+            self.check_share_taken(sink).await;
+        }
         applied
     }
 }

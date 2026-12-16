@@ -626,6 +626,22 @@ impl MediaSession {
         Ok(offer)
     }
 
+    /// Notes that the offer in flight went on the wire as `wire`: the application rewrote the
+    /// directions of [`Self::create_offer`]'s offer (hold, camera and share lines), and the
+    /// negotiation's log says what the other side was sent, not the session's own offer.
+    /// Nothing is noted when no offer is in flight.
+    pub fn note_offer_sent(&self, wire: &str) {
+        if let Some(offered) = lock(&self.offered).as_mut() {
+            *offered = wire.to_owned();
+        }
+    }
+
+    /// The offer in flight, as [`Self::create_offer`] made it or [`Self::note_offer_sent`] says it
+    /// was sent; `None` once answered or when none was made.
+    pub fn offer_in_flight(&self) -> Option<String> {
+        lock(&self.offered).clone()
+    }
+
     /// Logs a negotiation that just settled ([`sdp::log_negotiation`]).
     fn log_negotiation(&self, what: &str, offer: &str, answer: &str) {
         let n = self.negotiations.fetch_add(1, Ordering::Relaxed) + 1;

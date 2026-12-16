@@ -491,7 +491,7 @@ export component SharePicker inherits Rectangle {
                     CallStore.menu = "";
                 }
             }
-            if !CallStore.share-lists: MenuItem { c: root.c; variant: MenuItemVariant.share;
+            if !CallStore.share-lists && !CallStore.share-no-window: MenuItem { c: root.c; variant: MenuItemVariant.share;
                 label: @tr("Window");
                 clicked => {
                     CallStore.command("share", root.arg("window"));

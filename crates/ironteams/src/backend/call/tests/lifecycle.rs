@@ -292,6 +292,41 @@ fn give_control_names_the_person_and_the_banner_follows_the_driver() {
     assert_eq!(m.data(now).control_mode, "");
 }
 
+/// Audit 2026-12-16: a 1:1 call without a data channel cannot carry remote control, so its
+/// choices are hidden (never shown dead); a meeting, or a call with a data channel, keeps them.
+#[test]
+fn remote_control_is_hidden_in_a_call_with_no_way_to_carry_it() {
+    assert!(remote_control::channel_available(true, false), "a meeting");
+    assert!(
+        remote_control::channel_available(false, true),
+        "a data channel"
+    );
+    assert!(
+        !remote_control::channel_available(false, false),
+        "a 1:1 call"
+    );
+
+    let now = Instant::now();
+    let mut m = ready();
+    m.joining().unwrap();
+    // Until told otherwise the choices follow the switch alone.
+    assert_eq!(m.data(now).remote_control, remote_control_wanted());
+    assert!(m.apply(Event::ControlChannel(false), now));
+    assert!(!m.data(now).remote_control, "hidden");
+    assert!(!m.apply(Event::ControlChannel(false), now), "said once");
+    assert!(m.apply(Event::ControlChannel(true), now));
+    assert_eq!(m.data(now).remote_control, remote_control_wanted());
+
+    // The call tells the window once, and again only when it changes.
+    let mut rc = remote_control::RemoteControl::default();
+    assert_eq!(
+        rc.channel_changed(false),
+        Some(Event::ControlChannel(false))
+    );
+    assert_eq!(rc.channel_changed(false), None);
+    assert_eq!(rc.channel_changed(true), Some(Event::ControlChannel(true)));
+}
+
 #[test]
 fn the_presenter_follows_the_driver_and_clears_when_the_call_ends() {
     let mut m = ready();

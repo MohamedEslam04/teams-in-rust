@@ -477,6 +477,28 @@ fn the_share_picker_sends_the_window_and_the_motion_choice_and_remembers_it() {
     assert_eq!(c.fake.calls().last().unwrap(), "share on any motion");
 }
 
+/// macOS cannot share one window (it shares the whole screen whatever was chosen): the Share picker
+/// offers Screen only there, and never a Window that would share more than it says.
+#[test]
+fn the_share_picker_offers_no_window_where_the_system_cannot_share_one() {
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Share {
+        available: true,
+        sharing: false,
+    });
+    click(&c.button("Share"));
+    let s = cs(&c.h.app);
+    s.set_share_lists(false);
+    s.set_share_no_window(false);
+    assert!(c.shows("Window"));
+    s.set_share_no_window(true);
+    assert!(!c.shows("Window"), "no Window choice");
+    assert!(c.shows("Screen"));
+    click(&c.button("Screen"));
+    assert_eq!(c.fake.calls().last().unwrap(), "share on screen");
+}
+
 /// Windows without its own share picker: the picker lists every screen and window with a
 /// picture itself, and a picture shares exactly that one, with the motion choice. With nothing
 /// found, Screen shares the main screen.

@@ -322,6 +322,9 @@ pub struct RemoteVideo {
     /// a sharing line our answer receives on ([`peer_shares`]). Such a call's roster names no
     /// media streams, so it alone says who presents there.
     peer_share: bool,
+    /// Someone presents but the sharing line was not checked yet because the media answer was
+    /// not applied ([`Self::check_share_line`]): their name.
+    unchecked_presenter: Option<String>,
 }
 
 impl RemoteVideo {
@@ -702,6 +705,23 @@ impl RemoteVideo {
         lock(&self.routes).share.is_some()
     }
 
+    /// Whether to say that `presenter`'s screen has no sharing line to arrive on. `changed` is
+    /// the presenter's name when it just changed ([`Self::presenter_changed`]; empty: nobody).
+    /// While the media answer is not applied (`answered` false: a join's, whose lines are not
+    /// known yet) nothing is said and the check is kept; the next call once it is applied
+    /// answers it, so a join while someone presents no longer warns before the lines exist
+    /// (live 2026-12-09 and 2026-12-15). Said once per presenter.
+    pub fn check_share_line(&mut self, changed: Option<&str>, answered: bool) -> Option<String> {
+        if let Some(name) = changed {
+            self.unchecked_presenter = (!name.is_empty()).then(|| name.to_owned());
+        }
+        if !answered {
+            return None;
+        }
+        let name = self.unchecked_presenter.take()?;
+        (!self.can_show_share()).then_some(name)
+    }
+
     /// Tells whether the other side of a 1:1 call shares a screen by its SDP ([`peer_shares`]);
     /// true when that changed.
     pub fn set_peer_share(&mut self, on: bool) -> bool {
@@ -741,6 +761,15 @@ pub fn presenter_mri(roster: &Roster, me: &str, own_share: bool) -> Option<Strin
         .screen_sharer(me)
         .map(|(mri, _)| mri)
         .or_else(|| roster.content_presenter(me))
+}
+
+/// The name of the other side of a 1:1 call, when the roster lists them.
+pub fn other_name(roster: &Roster, me: &str) -> Option<String> {
+    let mri = other_person(roster, me)?;
+    roster
+        .get(&mri)
+        .map(|p| p.display_name.clone())
+        .filter(|n| !n.is_empty())
 }
 
 /// The first other connected person in the roster: the other side of a 1:1 call.
@@ -1342,6 +1371,36 @@ mod tests {
         // Its browser SDP names no stream ids: no line can be subscribed.
         assert!(!RemoteVideo::default().subscribes());
         assert!(with_lines(1, false).subscribes(), "a meeting's gallery");
+    }
+
+    /// Live 2026-12-09 and 2026-12-15: joining while someone presents warned that no sharing
+    /// line was open, before the join's media answer was applied. The warning waits for the
+    /// answer, then says it once, and only when the line is really missing.
+    #[test]
+    fn the_missing_share_line_warning_waits_for_the_media_answer() {
+        let mut v = RemoteVideo::default();
+        assert_eq!(v.check_share_line(Some("Sam"), false), None, "not answered");
+        assert_eq!(v.check_share_line(None, false), None, "still not");
+        assert_eq!(
+            v.check_share_line(None, true).as_deref(),
+            Some("Sam"),
+            "answered: the line is missing"
+        );
+        assert_eq!(v.check_share_line(None, true), None, "said once");
+        // Nobody presents any more before the answer: nothing to say after it.
+        v.check_share_line(Some("Sam"), false);
+        v.check_share_line(Some(""), false);
+        assert_eq!(v.check_share_line(None, true), None);
+        // Answered already (a 1:1 call): said at once.
+        assert_eq!(
+            v.check_share_line(Some("Kim"), true).as_deref(),
+            Some("Kim")
+        );
+        // A line that is there needs no warning.
+        let mut open = RemoteVideo::default();
+        lock(&open.routes).share = Some("2".into());
+        assert!(open.can_show_share());
+        assert_eq!(open.check_share_line(Some("Sam"), true), None);
     }
 
     #[test]

@@ -581,6 +581,21 @@ pub fn direct_offer(offer: &str, sending: bool, camera_on: Option<bool>) -> Stri
     offer
 }
 
+/// Whether a 1:1 answer left our share without a line to go on: we share (`sharing`), yet the
+/// negotiation in force carries no live sharing line (the other side answered it with port 0).
+/// The UI said "presenting" while nobody could see the screen (live 2026-12-15 13:15 and 14:44).
+pub async fn declined(media: &MediaSession, sharing: bool) -> bool {
+    sharing && media.live_video_mid(ROLE).await.is_none()
+}
+
+/// What the call says when the other side refused our sharing line: `name` is who, when known.
+pub fn cant_see_text(name: Option<&str>) -> String {
+    format!(
+        "{} can't see your screen.",
+        name.unwrap_or("The other person")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -869,6 +884,72 @@ mod tests {
             .unwrap();
         assert!(share_line.contains("a=recvonly"), "{stopped}");
         assert!(!stopped.contains("a=inactive"), "{stopped}");
+    }
+
+    /// The 1:1 answer that gives our share no line ends the share (audit 2026-12-16, live
+    /// 2026-12-15): `declined` is true only while we share and the negotiation in force has no
+    /// live sharing line. The caller's browser accepts the line first; its answer to our share
+    /// re-offer then refuses it with a bare port-0 stub, as live calls did.
+    #[tokio::test]
+    async fn a_share_the_answer_gave_no_line_is_declined() {
+        use calling::signaling::call_ops::keep_media_running;
+        const OFFER: &str =
+            include_str!("../../../../calling/tests/fixtures/media/teams_web_video_offer.sdp");
+        let options = MediaOptions {
+            udp_addrs: vec!["127.0.0.1:0".into()],
+            video: vec![VideoRole::MainVideo, ROLE],
+            ..MediaOptions::default()
+        };
+        let (media, _events) = MediaSession::with_options(vec![], options).await.unwrap();
+        media.accept_offer(OFFER).await.unwrap();
+        assert!(!declined(&media, true).await, "the answer gave the line");
+        assert!(!declined(&media, false).await);
+
+        // Their answer to our re-offer: audio and camera kept, the sharing line refused.
+        let ours = media.create_offer().await.unwrap();
+        let refused = refuse_sharing_line(OFFER);
+        media
+            .set_answer(&keep_media_running(&refused, &ours))
+            .await
+            .unwrap();
+        assert!(declined(&media, true).await, "no live sharing line");
+        assert!(
+            !declined(&media, false).await,
+            "not sharing: nothing to stop"
+        );
+        assert_eq!(cant_see_text(Some("Sam")), "Sam can't see your screen.");
+        assert_eq!(
+            cant_see_text(None),
+            "The other person can't see your screen."
+        );
+        media.close().await.unwrap();
+    }
+
+    /// The browser's answer as a live 1:1 call had it after a re-offer: audio (mid 0) and camera
+    /// (mid 1) kept, the sharing line and the data line refused with bare port-0 stubs.
+    fn refuse_sharing_line(offer: &str) -> String {
+        let mut out: Vec<String> = Vec::new();
+        let mut sections = 0;
+        for line in offer.lines() {
+            if line.starts_with("m=") {
+                sections += 1;
+            }
+            match line {
+                l if l.starts_with("a=group:BUNDLE") => out.push("a=group:BUNDLE 0 1".into()),
+                l if sections <= 2 => out.push(l.into()),
+                _ => {}
+            }
+        }
+        out.extend(
+            [
+                "m=video 0 RTP/SAVP 34",
+                "a=label:applicationsharing-video",
+                "m=x-data 0 RTP/SAVP 34",
+                "a=label:data",
+            ]
+            .map(String::from),
+        );
+        out.join("\r\n") + "\r\n"
     }
 
     const FULL_REOFFER: &str =

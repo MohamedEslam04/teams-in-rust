@@ -138,6 +138,9 @@ export global CallStore {
     // itself (`share-listing` while they are read) and shares exactly the one chosen.
     in property <bool> share-can-list;
     in property <bool> share-lists;
+    // The system cannot share one window (macOS shares the whole screen): the Share picker
+    // offers no Window choice.
+    in property <bool> share-no-window;
     in property <bool> share-listing;
     in property <[ShareScreenRow]> share-screens;
     in property <[ShareWindowRow]> share-windows;
