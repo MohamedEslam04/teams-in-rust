@@ -387,3 +387,51 @@ fn the_new_commands_parse() {
         Some(CallCmd::ShareInvite)
     );
 }
+
+/// meetings #7: a meeting with nobody else in it says so, and goes on.
+#[test]
+fn a_meeting_with_nobody_else_in_it_says_you_are_the_only_one_here() {
+    let t0 = Instant::now();
+    let mut m = in_meeting(t0);
+    assert_eq!(m.data(t0).notice, "", "Ada is in the call");
+    // Ada left; the guest still waits in the lobby, and a bot does not count.
+    let mut me = person("8:orgid:me", "Me");
+    me.me = true;
+    let mut guest = person("8:orgid:guest", "Guest");
+    guest.lobby = true;
+    m.apply(
+        Event::Roster(vec![me.clone(), guest, person("28:bot-1", "Recorder")]),
+        t0,
+    );
+    assert_eq!(m.data(t0).notice, ALONE_NOTICE);
+    assert_eq!(m.phase, Phase::Connected, "a meeting never ends by itself");
+    // Another notice says more than this one.
+    m.apply(Event::Notice("Something else.".into()), t0);
+    assert_eq!(m.data(t0).notice, "Something else.");
+    m.apply(Event::Notice(String::new()), t0);
+    // Someone came back.
+    m.apply(Event::Roster(vec![me, person("8:orgid:ada", "Ada")]), t0);
+    assert_eq!(m.data(t0).notice, "");
+}
+
+#[test]
+fn the_only_one_notice_waits_for_the_roster_and_is_for_meetings_only() {
+    let t0 = Instant::now();
+    // Connected, no roster yet.
+    let m = connected(t0);
+    assert_eq!(m.data(t0).notice, "");
+    // A 1:1 call ends when the other person leaves instead.
+    let mut d = CallModel::default();
+    d.adopted(
+        CallKind::Direct {
+            peer_name: "Ada".into(),
+            chat_id: "19:a_b@unq.gbl.spaces".into(),
+        },
+        devices(),
+        t0,
+    );
+    let mut me = person("8:orgid:me", "Me");
+    me.me = true;
+    d.apply(Event::Roster(vec![me]), t0);
+    assert_eq!(d.data(t0).notice, "");
+}

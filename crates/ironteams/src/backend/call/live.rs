@@ -237,6 +237,19 @@ pub struct Participating {
     /// Who was already in the call when we answered: the roster snapshot of the attach answer
     /// (`calling::incoming::Answered::roster`). The roster updates only name who changes.
     pub roster: Option<serde_json::Value>,
+    /// The ring was for a 1:1 chat's call ([`rings_for_one_on_one_chat`]): it ends when the other
+    /// person leaves, as a 1:1 call does, instead of keeping us alone in it.
+    pub one_on_one: bool,
+}
+
+/// A multi-party ring (`isMultiParty`) whose chat is a 1:1 chat (`19:<a>_<b>@unq.gbl.spaces`): a
+/// 1:1 chat's call run on a media server, which stays up with only us in it once the other
+/// person hangs up (live 2026-12-14 13:40).
+pub fn rings_for_one_on_one_chat(inv: &CallInvitation) -> bool {
+    ["/groupChat/threadId", "/groupContext/threadId"]
+        .iter()
+        .find_map(|p| inv.raw.pointer(p).and_then(serde_json::Value::as_str))
+        .is_some_and(|t| t.starts_with("19:") && t.ends_with("@unq.gbl.spaces"))
 }
 
 /// How [`Call::run`] ended, for the join loop ([`run_meeting`]).
@@ -323,6 +336,9 @@ struct Call {
     /// ICE when its media goes away ([`Reconnect::for_call`]), and a group call that stays lost
     /// is joined again through its chat ([`rejoin_target`]).
     adopted: bool,
+    /// A 1:1 chat's call answered as a meeting participant ([`Participating::one_on_one`]): it
+    /// ends once the other person left ([`ending::other_left`]).
+    one_on_one: bool,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.

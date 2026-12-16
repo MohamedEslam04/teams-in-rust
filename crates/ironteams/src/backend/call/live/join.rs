@@ -412,6 +412,7 @@ pub(super) async fn join_meeting(
         rooms: breakout::Rooms::default(),
         answer_wait: AnswerWait::joined(Instant::now(), &surl, answered),
         adopted: false,
+        one_on_one: false,
     };
     session.keep();
     Ok((call, events, pushes))
@@ -500,6 +501,7 @@ pub fn adopt(
             rooms: breakout::Rooms::default(),
             answer_wait: AnswerWait::done(),
             adopted: true,
+            one_on_one: meeting && group.one_on_one,
         };
         // A test call's echo bot may be in the roster already (the updates that came with the
         // add): seen now, its leaving ends the call.

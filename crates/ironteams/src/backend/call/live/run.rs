@@ -491,6 +491,10 @@ impl Call {
                                 hang_up = true;
                                 break Some(Ending::Over(TEST_CALL_OVER.into()));
                             }
+                            if let Some(name) = self.other_left(&before) {
+                                hang_up = true;
+                                break Some(Ending::Over(ending::left_the_call(&name)));
+                            }
                         }
                         CallEvent::ConversationUpdate(body) => {
                             if let Some(snapshot) = roster_snapshot(&body) {
@@ -507,6 +511,10 @@ impl Call {
                                 if self.echo_left() {
                                     hang_up = true;
                                     break Some(Ending::Over(TEST_CALL_OVER.into()));
+                                }
+                                if let Some(name) = self.other_left(&before) {
+                                    hang_up = true;
+                                    break Some(Ending::Over(ending::left_the_call(&name)));
                                 }
                             }
                             if let Some(on) = recording_state(&body) {
@@ -931,6 +939,17 @@ impl Call {
         } else {
             self.ngc.leave_controller(&self.s, &self.controller).await
         }
+    }
+
+    /// A 1:1 chat's call answered as a participant whose other person left (the roster was
+    /// `before`): their name, and the call ends as a 1:1 call does. Never for a meeting.
+    pub(super) fn other_left(&self, before: &Roster) -> Option<String> {
+        if !self.one_on_one {
+            return None;
+        }
+        let name = ending::other_left(before, &self.roster, &self.s.me.mri)?;
+        tracing::info!("the other person left the 1:1 chat's call; it ends");
+        Some(name)
     }
 
     /// Whether Teams' echo bot, once in the roster, has left it: the test call is over and we

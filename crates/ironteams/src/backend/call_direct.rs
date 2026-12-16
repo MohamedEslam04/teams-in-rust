@@ -1332,6 +1332,7 @@ impl Engine {
                 declared: answered.declared,
                 offer: answered.offer,
                 roster: answered.roster,
+                one_on_one: call::live::rings_for_one_on_one_chat(inv),
             };
             if group.declared.is_empty() {
                 self.ui.banner(GROUP_CALL_AUDIO_ONLY.into());

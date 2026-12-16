@@ -9,8 +9,10 @@
 //! meanwhile.
 
 use super::fallback;
-use super::{YOU_LEFT_CALL, YOU_LEFT_MEETING};
+use super::{BOT_PREFIX, YOU_LEFT_CALL, YOU_LEFT_MEETING};
 use calling::invitation::EndReason;
+use calling::signaling::Roster;
+use calling::signaling::roster::{Presence, RosterParticipant};
 use std::time::Duration;
 
 /// How many times one meeting rejoins on its own after a drop.
@@ -202,6 +204,39 @@ pub fn by_service(meeting: bool, r: &EndReason) -> Ending {
     }
 }
 
+/// The ended screen of a 1:1 chat's call the other person (`name`) left.
+pub fn left_the_call(name: &str) -> String {
+    format!("{name} left the call.")
+}
+
+/// A 1:1 chat's call answered as a meeting participant runs on a media server, which keeps it
+/// going with only us in it once the other person hangs up (live 2026-12-14 13:40: we stayed
+/// alone in it). The roster went from `before` to `after`: when somebody else was in the call
+/// and now nobody is (`me` aside; bots and the lobby do not count), the name of who left, for
+/// [`left_the_call`]. A meeting never ends so: it says "You're the only one here".
+pub fn other_left(before: &Roster, after: &Roster, me: &str) -> Option<String> {
+    let was = in_call_but(before, me);
+    if was.is_empty() || !in_call_but(after, me).is_empty() {
+        return None;
+    }
+    let name = was[0].display_name.trim();
+    Some(if name.is_empty() {
+        "The other person".to_owned()
+    } else {
+        name.to_owned()
+    })
+}
+
+/// The people in the call (not the lobby) other than `me` and the bots.
+fn in_call_but<'a>(roster: &'a Roster, me: &str) -> Vec<&'a RosterParticipant> {
+    roster
+        .participants()
+        .iter()
+        .filter(|p| p.mri != me && !p.mri.starts_with(BOT_PREFIX))
+        .filter(|p| p.presence == Presence::Connected)
+        .collect()
+}
+
 /// Our media connection died (ICE failed: the network went away, or the machine slept).
 pub fn connection_lost(meeting: bool) -> Ending {
     Ending::Dropped {
@@ -355,6 +390,47 @@ mod tests {
         assert_eq!(b.retry(refused, &mut rejoins), Some(REJOIN_AFTER));
         assert_eq!(rejoins, 0);
         assert_eq!(b.retry(refused, &mut rejoins), None, "none left");
+    }
+
+    fn roster(people: &[(&str, &str)]) -> Roster {
+        let mut r = Roster::default();
+        let participants: serde_json::Map<String, serde_json::Value> = people
+            .iter()
+            .map(|(mri, name)| {
+                (
+                    (*mri).to_owned(),
+                    serde_json::json!({"version": 1, "state": "active",
+                        "details": {"displayName": name},
+                        "endpoints": {"e": {"call": {}}}}),
+                )
+            })
+            .collect();
+        r.apply_snapshot(&serde_json::json!({ "participants": participants }));
+        r
+    }
+
+    /// one-to-one #3, live 2026-12-14 13:40: we stayed alone in a 1:1 chat's call answered as a
+    /// participant after the other person hung up.
+    #[test]
+    fn the_other_person_leaving_a_1_1_chat_s_call_names_them() {
+        let me = "8:orgid:me";
+        let both = roster(&[(me, "Me"), ("8:orgid:ada", "Ada")]);
+        let alone = roster(&[(me, "Me")]);
+        assert_eq!(other_left(&both, &alone, me).as_deref(), Some("Ada"));
+        assert_eq!(left_the_call("Ada"), "Ada left the call.");
+        // Nobody else was in it yet (the answer's roster names only us): nothing to end.
+        assert_eq!(other_left(&alone, &alone, me), None);
+        // Still somebody in it.
+        assert_eq!(other_left(&both, &both, me), None);
+        // A bot staying does not keep the call going.
+        let with_bot = roster(&[(me, "Me"), ("28:bot-1", "Recorder")]);
+        assert_eq!(other_left(&both, &with_bot, me).as_deref(), Some("Ada"));
+        // No name: still said plainly.
+        let unnamed = roster(&[(me, "Me"), ("8:orgid:x", "")]);
+        assert_eq!(
+            other_left(&unnamed, &alone, me).as_deref(),
+            Some("The other person")
+        );
     }
 
     #[test]

@@ -1400,3 +1400,28 @@ fn an_answered_group_call_that_dropped_rejoins_through_its_chat() {
         "a 1:1 call's drop does not rejoin"
     );
 }
+
+/// one-to-one #3: a 1:1 chat's call answered as a participant ends when the other person
+/// leaves; a group chat's never does.
+#[test]
+fn a_ring_names_a_1_1_chat_or_a_group_chat() {
+    let ring = |raw: serde_json::Value| CallInvitation {
+        call_id: "c".into(),
+        from: calling::Participant::default(),
+        modalities: vec![Modality::Audio],
+        links: Links::default(),
+        offer: None,
+        raw,
+    };
+    let one_on_one = "19:00000000-0000-0000-0000-00000000000a_00000000-0000-0000-0000-00000000000b@unq.gbl.spaces";
+    assert!(rings_for_one_on_one_chat(&ring(
+        json!({"groupChat": {"threadId": one_on_one}})
+    )));
+    assert!(rings_for_one_on_one_chat(&ring(
+        json!({"groupContext": {"threadId": one_on_one}})
+    )));
+    assert!(!rings_for_one_on_one_chat(&ring(
+        json!({"groupChat": {"threadId": "19:00000000000000000000000000000001@thread.v2"}})
+    )));
+    assert!(!rings_for_one_on_one_chat(&ring(json!({}))));
+}
