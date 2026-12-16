@@ -1470,6 +1470,7 @@ impl Engine {
 
     /// Places the call and follows it until it is answered (adopt), refused or cancelled.
     /// UNVERIFIED live.
+    #[allow(clippy::too_many_arguments)]
     async fn dial_live(
         self: &Arc<Self>,
         id: u64,
