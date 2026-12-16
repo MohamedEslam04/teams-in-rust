@@ -1218,7 +1218,15 @@ pub fn share_outside_bundle(offer: &str, answer: &str) -> Option<u32> {
             && s.iter().find_map(|l| attr(l, "mid")) == Some(mid)
             && matches!(direction_of(s), "recvonly" | "sendrecv")
     });
-    received.then(|| range_ssrc(theirs)).flatten()
+    if !received {
+        return None;
+    }
+    // As [`source_request_lines`] names it: their first `a=ssrc`, else the first of the range.
+    theirs
+        .iter()
+        .find_map(|l| attr(l, "ssrc"))
+        .and_then(|v| v.split(' ').next()?.parse().ok())
+        .or_else(|| range_ssrc(theirs))
 }
 
 /// The BUNDLE group of `sdp` and each live section it leaves out, with that section's port and

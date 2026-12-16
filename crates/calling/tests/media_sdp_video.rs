@@ -778,6 +778,12 @@ fn a_native_share_outside_the_offer_s_bundle_is_named() {
         false,
     );
     assert_eq!(share_outside_bundle(&offer, &answer), Some(32649));
+    // A line that names its SSRC is named by it.
+    let named = offer.replace(
+        "a=x-ssrc-range:32649-32748\n",
+        "a=x-ssrc-range:32649-32748\na=ssrc:32700 cname:x\n",
+    );
+    assert_eq!(share_outside_bundle(&named, &answer), Some(32700));
     assert_eq!(
         bundle_summary(&offer),
         "[audio_0 video_1] outside [appsharing_3 port 3480 ufrag -]"
