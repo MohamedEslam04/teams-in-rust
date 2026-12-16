@@ -70,6 +70,11 @@ pub trait CallDriver: Send + Sync {
         true
     }
     fn devices(&self) -> Devices;
+    /// The cameras plugged in now, for a call that runs while one is plugged in or taken out;
+    /// `None` when this driver cannot tell. Blocks briefly: call it off the runtime's workers.
+    fn cameras(&self) -> Option<Vec<Device>> {
+        None
+    }
     /// Starts joining. Events go to `sink`; the handle takes the controls.
     fn join(&self, target: JoinTarget, opts: JoinOptions, sink: EventSink) -> Box<dyn CallHandle>;
     /// Starts the pre-join preview of camera `camera` (an id from [`Devices::cameras`]; `None` the

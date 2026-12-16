@@ -9,9 +9,11 @@
 # tag finds them; and nightly, which picks up a new stable compiler and keeps the caches recently
 # used, so GitHub's 10 GB limit evicts something else first.
 #
-# Caches (about 8 GB): ci.yml's clippy, check and Windows test caches, the Linux and Windows release
-# builds, and the RPM, Flatpak and AUR cargo targets. macOS is not warmed: it is not part of a tag
-# release (release-add.yml), and its four caches would push the others out of the 10 GB.
+# Caches (about 9.5 GB of the 10 GB): ci.yml's clippy, check and Windows test caches, the Linux,
+# Windows and two macOS release builds, and the RPM, Flatpak and AUR cargo targets. The macOS
+# release caches (Apple Silicon and Intel) are what release-add.yml restores: without them the
+# macOS build is cold (over 2 hours). ci.yml's macOS test caches are not saved (`platforms` saves
+# the Windows one only), so those two do not take the room.
 name: Cache warm-up
 
 on:
@@ -145,6 +147,36 @@ jobs:
           BIN: ironteams
           IRONTEAMS_MCP: ${{ vars.IRONTEAMS_MCP }}
 
+  # The release build of release-add.yml's `macos` job, for its two architectures: same runner,
+  # shared-key, deployment target and cargo settings, so the add-on restores these dependencies and
+  # compiles only the workspace crates. Public repository: macOS minutes are free.
+  macos:
+    needs: changes
+    if: needs.changes.outputs.warm == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-macos-${{ matrix.arch }}
+          cache-on-failure: true
+      - name: Build
+        run: bash scripts/ci/release-build.sh
+        env:
+          BIN: ironteams
+          IRONTEAMS_MCP: ${{ vars.IRONTEAMS_MCP }}
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+
   # GitHub keeps 10 GB of caches per repository and drops the least recently used beyond that, which
   # would send a release back to a cold build. Two kinds of cache are deleted:
   # - an older generation: the same cache (key without its trailing hashes and compiler version)
@@ -152,7 +184,7 @@ jobs:
   # - a cache nobody restored for 3 days (every run here restores every cache in use).
   # Caches used in the last 6 hours stay, so a run that is restoring one right now keeps it.
   cache-usage:
-    needs: [gate, packages, linux, windows]
+    needs: [gate, packages, linux, windows, macos]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

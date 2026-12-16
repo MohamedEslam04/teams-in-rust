@@ -97,7 +97,10 @@ impl DevicePrefs {
 
     pub fn find_camera<'a>(&self, cameras: &'a [Camera]) -> Option<&'a Camera> {
         let wanted = self.camera.as_deref()?;
-        let found = find_by_name(cameras, wanted, |c| vec![&c.bus, &c.path, &c.name]);
+        let found = cameras
+            .iter()
+            .find(|c| c.id() == wanted)
+            .or_else(|| find_by_name(cameras, wanted, |c| vec![&c.bus, &c.path, &c.name]));
         if found.is_none() {
             tracing::warn!(
                 wanted,

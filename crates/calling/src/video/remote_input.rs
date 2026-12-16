@@ -28,7 +28,7 @@ use ashpd::desktop::screencast::{Screencast, SourceType};
 
 use super::control_overlay::ShareArea;
 #[cfg(target_os = "linux")]
-use super::screencast::{ShareKind, portal_err, select_sources, stream_size};
+use super::screencast::{ShareKind, portal_err, select_sources, stream_size_probed};
 use crate::remote_control::InputEvent;
 #[cfg(target_os = "linux")]
 use crate::remote_control::{MouseButton, stream_point};
@@ -233,7 +233,7 @@ pub async fn request_control(shared: ShareArea) -> Result<Option<InputInjector>>
     let control = ShareArea {
         monitor: stream.source_type() == Some(SourceType::MONITOR),
         position: stream.position(),
-        size: stream_size(stream),
+        size: stream_size_probed(&cast, &session, stream).await,
     };
     let Some(target) = control_target(&shared, &control) else {
         return fail(

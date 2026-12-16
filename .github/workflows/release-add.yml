@@ -322,7 +322,8 @@ jobs:
             arch: x86_64
             channel: osx-x64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
+    # A cold build takes over 2 hours; cache-warm.yml keeps the dependencies cached so it does not.
+    timeout-minutes: 240
     env:
       VERSION: ${{ needs.resolve.outputs.version }}
       PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
@@ -336,9 +337,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-macos-${{ matrix.arch }}
-          # Not warmed on dev any more (macOS is not part of a tag release, and its caches would
-          # push the Linux ones out of the 10 GB): restores one if a manual run left it.
-          save-if: false
+          # cache-warm.yml saves this on dev. Only a run on dev saves here as well (a cache saved
+          # from a tag is visible to that tag only), so a manual add-on run on dev fills a missing
+          # one, and keeps the dependencies when the build fails.
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
       # With the repository variable IRONTEAMS_MCP set to 1 this builds the MCP server in
       # (`--features mcp`), when the tag's commit has that feature (an older tag does not);
       # unset, it is the same build as before. The same logic as scripts/ci/release-build.sh,
