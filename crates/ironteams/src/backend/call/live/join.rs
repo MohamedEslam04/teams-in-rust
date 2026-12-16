@@ -49,6 +49,9 @@ async fn meeting_loop(
         }
         None => (None, false),
     };
+    // A rejoin that fails on the network tries again, backing off ([`ending::RejoinBackoff`]).
+    let mut backoff = ending::RejoinBackoff::default();
+    let mut rejoin_wait = ending::REJOIN_AFTER;
     // How many more times a join whose media answer never came is redone ([`answer_wait`]).
     let mut retries = answer_wait::RETRIES;
     // Breakout rooms: where this meeting's moves stand, and whether the call joined next is the
@@ -57,7 +60,7 @@ async fn meeting_loop(
     let mut moved = false;
     loop {
         let wait = if dropped.is_some() {
-            ending::REJOIN_AFTER
+            rejoin_wait
         } else {
             Duration::ZERO
         };
@@ -96,6 +99,9 @@ async fn meeting_loop(
                     breakout::arrived(&call.rooms, &sink);
                 }
                 if dropped.take().is_some() {
+                    // A later drop backs off from the start again.
+                    backoff = ending::RejoinBackoff::default();
+                    rejoin_wait = ending::REJOIN_AFTER;
                     tracing::info!(left = rejoins, "rejoined the meeting after a drop");
                     sink.send(Event::Notice(ending::REJOINED.into()));
                 }
@@ -163,8 +169,22 @@ async fn meeting_loop(
                 if !fallback::join_refused_video(video, &text) {
                     tracing::warn!("join failed: {}", teams_proto::logsafe::text(&text));
                     match dropped.take() {
-                        // The window still shows the call (reconnecting): its end says why.
-                        Some(d) => sink.send(Event::Ended(d.rejoin_failed())),
+                        // The window still shows "Reconnecting…": the network may still be
+                        // coming back, so the rejoin tries again for a while.
+                        Some(d) => match backoff.retry(&text, &mut rejoins) {
+                            Some(after) => {
+                                tracing::info!(
+                                    wait_s = after.as_secs(),
+                                    left = rejoins,
+                                    "rejoin failed; trying again"
+                                );
+                                dropped = Some(d);
+                                rejoin_wait = after;
+                                continue;
+                            }
+                            // Its end says why.
+                            None => sink.send(Event::Ended(d.rejoin_failed())),
+                        },
                         None => {
                             sink.send(Event::Error(format!("Couldn't join: {text}")));
                             sink.send(Event::Ended("Couldn't join the meeting.".into()));

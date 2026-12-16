@@ -17,7 +17,94 @@ use std::time::Duration;
 pub const REJOINS: u32 = 2;
 
 /// How long a dropped meeting waits before rejoining: the network may still be coming back.
-pub const REJOIN_AFTER: Duration = Duration::from_secs(2);
+pub const REJOIN_AFTER: Duration = REJOIN_WAITS[0];
+
+/// The waits before each attempt of one rejoin: the first, then after each attempt that failed
+/// on the network (no connection, no name lookup, a timeout), about 90 s in all with the
+/// attempts themselves. Live 2026-12-08 09:23: a meeting's rejoin gave up on its first DNS error,
+/// 2 s after the drop, while the network came back seconds later.
+pub const REJOIN_WAITS: [Duration; 5] = [
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(20),
+    Duration::from_secs(30),
+];
+
+/// Why a rejoin's join failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinFailure {
+    /// It never reached the service, or got no answer: no connection, no name lookup, a timeout,
+    /// the calling connection not up.
+    Network,
+    /// The service answered with an error (an HTTP status), or anything else.
+    Refused,
+}
+
+/// What a failed join's error (`{e:#}`) says: an HTTP status is the service refusing; a request
+/// that failed to send, a lookup, a connect or a timeout is the network. Anything else counts as
+/// refused, so it never retries for long.
+pub fn join_failure(text: &str) -> JoinFailure {
+    if has_http_status(text) {
+        return JoinFailure::Refused;
+    }
+    let t = text.to_ascii_lowercase();
+    const NETWORK: [&str; 12] = [
+        "error sending request",
+        "dns",
+        "lookup",
+        "resolve",
+        "connect",
+        "connection",
+        "timed out",
+        "timeout",
+        "unreachable",
+        "no route to host",
+        "didn't come up",
+        "http: ",
+    ];
+    if NETWORK.iter().any(|n| t.contains(n)) {
+        JoinFailure::Network
+    } else {
+        JoinFailure::Refused
+    }
+}
+
+/// `HTTP <3 digits>`, as both crates' status errors print one.
+fn has_http_status(text: &str) -> bool {
+    text.match_indices("HTTP ").any(|(at, m)| {
+        let code = &text.as_bytes()[at + m.len()..];
+        code.len() >= 3 && code[..3].iter().all(u8::is_ascii_digit)
+    })
+}
+
+/// One rejoin's retries: a join that failed on the network tries again after the next of
+/// [`REJOIN_WAITS`], without using up one of the meeting's [`REJOINS`]; one the service refused
+/// uses one up, and tries again after [`REJOIN_AFTER`] while any is left.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RejoinBackoff {
+    /// Network failures so far.
+    tried: usize,
+}
+
+impl RejoinBackoff {
+    /// The join failed with `text`: the wait before the next attempt, or `None` to give up.
+    /// `rejoins`: how many more rejoins the meeting may make (a refusal uses one).
+    pub fn retry(&mut self, text: &str, rejoins: &mut u32) -> Option<Duration> {
+        match join_failure(text) {
+            JoinFailure::Network => {
+                let wait = *REJOIN_WAITS.get(self.tried + 1)?;
+                self.tried += 1;
+                Some(wait)
+            }
+            JoinFailure::Refused if *rejoins > 0 => {
+                *rejoins -= 1;
+                Some(REJOIN_AFTER)
+            }
+            JoinFailure::Refused => None,
+        }
+    }
+}
 
 /// The call's notice while a rejoin is under way, and once it got back in.
 pub const REJOINING: &str = "Your connection dropped, so IronTeams is rejoining the meeting.";
@@ -233,6 +320,41 @@ mod tests {
     fn refused_video_lines_do_not_rejoin_the_same_way() {
         let refused = end(410, 301999, "InvalidUpdatedMediaDescriptions");
         assert!(!by_service(true, &refused).rejoins(REJOINS));
+    }
+
+    /// meetings #3, live 2026-12-08 09:23: the rejoin gave up on its first DNS error.
+    #[test]
+    fn a_rejoin_backs_off_on_network_errors_for_about_90_s() {
+        let dns = "calling endpoints: http: error sending request for url (https://x.invalid/): \
+                   client error (Connect): dns error: failed to lookup address information";
+        assert_eq!(join_failure(dns), JoinFailure::Network);
+        assert_eq!(
+            join_failure("the calling connection didn't come up"),
+            JoinFailure::Network
+        );
+        let mut b = RejoinBackoff::default();
+        let mut rejoins = 1;
+        let waits: Vec<_> = std::iter::from_fn(|| b.retry(dns, &mut rejoins)).collect();
+        assert_eq!(waits, REJOIN_WAITS[1..]);
+        assert_eq!(rejoins, 1, "network errors do not use up a rejoin");
+        let total: Duration = REJOIN_WAITS.iter().sum();
+        assert!(total >= Duration::from_secs(60) && total <= Duration::from_secs(90));
+        assert_eq!(REJOIN_AFTER, REJOIN_WAITS[0]);
+    }
+
+    #[test]
+    fn a_rejoin_the_service_refuses_uses_up_a_rejoin() {
+        let refused = "join: HTTP 403: {\"error\": \"connection not allowed\"}";
+        assert_eq!(join_failure(refused), JoinFailure::Refused);
+        assert_eq!(
+            join_failure("This chat has no meeting to join."),
+            JoinFailure::Refused
+        );
+        let mut b = RejoinBackoff::default();
+        let mut rejoins = 1;
+        assert_eq!(b.retry(refused, &mut rejoins), Some(REJOIN_AFTER));
+        assert_eq!(rejoins, 0);
+        assert_eq!(b.retry(refused, &mut rejoins), None, "none left");
     }
 
     #[test]
