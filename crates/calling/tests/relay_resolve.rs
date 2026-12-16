@@ -4,7 +4,7 @@
 mod relay_common;
 
 use calling::relay::allocate::find_relay;
-use calling::relay::{RelayGrant, relay_hosts, resolved_ice_servers, udp_ice_servers};
+use calling::relay::{RelayGrant, ipv4_first, relay_hosts, resolved_ice_servers, udp_ice_servers};
 use relay_common::{creds, fake_relay};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -22,9 +22,48 @@ fn relay_hosts_start_with_the_users_geo() {
         relay_hosts("in"),
         vec!["gateway-in.az.relay.teams.cloud.microsoft", world, eu]
     );
+    // Asia-Pacific: no gateway by that name; `world` resolves to the nearest relays (Japan,
+    // Australia, Southeast Asia), then the Indian gateway, then the EU default.
+    let india = "gateway-in.az.relay.teams.cloud.microsoft";
+    assert_eq!(relay_hosts("apac"), vec![world, india, eu]);
+    assert_eq!(relay_hosts("APAC"), vec![world, india, eu]);
+    assert_eq!(relay_hosts("au"), vec![world, india, eu]);
     // Unknown or missing region: the world gateway, then the EU default.
-    assert_eq!(relay_hosts("apac"), vec![world, eu]);
+    assert_eq!(relay_hosts("xx"), vec![world, eu]);
     assert_eq!(relay_hosts(""), vec![world, eu]);
+}
+
+// Media binds IPv6 too now (edge #9), but the relays are still probed over IPv4 first: one
+// address of each family, IPv4 first, in the order DNS gave them.
+#[test]
+fn relay_addresses_keep_ipv4_first() {
+    let addrs: Vec<SocketAddr> = [
+        "[2001:db8::1]:3478",
+        "198.51.100.1:3478",
+        "[2001:db8::2]:3478",
+        "198.51.100.2:3478",
+    ]
+    .iter()
+    .map(|a| a.parse().unwrap())
+    .collect();
+    assert_eq!(
+        ipv4_first(addrs),
+        vec![
+            "198.51.100.1:3478".parse::<SocketAddr>().unwrap(),
+            "[2001:db8::1]:3478".parse().unwrap(),
+        ]
+    );
+}
+
+// Media binds every IPv4 interface first, and IPv6 only as a wildcard of its own (never `::`
+// in place of the IPv4 one).
+#[test]
+fn media_binds_ipv4_first_and_ipv6_beside_it() {
+    let addrs = calling::media::default_udp_addrs();
+    assert_eq!(addrs[0], "0.0.0.0:0");
+    assert!(addrs.len() <= 2, "{addrs:?}");
+    assert!(addrs[1..].iter().all(|a| a == "[::]:0"), "{addrs:?}");
+    assert_eq!(calling::media::MediaOptions::default().udp_addrs, addrs);
 }
 
 #[test]

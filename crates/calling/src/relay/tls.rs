@@ -13,6 +13,10 @@
 //! datagram; [`TlsShim::start`] connects once beforehand, so a relay that is unreachable over TLS
 //! (or shows a bad certificate) fails before the call is placed.
 //!
+//! The TCP connection goes through the system proxy when it names one for the relay
+//! ([`teams_proto::proxy::connect_tcp`], an HTTP CONNECT tunnel), so the relay is reached where
+//! nothing but a proxy gets out; the TLS runs inside the tunnel, end to end.
+//!
 //! Certificates are checked against the web PKI roots (`webpki-roots`) for the gateway's name,
 //! also on an alternate the gateway redirects to: the redirect arrived over a TLS session already
 //! verified for that name, and the relays share one certificate (`*.az.relay.teams.cloud.microsoft`
@@ -147,7 +151,10 @@ async fn connect(relay: &TlsRelay, config: &Arc<ClientConfig>) -> Result<TlsStre
         .map_err(|e| Error::Protocol(format!("TURN TLS name {}: {e}", relay.server_name)))?;
     let connector = TlsConnector::from(Arc::clone(config));
     let handshake = async {
-        let tcp = TcpStream::connect(relay.addr).await?;
+        // Through the system proxy when it names one, as the trouter websockets go: on a network
+        // that lets traffic out only through a proxy, a direct connection never opens.
+        let tcp = teams_proto::proxy::connect_tcp(&relay.addr.ip().to_string(), relay.addr.port())
+            .await?;
         tcp.set_nodelay(true)?;
         connector.connect(name, tcp).await
     };

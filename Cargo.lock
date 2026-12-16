@@ -8073,6 +8073,8 @@ dependencies = [
  "base64 0.23.1",
  "flate2",
  "futures-util",
+ "http",
+ "hyper-util",
  "reqwest",
  "ring",
  "rustls",
