@@ -118,6 +118,34 @@ impl AnswerWait {
     }
 }
 
+/// What a connected call does when the calling trouter registers on another address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moved {
+    /// Leave and join again on the new address (a meeting, or a group call with a chat to join
+    /// through): every callback of the call is built on the new one.
+    Rejoin,
+    /// Point the call's callback links at the new address and restart ICE: the re-offer carries
+    /// them (a 1:1 call, or an answered call that cannot be joined again). UNVERIFIED live that
+    /// the service then sends the call's other callbacks there too.
+    Restart,
+}
+
+/// The calling trouter registered on `surl` while the call was connected, its callbacks built
+/// as `callback` (one of its callback links): what to do, when the address is not theirs
+/// (meetings #5 / edge #8: a connected meeting silently stopped getting its roster and its end
+/// once the trouter moved). `rejoinable`: the call can be joined again.
+pub fn moved_while_connected(callback: &str, surl: &str, rejoinable: bool) -> Option<Moved> {
+    let base = trimmed(surl);
+    if base.is_empty() || callback.starts_with(&format!("{base}/")) {
+        return None;
+    }
+    Some(if rejoinable {
+        Moved::Rejoin
+    } else {
+        Moved::Restart
+    })
+}
+
 /// `CallbackLinks` adds the trailing slash an address may lack.
 fn trimmed(surl: &str) -> &str {
     surl.trim_end_matches('/')
@@ -232,6 +260,33 @@ mod tests {
         let wait = AnswerWait::joined(Instant::now(), SURL, false);
         assert_eq!(wait.registered(SURL), None);
         assert_eq!(wait.registered(SURL.trim_end_matches('/')), None);
+    }
+
+    #[test]
+    fn a_connected_call_follows_the_trouter_to_its_new_address() {
+        let ours = format!("{SURL}callAgent/sess-1/0000abcd/call/callEnd/");
+        let elsewhere = "https://pub-ent-euno-02-t.trouter.teams.microsoft.com:3443/v4/f/def/";
+        assert_eq!(
+            moved_while_connected(&ours, elsewhere, true),
+            Some(Moved::Rejoin)
+        );
+        assert_eq!(
+            moved_while_connected(&ours, elsewhere, false),
+            Some(Moved::Restart)
+        );
+        // The same address (a renewal, with or without the slash): nothing to do.
+        assert_eq!(moved_while_connected(&ours, SURL, true), None);
+        assert_eq!(
+            moved_while_connected(&ours, SURL.trim_end_matches('/'), true),
+            None
+        );
+        // An address that only starts like ours is another one.
+        let longer = format!("{}x/", SURL.trim_end_matches('/'));
+        assert_eq!(
+            moved_while_connected(&ours, &longer, true),
+            Some(Moved::Rejoin)
+        );
+        assert_eq!(moved_while_connected(&ours, "", true), None);
     }
 
     #[test]

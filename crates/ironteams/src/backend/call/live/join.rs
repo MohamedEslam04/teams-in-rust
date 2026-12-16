@@ -44,7 +44,7 @@ async fn meeting_loop(
     let mut rejoins = ending::REJOINS;
     let (mut dropped, mut held) = match dropped {
         Some((end, held)) => {
-            rejoins = rejoins.saturating_sub(1);
+            rejoins = rejoins.saturating_sub(end.rejoins_used());
             (Some(end), held)
         }
         None => (None, false),
@@ -127,7 +127,7 @@ async fn meeting_loop(
                             sink.send(Event::Ended(end.text().to_owned()));
                             return;
                         }
-                        rejoins -= 1;
+                        rejoins = rejoins.saturating_sub(end.rejoins_used());
                         tracing::info!(left = rejoins, "the meeting dropped; rejoining");
                         (opts, held) = (now, was_held);
                         forget_call(&sink);
@@ -413,6 +413,7 @@ pub(super) async fn join_meeting(
         answer_wait: AnswerWait::joined(Instant::now(), &surl, answered),
         adopted: false,
         one_on_one: false,
+        rejoinable: true,
     };
     session.keep();
     Ok((call, events, pushes))
@@ -502,6 +503,7 @@ pub fn adopt(
             answer_wait: AnswerWait::done(),
             adopted: true,
             one_on_one: meeting && group.one_on_one,
+            rejoinable: meeting && thread.is_some(),
         };
         // A test call's echo bot may be in the roster already (the updates that came with the
         // add): seen now, its leaving ends the call.

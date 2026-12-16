@@ -339,6 +339,10 @@ struct Call {
     /// A 1:1 chat's call answered as a meeting participant ([`Participating::one_on_one`]): it
     /// ends once the other person left ([`ending::other_left`]).
     one_on_one: bool,
+    /// The call can be joined again (a meeting we joined, a group call with its chat): a calling
+    /// trouter that moved to a new address during it rejoins it, else restarts ICE
+    /// ([`answer_wait::moved_while_connected`]).
+    rejoinable: bool,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.

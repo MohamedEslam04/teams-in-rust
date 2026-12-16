@@ -125,8 +125,13 @@ pub enum Ending {
     /// device): the ended screen says so.
     Over(String),
     /// It failed under us: the ended screen says we were disconnected, and why. `rejoin`: a
-    /// meeting that may get back in by joining again.
-    Dropped { text: String, rejoin: bool },
+    /// meeting that may get back in by joining again. `counted`: the rejoin uses up one of the
+    /// meeting's [`REJOINS`] (not after [`callbacks_moved`]: the call itself was fine).
+    Dropped {
+        text: String,
+        rejoin: bool,
+        counted: bool,
+    },
 }
 
 impl Ending {
@@ -139,7 +144,19 @@ impl Ending {
 
     /// Whether a meeting rejoins after this, with `left` of its [`REJOINS`] still to use.
     pub fn rejoins(&self, left: u32) -> bool {
-        left > 0 && matches!(self, Ending::Dropped { rejoin: true, .. })
+        match self {
+            Ending::Dropped {
+                rejoin: true,
+                counted,
+                ..
+            } => left > 0 || !counted,
+            _ => false,
+        }
+    }
+
+    /// How many of the meeting's [`REJOINS`] the rejoin after this uses up.
+    pub fn rejoins_used(&self) -> u32 {
+        u32::from(matches!(self, Ending::Dropped { counted: true, .. }))
     }
 
     /// The ended screen's text once the rejoin did not get back in.
@@ -201,6 +218,7 @@ pub fn by_service(meeting: bool, r: &EndReason) -> Ending {
     Ending::Dropped {
         text,
         rejoin: meeting && media,
+        counted: true,
     }
 }
 
@@ -242,6 +260,20 @@ pub fn connection_lost(meeting: bool) -> Ending {
     Ending::Dropped {
         text: format!("{} the network connection was lost.", disconnected(meeting)),
         rejoin: meeting,
+        counted: true,
+    }
+}
+
+/// The calling trouter registered on a new address while a meeting (or a group call) ran: its
+/// callback links point at the old one, so nothing more of the call (the roster, its end, the
+/// media server's offers) would reach us. It is joined again on the new address. The call itself
+/// was fine, so this rejoin uses none of the meeting's [`REJOINS`]; should the rejoin fail, the
+/// ended screen says the connection was lost.
+pub fn callbacks_moved(meeting: bool) -> Ending {
+    Ending::Dropped {
+        text: format!("{} the network connection was lost.", disconnected(meeting)),
+        rejoin: meeting,
+        counted: false,
     }
 }
 
@@ -431,6 +463,22 @@ mod tests {
             other_left(&unnamed, &alone, me).as_deref(),
             Some("The other person")
         );
+    }
+
+    /// meetings #5 / edge #8: a connected meeting lost every callback once the calling trouter
+    /// moved to a new address. It rejoins on the new one, without using up a rejoin.
+    #[test]
+    fn a_trouter_move_rejoins_a_meeting_without_using_a_rejoin() {
+        let moved = callbacks_moved(true);
+        assert!(moved.rejoins(REJOINS));
+        assert!(moved.rejoins(0), "the call itself was fine");
+        assert_eq!(moved.rejoins_used(), 0);
+        assert_eq!(connection_lost(true).rejoins_used(), 1);
+        assert!(
+            !callbacks_moved(false).rejoins(REJOINS),
+            "a 1:1 call restarts ICE"
+        );
+        assert!(!moved.text().contains("trouter"));
     }
 
     #[test]

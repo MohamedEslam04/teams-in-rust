@@ -187,13 +187,40 @@ impl Call {
                         reconnect::Step::Wait => {}
                     }
                 }
-                surl = registered(&mut trouter), if self.answer_wait.waiting() => {
-                    if let Some(why) = self.answer_wait.registered(&surl) {
-                        tracing::warn!(
-                            "meeting join: the calling trouter registered on a new address before the media answer came; leaving this leg"
-                        );
-                        no_answer = Some(why);
-                        break Some(Ending::Over(answer_wait::FAILED.into()));
+                surl = registered(&mut trouter) => {
+                    if self.answer_wait.waiting() {
+                        if let Some(why) = self.answer_wait.registered(&surl) {
+                            tracing::warn!(
+                                "meeting join: the calling trouter registered on a new address before the media answer came; leaving this leg"
+                            );
+                            no_answer = Some(why);
+                            break Some(Ending::Over(answer_wait::FAILED.into()));
+                        }
+                    } else {
+                        // Connected: the call's callbacks were built on the old address.
+                        let ours = self.s.callbacks.call("callEnd");
+                        match answer_wait::moved_while_connected(&ours, &surl, self.rejoinable) {
+                            Some(answer_wait::Moved::Rejoin) => {
+                                tracing::warn!(
+                                    "the calling trouter registered on a new address during the call; joining again on it"
+                                );
+                                lost = true;
+                                break Some(ending::callbacks_moved(self.meeting));
+                            }
+                            Some(answer_wait::Moved::Restart) => {
+                                tracing::warn!(
+                                    "the calling trouter registered on a new address during the call; callbacks moved there, restarting ICE"
+                                );
+                                let session = self.s.callbacks.session_id().to_owned();
+                                self.s.callbacks = calling::signaling::CallbackLinks::new(&surl, &session);
+                                match unless_left(self.ice_restart(1, Duration::ZERO, &posted_tx), ctl, &mut later).await {
+                                    None => break None,
+                                    Some(Some(id)) => tracing::info!(id, "callbacks re-armed by an ICE restart"),
+                                    Some(None) => {}
+                                }
+                            }
+                            None => {}
+                        }
                     }
                 }
                 // Role sizes refused or a resized line stalled: the slots go back to the gallery
