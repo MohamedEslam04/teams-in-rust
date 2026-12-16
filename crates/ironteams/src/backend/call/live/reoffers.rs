@@ -303,6 +303,7 @@ pub(crate) fn tag_line(from: Said, to: Said) -> Option<(VideoRole, bool)> {
 /// call the camera line sends only while the camera is on (`camera_line`: the call has one) and
 /// the sharing line only while we share ([`share::direct_offer`]); while held every line is
 /// `inactive` ([`hold_offer`]). A meeting's lines stay as the session made them.
+#[cfg(test)]
 pub(crate) fn reoffer_sdp(ours: &str, to: Said, meeting: bool, camera_line: bool) -> String {
     reoffer_sdp_after(ours, Said::default(), to, meeting, camera_line)
 }
