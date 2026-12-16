@@ -107,7 +107,7 @@ Files:
 - `[updates.rs:start_update]` pub(super) fn(&AppWindow, &mut Ctl, Option<String>, by_hand: bool); check+download (or rollback to given version) on a thread; by_hand (check-now, check-updates-menu, and a rollback, the user's click) uses updater.begin_by_hand; a rollback first writes `guard::set_skip_in(data_dir, CARGO_PKG_VERSION)`; every check passes `Known {skip: guard::skip_in, ready: the ready version}`
 - `[updates.rs:update_event_for]` fn(&AppWindow, &mut Ctl, generation: u64, Event); applies one updater event through Core::event_for (an event of an earlier run is dropped), then push_update; a downgrade that becomes ready triggers restart_to_update instead; a found release newer than the skip clears `skip-version`; when a download makes a (non-downgrade) update ready and `env.background`, `notify_ready_once` shows one desktop notification per version and run (the tray-resident case)
 - `[updates.rs:restart_to_update]` pub(super) fn(&AppWindow, &mut Ctl); apply_on_exit(true) then hooks.quit, else apply_failed and push_update (the top bar then shows Update failed). There is no ready banner: a ready update is the update-ready button in the top bar and on the About page
-- `[updates.rs:apply_update_on_quit]` pub fn(); called from main after event loop; hands a ready update to apply_on_exit(false)
+- `[updates.rs:apply_update_on_quit]` pub fn(); called from main after event loop; hands a ready update to apply_on_exit(false) (main skips it after a relaunch request and when this process quit for a newer version that started, `instance::Answer::Yield`)
 
 ## Invariants
 - `[command.rs:command]` Runs on the UI thread; shared Ctl is an Rc<RefCell> borrowed per arm (borrow_mut); args split on U+001F
