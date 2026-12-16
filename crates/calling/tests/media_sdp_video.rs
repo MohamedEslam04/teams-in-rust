@@ -3,9 +3,10 @@
 //! and the directions and labels Teams sees.
 
 use calling::media::sdp::{
-    RequestedLine, answer_direction, direct_answer, directions, from_teams, from_teams_with,
-    live_role_direction, mid_of_role, non_audio_payload_types, source_request_lines,
-    source_stream_ids, to_teams_answer_with, to_teams_offer, to_teams_reoffer, with_role_direction,
+    RequestedLine, answer_direction, bundle_summary, direct_answer, directions, from_teams,
+    from_teams_with, live_role_direction, mid_of_role, non_audio_payload_types,
+    share_outside_bundle, source_request_lines, source_stream_ids, to_teams_answer_with,
+    to_teams_offer, to_teams_reoffer, with_role_direction,
 };
 use calling::video::VideoRole;
 
@@ -756,6 +757,74 @@ fn a_native_share_received_is_asked_for_by_a_source_request() {
             payload_type: 107,
         }]
     );
+}
+
+/// A native caller's share re-offer leaves its sharing line out of its BUNDLE group (live
+/// 2026-12-06): a line on a transport of its own, which webrtc-rs cannot give it. Not one packet
+/// of such a share came (live 2026-12-10 to 2026-12-16), where the same peer's share on a line
+/// our offer bundled always did. That line, sent and received, is named by its first SSRC so a
+/// re-offer of ours can bring it into the bundle.
+#[test]
+fn a_native_share_outside_the_offer_s_bundle_is_named() {
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    let offer = native_share_reoffer().replace(
+        "a=group:BUNDLE audio_0 video_1 appsharing_3",
+        "a=group:BUNDLE audio_0 video_1",
+    );
+    let answer = direct_answer(
+        &to_teams_answer_with(NATIVE_WEBRTC_ANSWER, &offer, &roles),
+        &offer,
+        false,
+        false,
+    );
+    assert_eq!(share_outside_bundle(&offer, &answer), Some(32649));
+    // A line that names its SSRC is named by it.
+    let named = offer.replace(
+        "a=x-ssrc-range:32649-32748\n",
+        "a=x-ssrc-range:32649-32748\na=ssrc:32700 cname:x\n",
+    );
+    assert_eq!(share_outside_bundle(&named, &answer), Some(32700));
+    assert_eq!(
+        bundle_summary(&offer),
+        "[audio_0 video_1] outside [appsharing_3 port 3480 ufrag -]"
+    );
+    // Inside the group (as our own offer puts it), nothing to bring in.
+    let bundled = native_share_reoffer();
+    let answer = direct_answer(
+        &to_teams_answer_with(NATIVE_WEBRTC_ANSWER, &bundled, &roles),
+        &bundled,
+        false,
+        false,
+    );
+    assert_eq!(share_outside_bundle(&bundled, &answer), None);
+    assert_eq!(
+        bundle_summary(&bundled),
+        "[audio_0 video_1 appsharing_3] outside []"
+    );
+}
+
+/// Nothing to bring into the bundle where nothing would come: their line not sending, our answer
+/// not receiving (held), or an offer with no BUNDLE group at all.
+#[test]
+fn no_share_outside_the_bundle_unless_sent_and_received() {
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    let offer = native_share_reoffer().replace(
+        "a=group:BUNDLE audio_0 video_1 appsharing_3",
+        "a=group:BUNDLE audio_0 video_1",
+    );
+    let answer = direct_answer(
+        &to_teams_answer_with(NATIVE_WEBRTC_ANSWER, &offer, &roles),
+        &offer,
+        false,
+        false,
+    );
+    let stopped = offer.replace("a=sendonly", "a=inactive");
+    assert_eq!(share_outside_bundle(&stopped, &answer), None);
+    let held = answer.replace("a=recvonly", "a=inactive");
+    assert_eq!(share_outside_bundle(&offer, &held), None);
+    let ungrouped = offer.replace("a=group:BUNDLE audio_0 video_1\n", "");
+    assert!(!ungrouped.contains("a=group:BUNDLE"), "{ungrouped}");
+    assert_eq!(share_outside_bundle(&ungrouped, &answer), None);
 }
 
 /// Their camera, sent, is asked for the same way, at the first SSRC of its range (its FID

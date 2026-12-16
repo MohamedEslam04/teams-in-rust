@@ -115,6 +115,14 @@ pub(crate) struct Reoffers {
     /// re-offer mirrors what we last offered on it): a share the other side presents cannot
     /// arrive until a re-offer of ours says the line again ([`Reoffers::reopen_due`]).
     pub share_closed: bool,
+    /// The other side's 1:1 share is on a line its offer left out of its BUNDLE group (by the
+    /// line's first SSRC, [`calling::media::sdp::share_outside_bundle`]): it cannot arrive on
+    /// our one transport until a re-offer of ours names the line in the group
+    /// ([`Reoffers::bundle_due`]).
+    pub share_unbundled: Option<u32>,
+    /// The share last brought into the bundle that way: not asked for again, so a peer that
+    /// keeps the line apart gets one re-offer per share, not a loop.
+    bundled_share: Option<u32>,
     sent: u64,
 }
 
@@ -142,6 +150,24 @@ impl Reoffers {
     ) -> Option<Said> {
         let reopen = self.share_closed && presents && !want.held && !want.share;
         (reopen && !self.held_back(moving, now)).then_some(want)
+    }
+
+    /// The re-offer that brings the other side's sharing line into our BUNDLE group, saying
+    /// `want` (nothing else changes), when their offer left it out while they share
+    /// ([`Reoffers::share_unbundled`]): our offer names every live line in the group, and the
+    /// peer's answer takes the line onto the one transport, as it does when our offer starts
+    /// the call (live 2026-12-14 to 2026-12-16 its share came every time then, and never on a
+    /// line it re-offered apart). Not while held, and held back as [`Reoffers::due`] is.
+    /// Sending any re-offer not held clears it.
+    pub(crate) fn bundle_due(&self, want: Said, moving: bool, now: Instant) -> Option<Said> {
+        (self.share_unbundled.is_some() && !want.held && !self.held_back(moving, now))
+            .then_some(want)
+    }
+
+    /// Their offer's sharing line, sent and received, is outside its BUNDLE group (`ssrc`, its
+    /// first SSRC; `None`: it is not). A share already brought in once is not asked again.
+    pub(crate) fn share_outside_bundle(&mut self, ssrc: Option<u32>) {
+        self.share_unbundled = ssrc.filter(|s| self.bundled_share != Some(*s));
     }
 
     /// Nothing may go out: the media is `moving` to a new session, or a re-offer of ours waits
@@ -184,6 +210,10 @@ impl Reoffers {
         // ([`reoffer_sdp`]): it is open again.
         if !to.held {
             self.share_closed = false;
+            // Our offer names every live line in its BUNDLE group, their sharing line too.
+            if let Some(ssrc) = self.share_unbundled.take() {
+                self.bundled_share = Some(ssrc);
+            }
         }
         if let Some(lost) = self.pending.replace(sent) {
             tracing::info!(to = ?lost.to, "no answer to our re-offer in time: the next one went out");
@@ -220,6 +250,10 @@ impl Reoffers {
     /// Their offer met our pending re-offer: theirs wins ([`supersede`]). What our answer to it
     /// says is set in [`Reoffers::told`] by the caller.
     pub(crate) fn supersede(&mut self) {
+        // A share ours was to bring into the bundle stays out: asked again after their offer.
+        if self.pending.is_some() {
+            self.bundled_share = None;
+        }
         supersede(&mut self.pending, &mut self.superseded);
     }
 
@@ -229,6 +263,7 @@ impl Reoffers {
         let r = refused_reoffer(&mut self.superseded, &mut self.pending);
         if let Some(Refused::Pending(s)) = &r {
             self.told = s.refused_to();
+            self.bundled_share = None;
         }
         r
     }
@@ -244,6 +279,7 @@ impl Reoffers {
         let sent = self.pending.take_if(|s| s.id == id)?;
         if failed {
             self.told = sent.refused_to();
+            self.bundled_share = None;
         }
         Some(sent)
     }
@@ -319,6 +355,11 @@ impl Call {
             .reoffers
             .due(want, moving, now)
             .or_else(|| self.reoffers.reopen_due(want, presents, moving, now))
+            .or_else(|| {
+                self.reoffers
+                    .bundle_due(want, moving, now)
+                    .filter(|_| !self.meeting)
+            })
         else {
             return;
         };
@@ -401,16 +442,23 @@ impl Call {
         if to.share {
             sending.push(VideoRole::ApplicationSharing);
         }
-        let modalities = match tag {
+        let mut modalities = match tag {
             Some(_) => video_modalities(&sending),
             None => MODALITIES.to_vec(),
         };
+        // It brings their sharing line into the bundle: we watch their share, as our answer
+        // said (`ScreenViewer`, [`calling::signaling::video::direct_modalities`]).
+        let bundles_share = !self.meeting && !to.held && self.reoffers.share_unbundled.is_some();
+        if bundles_share && !modalities.contains(&Modality::ScreenViewer) {
+            modalities.push(Modality::ScreenViewer);
+        }
         tracing::info!(
             ?from,
             ?to,
             ?tag,
             // Nothing we say changed: it opens the sharing line their offer closed.
             reopens_share = !ice_restart && from == to,
+            bundles_share,
             ice_restart,
             offered = %calling::media::sdp::directions(&offer),
             transport = %calling::media::sdp::transport_summary(&offer),

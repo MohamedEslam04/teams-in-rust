@@ -161,11 +161,21 @@ impl Call {
                 share: self.share.sharing(),
             };
             self.reoffers.answered_theirs(told, &ans);
+            // Their sharing line on a transport of its own: one re-offer of ours brings it into
+            // the bundle ([`Reoffers::bundle_due`]).
+            let unbundled = if to_next {
+                None
+            } else {
+                calling::media::sdp::share_outside_bundle(&sdp, &ans)
+            };
+            self.reoffers.share_outside_bundle(unbundled);
             tracing::info!(
                 held,
                 to_next,
                 theirs = %calling::media::sdp::directions(&sdp),
                 ours = %calling::media::sdp::directions(&ans),
+                bundle = %calling::media::sdp::bundle_summary(&sdp),
+                share_outside_bundle = ?unbundled,
                 "1:1 re-offer answered"
             );
             (ans, to_next)

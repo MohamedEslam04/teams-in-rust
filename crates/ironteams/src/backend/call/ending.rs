@@ -23,6 +23,12 @@ pub const REJOIN_AFTER: Duration = Duration::from_secs(2);
 pub const REJOINING: &str = "Your connection dropped, so IronTeams is rejoining the meeting.";
 pub const REJOINED: &str = "Your connection dropped, so IronTeams rejoined the meeting.";
 
+/// The sub-code of a call or meeting moved to another of our devices ("Removed from the
+/// conversation for Transfer", live 2026-12-13 07:30, code 0).
+const MOVED_TO_ANOTHER_DEVICE: i64 = 5027;
+pub const YOU_MOVED_CALL: &str = "You moved the call to another device.";
+pub const YOU_MOVED_MEETING: &str = "You moved the meeting to another device.";
+
 /// How a call ended that we did not leave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ending {
@@ -62,6 +68,17 @@ pub fn by_service(meeting: bool, r: &EndReason) -> Ending {
                 YOU_LEFT_MEETING
             } else {
                 YOU_LEFT_CALL
+            }
+            .into(),
+        );
+    }
+    // Moved to another of our devices: it goes on there (it read as "The meeting ended.").
+    if r.sub_code == MOVED_TO_ANOTHER_DEVICE {
+        return Ending::Over(
+            if meeting {
+                YOU_MOVED_MEETING
+            } else {
+                YOU_MOVED_CALL
             }
             .into(),
         );
@@ -167,6 +184,26 @@ mod tests {
         assert_eq!(
             by_service(true, &conversation),
             Ending::Over("The meeting ended.".into())
+        );
+    }
+
+    /// Live 2026-12-13: a meeting moved to another of our devices ended with code 0, sub-code
+    /// 5027, and the ended screen said the meeting had ended.
+    #[test]
+    fn a_call_moved_to_another_device_says_so() {
+        let moved = end(0, 5027, "Removed from the conversation for Transfer");
+        assert_eq!(
+            by_service(false, &moved),
+            Ending::Over(YOU_MOVED_CALL.into())
+        );
+        assert_eq!(YOU_MOVED_CALL, "You moved the call to another device.");
+        assert_eq!(
+            by_service(true, &moved),
+            Ending::Over(YOU_MOVED_MEETING.into())
+        );
+        assert!(
+            !by_service(true, &moved).rejoins(REJOINS),
+            "nothing to rejoin"
         );
     }
 

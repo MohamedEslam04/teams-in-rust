@@ -469,6 +469,94 @@ fn a_sharing_line_their_offer_closed_is_reopened_once_someone_presents() {
     assert_eq!(r.reopen_due(idle, true, false, t0 + secs(2)), None);
 }
 
+/// A native caller's share re-offer leaves its sharing line out of its BUNDLE group, and not one
+/// packet of that share came (live 2026-12-10 to 2026-12-16): the peer keeps the line on a
+/// transport of its own, where webrtc-rs has one. Its share on a line our offer bundled came every
+/// time, so one re-offer of ours, saying nothing else, brings the line into the bundle; once per
+/// share, whatever the peer says next.
+#[test]
+fn a_share_line_their_offer_keeps_out_of_the_bundle_is_re_offered_once() {
+    let t0 = Instant::now();
+    let mut r = Reoffers::default();
+    let idle = said(false, false, false);
+    r.answered_theirs(
+        idle,
+        CLOSED_SHARE_ANSWER
+            .replace("a=inactive", "a=recvonly")
+            .as_str(),
+    );
+    assert_eq!(
+        r.bundle_due(idle, false, t0),
+        None,
+        "all bundled: nothing to do"
+    );
+    r.share_outside_bundle(Some(42028));
+    assert_eq!(r.due(idle, false, t0), None, "nothing we say changed");
+    assert_eq!(r.bundle_due(idle, true, t0), None, "the media is moving");
+    assert_eq!(
+        r.bundle_due(said(true, false, false), false, t0),
+        None,
+        "on hold every line is inactive"
+    );
+    assert_eq!(r.bundle_due(idle, false, t0), Some(idle));
+    // Not sharing, our re-offer says their sharing line `recvonly`: we keep receiving.
+    assert_eq!(
+        line_directions(&reoffer_sdp(OURS, idle, false, true)),
+        ["a=sendrecv", "a=recvonly", "a=recvonly"]
+    );
+    r.send(idle, Some("p;v_1".into()), OURS.into(), t0);
+    assert_eq!(r.share_unbundled, None);
+    assert!(r.pending.as_ref().unwrap().changes().is_empty());
+    assert!(matches!(r.answer(None), Answered::Pending(_)));
+    // Their next offer still keeps the same share apart: not asked again (no re-offer loop).
+    r.share_outside_bundle(Some(42028));
+    assert_eq!(r.bundle_due(idle, false, t0 + secs(1)), None);
+    // A new share of theirs (a new SSRC range) is asked for once more.
+    r.share_outside_bundle(Some(42228));
+    assert_eq!(r.bundle_due(idle, false, t0 + secs(1)), Some(idle));
+    // Their share inside the group again, or stopped: nothing due.
+    r.share_outside_bundle(None);
+    assert_eq!(r.bundle_due(idle, false, t0 + secs(1)), None);
+}
+
+/// Live 2026-12-16 the native caller re-offered 1.5 s after its share's re-offer: ours, meeting
+/// it, is superseded (or refused), the line stays out of the bundle, and it is asked once more
+/// after their offer.
+#[test]
+fn a_superseded_or_refused_bundling_re_offer_is_asked_again() {
+    let t0 = Instant::now();
+    let mut r = Reoffers::default();
+    let idle = said(false, false, false);
+    r.share_outside_bundle(Some(42028));
+    r.send(idle, Some("p;v_1".into()), OURS.into(), t0);
+    r.supersede();
+    r.answered_theirs(idle, CLOSED_SHARE_ANSWER);
+    r.share_outside_bundle(Some(42028));
+    assert_eq!(r.share_unbundled, Some(42028));
+    // The superseded one's rejection comes: then it goes again.
+    assert_eq!(r.bundle_due(idle, false, t0 + secs(1)), None);
+    assert!(r.rejected().is_some());
+    assert_eq!(r.bundle_due(idle, false, t0 + secs(1)), Some(idle));
+    // Refused itself: asked again after their next offer.
+    let id = r.send(idle, Some("p;v_1".into()), OURS.into(), t0 + secs(2));
+    assert!(r.returned(id, true).is_some());
+    r.share_outside_bundle(Some(42028));
+    assert_eq!(r.bundle_due(idle, false, t0 + secs(3)), Some(idle));
+}
+
+/// A re-offer waiting for its answer holds the bundling one back, like any other.
+#[test]
+fn bringing_their_share_into_the_bundle_waits_for_a_pending_re_offer() {
+    let t0 = Instant::now();
+    let mut r = Reoffers::default();
+    let on = said(false, true, false);
+    r.send(on, Some("p;v_2".into()), OURS.into(), t0);
+    r.share_outside_bundle(Some(42028));
+    assert_eq!(r.bundle_due(on, false, t0 + secs(1)), None);
+    assert!(matches!(r.answer(None), Answered::Pending(_)));
+    assert_eq!(r.bundle_due(on, false, t0 + secs(2)), Some(on));
+}
+
 /// A re-offer waiting for its answer holds the reopening back, like any other.
 #[test]
 fn reopening_the_sharing_line_waits_for_a_pending_re_offer() {
