@@ -261,11 +261,11 @@ pub(super) async fn join_meeting(
         .connected_surl()
         .await
         .context("the calling connection didn't come up")?;
-    let ice = hub.ice_servers(&ngc.endpoints().region).await;
+    let relay = hub.relay(&ngc.endpoints().region).await;
     // A meeting join also offers the gallery's receive-only lines (UNVERIFIED), unless `with_video`
     // is off: the audio-only rejoin after the media servers refused the video lines.
     let options = media_options(true, with_video);
-    let (media, events) = MediaSession::with_options(ice.clone(), options).await?;
+    let (media, events) = MediaSession::with_relay(relay, options).await?;
     let offer = media.create_offer().await?;
     let modalities = remote_video::join_modalities(with_video);
     let declared = declared_video_mids(&offer, modalities);
@@ -336,7 +336,6 @@ pub(super) async fn join_meeting(
         links: conv.links.clone(),
         controller: conv.controller.clone(),
         media,
-        ice,
         answered,
         roster,
         controls: Controls::default(),
@@ -418,7 +417,6 @@ pub fn adopt(
             links,
             controller,
             media,
-            ice: vec![],
             answered: true,
             roster,
             controls: Controls::default(),

@@ -6,12 +6,15 @@ mod relay_common;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use calling::IceServer;
 use calling::media::{MediaOptions, MediaSession};
 use calling::relay::tls::{
     StreamDeframer, TlsRelay, TlsShim, client_config, find_relay_tls, frame_for_stream,
+};
+use calling::relay::{
+    Found, Gateway, RESOLVE_BUDGET, Relay, RelayGrant, TLS_HEAD_START, Transport, race,
 };
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
 use relay_common::{creds, fake_relay};
@@ -316,6 +319,116 @@ async fn relay_only_media_gathers_a_relay_candidate_through_the_shim() {
     assert!(!candidates.is_empty(), "{offer}");
     assert!(
         candidates.iter().all(|c| c.contains(" typ relay")),
+        "{offer}"
+    );
+    session.close().await.unwrap();
+}
+
+fn gateway(udp: Vec<SocketAddr>, tls: Vec<SocketAddr>) -> Gateway {
+    Gateway {
+        name: NAME.to_owned(),
+        udp,
+        tls,
+    }
+}
+
+// UDP blocked (calls audit 2026-12-16, edge #1): the UDP relay never answers. TLS joins the race
+// after its head start and wins long before the UDP probe gives up (3.5 s), within the budget.
+#[tokio::test]
+async fn tls_wins_the_race_when_udp_is_silent() {
+    let pki = pki();
+    let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (addr, _) = tls_relay(pki.server, Behaviour::Bridge(fake_relay(None, 0).await)).await;
+    let gateways = [gateway(vec![silent.local_addr().unwrap()], vec![addr])];
+    let started = Instant::now();
+    let found = tokio::time::timeout(
+        RESOLVE_BUDGET,
+        race(&gateways, &creds(), trusting(&pki.root), TLS_HEAD_START),
+    )
+    .await
+    .expect("a relay within the budget")
+    .unwrap();
+    let took = started.elapsed();
+    assert_eq!(found, Found::Tls(relay(addr)));
+    assert!(took >= TLS_HEAD_START, "TLS waits its turn: {took:?}");
+    assert!(
+        took < TLS_HEAD_START + Duration::from_secs(1),
+        "TLS does not wait for the UDP probe to give up: {took:?}"
+    );
+}
+
+#[tokio::test]
+async fn udp_wins_where_it_answers_and_tls_never_starts() {
+    let pki = pki();
+    let turn = fake_relay(None, 0).await;
+    let (addr, accepted) = tls_relay(pki.server, Behaviour::Echo).await;
+    let gateways = [gateway(vec![turn], vec![addr])];
+    let started = Instant::now();
+    let found = race(&gateways, &creds(), trusting(&pki.root), TLS_HEAD_START)
+        .await
+        .unwrap();
+    assert_eq!(found, Found::Udp(turn));
+    assert!(started.elapsed() < TLS_HEAD_START);
+    assert_eq!(accepted.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn tls_starts_at_once_when_there_is_nothing_to_probe_over_udp() {
+    let pki = pki();
+    let (addr, _) = tls_relay(pki.server, Behaviour::Bridge(fake_relay(None, 0).await)).await;
+    let gateways = [gateway(vec![], vec![addr])];
+    let started = Instant::now();
+    let found = race(&gateways, &creds(), trusting(&pki.root), TLS_HEAD_START)
+        .await
+        .unwrap();
+    assert_eq!(found, Found::Tls(relay(addr)));
+    assert!(started.elapsed() < TLS_HEAD_START);
+}
+
+#[tokio::test]
+async fn no_relay_either_way_is_an_error_within_the_budget() {
+    let pki = pki();
+    let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (addr, _) = tls_relay(pki.server, Behaviour::Hang).await;
+    let gateways = [gateway(vec![silent.local_addr().unwrap()], vec![addr])];
+    let result = tokio::time::timeout(
+        RESOLVE_BUDGET,
+        race(&gateways, &creds(), trusting(&pki.root), TLS_HEAD_START),
+    )
+    .await
+    .expect("bounded by the probes");
+    let err = result.unwrap_err().to_string();
+    assert!(err.contains("UDP") && err.contains("TLS"), "{err}");
+}
+
+// The session owns the shim its ICE servers name: the relay candidate is gathered through it
+// after the `Relay` was handed over (dropped with the session, not before).
+#[tokio::test]
+async fn a_session_keeps_the_tls_relay_it_was_given() {
+    let pki = pki();
+    let (addr, _) = tls_relay(pki.server, Behaviour::Bridge(fake_relay(None, 0).await)).await;
+    let grant = RelayGrant {
+        credentials: vec![creds()],
+        expires_in: Duration::from_secs(604_800),
+    };
+    let found = Found::Tls(relay(addr));
+    let relay = Relay::from_found(&grant, &found, trusting(&pki.root))
+        .await
+        .unwrap();
+    assert_eq!(relay.transport, Transport::Tls);
+    assert_eq!(relay.ice.len(), 1);
+    assert!(relay.ice[0].urls[0].starts_with("turn:127.0.0.1:"));
+    let options = MediaOptions {
+        udp_addrs: vec!["127.0.0.1:0".into()],
+        relay_only: true,
+        ..Default::default()
+    };
+    let (session, _events) = MediaSession::with_relay(relay, options).await.unwrap();
+    let offer = session.create_offer().await.unwrap();
+    assert!(
+        offer
+            .split("\r\n")
+            .any(|l| l.starts_with("a=candidate:") && l.contains(" typ relay")),
         "{offer}"
     );
     session.close().await.unwrap();

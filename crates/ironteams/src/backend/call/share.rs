@@ -16,7 +16,7 @@ use calling::signaling::content_sharing::{
     ADD_MODALITY_FAILURE, ADD_MODALITY_SUCCESS, SESSION_END, SESSION_UPDATE, SharingSession, new_id,
 };
 use calling::signaling::video::{
-    JOIN_REQUEST_ID, MediaDescription, meeting_descriptions, negotiation_tag, parse_sender_controls,
+    JOIN_REQUEST_ID, MediaDescription, meeting_descriptions, negotiation_tag, sender_requests,
 };
 use calling::signaling::{CallSession, NgcClient};
 use calling::video::control_overlay::ShareArea;
@@ -25,6 +25,7 @@ use calling::video::remote_input::{InputInjector, request_control};
 use calling::video::screencast::{
     CaptureNotice, CaptureSettings, NO_SYSTEM_PICKER, ScreenCapture, ShareKind, pick,
 };
+use calling::video::send::SenderRequest;
 use calling::video::{VideoRole, pump};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -200,7 +201,8 @@ pub struct Share {
     options: ShareOptions,
     capture: Option<ScreenCapture>,
     encoder: Option<JoinHandle<()>>,
-    keyframes: Option<mpsc::UnboundedSender<()>>,
+    /// The media controller's asks (keyframes, limits) to the running encoder.
+    keyframes: Option<mpsc::UnboundedSender<SenderRequest>>,
     /// `requestId` of the last `UpdateMediaDescriptions` (the camera's included).
     request_id: u64,
     /// What the UI was last told: (available, sharing).
@@ -311,12 +313,14 @@ impl Share {
         self.picking = false;
     }
 
-    /// A `controlVideoStreaming` callback: a keyframe request reaches the encoder.
+    /// A `controlVideoStreaming` callback: its keyframe request and its limits (`max-fs`,
+    /// `max-fps`, `max-br`; 0 pauses) reach the encoder, which takes the limits named for its
+    /// own source.
     pub fn sender_control(&self, body: &serde_json::Value) {
-        if parse_sender_controls(body).iter().any(|c| c.keyframe())
-            && let Some(k) = &self.keyframes
-        {
-            let _ = k.send(());
+        if let Some(k) = &self.keyframes {
+            for request in sender_requests(body) {
+                let _ = k.send(request);
+            }
         }
     }
 

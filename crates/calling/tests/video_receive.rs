@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use calling::video::receive::{
-    H264Depacketizer, KeyframeRequest, LossKeyframe, ReceiveStats, VideoPacket, carries_keyframe,
+    H264Depacketizer, KeyframeRequest, LossKeyframe, ReceiveStats, VIDEO_REORDER_PACKETS,
+    VIDEO_REORDER_WAIT, VideoPacket, VideoReorder, carries_keyframe, fps_text,
 };
 use calling::video::{I420Frame, box_downscale, halve, i420_to_rgb, step_for};
 use std::time::{Duration, Instant};
@@ -174,6 +175,75 @@ fn stats_summarise_an_interval_then_reset() {
         (next.packets, next.lost, next.au_dropped, next.plis),
         (0, 0, 0, 0)
     );
+}
+
+/// Share audit #13: a slow share's frame rate was logged as a whole number, so 0.5 showed 0.
+#[test]
+fn a_slow_frame_rate_keeps_its_tenths() {
+    let mut s = ReceiveStats::new(Duration::from_secs(5));
+    let t0 = Instant::now();
+    s.sample(t0);
+    for _ in 0..3 {
+        s.frame((1920, 1080), (1280, 720), 2);
+    }
+    let out = s.sample(t0 + Duration::from_secs(6)).unwrap();
+    assert_eq!((out.fps, out.fps_tenths), (0, 5), "3 pictures in 6 s");
+    assert_eq!(fps_text(out.fps_tenths), "0.5");
+    assert_eq!(fps_text(150), "15.0");
+}
+
+/// Pushes `seqs` of source 7 at `now`; what came out.
+fn reorder(r: &mut VideoReorder<u16>, seqs: &[u16], now: Instant) -> Vec<u16> {
+    seqs.iter().flat_map(|&s| r.push(7, s, s, now)).collect()
+}
+
+/// Camera audit #9: a packet the network reordered (or a retransmission the NACK asked for) is
+/// put back in its place instead of breaking its picture.
+#[test]
+fn a_late_video_packet_is_put_back_in_its_place() {
+    let mut r = VideoReorder::default();
+    let t0 = Instant::now();
+    assert_eq!(reorder(&mut r, &[10, 11, 13, 14], t0), [10, 11]);
+    assert_eq!(r.deadline(), Some(t0 + VIDEO_REORDER_WAIT));
+    assert_eq!(
+        reorder(&mut r, &[12], t0 + Duration::from_millis(40)),
+        [12, 13, 14]
+    );
+    assert_eq!((r.reordered(), r.late()), (1, 0));
+    assert_eq!(r.deadline(), None);
+}
+
+/// A packet that never comes is given up after the wait, or once the window is full; the gap
+/// stays in the sequence for the depacketizer to see, and the straggler is dropped.
+#[test]
+fn a_missing_video_packet_is_given_up_after_the_wait_or_a_full_window() {
+    let mut r = VideoReorder::default();
+    let t0 = Instant::now();
+    assert_eq!(reorder(&mut r, &[1, 3, 4], t0), [1]);
+    assert!(r.expire(t0 + Duration::from_millis(99)).is_empty());
+    assert_eq!(r.expire(t0 + VIDEO_REORDER_WAIT), [3, 4]);
+    assert_eq!(
+        reorder(&mut r, &[2], t0 + VIDEO_REORDER_WAIT),
+        Vec::<u16>::new()
+    );
+    assert_eq!(r.late(), 1, "too late: dropped");
+
+    let mut r = VideoReorder::default();
+    let ahead: Vec<u16> = (102..102 + VIDEO_REORDER_PACKETS as u16 + 1).collect();
+    let mut seqs = vec![100];
+    seqs.extend(&ahead);
+    let out = reorder(&mut r, &seqs, t0);
+    assert_eq!(
+        out,
+        [&[100][..], &ahead[..]].concat(),
+        "a full window lets go"
+    );
+
+    // Another source, or a far jump, starts afresh.
+    let mut r = VideoReorder::default();
+    assert_eq!(reorder(&mut r, &[5, 7], t0), [5]);
+    assert_eq!(r.push(8, 900, 900, t0), [7, 900]);
+    assert_eq!(r.push(8, 20_000, 20_000, t0), [20_000]);
 }
 
 #[test]
