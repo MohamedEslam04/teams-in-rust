@@ -1,0 +1,51 @@
+{
+  "callNotification": {
+    "clientEndpointCapabilities": 0,
+    "from": {
+      "displayName": "Support Bot Example",
+      "displayNameSource": "example",
+      "endpointId": "00000000-0000-0000-0000-000000000e06",
+      "hidden": false,
+      "id": "28:00000000-0000-0000-0000-000000000106",
+      "languageId": "en-US",
+      "participantId": "00000000-0000-0000-0000-000000000f06",
+      "propertyBag": null,
+      "region": "example"
+    },
+    "links": {
+      "attach": "https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc-example-prod-aks.cc.skype.com/cc/v1/forked/00000000-0000-0000-0000-000000000c06/1/i1/1/attach?i=1",
+      "mediaAnswer": "cc://ma",
+      "progress": "https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc-example-prod-aks.cc.skype.com/cc/v1/forked/00000000-0000-0000-0000-000000000c06/1/i1/1/progress?i=1",
+      "reject": "https://api.flightproxy.teams.microsoft.com/api/v2/ep/cc-example-prod-aks.cc.skype.com/cc/v1/forked/00000000-0000-0000-0000-000000000c06/1/i1/1/reject?i=1",
+      "udpTransport": "udp://192.0.2.1:3478/"
+    },
+    "mediaContent": null,
+    "replaces": null,
+    "to": {
+      "displayName": "Callee Example",
+      "displayNameSource": "example",
+      "endpointId": "00000000-0000-0000-0000-000000000000",
+      "hidden": false,
+      "id": "8:orgid:00000000-0000-0000-0000-00000000b001",
+      "languageId": null,
+      "participantId": "00000000-0000-0000-0000-000000000a06",
+      "propertyBag": null,
+      "tenantId": "00000000-0000-0000-0000-0000000000d0"
+    },
+    "udpKey": null
+  },
+  "conversationInvitation": {
+    "conversationController": "https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-example.conv.skype.com/conv/00000000-0000-0000-0000-000000000d06?i=1",
+    "isBroadcast": false,
+    "isMultiParty": false
+  },
+  "debugContent": {
+    "ProcessingCallControllerInstance": "https://cc-example-prod-aks.cc.skype.com/",
+    "callId": "00000000-0000-0000-0000-000000000c06",
+    "callStartTime": "2026-01-01T00:00:00.0000000Z",
+    "ecsEtag": "example",
+    "participantId": "00000000-0000-0000-0000-000000000a06",
+    "potentialCallNotificationSent": false
+  },
+  "groupContext": null
+}

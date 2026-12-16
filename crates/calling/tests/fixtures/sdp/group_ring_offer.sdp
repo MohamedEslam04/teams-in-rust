@@ -1,0 +1,368 @@
+v=0
+o=- 730105 0 IN IP4 198.51.100.20
+s=session
+c=IN IP4 198.51.100.20
+b=CT:10000000
+t=0 0
+a=group:BUNDLE 1 2 5 6 7 8 9 10 11 12 13 3 4
+a=x-mediabw:main-video send=8100;recv=8100
+a=x-mediabw:applicationsharing-video send=8100;recv=8100
+m=audio 3478 RTP/AVP 96 113 109 108 104 111 9 112 103 18 0 8 97 101 13 118
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:aUdI
+a=ice-pwd:audioaudioaudioaudioaudi
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:dsh
+a=label:main-audio
+a=mid:1
+a=sendrecv
+a=rtpmap:96 x-much3/48000/2
+a=rtpmap:113 x-much2/32000
+a=rtpmap:109 SATINFB/48000/2
+a=rtpmap:108 SATIN/16000
+a=rtpmap:104 SILK/16000
+a=rtpmap:111 OPUS/48000/2
+a=rtpmap:9 G722/8000
+a=rtpmap:112 SIREN/16000
+a=rtpmap:103 SILK/8000
+a=rtpmap:18 G729/8000
+a=rtpmap:0 PCMU/8000
+a=rtpmap:8 PCMA/8000
+a=rtpmap:97 RED/8000
+a=rtpmap:101 telephone-event/8000
+a=fmtp:101 0-16
+a=rtpmap:13 CN/8000
+a=rtpmap:118 CN/16000
+a=ptime:20
+a=extmap:2 http:\\www.webrtc.org\experiments\rtp-hdrext\abs-send-time
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7001-7001
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:2
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7002-7101
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:5
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7102-7201
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:6
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7202-7301
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:7
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7302-7401
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:8
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7402-7501
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:9
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7502-7601
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:10
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7602-7701
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:11
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7702-7801
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:12
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7802-7901
+m=video 3478 RTP/AVP 114 122 107 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:vIdE
+a=ice-pwd:videovideovideovideovide
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:main-video
+a=mid:13
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:7902-8001
+m=video 3479 RTP/AVP 114 122 107 119 123 115 125 99
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:sHaR
+a=ice-pwd:sharesharesharesharesh
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=x-signaling-fb:* x-message app send:src,csrc,vc recv:src
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=label:applicationsharing-video
+a=mid:3
+a=sendrecv
+a=rtpmap:114 H265v2/90000
+a=rtpmap:122 x-h264uc/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:119 AV1/90000
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:27002-27101
+m=x-data 3480 RTP/AVP 127 126
+c=IN IP4 198.51.100.20
+a=rtcp:3478
+a=ice-ufrag:dAtA
+a=ice-pwd:datadatadatadatadatadata
+a=rtcp-mux
+a=candidate:1 1 UDP 54001663 198.51.100.20 3478 typ relay raddr 192.0.2.50 rport 3478 MTURNID 4400000002
+a=candidate:2 1 tcp-pass 18087935 198.51.100.20 443 typ relay raddr 192.0.2.50 rport 443
+a=label:data
+a=mid:4
+a=sendrecv
+a=x-data-protocol:sctp
+a=rtpmap:127 x-data/90000
+a=rtpmap:126 rtx/90000
+a=fmtp:126 apt=127
+a=fingerprint:sha-256 65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA:F1:F8:FF:06:0D:14:1B:22:29:30:37:3E
+a=x-ssrc-range:28002-28101

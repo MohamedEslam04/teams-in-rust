@@ -1,0 +1,10 @@
+{
+  "callEnd": {
+    "code": 0,
+    "phrase": "EndForAllInitiatedByLocalUser",
+    "resultCategories": [
+      "ExpectedError"
+    ],
+    "subCode": 4097
+  }
+}
