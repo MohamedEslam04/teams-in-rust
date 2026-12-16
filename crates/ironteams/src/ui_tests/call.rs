@@ -470,6 +470,8 @@ fn the_share_picker_sends_the_window_and_the_motion_choice_and_remembers_it() {
         "share-picker",
         "a switch keeps it open"
     );
+    // macOS offers no Window (the next test); this one is about what Window sends.
+    cs(&c.h.app).set_share_no_window(false);
     click(&c.button("Window"));
     assert_eq!(c.fake.calls().last().unwrap(), "share on window motion");
     // The chord starts with the remembered motion choice and no source chosen.
