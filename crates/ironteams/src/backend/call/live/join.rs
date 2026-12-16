@@ -12,8 +12,8 @@ pub(super) async fn run_meeting(
 }
 
 /// A call that dropped (`ending`, on hold when `held`) and is joined again at `target`: the
-/// window already shows "Reconnecting…" ([`forget_call`]). The drop counts as one of its
-/// [`ending::REJOINS`].
+/// window already shows "Reconnecting…" ([`forget_call`]). The drop uses up one of its
+/// [`ending::REJOINS`] ([`Ending::rejoins_used`]).
 async fn rejoin_meeting(
     hub: Arc<Hub>,
     target: JoinTarget,
