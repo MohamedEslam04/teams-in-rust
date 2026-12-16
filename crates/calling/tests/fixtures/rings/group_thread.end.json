@@ -1,0 +1,10 @@
+{
+  "callEnd": {
+    "code": 410,
+    "phrase": "OfferContentTypeNotConsistent",
+    "resultCategories": [
+      "ExpectedError"
+    ],
+    "subCode": 301028
+  }
+}

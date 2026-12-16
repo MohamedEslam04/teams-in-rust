@@ -155,6 +155,18 @@ impl Counters {
         c
     }
 
+    /// Our pipeline's half as counted since `start` (the process-wide counters when the session
+    /// began, so a call's summary counts no call before it). The keyframes asked of our video
+    /// that reached its encoder stand in for the PLIs webrtc-rs counts for what we send, which it
+    /// never fills.
+    pub fn take_pipeline(&mut self, now: &Pipeline, start: &Pipeline) {
+        self.audio = now.audio.since(&start.audio);
+        self.camera = now.camera.since(&start.camera);
+        self.share = now.share.since(&start.share);
+        let asked = self.camera.keyframes_asked + self.share.keyframes_asked;
+        self.video_out.plis = self.video_out.plis.max(asked);
+    }
+
     fn flow(&mut self, kind: RtpCodecKind, inbound: bool) -> Option<&mut Flow> {
         match (kind, inbound) {
             (RtpCodecKind::Audio, true) => Some(&mut self.audio_in),
@@ -172,6 +184,24 @@ impl Counters {
             + self.video_in.packets
             + self.video_out.packets
             > 0
+    }
+}
+
+/// The process-wide counters of our audio and video pipeline ([`diag`]) at one moment.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Pipeline {
+    pub audio: AudioCounts,
+    pub camera: VideoOut,
+    pub share: VideoOut,
+}
+
+impl Pipeline {
+    pub fn now() -> Self {
+        Pipeline {
+            audio: diag::audio(),
+            camera: diag::video_out(VideoRole::MainVideo),
+            share: diag::video_out(VideoRole::ApplicationSharing),
+        }
     }
 }
 
@@ -384,12 +414,13 @@ impl Window {
     }
 }
 
-/// `1280x720@30fps`, or `-` for a line that sent nothing.
+/// `1280x720@30.0fps` (one decimal: a still share sends under one a second), or `-` for a line
+/// that sent nothing.
 fn picture(size: (u32, u32), fps: f64) -> String {
     if fps <= 0.0 {
         "-".to_owned()
     } else {
-        format!("{}x{}@{fps:.0}fps", size.0, size.1)
+        format!("{}x{}@{fps:.1}fps", size.0, size.1)
     }
 }
 
@@ -607,6 +638,8 @@ pub(super) async fn monitor(
 ) {
     let id = SESSIONS.fetch_add(1, Ordering::Relaxed);
     let born = Instant::now();
+    // The pipeline's counters are the process's: this session counts from here.
+    let start = Pipeline::now();
     let mut tick = tokio::time::interval(SAMPLE_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last: Option<(Instant, Counters)> = None;
@@ -637,9 +670,7 @@ pub(super) async fn monitor(
             }
             route = found;
         }
-        counters.audio = diag::audio();
-        counters.camera = diag::video_out(VideoRole::MainVideo);
-        counters.share = diag::video_out(VideoRole::ApplicationSharing);
+        counters.take_pipeline(&Pipeline::now(), &start);
         if !counters.moved() {
             continue;
         }
@@ -795,8 +826,61 @@ mod tests {
         assert_eq!(lines[2].0, "video out");
         assert_eq!(
             lines[2].1,
-            "packets=900 loss=1.0% kbps=1000 nacks=0 plis=3 camera=- share=1280x720@15fps"
+            "packets=900 loss=1.0% kbps=1000 nacks=0 plis=3 camera=- share=1280x720@15.0fps"
         );
+        // A still share: 5 pictures in 10 s.
+        now.share.frames = 5;
+        let lines = window(&prev, &now, 10.0, None).lines();
+        assert!(
+            lines[2].1.ends_with("share=1280x720@0.5fps"),
+            "{}",
+            lines[2].1
+        );
+    }
+
+    /// One-to-one audit #9 and share audit #13: a session counts its pipeline from where it
+    /// started, and the keyframes asked of our video show as the PLIs of what we send.
+    #[test]
+    fn a_session_takes_its_own_pipeline_counts() {
+        let start = Pipeline {
+            audio: AudioCounts {
+                underruns: 10,
+                ..AudioCounts::default()
+            },
+            share: VideoOut {
+                frames: 1000,
+                width: 1280,
+                height: 720,
+                keyframes_asked: 7,
+            },
+            ..Pipeline::default()
+        };
+        let now = Pipeline {
+            audio: AudioCounts {
+                underruns: 12,
+                ..AudioCounts::default()
+            },
+            share: VideoOut {
+                frames: 1150,
+                keyframes_asked: 9,
+                ..start.share
+            },
+            camera: VideoOut {
+                keyframes_asked: 1,
+                ..VideoOut::default()
+            },
+        };
+        let mut c = Counters::default();
+        c.take_pipeline(&now, &start);
+        assert_eq!(c.audio.underruns, 2);
+        assert_eq!((c.share.frames, c.share.keyframes_asked), (150, 2));
+        assert_eq!(
+            c.video_out.plis, 3,
+            "two asked of the share, one of the camera"
+        );
+        c.video_out.plis = 40;
+        c.take_pipeline(&now, &start);
+        assert_eq!(c.video_out.plis, 40, "webrtc-rs's count when it has one");
     }
 
     fn bad() -> Window {

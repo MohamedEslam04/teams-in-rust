@@ -1,0 +1,107 @@
+v=0
+o=- 0 1 IN IP4 198.51.100.7
+s=session
+c=IN IP4 198.51.100.7
+b=CT:4000
+t=0 0
+a=x-mediabw:main-video send=12000;recv=12000
+a=group:BUNDLE audio_0 video_1 appsharing_3
+m=audio 3480 RTP/SAVP 102 101
+c=IN IP4 198.51.100.7
+a=x-ssrc-range:48210-48210
+a=rtcp-fb:* x-message app send:dsh,x-gain recv:dsh,x-gain
+a=rtcp-fb:* nack
+a=rtcp-fb:* transport-cc
+a=rtcp-rsize
+a=label:main-audio
+a=x-source:main-audio
+a=ice-ufrag:Zk4Q
+a=ice-pwd:pQ7wXr2LmN9sTv4yBc8dFg1h
+a=candidate:1 1 UDP 1845501695 203.0.113.9 50321 typ prflx raddr 192.0.2.44 rport 50321
+a=crypto:1 AES_CM_128_HMAC_SHA1_32 inline:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIz|2^31
+a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:MTIzNDU2Nzg5MEFCQ0RFRkdISUpLTE1OT1BRUlNU|2^31
+a=fingerprint:sha-256 11:18:1F:26:2D:34:3B:42:49:50:57:5E:65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA
+a=setup:passive
+a=maxptime:200
+a=rtcp:3481
+a=mid:audio_0
+a=rtpmap:102 opus/48000/2
+a=fmtp:102 maxplaybackrate=16000; sprop-maxcapturerate=16000; useinbandfec=1; usedtx=1; minptime=10
+a=rtpmap:101 telephone-event/8000
+a=fmtp:101 0-16
+a=rtcp-mux
+a=ptime:20
+a=extmap:1 http:\\www.webrtc.org\experiments\rtp-hdrext\abs-send-time
+a=extmap:3 http:\\skype.com\experiments\rtp-hdrext\fast_bandwidth_feedback#version_3
+a=x-bwealgorithm:rmestimator bwc packetpair webrtc
+m=video 3480 RTP/SAVP 107
+c=IN IP4 198.51.100.7
+a=x-ssrc-range:48211-48310
+a=ssrc-group:FID 48211 48261
+a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=rtcp-fb:* goog-remb
+a=rtcp-fb:* transport-cc
+a=rtcp-rsize
+a=label:main-video
+a=x-source:main-video
+a=ice-ufrag:Zk4Q
+a=ice-pwd:pQ7wXr2LmN9sTv4yBc8dFg1h
+a=candidate:1 1 UDP 1845501695 203.0.113.9 50321 typ prflx raddr 192.0.2.44 rport 50321
+a=crypto:1 AES_CM_128_HMAC_SHA1_32 inline:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIz|2^31
+a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:MTIzNDU2Nzg5MEFCQ0RFRkdISUpLTE1OT1BRUlNU|2^31
+a=fingerprint:sha-256 11:18:1F:26:2D:34:3B:42:49:50:57:5E:65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA
+a=setup:passive
+a=rtcp:3481
+a=mid:video_1
+a=inactive
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtcp-mux
+a=extmap:1 http:\\www.webrtc.org\experiments\rtp-hdrext\abs-send-time
+a=extmap:2 http:\\skype.com\experiments\rtp-hdrext\frame-counters
+a=extmap:3 http:\\skype.com\experiments\rtp-hdrext\fast_bandwidth_feedback#version_3
+a=x-bwealgorithm:rmestimator bwc packetpair webrtc
+m=x-data 0 RTP/SAVP 127 126
+m=video 3480 RTP/SAVP 119 100 122 125 107 99 114 115 123
+c=IN IP4 198.51.100.7
+a=x-ssrc-range:48411-48510
+a=ssrc-group:FID 48411 48461
+a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=rtcp-fb:* goog-remb
+a=rtcp-fb:* transport-cc
+a=rtcp-rsize
+a=label:applicationsharing-video
+a=x-source:applicationsharing-video
+a=ice-ufrag:Zk4Q
+a=ice-pwd:pQ7wXr2LmN9sTv4yBc8dFg1h
+a=candidate:1 1 UDP 1845501695 203.0.113.9 50321 typ prflx raddr 192.0.2.44 rport 50321
+a=crypto:1 AES_CM_128_HMAC_SHA1_32 inline:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIz|2^31
+a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:MTIzNDU2Nzg5MEFCQ0RFRkdISUpLTE1OT1BRUlNU|2^31
+a=fingerprint:sha-256 11:18:1F:26:2D:34:3B:42:49:50:57:5E:65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA
+a=setup:passive
+a=rtcp:3481
+a=mid:appsharing_3
+a=sendonly
+a=rtpmap:119 X-MSAV1/90000
+a=rtpmap:100 rtx/90000
+a=fmtp:100 apt=119
+a=rtpmap:122 X-H264UC/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=3600;max-fs=240;max-br=208;max-fps=1500
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=rtpmap:114 H265v2/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtcp-mux
+a=extmap:1 http:\\www.webrtc.org\experiments\rtp-hdrext\abs-send-time
+a=extmap:3 http:\\skype.com\experiments\rtp-hdrext\fast_bandwidth_feedback#version_3
+a=x-bwealgorithm:rmestimator bwc packetpair webrtc

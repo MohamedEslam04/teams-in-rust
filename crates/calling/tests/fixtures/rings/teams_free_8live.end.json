@@ -1,0 +1,10 @@
+{
+  "callEnd": {
+    "code": 603,
+    "phrase": "CallEndReasonDeclined",
+    "resultCategories": [
+      "ExpectedError"
+    ],
+    "subCode": 10003
+  }
+}
