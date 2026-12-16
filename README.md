@@ -129,6 +129,15 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     the call time, Mute, Camera, Leave, Back to call and Hide (on Linux, your own share shows a
     "You are sharing" bar instead, so the window does not end up in what you share). Settings ›
     Calls › Call window (on). Not on a native Wayland window. Not yet confirmed live.
+  - updates (0.2.26): the check for a new version reads only the newest release, so it takes a
+    second instead of up to half a minute; IronTeams checks by itself every hour, after the computer
+    wakes from sleep and when the network comes back. The download shows a progress bar with the
+    percent, the size and the speed (top bar and Settings › Updates), resumes after a dropped
+    connection and is checked before it is installed. Not yet confirmed live.
+  - a newer version takes over (0.2.26): opening a newly installed IronTeams while an older one is
+    still running closes the older one and opens the new one, so an update installed by hand (as on
+    Windows) takes effect; during a call the older one stays and says a newer version is waiting.
+    Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
     changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
     message pinned or unpinned and an app added say so. Not yet confirmed live.
@@ -867,4 +876,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 0593ddfc ("chore(release): version 0.2.25", 2026-12-15)
+Docs synced to commit f7337703 ("chore(release): version 0.2.26", 2026-12-16)

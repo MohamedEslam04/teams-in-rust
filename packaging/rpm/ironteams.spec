@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.25
+Version:        0.2.26
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,8 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Wed Dec 16 2026 IronTeams contributors - 0.2.26-1
+- 0.2.26: updates: the check for a new version is quick (it reads only the newest release); the app checks by itself every hour and after waking from sleep or when the network comes back; an update downloads with a progress bar showing percent, size and speed, and resumes after a dropped connection; opening a newly installed version replaces the older one still running, so an update installed on Windows takes effect (during a call the older one stays and says so)
 * Tue Dec 15 2026 IronTeams contributors - 0.2.25-1
 - 0.2.25: calls: a screen share from the Teams desktop app shows in a 1:1 call, and yours reaches them in a call they placed; calls connect on more networks and come back after a short network drop instead of ending; video you cannot see is not drawn (less CPU while the window is minimized or another page is open); a small call window floats above other apps while IronTeams is minimized or in the tray (Settings > Calls > Call window)
 * Mon Dec 14 2026 IronTeams contributors - 0.2.24-1
