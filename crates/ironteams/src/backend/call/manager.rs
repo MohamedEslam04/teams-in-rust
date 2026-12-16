@@ -205,6 +205,27 @@ impl CallManager {
         same_link || same_chat
     }
 
+    /// Whether the call of the chat `thread` runs here, is being joined, or waits on hold: a
+    /// ring for that chat is that same call ringing us, not a new one (meetings #2).
+    pub fn has_call_on(&self, thread: &str) -> bool {
+        if thread.is_empty() {
+            return false;
+        }
+        let m = self.shared.model.lock().unwrap();
+        if m.phase.active() && m.chat_id == thread {
+            return true;
+        }
+        // Lock order: `model`, then `held`.
+        let held = self.shared.held.lock().unwrap();
+        held.as_ref().is_some_and(|h| h.model.chat_id == thread)
+    }
+
+    /// The chat of the meeting on the pre-join screen, if it has one.
+    pub fn prejoin_chat(&self) -> Option<String> {
+        let m = self.shared.model.lock().unwrap();
+        (m.phase == Phase::PreJoin && !m.chat_id.is_empty()).then(|| m.chat_id.clone())
+    }
+
     /// Who is in `chat_id`'s call while we are in it, as (MRI, name): the lobby and bots left
     /// out. `None` when we are not in that conversation's call (the header's live-call strip).
     pub fn roster_of(&self, chat_id: &str) -> Option<Vec<(String, String)>> {

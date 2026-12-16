@@ -206,6 +206,17 @@ impl Engine {
     /// comes back as the rest.
     pub(in super::super) fn call_cmd(self: &Arc<Self>, c: CallCmd) -> anyhow::Result<Option<Rest>> {
         match c {
+            // Join on a chat whose group call rings here answers the ring (meetings #2).
+            CallCmd::JoinChat(thread) | CallCmd::JoinOngoing(thread)
+                if self.accept_ring_of(&thread) => {}
+            CallCmd::JoinNow
+                if self
+                    .calls
+                    .prejoin_chat()
+                    .is_some_and(|t| self.accept_ring_of(&t)) =>
+            {
+                self.calls.command(CallCmd::Cancel);
+            }
             CallCmd::JoinChat(thread) => {
                 let title = {
                     let v = self.view.lock().unwrap();

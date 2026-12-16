@@ -170,19 +170,22 @@ mod tests {
             })
         };
         assert_eq!(
-            refusal_of_event(&end(403, "Forbidden")),
+            refusal_of_event(&end(403, "No Teams Phone license")),
             Some(calling::pstn::Refusal::Licence)
         );
+        // A bare 403 is not taken for a missing licence (edge #6).
+        assert_eq!(refusal_of_event(&end(403, "Forbidden")), None);
         assert_eq!(refusal_of_event(&end(486, "Busy")), None);
-        let status = calling::Error::Status {
+        let status = |body: &str| calling::Error::Status {
             op: "place_call",
             status: 403,
-            body: String::new(),
+            body: body.into(),
         };
         assert_eq!(
-            refusal_of_error(&status),
+            refusal_of_error(&status(r#"{"phrase":"PstnCallingNotAllowed"}"#)),
             Some(calling::pstn::Refusal::Licence)
         );
+        assert_eq!(refusal_of_error(&status("")), None);
         assert_eq!(
             refusal_of_error(&calling::Error::Protocol("x".into())),
             None
