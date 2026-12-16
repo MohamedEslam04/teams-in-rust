@@ -256,9 +256,24 @@ pub fn cancels_invitation(call_id: &str, url: &str, body: &Value) -> bool {
     has_key(body, &END_KEYS) && body.to_string().contains(call_id)
 }
 
-/// A 1:1 chat id (`19:<a>_<b>@unq.gbl.spaces`): its header offers Call and Video.
+/// A 1:1 chat: its header offers Call and Video. Its id names the two people
+/// (`19:<a>_<b>@unq.gbl.spaces`), or the sync stored it as a chat of two (a chat with a Teams free
+/// user or a guest is a `19:uni01_…@thread.v2` thread).
 pub fn is_direct_chat(id: &str) -> bool {
-    super::util::one_on_one_members(id).len() == 2
+    super::util::one_on_one_members(id).len() == 2 || super::util::is_known_direct(id)
+}
+
+/// What a call or a ring says when another account window of the user is in a call.
+const BUSY_ELSEWHERE: &str = "You're in a call in another window. Finish it there first.";
+
+/// The 1:1 chat that goes with the ring of an outgoing call: the echo bot's chat, else the chat
+/// the call was placed from, else the one the two people's ids make (`@unq.gbl.spaces`; empty for
+/// a guest or a bot, which the ring then goes without).
+fn ring_chat(echo: Option<&str>, given: Option<&str>, me: &str, callee: &str) -> String {
+    echo.or(given)
+        .map(str::to_owned)
+        .or_else(|| super::util::one_on_one_chat_id(me, callee))
+        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -395,6 +410,8 @@ pub struct CallView {
     pub over: bool,
     /// The call rings while another runs: the toast offers Hold and accept and End and accept.
     pub waiting: bool,
+    /// The other call runs in another account window: the toast can only decline.
+    pub elsewhere: bool,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -765,8 +782,12 @@ impl Engine {
         inv: Option<Box<CallInvitation>>,
     ) -> bool {
         // Call waiting: a call runs in the call window. Two already (one on hold) is the limit.
-        let waiting = self.calls.in_call();
-        let full = waiting && self.calls.has_held();
+        // A call in another account window of the user is call waiting too, though it cannot be
+        // held from here.
+        let in_call = self.calls.in_call();
+        let elsewhere = !in_call && super::call_presence::lock::busy_elsewhere();
+        let waiting = in_call || elsewhere;
+        let full = in_call && self.calls.has_held();
         let mut c = self.direct();
         let busy = c.incoming.as_ref().is_some_and(|i| !i.state.is_over())
             || c.outgoing.as_ref().is_some_and(|o| o.state.is_live())
@@ -803,6 +824,7 @@ impl Engine {
         let mut view = self.call_view(&mri, &name);
         view.video = video;
         view.waiting = waiting;
+        view.elsewhere = elsewhere;
         // One banner rings it: the toast here, or the desktop's while the window is away.
         self.ui.call_incoming(view);
         self.sync_ring_banner();
@@ -839,6 +861,8 @@ impl Engine {
         let mut view = self.call_view(&mri, &name);
         view.video = video;
         view.waiting = waiting;
+        view.elsewhere =
+            waiting && !self.calls.in_call() && super::call_presence::lock::busy_elsewhere();
         if accepting {
             view.status = "Connecting…".into();
         }
@@ -912,6 +936,11 @@ impl Engine {
         video: bool,
         current: Option<CurrentCall>,
     ) -> anyhow::Result<()> {
+        // A call runs in another account window: it ends there first, never two at once.
+        if !self.calls.in_call() && super::call_presence::lock::busy_elsewhere() {
+            self.ui.banner(BUSY_ELSEWHERE.into());
+            return Ok(());
+        }
         let current = self
             .calls
             .in_call()
@@ -1323,10 +1352,7 @@ impl Engine {
 
     /// Calls the other person of the 1:1 chat `chat`, with audio, video or a share (`with`).
     fn dial_chat(self: &Arc<Self>, chat: &str, with: DialWith) -> anyhow::Result<()> {
-        let peer = super::util::one_on_one_members(chat)
-            .into_iter()
-            .find(|m| *m != self.me)
-            .context("not a 1:1 chat")?;
+        let peer = super::util::direct_peer(chat, &self.me).context("not a 1:1 chat")?;
         let title = self
             .store
             .lock()
@@ -1337,14 +1363,31 @@ impl Engine {
             .map(|c| c.title)
             .filter(|t| !t.is_empty());
         let name = title.unwrap_or_else(|| self.person_name(&peer));
-        self.dial(peer, name, with)
+        // The chat the user is looking at goes with the ring as it is: a chat with a Teams free
+        // user is no id that can be rebuilt from the two people.
+        self.dial_in(peer, name, with, Some(chat.to_owned()))
     }
 
     fn dial(self: &Arc<Self>, mri: String, name: String, with: DialWith) -> anyhow::Result<()> {
+        self.dial_in(mri, name, with, None)
+    }
+
+    /// Places the call; `thread` is the 1:1 chat it goes with, when the caller knows it.
+    fn dial_in(
+        self: &Arc<Self>,
+        mri: String,
+        name: String,
+        with: DialWith,
+        thread: Option<String>,
+    ) -> anyhow::Result<()> {
         // A call placed over a running one rang the callee, and its answer had nowhere to go
         // (the window runs one call): the callee was left in a call with nobody.
         if self.calls.in_call() {
             anyhow::bail!("{}", call::ALREADY_IN_CALL);
+        }
+        // Another account window of this user is in a call: one call at a time.
+        if super::call_presence::lock::busy_elsewhere() {
+            anyhow::bail!("{}", BUSY_ELSEWHERE);
         }
         let mut c = self.direct();
         let busy = c.incoming.as_ref().is_some_and(|i| !i.state.is_over())
@@ -1400,7 +1443,10 @@ impl Engine {
         let e = self.clone();
         let pstn = calling::pstn::is_pstn(&mri);
         self.flow(async move {
-            if let Err(err) = e.dial_live(id, mri, name, with, cancel_rx, ev_rx).await {
+            if let Err(err) = e
+                .dial_live(id, mri, name, with, thread, cancel_rx, ev_rx)
+                .await
+            {
                 // A number's call: the error may name it, and the tenant may refuse the call.
                 let (why, refused) = if pstn {
                     let why = calling::pstn::scrub(&err.to_string());
@@ -1430,6 +1476,7 @@ impl Engine {
         mri: String,
         name: String,
         with: DialWith,
+        thread: Option<String>,
         mut cancel: oneshot::Receiver<()>,
         mut events: mpsc::UnboundedReceiver<CallEvent>,
     ) -> anyhow::Result<()> {
@@ -1493,10 +1540,7 @@ impl Engine {
         } else {
             None
         };
-        let chat_id = match &echo_thread {
-            Some(t) => t.clone(),
-            None => super::util::one_on_one_chat_id(&self.me, &mri).unwrap_or_default(),
-        };
+        let chat_id = ring_chat(echo_thread.as_deref(), thread.as_deref(), &self.me, &mri);
         let callee_pstn = calling::pstn::is_pstn(&mri);
         let callee = Participant {
             mri,
@@ -2512,6 +2556,55 @@ mod tests {
         assert!(!is_direct_chat("19:abc@thread.v2"));
         assert!(!is_direct_chat("48:notes"));
         assert!(!is_direct_chat("19:abc@thread.tacv2"));
+    }
+
+    /// A chat with a Teams free user is a `19:uni01_…@thread.v2` thread: it is a 1:1 chat when
+    /// the sync stored it as a chat of two, and only then.
+    #[test]
+    fn a_stored_chat_of_two_is_direct_whatever_its_id_looks_like() {
+        let chat = "19:uni01_directchattest0001@thread.v2";
+        assert!(!is_direct_chat(chat), "not stored yet");
+        super::super::util::note_direct_chat(chat, Some(PEER_LIVE.into()));
+        assert!(is_direct_chat(chat));
+        super::super::util::note_direct_chat(chat, None);
+        assert!(!is_direct_chat(chat), "a group again");
+    }
+
+    const PEER_LIVE: &str = "8:live:.cid.0000000000000002";
+
+    /// The ring carries the chat the call was placed from (the echo bot's chat first): the id
+    /// is rebuilt from the two people only when no chat was given, and only for work accounts.
+    #[test]
+    fn a_ring_names_the_chat_it_was_placed_from() {
+        let me = "8:orgid:00000000-0000-0000-0000-000000000001";
+        let uni = "19:uni01_ringthreadtest0001@thread.v2";
+        assert_eq!(ring_chat(None, Some(uni), me, PEER_LIVE), uni);
+        assert_eq!(
+            ring_chat(Some("19:echo@thread.v2"), Some(uni), me, PEER_LIVE),
+            "19:echo@thread.v2"
+        );
+        assert_eq!(
+            ring_chat(None, None, me, PEER),
+            "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000002@unq.gbl.spaces"
+        );
+        assert_eq!(
+            ring_chat(None, None, me, PEER_LIVE),
+            "",
+            "no chat to rebuild for a guest"
+        );
+    }
+
+    /// Calling from a chat with a Teams free user finds the other person from what the sync
+    /// stored and rings them.
+    #[test]
+    fn calling_a_stored_one_on_one_thread_rings_its_other_person() {
+        let (e, _window) = offline();
+        let chat = "19:uni01_dialchattest0001@thread.v2";
+        assert!(e.dial_chat(chat, DialWith::Audio).is_err(), "unknown chat");
+        super::super::util::note_direct_chat(chat, Some(PEER_LIVE.into()));
+        e.dial_chat(chat, DialWith::Audio).unwrap();
+        assert_eq!(e.direct().outgoing.as_ref().unwrap().mri, PEER_LIVE);
+        super::super::util::note_direct_chat(chat, None);
     }
 
     #[test]

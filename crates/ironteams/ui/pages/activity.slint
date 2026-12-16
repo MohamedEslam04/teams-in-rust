@@ -387,6 +387,20 @@ export component ActivityView inherits Rectangle {
                     }
                     Rectangle { height: 1px; background: Theme.border; }
 
+                    // A Teams free account has no calling connection here: its calls ring
+                    // elsewhere, and a call missed in a chat shows as a line in that chat.
+                    if AccountStore.personal: HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text {
+                            text: @tr("Calls on this account ring on your phone or the web.");
+                            color: Theme.fg-subtle;
+                            font-size: 12px * Theme.font-scale;
+                            wrap: word-wrap;
+                        }
+                    }
+
                     if root.banner != "": Rectangle {
                         height: 34px;
                         background: Theme.danger-soft;

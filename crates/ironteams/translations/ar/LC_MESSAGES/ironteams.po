@@ -6383,6 +6383,9 @@ msgstr "جارٍ تحميل النشاط"
 msgid "No activity yet"
 msgstr "لا يوجد نشاط بعد"
 
+msgid "Calls on this account ring on your phone or the web."
+msgstr "تصل المكالمات على هذا الحساب إلى هاتفك أو إلى الويب."
+
 msgid "Nothing matches"
 msgstr "لا شيء يطابق"
 
@@ -6753,6 +6756,9 @@ msgstr "مكالمة واردة من {}"
 
 msgid "Incoming call · You're in a call"
 msgstr "مكالمة واردة · أنت في مكالمة"
+
+msgid "Incoming call · You're in a call in another window"
+msgstr "مكالمة واردة · أنت في مكالمة في نافذة أخرى"
 
 msgid "Incoming video call"
 msgstr "مكالمة فيديو واردة"

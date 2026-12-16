@@ -243,6 +243,8 @@ impl Engine {
         }
 
         self.store_sync_rows(&convs, &snap, &meta, &channel_info, &members, personal)?;
+        #[cfg(feature = "calls")]
+        self.ui.direct_chats_changed();
         {
             let mut v = self.view.lock().unwrap();
             v.teams_order = snap.teams.iter().map(|t| t.id.clone()).collect();
@@ -335,6 +337,17 @@ impl Engine {
             seen.insert(c.id.clone());
             let name_of = |mri: &str| st.user(mri).ok().flatten().map(|u| u.display_name);
             let members: &[String] = members.get(&c.id).map_or(&[], Vec::as_slice);
+            // A chat of two (a chat with a Teams free user is a `19:uni01_…@thread.v2` thread) is
+            // a 1:1 chat for the call buttons and the ring. A personal account has no calls.
+            if !personal {
+                let chat_meta = meta.get(c.id.as_str());
+                let named = c.topic.is_some() || chat_meta.is_some_and(|m| m.title.is_some());
+                let flagged = chat_meta.is_some_and(|m| m.is_one_on_one);
+                super::util::note_direct_chat(
+                    &c.id,
+                    super::util::direct_peer_of(kind, named, flagged, members, &self.me),
+                );
+            }
             let others: Vec<String> = others_of(members, &self.me)
                 .into_iter()
                 .filter_map(|m| name_of(m))

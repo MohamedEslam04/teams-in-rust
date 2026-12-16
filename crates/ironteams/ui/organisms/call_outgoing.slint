@@ -93,7 +93,7 @@ component CallChoice inherits Rectangle {
 export component CallHeaderButtons inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <string> chat-id;
-    property <bool> direct: DirectCallStore.is-direct(root.chat-id);
+    property <bool> direct: DirectCallStore.direct-tick >= 0 && DirectCallStore.is-direct(root.chat-id);
     width: root.direct ? 52px : 0px;
     horizontal-stretch: 0;
     if root.direct: HorizontalLayout {
