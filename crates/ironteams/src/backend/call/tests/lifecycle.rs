@@ -297,8 +297,14 @@ fn give_control_names_the_person_and_the_banner_follows_the_driver() {
 #[test]
 fn remote_control_is_hidden_in_a_call_with_no_way_to_carry_it() {
     assert!(remote_control::channel_available(true, false), "a meeting");
-    assert!(remote_control::channel_available(false, true), "a data channel");
-    assert!(!remote_control::channel_available(false, false), "a 1:1 call");
+    assert!(
+        remote_control::channel_available(false, true),
+        "a data channel"
+    );
+    assert!(
+        !remote_control::channel_available(false, false),
+        "a 1:1 call"
+    );
 
     let now = Instant::now();
     let mut m = ready();
@@ -313,7 +319,10 @@ fn remote_control_is_hidden_in_a_call_with_no_way_to_carry_it() {
 
     // The call tells the window once, and again only when it changes.
     let mut rc = remote_control::RemoteControl::default();
-    assert_eq!(rc.channel_changed(false), Some(Event::ControlChannel(false)));
+    assert_eq!(
+        rc.channel_changed(false),
+        Some(Event::ControlChannel(false))
+    );
     assert_eq!(rc.channel_changed(false), None);
     assert_eq!(rc.channel_changed(true), Some(Event::ControlChannel(true)));
 }

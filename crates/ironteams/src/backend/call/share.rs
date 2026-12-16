@@ -604,7 +604,10 @@ pub async fn declined(media: &MediaSession, sharing: bool) -> bool {
 
 /// What the call says when the other side refused our sharing line: `name` is who, when known.
 pub fn cant_see_text(name: Option<&str>) -> String {
-    format!("{} can't see your screen.", name.unwrap_or("The other person"))
+    format!(
+        "{} can't see your screen.",
+        name.unwrap_or("The other person")
+    )
 }
 
 #[cfg(test)]
@@ -949,12 +952,15 @@ mod tests {
             .await
             .unwrap();
         assert!(declined(&media, true).await, "no live sharing line");
-        assert!(!declined(&media, false).await, "not sharing: nothing to stop");
-        assert_eq!(
-            cant_see_text(Some("Sam")),
-            "Sam can't see your screen."
+        assert!(
+            !declined(&media, false).await,
+            "not sharing: nothing to stop"
         );
-        assert_eq!(cant_see_text(None), "The other person can't see your screen.");
+        assert_eq!(cant_see_text(Some("Sam")), "Sam can't see your screen.");
+        assert_eq!(
+            cant_see_text(None),
+            "The other person can't see your screen."
+        );
         media.close().await.unwrap();
     }
 

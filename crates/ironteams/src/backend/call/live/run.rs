@@ -728,10 +728,8 @@ impl Call {
                 sink.send(Event::Share { available, sharing });
             }
             // A 1:1 call without a data channel cannot carry control: its choices are hidden.
-            let channel = remote_control::channel_available(
-                self.meeting,
-                self.media.data_sender().is_some(),
-            );
+            let channel =
+                remote_control::channel_available(self.meeting, self.media.data_sender().is_some());
             if let Some(ev) = self.control.channel_changed(channel) {
                 sink.send(ev);
             }
