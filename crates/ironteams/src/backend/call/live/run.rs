@@ -706,6 +706,13 @@ impl Call {
                 }
                 if let Some(p) = self.roster.get(&me) {
                     in_lobby = p.presence == Presence::Lobby;
+                    // A join's answer comes once someone admits us: no giving up meanwhile.
+                    if self.answer_wait.lobby(in_lobby, std::time::Instant::now()) {
+                        tracing::info!(
+                            in_lobby,
+                            "meeting join: the media answer wait follows the lobby"
+                        );
+                    }
                     let hand = p.hand.is_some();
                     if own_hand.replace(hand).is_some_and(|h| h != hand) {
                         sink.send(Event::Hand(hand));
