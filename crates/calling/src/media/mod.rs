@@ -23,6 +23,7 @@
 
 pub mod codec;
 pub mod dtmf;
+pub mod feedback;
 pub mod inbound_probe;
 pub mod sdp;
 pub mod source_request;
@@ -68,6 +69,7 @@ use self::codec::{
 };
 use crate::audio::{MAX_CONCEALED_PACKETS, Released, Reorder};
 use crate::video::receive::{KeyframeRequest, VideoPacket};
+use crate::video::send::{KeyframeReason, SenderRequest};
 use crate::video::{VideoRole, h264};
 use crate::{Error, IceServer, OpusPacket, Result};
 
@@ -88,6 +90,9 @@ const DTMF_QUEUE: usize = 64;
 /// How often at most a remote video track is asked for a keyframe (PLI) while its decoder wants
 /// one.
 const KEYFRAME_ASK: Duration = Duration::from_secs(2);
+/// After a negotiation placed our video lines, a second keyframe this much later: the first may
+/// go out before webrtc-rs bound the line's track.
+const NEGOTIATED_KEYFRAME_AGAIN: Duration = Duration::from_secs(1);
 
 /// Where the peer binds its UDP sockets, and which candidates it may use.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -301,6 +306,11 @@ pub struct VideoSender {
     track: Arc<TrackLocalStaticSample>,
     rtp_sender: Arc<dyn RtpSender>,
     ssrc: u32,
+    /// Where the feedback about this line goes ([`Self::feedback`]).
+    routes: feedback::Routes,
+    /// The line's `x-source-streamid` in the other side's SDP, once a negotiation named it (0:
+    /// not known): what the media controller's sender controls name it by.
+    source_id: Arc<AtomicU64>,
 }
 
 fn h264_codec(profile_level_id: &str) -> RTCRtpCodec {
@@ -375,12 +385,18 @@ impl MediaSession {
         }
         // The round trip the other side's receiver reports give, for the session's stats.
         let rtt: stats::RoundTrip = Arc::new(AtomicU32::new(0));
+        let routes = feedback::Routes::default();
         let registry = register_default_interceptors(Registry::new(), &mut media_engine)
             .map_err(media_err("interceptors"))?
             // Logs each inbound SSRC's first packet, and the ones no line declared (dropped).
             .with(
                 Slot::Custom(inbound_probe::SLOT),
                 inbound_probe::InboundProbe::with_round_trip(Arc::clone(&rtt)),
+            )
+            // The other side's PLI, FIR, REMB and loss about our video, to its encoder.
+            .with(
+                Slot::Custom(feedback::SLOT),
+                feedback::SenderFeedback::new(routes.clone()),
             );
         let configuration = RTCConfigurationBuilder::new()
             .with_ice_servers(ice_servers.into_iter().map(ice_server).collect())
@@ -411,6 +427,8 @@ impl MediaSession {
         let dtmf_format = dtmf::Negotiated::default();
         let (dtmf_tx, dtmf_rx) = mpsc::channel(DTMF_QUEUE);
         let pc_cell: Arc<OnceLock<Weak<dyn PeerConnection>>> = Arc::new(OnceLock::new());
+        // Our audio's SSRC, which also signs the keyframe requests we send.
+        let ssrc = rand::random::<u32>();
         let handler = Handler {
             pc: Arc::clone(&pc_cell),
             state: Arc::clone(&state),
@@ -424,6 +442,8 @@ impl MediaSession {
             dtmf_format: Arc::clone(&dtmf_format),
             dtmf: dtmf_tx,
             born: Instant::now(),
+            routes: routes.clone(),
+            ssrc,
         };
         let pc = PeerConnectionBuilder::new()
             .with_configuration(configuration)
@@ -454,7 +474,6 @@ impl MediaSession {
             },
         ));
 
-        let ssrc = rand::random::<u32>();
         let track = audio_track(ssrc, AudioCodec::Opus);
         let audio_rtp_sender = pc
             .add_track(Arc::clone(&track) as Arc<dyn TrackLocal>)
@@ -484,7 +503,7 @@ impl MediaSession {
         let mut video = Vec::new();
         for role in options.video.iter().copied() {
             if !after_slots(role) {
-                video.push(VideoSender::add_to(&pc, role).await?);
+                video.push(VideoSender::add_to(&pc, role, &routes).await?);
             }
         }
         let mut data_channel = None;
@@ -513,7 +532,7 @@ impl MediaSession {
         }
         for role in options.video.iter().copied() {
             if after_slots(role) {
-                video.push(VideoSender::add_after_slots(&pc, role).await?);
+                video.push(VideoSender::add_after_slots(&pc, role, &routes).await?);
             }
         }
         Ok((
@@ -722,6 +741,7 @@ impl MediaSession {
         self.set_formats(answer).await;
         let offer = lock(&self.offered).take().unwrap_or_default();
         self.log_negotiation("they answered our offer", &offer, answer);
+        self.video_negotiated(answer).await;
         Ok(())
     }
 
@@ -787,7 +807,38 @@ impl MediaSession {
         self.set_formats(&answer).await;
         // As webrtc-rs answered: a 1:1 call's lines are rewritten after (`sdp::direct_answer`).
         self.log_negotiation("we answered their offer", offer, &answer);
+        self.video_negotiated(offer).await;
         Ok(answer)
+    }
+
+    /// A negotiation was applied; `theirs` is the other side's SDP in it. Each of our video lines
+    /// it keeps live learns its `x-source-streamid` there, and its encoder (when one runs) sends
+    /// a keyframe now and again shortly after: the first keyframe of a share or camera started
+    /// before the answer went out before the other side could read it (share audit
+    /// 2026-12-16 #1: our 1:1 share stayed black).
+    async fn video_negotiated(&self, theirs: &str) {
+        let live = self.live_video_mids();
+        let ids = sdp::source_stream_ids(theirs);
+        for v in &self.video {
+            let Some(mid) = self.video_mid(v.role).await else {
+                continue;
+            };
+            if let Some(id) = ids.get(&mid) {
+                v.source_id.store(u64::from(*id), Ordering::Relaxed);
+            }
+            if !live.contains(&mid) {
+                continue;
+            }
+            let ask = SenderRequest::Keyframe(KeyframeReason::Negotiated);
+            if v.request(ask) {
+                tracing::info!(role = ?v.role, mid = %mid, "keyframe asked after the negotiation");
+                let v = v.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(NEGOTIATED_KEYFRAME_AGAIN).await;
+                    v.request(ask);
+                });
+            }
+        }
     }
 
     /// The camera's line while no negotiation has placed it, in a session with gallery slots,
@@ -1249,7 +1300,11 @@ impl AudioSender {
 impl VideoSender {
     /// A sendrecv video line for `role` on `pc`. The track's stream id is the role's label, which
     /// is how [`sdp::to_teams_offer`] labels the line.
-    async fn add_to(pc: &Arc<dyn PeerConnection>, role: VideoRole) -> Result<Self> {
+    async fn add_to(
+        pc: &Arc<dyn PeerConnection>,
+        role: VideoRole,
+        routes: &feedback::Routes,
+    ) -> Result<Self> {
         let (track, ssrc) = Self::track(role)?;
         let rtp_sender = pc
             .add_track(Arc::clone(&track) as Arc<dyn TrackLocal>)
@@ -1260,12 +1315,18 @@ impl VideoSender {
             track,
             rtp_sender,
             ssrc,
+            routes: routes.clone(),
+            source_id: Arc::default(),
         })
     }
 
     /// [`Self::add_to`] on a line of its own after the receive slots: `add_track` would take the
     /// first slot (a video transceiver with no sender) instead.
-    async fn add_after_slots(pc: &Arc<dyn PeerConnection>, role: VideoRole) -> Result<Self> {
+    async fn add_after_slots(
+        pc: &Arc<dyn PeerConnection>,
+        role: VideoRole,
+        routes: &feedback::Routes,
+    ) -> Result<Self> {
         let (track, ssrc) = Self::track(role)?;
         let init = RTCRtpTransceiverInit {
             direction: RTCRtpTransceiverDirection::Sendrecv,
@@ -1285,6 +1346,8 @@ impl VideoSender {
             track,
             rtp_sender,
             ssrc,
+            routes: routes.clone(),
+            source_id: Arc::default(),
         })
     }
 
@@ -1315,6 +1378,28 @@ impl VideoSender {
 
     pub fn role(&self) -> VideoRole {
         self.role
+    }
+
+    /// The SSRC this line sends from.
+    pub fn ssrc(&self) -> u32 {
+        self.ssrc
+    }
+
+    /// What the other side's RTCP asks of this line (PLI, FIR, REMB, loss) and the session's own
+    /// keyframe asks, from now on: the encoder sending on it reads them. A later call takes them
+    /// over.
+    pub fn feedback(&self) -> mpsc::UnboundedReceiver<SenderRequest> {
+        self.routes.subscribe(self.ssrc)
+    }
+
+    /// Hands `request` to the encoder reading [`Self::feedback`]; false when none does.
+    pub fn request(&self, request: SenderRequest) -> bool {
+        self.routes.send(self.ssrc, request)
+    }
+
+    /// The line's `x-source-streamid` once a negotiation named it (0 until then).
+    pub fn source_id(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.source_id)
     }
 
     /// Sends one H.264 access unit (Annex-B) that lasts `duration`; the payloader splits it into
@@ -1417,6 +1502,10 @@ struct Handler {
     /// When the session was built: its ICE and connection states are logged with the time
     /// since.
     born: Instant,
+    /// Our video lines' encoders: each sends a keyframe once the media connects.
+    routes: feedback::Routes,
+    /// Our audio's SSRC: the sender of our keyframe requests.
+    ssrc: u32,
 }
 
 impl Handler {
@@ -1452,6 +1541,11 @@ impl PeerConnectionEventHandler for Handler {
             RTCPeerConnectionState::Closed => MediaState::Closed,
             _ => return,
         };
+        if state == MediaState::Connected {
+            // What went out before the transport was up never arrived.
+            self.routes
+                .send_all(SenderRequest::Keyframe(KeyframeReason::Connected));
+        }
         self.state.send(state);
     }
 
@@ -1472,13 +1566,14 @@ impl PeerConnectionEventHandler for Handler {
             // Always drained, or the driver logs a full queue for every packet.
             let pc = self.pc.get().cloned();
             let video = self.video.clone();
+            let ssrc = self.ssrc;
             tokio::spawn(async move {
                 let mid = match pc {
                     Some(pc) => mid_of(&pc, &track, &id).await,
                     None => None,
                 };
                 tracing::info!(track = %id, mid = ?mid, "remote video line");
-                forward_video(track, id.into(), mid.map(Arc::from), video).await;
+                forward_video(track, id.into(), mid.map(Arc::from), video, ssrc).await;
             });
             return;
         }
@@ -1746,15 +1841,26 @@ async fn mid_of(
     by_id
 }
 
+/// The keyframe request (an RTCP PLI) we send for the other side's stream `media_ssrc`, signed
+/// with our own SSRC: a sender that matches requests to its receivers ignores one from SSRC 0.
+fn keyframe_request(our_ssrc: u32, media_ssrc: u32) -> PictureLossIndication {
+    PictureLossIndication {
+        sender_ssrc: our_ssrc,
+        media_ssrc,
+    }
+}
+
 /// Reads one remote video track into `video` until it ends. Asks the sender for a keyframe (an
-/// RTCP PLI) at the first packet, so a picture shows soon after the track starts, and whenever
-/// the decoder asks (a picture it cannot decode), at most every [`KEYFRAME_ASK`]. Padding-only
-/// packets go too: the depacketizer counts them in the sequence, or it takes each for a loss.
+/// RTCP PLI from `our_ssrc`) at the first packet, so a picture shows soon after the track starts,
+/// and whenever the decoder asks (a picture it cannot decode), at most every [`KEYFRAME_ASK`].
+/// Padding-only packets go too: the depacketizer counts them in the sequence, or it takes each
+/// for a loss.
 async fn forward_video(
     track: Arc<dyn TrackRemote>,
     id: Arc<str>,
     mid: Option<Arc<str>>,
     video: mpsc::Sender<VideoPacket>,
+    our_ssrc: u32,
 ) {
     let keyframe = KeyframeRequest::default();
     keyframe.request();
@@ -1765,10 +1871,7 @@ async fn forward_video(
                 if asked.is_none_or(|t| t.elapsed() >= KEYFRAME_ASK) && keyframe.take() {
                     asked = Some(Instant::now());
                     tracing::debug!(ssrc = packet.header.ssrc, "keyframe asked");
-                    let pli = PictureLossIndication {
-                        sender_ssrc: 0,
-                        media_ssrc: packet.header.ssrc,
-                    };
+                    let pli = keyframe_request(our_ssrc, packet.header.ssrc);
                     if let Err(e) = track.write_rtcp(vec![Box::new(pli)]).await {
                         tracing::debug!(%e, "keyframe request not sent");
                     }
@@ -1797,6 +1900,13 @@ async fn forward_video(
 mod tests {
     use super::*;
     use crate::audio::OPUS_SILENCE;
+
+    /// Camera audit #10: our PLIs said they came from SSRC 0.
+    #[test]
+    fn our_keyframe_requests_carry_our_ssrc() {
+        let pli = keyframe_request(0x1234_5678, 99);
+        assert_eq!((pli.sender_ssrc, pli.media_ssrc), (0x1234_5678, 99));
+    }
 
     #[test]
     fn an_audio_tracks_sequence_shows_loss_lateness_and_switches() {

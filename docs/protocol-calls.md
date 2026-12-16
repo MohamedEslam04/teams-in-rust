@@ -622,8 +622,12 @@ What IronTeams does with this (`calling::video`, `calling::media`, `calling::sig
   answered`, `1:1 media answer applied`) as `<mid> <label> <direction> <x-ssrc-range>`.
   UNVERIFIED that this was the empty box: the log of a share start and stop shows which SDP
   still said a video line sends.
-- A `controlVideoStreaming` callback with `KeyFrame=1` forces a keyframe; otherwise one goes out
-  every 2 s.
+- A keyframe goes out when the other side's receiver asks (RTCP PLI or FIR), when a
+  `controlVideoStreaming` callback says `KeyFrame=1`, and when a negotiation places our line
+  (again 1 s later); otherwise every 2 s by the clock, the last picture again when the source is
+  still. The callback's `max-fs`, `max-fps` and `max-br` (units of 1200 bit/s) limit the encoder
+  and 0 pauses it; REMB and the loss in receiver reports step the bitrate down (`calling::video::send`).
+  An MS video source request (RTCP PSFB FMT=15) is dropped by webrtc-rs 0.21 before we see it.
 - Capture: the ScreenCast portal (`ashpd`, monitors and windows, cursor embedded), the PipeWire
   node read by a `gst-launch-1.0 pipewiresrc` child (the portal's fd is its stdin) as raw I420
   at up to 1280x720 (the media server's answer allows `max-fs=3600`) and 15 frames a second,
