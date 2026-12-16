@@ -137,6 +137,7 @@ impl Call {
             Control::Hold(on) => {
                 tracing::info!(on, "hold");
                 audio.held.store(on, Ordering::Relaxed);
+                self.camera.set_held(on);
             }
             Control::Sound(off) => calling::audio::set_output_off(off),
             // The keys are not logged: they can be a PIN.
@@ -219,7 +220,10 @@ impl Call {
         }
         for change in sent.changes() {
             match change {
-                Reoffer::Hold(on) => audio.held.store(!on, Ordering::Relaxed),
+                Reoffer::Hold(on) => {
+                    audio.held.store(!on, Ordering::Relaxed);
+                    self.camera.set_held(!on);
+                }
                 // Refused either way: not offered again (the camera stays off, or stopped).
                 Reoffer::Camera(true) => {
                     self.camera.stop(sink).await;

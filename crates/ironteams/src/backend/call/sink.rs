@@ -1,5 +1,8 @@
 use super::*;
 
+/// How often (in seconds) a running call looks for a camera that was plugged in or taken out.
+const CAMERA_LIST_EVERY: u32 = 3;
+
 /// Where a driver reports. Events from a call that is no longer the current one are dropped.
 #[derive(Clone)]
 pub struct EventSink {
@@ -420,6 +423,18 @@ impl Shared {
         true
     }
 
+    /// Looks for a camera plugged in or taken out, so the camera menu lists what is there now.
+    async fn refresh_cameras(self: &Arc<Self>) {
+        let driver = self.driver.lock().unwrap().clone();
+        let found = tokio::task::spawn_blocking(move || driver.cameras())
+            .await
+            .ok()
+            .flatten();
+        if let Some(found) = found {
+            self.model.lock().unwrap().refresh_cameras(found);
+        }
+    }
+
     /// Pushes the timer once a second while the call runs.
     pub(super) fn tick(self: &Arc<Self>) {
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
@@ -430,12 +445,17 @@ impl Shared {
         }
         let weak = Arc::downgrade(self);
         rt.spawn(async move {
+            let mut seconds = 0u32;
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(s) = weak.upgrade() else { return };
                 if !s.model.lock().unwrap().phase.active() {
                     s.ticking.store(false, Ordering::SeqCst);
                     return;
+                }
+                seconds = seconds.wrapping_add(1);
+                if seconds.is_multiple_of(CAMERA_LIST_EVERY) {
+                    s.refresh_cameras().await;
                 }
                 s.push();
                 // The Call health panel and the unstable-network banner, from the media's

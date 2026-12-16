@@ -19,7 +19,11 @@
 //! `ERROR:` line to stderr (it can then keep its pipes open for a long time) or delivers nothing
 //! within [`FIRST_FRAME`]; it is killed and the next source is tried. The log says which source
 //! was used. `decodebin` turns a camera's MJPEG into raw video, and GStreamer scales to a fixed
-//! size and rate (black borders keep a 4:3 camera's shape in the 16:9 frame).
+//! size and rate. A V4L2 camera is asked for the format chosen from what it offers
+//! ([`choose_device_caps`]: MJPG 1280x720 at 30 frames a second, else the best 16:9 YUYV at 15 or
+//! more), not for whatever the device was last set to; a picture that is not 16:9 is cropped to
+//! 16:9 (no black borders). A camera another app holds ("busy") is tried again 3 times, 300 ms
+//! apart ([`open_choice_with`]), because the pre-join preview may still be letting go of it.
 //!
 //! UNVERIFIED live: the V4L2-first order on the KDE machine that showed `target not found`, and
 //! that `target-object` makes `pipewiresrc` connect on the portal's fd in a Flatpak (it does for
@@ -32,8 +36,8 @@
 //! Windows and macOS read the system's default camera with GStreamer's own source (`mfvideosrc`,
 //! `avfvideosrc`); runtime needs the GStreamer runtime installed (gstreamer.freedesktop.org).
 
+use std::collections::HashMap;
 use std::process::Stdio;
-#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
@@ -43,7 +47,6 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::I420Frame;
-#[cfg(target_os = "linux")]
 use crate::Error;
 use crate::Result;
 
@@ -113,6 +116,149 @@ impl CameraSettings {
             fps: 30,
         }
     }
+}
+
+/// What a V4L2 camera is asked to deliver, chosen from the formats it offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceCaps {
+    /// Motion JPEG (decoded by `decodebin`); else raw YUYV.
+    pub mjpeg: bool,
+    pub size: (u32, u32),
+    /// The lowest and highest frame rate accepted: one value asks for exactly that rate.
+    pub fps: (u32, u32),
+}
+
+/// The caps to ask each V4L2 device for, by device path (`/dev/video0`).
+pub type DeviceCapsMap = HashMap<String, DeviceCaps>;
+
+impl DeviceCaps {
+    /// The GStreamer caps string placed right after the source: `image/jpeg,...` or raw `YUY2`.
+    pub fn to_gst(&self) -> String {
+        let rate = if self.fps.0 == self.fps.1 {
+            format!("{}/1", self.fps.0)
+        } else {
+            format!("(fraction)[{}/1,{}/1]", self.fps.0, self.fps.1)
+        };
+        let (w, h) = self.size;
+        if self.mjpeg {
+            format!("image/jpeg,width={w},height={h},framerate={rate}")
+        } else {
+            format!("video/x-raw,format=YUY2,width={w},height={h},framerate={rate}")
+        }
+    }
+}
+
+/// MJPG at this size and rate is what a call asks of a camera that offers it.
+const WANTED_MJPEG: (u32, u32) = (1280, 720);
+/// The lowest rate a raw YUYV picture is accepted at.
+const MIN_YUYV_FPS: u32 = 15;
+
+/// What to ask a camera for, from its probed `formats` (four-character code and sizes):
+/// MJPG 1280x720 at 30 frames a second when it offers it; otherwise its largest 16:9 YUYV size up
+/// to 1280 wide, at 15 to 30 frames a second. `None` when neither exists: the device is then left
+/// to negotiate on its own.
+pub fn choose_device_caps<'a>(
+    formats: impl IntoIterator<Item = (&'a str, &'a [(u32, u32)])>,
+) -> Option<DeviceCaps> {
+    let formats: Vec<_> = formats.into_iter().collect();
+    let sizes = |code: &str| {
+        formats
+            .iter()
+            .filter(|(c, _)| c.eq_ignore_ascii_case(code))
+            .flat_map(|(_, s)| s.iter().copied())
+            .collect::<Vec<_>>()
+    };
+    if sizes("MJPG").contains(&WANTED_MJPEG) {
+        return Some(DeviceCaps {
+            mjpeg: true,
+            size: WANTED_MJPEG,
+            fps: (30, 30),
+        });
+    }
+    sizes("YUYV")
+        .into_iter()
+        .filter(|&(w, h)| w * 9 == h * 16 && w <= WANTED_MJPEG.0)
+        .max_by_key(|&(w, h)| w * h)
+        .map(|size| DeviceCaps {
+            mjpeg: false,
+            size,
+            fps: (MIN_YUYV_FPS, 30),
+        })
+}
+
+/// The crop (left, top, right, bottom, in pixels; all even) that makes a `source` picture the
+/// shape of `target`, centred. All zero when it already is.
+pub fn crop_to(source: (u32, u32), target: (u32, u32)) -> (u32, u32, u32, u32) {
+    let (sw, sh) = (u64::from(source.0), u64::from(source.1));
+    let (tw, th) = (u64::from(target.0), u64::from(target.1));
+    if sw == 0 || sh == 0 || tw == 0 || th == 0 {
+        return (0, 0, 0, 0);
+    }
+    let even = |v: u64| v & !1;
+    if sw * th > sh * tw {
+        // Wider than the target: cut the sides.
+        let keep = even(sh * tw / th).min(sw);
+        let cut = even((sw - keep) / 2) as u32;
+        (cut, 0, cut, 0)
+    } else if sw * th < sh * tw {
+        // Taller: cut the top and bottom.
+        let keep = even(sw * th / tw).min(sh);
+        let cut = even((sh - keep) / 2) as u32;
+        (0, cut, 0, cut)
+    } else {
+        (0, 0, 0, 0)
+    }
+}
+
+/// `w:h` of `size` in lowest terms, for `aspectratiocrop`.
+fn aspect(size: (u32, u32)) -> (u32, u32) {
+    fn gcd(a: u32, b: u32) -> u32 {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    let g = gcd(size.0, size.1).max(1);
+    (size.0 / g, size.1 / g)
+}
+
+/// How many times a busy camera is tried again, and how long to wait before each.
+const BUSY_RETRIES: u32 = 3;
+const BUSY_WAIT: Duration = Duration::from_millis(300);
+
+/// Whether a start failure says another app (or our own pre-join preview, still letting go) holds
+/// the camera: V4L2's "Device '/dev/video0' is busy" (`EBUSY`, "Device or resource busy"), and
+/// what GStreamer's Media Foundation and AVFoundation sources say on Windows and macOS.
+pub fn is_busy(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "is busy",
+        "resource busy",
+        "in use",
+        "being used",
+        "already in use",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+/// Whether a start failure says the system did not let us use the camera (macOS's camera
+/// permission, Windows' privacy switch, a V4L2 node we may not open).
+pub fn is_not_allowed(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "not authorized",
+        "not authorised",
+        "authorization status",
+        "access denied",
+        "permission denied",
+        "access is denied",
+        "camera access refused",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+/// Whether GStreamer lacks an element the pipeline names.
+fn missing_element(text: &str) -> bool {
+    text.contains("no element") || text.contains("erroneous pipeline")
 }
 
 /// A running camera. Dropping it stops GStreamer (the camera light goes off).
@@ -333,7 +479,67 @@ pub async fn open_choice(
     v4l2_fallback: Option<&str>,
     settings: CameraSettings,
 ) -> Result<CameraCapture> {
-    open_sources(choice, v4l2_fallback, settings).await
+    open_choice_with(choice, v4l2_fallback, settings, &DeviceCapsMap::new()).await
+}
+
+/// [`open_choice`], asking each V4L2 device for the caps in `caps` ([`choose_device_caps`]).
+/// A camera that is busy is tried again [`BUSY_RETRIES`] times, [`BUSY_WAIT`] apart: the
+/// pre-join preview that was just closed may not have let go of it yet.
+pub async fn open_choice_with(
+    choice: &CameraChoice,
+    v4l2_fallback: Option<&str>,
+    settings: CameraSettings,
+    caps: &DeviceCapsMap,
+) -> Result<CameraCapture> {
+    retry_busy(
+        || open_sources(choice, v4l2_fallback, settings, caps),
+        BUSY_WAIT,
+    )
+    .await
+}
+
+/// Runs `open` and, while it fails because the camera is busy, again up to [`BUSY_RETRIES`] times
+/// with `wait` before each.
+async fn retry_busy<T, F, Fut>(mut open: F, wait: Duration) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let mut retries = 0;
+    loop {
+        match open().await {
+            Err(Error::Media(why)) if is_busy(&why) && retries < BUSY_RETRIES => {
+                retries += 1;
+                tracing::info!(retries, "the camera is busy: trying again");
+                tokio::time::sleep(wait).await;
+            }
+            r => return r,
+        }
+    }
+}
+
+/// How long a system camera (Windows, macOS) has to deliver its first frame: macOS asks for the
+/// camera permission first, and the dialog waits for the user.
+#[cfg(not(target_os = "linux"))]
+const FIRST_FRAME_SYSTEM: Duration = Duration::from_secs(15);
+
+/// The ways to build the pipeline for one source, in order: the device caps chosen, then the
+/// device left to negotiate (cropped by `aspectratiocrop`), then black borders when GStreamer
+/// lacks `aspectratiocrop`. Each step is taken only when the one before failed.
+fn plans(device: Option<DeviceCaps>) -> Vec<(Option<DeviceCaps>, bool)> {
+    let mut plans = Vec::new();
+    if device.is_some() {
+        plans.push((device, false));
+    }
+    plans.push((None, false));
+    plans.push((None, true));
+    plans
+}
+
+/// Whether `plan` is worth trying after the one before it failed with `failure`: the borders only
+/// when an element is missing, and nothing after a busy camera.
+fn try_next_plan(plan: &(Option<DeviceCaps>, bool), failure: &str) -> bool {
+    !is_busy(failure) && (!plan.1 || missing_element(failure))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -341,25 +547,52 @@ async fn open_sources(
     choice: &CameraChoice,
     _v4l2_fallback: Option<&str>,
     settings: CameraSettings,
+    _caps: &DeviceCapsMap,
 ) -> Result<CameraCapture> {
     let source = match choice {
         CameraChoice::Device(source) => CameraSource::Device(source.clone()),
         _ => CameraSource::System,
     };
-    let g = super::gst::spawn(
-        gstreamer_args(&source, settings.size, settings.fps),
-        Stdio::null(),
-        settings.size,
-        "camera capture",
-    )?;
-    tracing::info!(?source, size = ?settings.size, "camera started");
-    Ok(CameraCapture {
-        frames: g.frames,
-        size: settings.size,
-        source,
-        child: g.child,
-        reader: g.reader,
-    })
+    let mut failure = String::new();
+    for plan in plans(None) {
+        if !failure.is_empty() && !try_next_plan(&plan, &failure) {
+            break;
+        }
+        let mut g = super::gst::spawn(
+            gstreamer_args_with(
+                &source,
+                settings.size,
+                settings.fps,
+                plan.0.as_ref(),
+                plan.1,
+            ),
+            Stdio::null(),
+            settings.size,
+            "camera capture",
+        )?;
+        // Started means the first frame came: a camera that is busy, or that the system did not
+        // allow, fails here instead of showing as on.
+        let said =
+            match super::gst::first_frame(&mut g.frames, &mut g.errors, FIRST_FRAME_SYSTEM).await {
+                super::gst::Start::Frame => {
+                    tracing::info!(?source, size = ?settings.size, "camera started");
+                    return Ok(CameraCapture {
+                        frames: g.frames,
+                        size: settings.size,
+                        source,
+                        child: g.child,
+                        reader: g.reader,
+                    });
+                }
+                super::gst::Start::Slow => format!("no frame within {FIRST_FRAME_SYSTEM:?}"),
+                super::gst::Start::Failed(why) => why,
+            };
+        tracing::info!(?source, failure = %said, "the camera did not start");
+        g.reader.abort();
+        let _ = g.child.kill().await;
+        failure = said;
+    }
+    Err(Error::Media(format!("camera did not start: {failure}")))
 }
 
 #[cfg(target_os = "linux")]
@@ -367,6 +600,7 @@ async fn open_sources(
     choice: &CameraChoice,
     v4l2_fallback: Option<&str>,
     settings: CameraSettings,
+    caps: &DeviceCapsMap,
 ) -> Result<CameraCapture> {
     let chosen = match choice {
         CameraChoice::V4l2(d) => Some(d.as_str()),
@@ -384,47 +618,78 @@ async fn open_sources(
     let count = sources.len();
     let mut failures = Vec::new();
     for (i, source) in sources.into_iter().enumerate() {
-        let (source, stdin) = match source {
+        let (source, portal_fd) = match source {
             CameraSource::Portal(_) => {
                 let Some(fd) = fd.take() else { continue };
                 // The chosen camera's node, when the portal's camera is named by its V4L2 device.
                 let target = pw_dump()
                     .await
                     .and_then(|dump| pipewire_camera_target(&dump, chosen));
-                (CameraSource::Portal(target), Stdio::from(fd))
+                (CameraSource::Portal(target), Some(fd))
             }
-            source => (source, Stdio::null()),
+            source => (source, None),
         };
-        let mut g = super::gst::spawn(
-            gstreamer_args(&source, settings.size, settings.fps),
-            stdin,
-            settings.size,
-            "camera capture",
-        )?;
+        let device = match &source {
+            CameraSource::V4l2(path) => caps.get(path).cloned(),
+            _ => None,
+        };
         let last = i + 1 == count;
-        let failure = match started(&mut g).await {
-            Start::Frame => String::new(),
-            // The last source is kept when it is only slow: nothing else to try.
-            Start::Slow if last => {
-                tracing::warn!(?source, "no camera frame yet");
-                String::new()
+        let mut failure = String::new();
+        let mut started_capture = None;
+        for plan in plans(device) {
+            if !failure.is_empty() && !try_next_plan(&plan, &failure) {
+                break;
             }
-            Start::Slow => format!("no frame within {FIRST_FRAME:?}"),
-            Start::Failed(why) => why,
-        };
-        if failure.is_empty() {
-            tracing::info!(?source, size = ?settings.size, "camera started");
-            return Ok(CameraCapture {
-                frames: g.frames,
-                size: settings.size,
-                source,
-                child: g.child,
-                reader: g.reader,
-            });
+            let args = gstreamer_args_with(
+                &source,
+                settings.size,
+                settings.fps,
+                plan.0.as_ref(),
+                plan.1,
+            );
+            // Each pipeline reads its own copy of the portal's descriptor.
+            let stdin = match &portal_fd {
+                Some(fd) => Stdio::from(
+                    fd.try_clone()
+                        .map_err(|e| Error::Media(format!("camera: {e}")))?,
+                ),
+                None => Stdio::null(),
+            };
+            let mut g = super::gst::spawn(args, stdin, settings.size, "camera capture")?;
+            failure = match started(&mut g).await {
+                Start::Frame => String::new(),
+                // The last source is kept when it is only slow: nothing else to try.
+                Start::Slow if last => {
+                    tracing::warn!(?source, "no camera frame yet");
+                    String::new()
+                }
+                Start::Slow => format!("no frame within {FIRST_FRAME:?}"),
+                Start::Failed(why) => why,
+            };
+            if failure.is_empty() {
+                tracing::info!(
+                    ?source,
+                    size = ?settings.size,
+                    fps = settings.fps,
+                    capture = %plan.0.as_ref().map_or_else(|| "device default".to_owned(), DeviceCaps::to_gst),
+                    "camera started"
+                );
+                started_capture = Some(CameraCapture {
+                    frames: g.frames,
+                    size: settings.size,
+                    source: source.clone(),
+                    child: g.child,
+                    reader: g.reader,
+                });
+                break;
+            }
+            tracing::info!(?source, %failure, caps = ?plan.0, "the camera did not start");
+            g.reader.abort();
+            let _ = g.child.kill().await;
         }
-        tracing::info!(?source, %failure, "the camera did not start");
-        g.reader.abort();
-        let _ = g.child.kill().await;
+        if let Some(capture) = started_capture {
+            return Ok(capture);
+        }
         failures.push(failure);
     }
     Err(Error::Media(format!(
@@ -439,16 +704,40 @@ async fn open_sources(
 pub fn reported_failure(failures: &[String]) -> String {
     failures
         .iter()
-        .find(|f| f.contains("is busy") || f.contains("Device or resource busy"))
+        .find(|f| is_busy(f))
         .or(failures.last())
         .cloned()
         .unwrap_or_default()
 }
 
-/// The `gst-launch-1.0` arguments reading `source` as I420 frames of `size` at `fps` on fd 1.
+/// The `gst-launch-1.0` arguments reading `source` as I420 frames of `size` at `fps` on fd 1,
+/// the device left to negotiate and the picture cropped to the shape of `size`.
 pub fn gstreamer_args(source: &CameraSource, size: (u32, u32), fps: u32) -> Vec<String> {
+    gstreamer_args_with(source, size, fps, None, false)
+}
+
+/// [`gstreamer_args`] with the V4L2 caps to ask the device for (`device`, only for a
+/// [`CameraSource::V4l2`]) and how a picture of another shape is fitted: with `device` given the
+/// crop is computed from its size (`videocrop`); without it `aspectratiocrop` crops whatever the
+/// device delivers; `borders` keeps the whole picture instead and adds black borders (only for a
+/// GStreamer that lacks `aspectratiocrop`).
+pub fn gstreamer_args_with(
+    source: &CameraSource,
+    size: (u32, u32),
+    fps: u32,
+    device: Option<&DeviceCaps>,
+    borders: bool,
+) -> Vec<String> {
+    let device = device.filter(|_| matches!(source, CameraSource::V4l2(_)));
+    // A device asked for a range of rates (raw YUYV, 15 to 30) may deliver less than `fps`, and
+    // `videorate` only drops frames: the output then takes whatever rate comes, up to `fps`.
+    let rate = if device.is_some_and(|d| d.fps.0 != d.fps.1) {
+        format!("(fraction)[1/1,{fps}/1]")
+    } else {
+        format!("{fps}/1")
+    };
     let caps = format!(
-        "video/x-raw,format=I420,width={},height={},framerate={fps}/1,pixel-aspect-ratio=1/1",
+        "video/x-raw,format=I420,width={},height={},framerate={rate},pixel-aspect-ratio=1/1",
         size.0, size.1
     );
     let mut args: Vec<String> = vec!["-q".into()];
@@ -460,8 +749,11 @@ pub fn gstreamer_args(source: &CameraSource, size: (u32, u32), fps: u32) -> Vec<
             }
             args.extend(["do-timestamp=true", "always-copy=true"].map(String::from));
         }
-        CameraSource::V4l2(device) => {
-            args.extend(["v4l2src".into(), format!("device={device}")]);
+        CameraSource::V4l2(device_path) => {
+            args.extend(["v4l2src".into(), format!("device={device_path}")]);
+            if let Some(device) = device {
+                args.extend(["!".into(), device.to_gst()]);
+            }
         }
         CameraSource::Device(source) => args.extend(source.iter().cloned()),
         CameraSource::System => args.push(
@@ -475,15 +767,36 @@ pub fn gstreamer_args(source: &CameraSource, size: (u32, u32), fps: u32) -> Vec<
             .into(),
         ),
     }
+    args.extend(["!", "decodebin", "!", "videoconvert", "!"].map(str::to_owned));
+    // With borders the whole picture goes on; otherwise it is cropped to the shape of `size`.
+    if !borders {
+        if let Some(device) = device {
+            let (left, top, right, bottom) = crop_to(device.size, size);
+            if (left, top, right, bottom) != (0, 0, 0, 0) {
+                args.extend([
+                    "videocrop".to_owned(),
+                    format!("left={left}"),
+                    format!("top={top}"),
+                    format!("right={right}"),
+                    format!("bottom={bottom}"),
+                    "!".to_owned(),
+                ]);
+            }
+        } else {
+            let (n, d) = aspect(size);
+            args.extend([
+                "aspectratiocrop".to_owned(),
+                format!("aspect-ratio={n}/{d}"),
+                "!".to_owned(),
+            ]);
+        }
+    }
+    args.push("videoscale".into());
+    if borders {
+        args.push("add-borders=true".into());
+    }
     args.extend(
         [
-            "!",
-            "decodebin",
-            "!",
-            "videoconvert",
-            "!",
-            "videoscale",
-            "add-borders=true",
             "!",
             "videorate",
             "drop-only=true",
@@ -805,5 +1118,234 @@ Device found:
         };
         assert_eq!(args[..2], ["-q", source]);
         assert!(args.contains(&"decodebin".to_owned()));
+    }
+
+    #[test]
+    fn a_camera_with_mjpg_720p_is_asked_for_it_at_30_frames() {
+        let any = [(640, 480), (1280, 720), (1920, 1080)];
+        let yuyv = [(640, 360), (1280, 720)];
+        let caps = choose_device_caps([("YUYV", &yuyv[..]), ("MJPG", &any[..])]).unwrap();
+        assert_eq!(
+            caps,
+            DeviceCaps {
+                mjpeg: true,
+                size: (1280, 720),
+                fps: (30, 30)
+            }
+        );
+        assert_eq!(
+            caps.to_gst(),
+            "image/jpeg,width=1280,height=720,framerate=30/1"
+        );
+    }
+
+    #[test]
+    fn without_mjpg_720p_the_best_16_9_yuyv_is_asked_for_at_15_or_more() {
+        let yuyv = [(640, 480), (640, 360), (960, 540), (1920, 1080), (320, 240)];
+        let mjpg_small = [(640, 480)];
+        let caps = choose_device_caps([("MJPG", &mjpg_small[..]), ("YUYV", &yuyv[..])]).unwrap();
+        assert!(!caps.mjpeg);
+        assert_eq!(caps.size, (960, 540), "16:9, up to 1280 wide, the largest");
+        assert_eq!(caps.fps, (15, 30));
+        assert_eq!(
+            caps.to_gst(),
+            "video/x-raw,format=YUY2,width=960,height=540,framerate=(fraction)[15/1,30/1]"
+        );
+    }
+
+    #[test]
+    fn a_camera_with_no_usable_format_is_left_to_negotiate() {
+        let four_three = [(640, 480), (320, 240)];
+        assert_eq!(choose_device_caps([("YUYV", &four_three[..])]), None);
+        assert_eq!(choose_device_caps([("GREY", &[(640, 360)][..])]), None);
+        assert_eq!(choose_device_caps([]), None);
+    }
+
+    #[test]
+    fn a_picture_is_cropped_to_16_9_and_never_given_borders() {
+        let target = (1280, 720);
+        assert_eq!(crop_to((1920, 1080), target), (0, 0, 0, 0));
+        assert_eq!(
+            crop_to((640, 480), target),
+            (0, 60, 0, 60),
+            "4:3: top and bottom"
+        );
+        assert_eq!(crop_to((1280, 960), target), (0, 120, 0, 120));
+        assert_eq!(
+            crop_to((2560, 1080), target),
+            (320, 0, 320, 0),
+            "ultra-wide: the sides"
+        );
+        let (l, t, r, b) = crop_to((641, 481), target);
+        assert!([l, t, r, b].iter().all(|v| v % 2 == 0), "even crops only");
+        assert_eq!(crop_to((0, 0), target), (0, 0, 0, 0));
+    }
+
+    fn mjpg_720() -> DeviceCaps {
+        DeviceCaps {
+            mjpeg: true,
+            size: (1280, 720),
+            fps: (30, 30),
+        }
+    }
+
+    #[test]
+    fn the_v4l2_pipeline_asks_the_device_for_the_chosen_caps_and_crops_by_its_size() {
+        let source = CameraSource::V4l2("/dev/video2".into());
+        let mjpg = DeviceCaps {
+            mjpeg: true,
+            size: (1280, 720),
+            fps: (30, 30),
+        };
+        let args = gstreamer_args_with(&source, (1280, 720), 30, Some(&mjpg), false);
+        assert_eq!(
+            args[1..5],
+            [
+                "v4l2src",
+                "device=/dev/video2",
+                "!",
+                "image/jpeg,width=1280,height=720,framerate=30/1"
+            ]
+        );
+        assert!(!args.iter().any(|a| a.starts_with("videocrop")));
+        assert!(!args.contains(&"add-borders=true".to_owned()));
+
+        let four_three = DeviceCaps {
+            mjpeg: false,
+            size: (640, 480),
+            fps: (15, 30),
+        };
+        let args = gstreamer_args_with(&source, (1280, 720), 30, Some(&four_three), false);
+        let at = args.iter().position(|a| a == "videocrop").unwrap();
+        assert_eq!(
+            args[at + 1..at + 5],
+            ["left=0", "top=60", "right=0", "bottom=60"]
+        );
+        assert!(!args.contains(&"add-borders=true".to_owned()));
+        assert!(
+            args.iter()
+                .any(|a| a.contains("framerate=(fraction)[1/1,30/1],pixel-aspect-ratio=1/1")),
+            "a camera that may only manage 15 is not forced to 30"
+        );
+        let args = gstreamer_args_with(&source, (1280, 720), 30, Some(&mjpg_720()), false);
+        assert!(
+            args.iter()
+                .any(|a| a.contains("framerate=30/1,pixel-aspect-ratio=1/1"))
+        );
+    }
+
+    #[test]
+    fn a_device_left_to_negotiate_is_cropped_by_aspect_and_borders_are_the_last_resort() {
+        let source = CameraSource::Portal(Some(5));
+        let args = gstreamer_args(&source, (1280, 720), 30);
+        assert!(args.contains(&"aspectratiocrop".to_owned()));
+        assert!(args.contains(&"aspect-ratio=16/9".to_owned()));
+        assert!(!args.contains(&"add-borders=true".to_owned()));
+        let args = gstreamer_args_with(&source, (1280, 720), 30, None, true);
+        assert!(!args.contains(&"aspectratiocrop".to_owned()));
+        assert!(args.contains(&"add-borders=true".to_owned()));
+        // Device caps only mean something for a V4L2 source.
+        let mjpg = DeviceCaps {
+            mjpeg: true,
+            size: (1280, 720),
+            fps: (30, 30),
+        };
+        let args = gstreamer_args_with(&source, (1280, 720), 30, Some(&mjpg), false);
+        assert!(!args.iter().any(|a| a.starts_with("image/jpeg")));
+    }
+
+    #[test]
+    fn the_pipelines_are_tried_in_order_and_borders_only_for_a_missing_element() {
+        let mjpg = DeviceCaps {
+            mjpeg: true,
+            size: (1280, 720),
+            fps: (30, 30),
+        };
+        let with = plans(Some(mjpg.clone()));
+        assert_eq!(with.len(), 3);
+        assert_eq!(with[0], (Some(mjpg), false));
+        assert_eq!(with[1], (None, false));
+        assert_eq!(with[2], (None, true));
+        assert_eq!(plans(None).len(), 2);
+        let busy = "Device '/dev/video0' is busy";
+        let not_negotiated = "ERROR: streaming stopped, reason not-negotiated (-4)";
+        let no_element = "WARNING: erroneous pipeline: no element \"aspectratiocrop\"";
+        assert!(try_next_plan(&with[1], not_negotiated));
+        assert!(
+            !try_next_plan(&with[1], busy),
+            "a busy camera is not asked again"
+        );
+        assert!(!try_next_plan(&with[2], not_negotiated));
+        assert!(try_next_plan(&with[2], no_element));
+    }
+
+    #[test]
+    fn a_busy_or_refused_camera_is_told_from_any_systems_words() {
+        for busy in [
+            "ERROR: from element /GstPipeline:pipeline0/GstV4l2Src:v4l2src0: Device '/dev/video0' is busy",
+            "Device or resource busy",
+            "Failed to start capture: device is in use by another application",
+        ] {
+            assert!(is_busy(busy), "{busy}");
+            assert!(!is_not_allowed(busy), "{busy}");
+        }
+        for refused in [
+            "ERROR: from element /GstPipeline:pipeline0/GstAVFVideoSrc:avfvideosrc0: Device wasn't opened. Authorization status: 2",
+            "Not authorized to capture video",
+            "camera access refused: cancelled",
+            "Access is denied.",
+        ] {
+            assert!(is_not_allowed(refused), "{refused}");
+            assert!(!is_busy(refused), "{refused}");
+        }
+        assert!(!is_busy("stream error: target not found"));
+        assert!(!is_not_allowed("stream error: target not found"));
+    }
+
+    #[tokio::test]
+    async fn a_busy_camera_is_tried_again_three_times_and_nothing_else_is() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let busy = || Error::Media("camera did not start: Device '/dev/video0' is busy".into());
+        let tries = AtomicU32::new(0);
+        let r: Result<u32> = retry_busy(
+            || async {
+                match tries.fetch_add(1, Ordering::SeqCst) {
+                    0..=1 => Err(busy()),
+                    n => Ok(n),
+                }
+            },
+            Duration::from_millis(1),
+        )
+        .await;
+        assert_eq!(r.unwrap(), 2, "free on the third try");
+
+        let tries = AtomicU32::new(0);
+        let r: Result<()> = retry_busy(
+            || async {
+                tries.fetch_add(1, Ordering::SeqCst);
+                Err(busy())
+            },
+            Duration::from_millis(1),
+        )
+        .await;
+        assert!(r.is_err());
+        assert_eq!(tries.load(Ordering::SeqCst), 1 + BUSY_RETRIES);
+
+        let tries = AtomicU32::new(0);
+        let r: Result<()> = retry_busy(
+            || async {
+                tries.fetch_add(1, Ordering::SeqCst);
+                Err(Error::Media("stream error: target not found".into()))
+            },
+            Duration::from_millis(1),
+        )
+        .await;
+        assert!(r.is_err());
+        assert_eq!(
+            tries.load(Ordering::SeqCst),
+            1,
+            "another failure is not retried"
+        );
+        assert_eq!(BUSY_WAIT, Duration::from_millis(300));
     }
 }

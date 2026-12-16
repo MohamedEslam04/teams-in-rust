@@ -17,11 +17,15 @@ use super::{Device, EventSink, VideoSlot};
 use calling::Links;
 use calling::media::MediaSession;
 use calling::signaling::video::sender_requests;
-use calling::video::camera::{CameraCapture, CameraChoice, CameraSettings, open_choice};
+use calling::video::camera::{
+    CameraCapture, CameraChoice, CameraSettings, DeviceCapsMap, choose_device_caps, is_busy,
+    is_not_allowed, open_choice_with,
+};
 use calling::video::effects;
 use calling::video::h264::{EncoderSettings, H264Encoder};
-use calling::video::send::SenderRequest;
+use calling::video::send::{KeyframeReason, SenderRequest};
 use calling::video::{I420Frame, RgbFrame, VideoRole, i420_to_rgb, pump, step_for, tap};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -109,11 +113,11 @@ fn saved_camera() -> Option<String> {
 pub(crate) fn chosen(id: Option<&str>) -> (CameraChoice, Option<String>) {
     #[cfg(target_os = "linux")]
     let choice = id
-        .and_then(|bus| {
+        .and_then(|id| {
             devices::cameras()
                 .unwrap_or_default()
                 .into_iter()
-                .find(|c| c.bus == bus)
+                .find(|c| c.is_called(id))
         })
         .map_or(CameraChoice::Default, |c| CameraChoice::V4l2(c.path));
     #[cfg(not(target_os = "linux"))]
@@ -127,27 +131,55 @@ pub(crate) fn chosen(id: Option<&str>) -> (CameraChoice, Option<String>) {
     (choice, v4l2_device())
 }
 
+/// What to ask each V4L2 camera for, by device path: [`choose_device_caps`] over the formats it
+/// was probed with. Only V4L2 (Linux) cameras are listed with formats; the system's source elsewhere negotiates.
+pub(crate) fn capture_caps() -> DeviceCapsMap {
+    caps_for(&devices::cameras().unwrap_or_default())
+}
+
+fn caps_for(cameras: &[devices::Camera]) -> DeviceCapsMap {
+    cameras
+        .iter()
+        .filter_map(|c| {
+            let caps = choose_device_caps(
+                c.formats
+                    .iter()
+                    .map(|f| (f.fourcc.as_str(), f.sizes.as_slice())),
+            )?;
+            Some((c.path.clone(), caps))
+        })
+        .collect()
+}
+
 /// The cameras the pickers list, each by its own name ("Integrated Camera"; V4L2 on Linux,
 /// GStreamer's device monitor on Windows and macOS), and the position of `chosen`.
 pub(crate) fn list(chosen: Option<&str>) -> (Vec<Device>, usize) {
+    camera_rows(found(), chosen)
+}
+
+/// The cameras plugged in now, none made up.
+pub(crate) fn found() -> Vec<Device> {
     #[cfg(target_os = "linux")]
-    let found: Vec<Device> = devices::cameras()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|c| Device {
-            id: Some(c.bus),
-            name: c.name,
-        })
-        .collect();
+    {
+        devices::cameras()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| Device {
+                id: Some(c.id()),
+                name: c.name,
+            })
+            .collect()
+    }
     #[cfg(not(target_os = "linux"))]
-    let found: Vec<Device> = calling::video::camera::system_cameras()
-        .into_iter()
-        .map(|c| Device {
-            id: Some(c.name.clone()),
-            name: c.name,
-        })
-        .collect();
-    camera_rows(found, chosen)
+    {
+        calling::video::camera::system_cameras()
+            .into_iter()
+            .map(|c| Device {
+                id: Some(c.name.clone()),
+                name: c.name,
+            })
+            .collect()
+    }
 }
 
 /// The picker's rows for the cameras `found`: just those, the first one standing for the default.
@@ -161,8 +193,19 @@ pub(crate) fn camera_rows(found: Vec<Device>, chosen: Option<&str>) -> (Vec<Devi
             name: super::DEFAULT_CAMERA.into(),
         });
     }
+    // An id is a camera's bus and node (`bus#node`); an older version remembered the bus alone,
+    // which names the first camera on it.
     let at = chosen
-        .and_then(|id| rows.iter().position(|d| d.id.as_deref() == Some(id)))
+        .and_then(|id| {
+            let same = |d: &Device| d.id.as_deref() == Some(id);
+            let on_bus = |d: &Device| {
+                d.id.as_deref()
+                    .is_some_and(|x| x.split_once('#').is_some_and(|(bus, _)| bus == id))
+            };
+            rows.iter()
+                .position(same)
+                .or_else(|| rows.iter().position(on_bus))
+        })
         .unwrap_or(0);
     (rows, at)
 }
@@ -177,6 +220,8 @@ pub fn self_view(frame: &I420Frame, max_width: usize, mirror: bool) -> RgbFrame 
 const PREVIEW_WIDTH: usize = 640;
 pub const PREVIEW_STARTING: &str = "Starting your camera…";
 pub const PREVIEW_STOPPED: &str = "Your camera stopped.";
+/// Said (as a notice) when the camera ends on its own during a call.
+pub const STOPPED: &str = "Your camera stopped.";
 
 /// The pre-join preview: the camera through the effects, drawn in the preview box. Dropping it
 /// stops the capture, and the camera goes off.
@@ -194,19 +239,20 @@ pub fn preview(sink: EventSink, camera: Option<String>) -> Option<Preview> {
     let rt = tokio::runtime::Handle::try_current().ok()?;
     Some(Preview(rt.spawn(async move {
         sink.preview_status(PREVIEW_STARTING);
-        let (choice, fallback) = tokio::task::spawn_blocking(move || chosen(camera.as_deref()))
-            .await
-            .unwrap_or_default();
-        let mut capture = match open_choice(&choice, fallback.as_deref(), capture_settings()).await
-        {
-            Ok(c) => c,
-            Err(e) => {
-                let e = e.to_string();
-                tracing::info!(%e, "no camera preview");
-                sink.preview_status(&open_error_text(&e));
-                return;
-            }
-        };
+        let ((choice, fallback), caps) =
+            tokio::task::spawn_blocking(move || (chosen(camera.as_deref()), capture_caps()))
+                .await
+                .unwrap_or_default();
+        let mut capture =
+            match open_choice_with(&choice, fallback.as_deref(), capture_settings(), &caps).await {
+                Ok(c) => c,
+                Err(e) => {
+                    let e = e.to_string();
+                    tracing::info!(%e, "no camera preview");
+                    sink.preview_status(&open_error_text(&e));
+                    return;
+                }
+            };
         let mirror = sink.mirror();
         let mut frames = effects::process(capture.take_frames(), sink.effects());
         let mut first = true;
@@ -227,7 +273,7 @@ pub fn preview(sink: EventSink, camera: Option<String>) -> Option<Preview> {
 pub fn open_error_text(e: &str) -> String {
     if in_use(e) {
         IN_USE.into()
-    } else if e.contains("camera access refused") {
+    } else if is_not_allowed(e) {
         "Camera access wasn't allowed.".into()
     } else if share::gstreamer_missing(e) {
         "Your camera needs GStreamer, which isn't installed on this computer.".into()
@@ -242,15 +288,33 @@ pub const IN_USE: &str = "Your camera is being used by another app.";
 /// Whether the camera did not open because another app holds it: V4L2's "Device '/dev/video0' is
 /// busy" (`EBUSY`, "Device or resource busy"), as GStreamer reports it.
 pub fn in_use(e: &str) -> bool {
-    e.contains("is busy") || e.contains("Device or resource busy")
+    is_busy(e)
 }
 
-/// The device path of the camera on bus `chosen`, else of the first camera.
+/// The device path of the camera `chosen` (its id, or the bus an older version remembered), else
+/// of the first camera.
 fn device_for(cameras: &[devices::Camera], chosen: Option<&str>) -> Option<String> {
     chosen
-        .and_then(|bus| cameras.iter().find(|c| c.bus == bus))
+        .and_then(|wanted| cameras.iter().find(|c| c.is_called(wanted)))
         .or(cameras.first())
         .map(|c| c.path.clone())
+}
+
+/// Passes the frames of `frames` on unless `held` is set (the call is on hold): they are dropped
+/// then, as the capture drops what a slow consumer cannot take.
+fn gate(mut frames: mpsc::Receiver<I420Frame>, held: Arc<AtomicBool>) -> mpsc::Receiver<I420Frame> {
+    let (tx, rx) = mpsc::channel(2);
+    tokio::spawn(async move {
+        while let Some(frame) = frames.recv().await {
+            if held.load(Ordering::Relaxed) {
+                continue;
+            }
+            if let Err(mpsc::error::TrySendError::Closed(_)) = tx.try_send(frame) {
+                return;
+            }
+        }
+    });
+    rx
 }
 
 /// What the camera tasks report to the call loop.
@@ -271,6 +335,8 @@ pub struct Camera {
     keyframes: Option<mpsc::UnboundedSender<SenderRequest>>,
     /// What the UI was last told: (available, on).
     shown: Option<(bool, bool)>,
+    /// The call is on hold: the camera stays open but no picture goes to the encoder.
+    held: Arc<AtomicBool>,
 }
 
 impl Camera {
@@ -308,11 +374,11 @@ impl Camera {
         }
         let tx = tx.clone();
         tokio::spawn(async move {
-            let (choice, fallback) =
-                tokio::task::spawn_blocking(|| chosen(saved_camera().as_deref()))
+            let ((choice, fallback), caps) =
+                tokio::task::spawn_blocking(|| (chosen(saved_camera().as_deref()), capture_caps()))
                     .await
                     .unwrap_or_default();
-            let r = open_choice(&choice, fallback.as_deref(), capture_settings())
+            let r = open_choice_with(&choice, fallback.as_deref(), capture_settings(), &caps)
                 .await
                 .map(Box::new)
                 .map_err(|e| e.to_string());
@@ -346,6 +412,7 @@ impl Camera {
                 view.video(VideoSlot::SelfView, Some(rgb));
             }
         });
+        let frames = gate(frames, self.held.clone());
         let (keys_tx, keys_rx) = mpsc::unbounded_channel();
         let task = pump(frames, encoder, sender, keys_rx);
         let tx = tx.clone();
@@ -378,6 +445,17 @@ impl Camera {
 
     pub fn open_failed(&mut self) {
         self.opening = false;
+    }
+
+    /// The call is put on hold (`true`) or taken off it: while it is held no picture is sent,
+    /// and the first one after is a keyframe, so the other side picks the video up at once.
+    pub fn set_held(&self, held: bool) {
+        if self.held.swap(held, Ordering::Relaxed) != held
+            && !held
+            && let Some(k) = &self.keyframes
+        {
+            let _ = k.send(SenderRequest::Keyframe(KeyframeReason::Negotiated));
+        }
     }
 
     /// A `controlVideoStreaming` callback: its keyframe request and its limits (`max-fs`,
@@ -570,5 +648,126 @@ mod tests {
         ] {
             assert!(!t.contains("media:") && !t.to_lowercase().contains("portal"));
         }
+    }
+
+    #[tokio::test]
+    async fn no_picture_goes_to_the_encoder_while_the_call_is_on_hold() {
+        let frame = || I420Frame::new(2, 2, vec![0; I420Frame::len_for(2, 2)]).unwrap();
+        let held = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel(4);
+        let mut out = gate(rx, held.clone());
+        tx.send(frame()).await.unwrap();
+        assert!(out.recv().await.is_some(), "sent while not held");
+
+        held.store(true, Ordering::Relaxed);
+        tx.send(frame()).await.unwrap();
+        tx.send(frame()).await.unwrap();
+        for _ in 0..4 {
+            tokio::task::yield_now().await; // the gate takes both and drops them
+        }
+        held.store(false, Ordering::Relaxed);
+        tx.send(frame()).await.unwrap();
+        // The two sent while held are gone; the first after the hold is the next one out.
+        let next = tokio::time::timeout(std::time::Duration::from_secs(1), out.recv())
+            .await
+            .unwrap();
+        assert!(next.is_some());
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), out.recv())
+                .await
+                .is_err(),
+            "only one picture came after the hold"
+        );
+    }
+
+    #[test]
+    fn resuming_after_a_hold_asks_for_a_keyframe_and_holding_does_not() {
+        let mut c = Camera::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        c.keyframes = Some(tx);
+        c.set_held(true);
+        assert!(rx.try_recv().is_err(), "going on hold needs no keyframe");
+        c.set_held(true);
+        c.set_held(false);
+        assert!(
+            rx.try_recv().is_ok(),
+            "the picture after the hold starts with a keyframe"
+        );
+        assert!(rx.try_recv().is_err());
+        c.set_held(false);
+        assert!(rx.try_recv().is_err(), "nothing changed");
+    }
+
+    #[test]
+    fn the_two_nodes_of_one_webcam_are_two_rows_and_an_old_choice_by_bus_picks_the_first() {
+        let node = |path: &str, bus: &str| devices::Camera {
+            path: path.into(),
+            name: "Webcam".into(),
+            driver: "uvcvideo".into(),
+            bus: bus.into(),
+            formats: vec![],
+        };
+        let list = [node("/dev/video0", "usb-1"), node("/dev/video2", "usb-1")];
+        assert_ne!(list[0].id(), list[1].id());
+        assert_eq!(
+            device_for(&list, Some(&list[1].id())).as_deref(),
+            Some("/dev/video2")
+        );
+        assert_eq!(
+            device_for(&list, Some("usb-1")).as_deref(),
+            Some("/dev/video0")
+        );
+        let rows: Vec<Device> = list
+            .iter()
+            .map(|c| Device {
+                id: Some(c.id()),
+                name: c.name.clone(),
+            })
+            .collect();
+        assert_eq!(camera_rows(rows.clone(), Some(&list[1].id())).1, 1);
+        assert_eq!(
+            camera_rows(rows, Some("usb-1")).1,
+            0,
+            "the bus alone: the first camera"
+        );
+    }
+
+    #[test]
+    fn each_camera_is_asked_for_the_format_chosen_from_what_it_was_probed_with() {
+        let formats = |code: &str, sizes: &[(u32, u32)]| devices::CameraFormat {
+            fourcc: code.into(),
+            sizes: sizes.to_vec(),
+        };
+        let cam = |path: &str, formats: Vec<devices::CameraFormat>| devices::Camera {
+            path: path.into(),
+            name: "Webcam".into(),
+            driver: "uvcvideo".into(),
+            bus: "usb-1".into(),
+            formats,
+        };
+        let map = caps_for(&[
+            cam("/dev/video0", vec![formats("MJPG", &[(1280, 720)])]),
+            cam("/dev/video2", vec![formats("YUYV", &[(640, 480)])]),
+            cam("/dev/video4", vec![]),
+        ]);
+        assert_eq!(map.len(), 1);
+        assert!(map["/dev/video0"].mjpeg);
+    }
+
+    #[test]
+    fn a_camera_that_the_system_did_not_allow_or_that_is_busy_says_so_on_every_system() {
+        assert_eq!(
+            open_error_text("media: camera did not start: Not authorized to capture video"),
+            "Camera access wasn't allowed."
+        );
+        assert_eq!(
+            open_error_text("media: camera did not start: Device is in use by another application"),
+            IN_USE
+        );
+    }
+
+    #[test]
+    fn the_camera_stopping_by_itself_is_said_plainly() {
+        assert_eq!(STOPPED, "Your camera stopped.");
     }
 }

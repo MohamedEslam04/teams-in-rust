@@ -189,3 +189,34 @@ fn the_person_card_command_names_a_person_and_ignores_an_empty_one() {
     );
     assert_eq!(CallCmd::parse("person-card", ""), None);
 }
+
+#[test]
+fn a_camera_plugged_in_or_taken_out_changes_the_menu_and_keeps_the_choice() {
+    let cam = |id: &str| Device {
+        id: Some(id.into()),
+        name: format!("Camera {id}"),
+    };
+    let mut m = CallModel {
+        devices: Devices {
+            cameras: vec![cam("a"), cam("b")],
+            camera: 1,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(
+        !m.refresh_cameras(vec![cam("a"), cam("b")]),
+        "nothing changed"
+    );
+    // One is plugged in: the chosen one stays chosen, at its new place.
+    assert!(m.refresh_cameras(vec![cam("c"), cam("a"), cam("b")]));
+    assert_eq!(m.camera_id().as_deref(), Some("b"));
+    // The chosen one is unplugged: the first is shown.
+    assert!(m.refresh_cameras(vec![cam("c"), cam("a")]));
+    assert_eq!(m.camera_id().as_deref(), Some("c"));
+    // None left: only then the default row.
+    assert!(m.refresh_cameras(Vec::new()));
+    assert_eq!(m.devices.cameras.len(), 1);
+    assert_eq!(m.devices.cameras[0].id, None);
+    assert!(!m.refresh_cameras(Vec::new()));
+}

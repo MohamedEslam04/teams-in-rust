@@ -62,8 +62,12 @@ impl Call {
                 });
             }
             CameraMsg::Ended => {
-                if self.camera.stop(sink).await && self.meeting {
-                    self.tell_camera(false, sink).await;
+                if self.camera.stop(sink).await {
+                    tracing::warn!("the camera ended by itself during the call");
+                    sink.send(Event::Notice(camera::STOPPED.into()));
+                    if self.meeting {
+                        self.tell_camera(false, sink).await;
+                    }
                 }
             }
         }

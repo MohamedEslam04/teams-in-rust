@@ -84,6 +84,31 @@ pub struct Camera {
     pub formats: Vec<CameraFormat>,
 }
 
+impl Camera {
+    /// What tells this camera from every other one, and is what the pickers and Settings
+    /// remember: its bus and its device node. One webcam's colour and infrared nodes share the
+    /// bus, so the bus alone named the first of them for both. A camera with no bus (found
+    /// through sysfs) is named by its node.
+    pub fn id(&self) -> String {
+        if self.bus.is_empty() {
+            self.path.clone()
+        } else {
+            format!("{}#{}", self.bus, self.path)
+        }
+    }
+
+    /// Whether `wanted` names this camera: its [`Self::id`], or the bus alone as an older version
+    /// remembered it.
+    pub fn is_called(&self, wanted: &str) -> bool {
+        self.id() == wanted || (!self.bus.is_empty() && self.bus == wanted)
+    }
+
+    /// An infrared node: it offers nothing but 8-bit grey (`GREY`), which is no picture to send.
+    pub fn is_infrared(&self) -> bool {
+        !self.formats.is_empty() && self.formats.iter().all(|f| f.fourcc.trim() == "GREY")
+    }
+}
+
 /// One pixel format of a camera with the frame sizes it offers there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CameraFormat {
