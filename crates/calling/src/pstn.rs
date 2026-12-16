@@ -246,9 +246,11 @@ impl Refusal {
 }
 
 /// What a refusal of a call to a number (`code`: an HTTP status or a call end's code, `phrase`:
-/// its phrase or body) means, if it is one: a 403 or a phrase naming a licence or a forbidden
-/// PSTN call is [`Refusal::Licence`]; a 404 or 484 (SIP "address incomplete") or a phrase naming
-/// an invalid number is [`Refusal::InvalidNumber`]. UNVERIFIED: no refusal was captured live.
+/// its phrase or body) means, if it is one: a phrase naming a licence or a forbidden PSTN call
+/// is [`Refusal::Licence`]; a 404 or 484 (SIP "address incomplete") or a phrase naming an
+/// invalid number is [`Refusal::InvalidNumber`]. A 403 alone is not taken for a missing licence:
+/// that answer stays for the session and hides number calling, and a 403 has other causes (edge
+/// #6). UNVERIFIED: no refusal was captured live.
 pub fn refusal(code: i64, phrase: &str) -> Option<Refusal> {
     let p = phrase.to_ascii_lowercase().replace([' ', '_', '-'], "");
     const LICENCE: [&str; 6] = [
@@ -260,7 +262,7 @@ pub fn refusal(code: i64, phrase: &str) -> Option<Refusal> {
         "enterprisevoice",
     ];
     const INVALID: [&str; 2] = ["invalidnumber", "numberunavailable"];
-    if code == 403 || LICENCE.iter().any(|w| p.contains(w)) {
+    if LICENCE.iter().any(|w| p.contains(w)) {
         Some(Refusal::Licence)
     } else if matches!(code, 404 | 484) || INVALID.iter().any(|w| p.contains(w)) {
         Some(Refusal::InvalidNumber)
@@ -370,7 +372,12 @@ mod tests {
 
     #[test]
     fn a_refusal_reads_as_no_licence_or_a_bad_number() {
-        assert_eq!(refusal(403, ""), Some(Refusal::Licence));
+        assert_eq!(refusal(403, ""), None, "a bare 403 names no licence");
+        assert_eq!(refusal(403, "Forbidden"), None);
+        assert_eq!(
+            refusal(403, "User is not licensed for PSTN calling"),
+            Some(Refusal::Licence)
+        );
         assert_eq!(
             refusal(480, "EnterprisePstnForbidden"),
             Some(Refusal::Licence)
