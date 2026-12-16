@@ -40,6 +40,31 @@ fn is_capture(device_caps: u32) -> bool {
     device_caps & (VIDEO_CAPTURE | VIDEO_CAPTURE_MPLANE) != 0
 }
 
+impl Camera {
+    /// What tells this camera from every other one, and is what the pickers and Settings
+    /// remember: its bus and its device node. One webcam's colour and infrared nodes share the
+    /// bus, so the bus alone named the first of them for both. A camera with no bus (found
+    /// through sysfs) is named by its node.
+    pub fn id(&self) -> String {
+        if self.bus.is_empty() {
+            self.path.clone()
+        } else {
+            format!("{}#{}", self.bus, self.path)
+        }
+    }
+
+    /// Whether `wanted` names this camera: its [`Self::id`], or the bus alone as an older version
+    /// remembered it.
+    pub fn is_called(&self, wanted: &str) -> bool {
+        self.id() == wanted || (!self.bus.is_empty() && self.bus == wanted)
+    }
+
+    /// An infrared node: it offers nothing but 8-bit grey (`GREY`), which is no picture to send.
+    pub fn is_infrared(&self) -> bool {
+        !self.formats.is_empty() && self.formats.iter().all(|f| f.fourcc.trim() == "GREY")
+    }
+}
+
 /// `0x47504a4d` -> `"MJPG"`.
 fn fourcc(code: u32) -> String {
     code.to_le_bytes().iter().map(|&b| b as char).collect()
@@ -88,7 +113,7 @@ fn enumerate(
     sys_dir: &Path,
     probe: impl Fn(&Path) -> io::Result<Option<Camera>>,
 ) -> Vec<Camera> {
-    video_nodes(dev_dir)
+    let all: Vec<Camera> = video_nodes(dev_dir)
         .into_iter()
         .filter_map(|path| match probe(&path) {
             Ok(camera) => camera,
@@ -101,7 +126,9 @@ fn enumerate(
                 sysfs_camera(sys_dir, dev_dir, path.file_name()?.to_str()?)
             }
         })
-        .collect()
+        .collect();
+    // A webcam's infrared node is a camera to V4L2 but no use as one.
+    all.into_iter().filter(|c| !c.is_infrared()).collect()
 }
 
 /// QUERYCAP and the format list of one node.
@@ -390,6 +417,61 @@ mod tests {
         assert_eq!(got.len(), 2, "{got:?}");
         assert_eq!(got[0].name, "Fake");
         assert_eq!(got[1].name, "Denied Cam");
+    }
+
+    fn with_formats(path: &str, bus: &str, codes: &[&str]) -> Camera {
+        Camera {
+            bus: bus.into(),
+            formats: codes
+                .iter()
+                .map(|c| CameraFormat {
+                    fourcc: (*c).into(),
+                    sizes: vec![(640, 360)],
+                })
+                .collect(),
+            ..cam(Path::new(path))
+        }
+    }
+
+    #[test]
+    fn the_colour_and_infrared_nodes_of_one_webcam_have_different_ids() {
+        let rgb = with_formats("/dev/video0", "usb-0000:00:14.0-8", &["MJPG", "YUYV"]);
+        let ir = with_formats("/dev/video2", "usb-0000:00:14.0-8", &["GREY"]);
+        assert_ne!(rgb.id(), ir.id());
+        assert_eq!(rgb.id(), "usb-0000:00:14.0-8#/dev/video0");
+        // What an older version remembered (the bus) still names the camera, the first found.
+        assert!(rgb.is_called("usb-0000:00:14.0-8"));
+        assert!(rgb.is_called(&rgb.id()));
+        assert!(!rgb.is_called(&ir.id()));
+        // No bus (sysfs): the node.
+        let bare = Camera {
+            bus: String::new(),
+            ..rgb.clone()
+        };
+        assert_eq!(bare.id(), "/dev/video0");
+        assert!(!bare.is_called(""));
+    }
+
+    #[test]
+    fn a_node_that_only_offers_grey_is_hidden_from_the_list() {
+        let dev = tmp("ir-dev");
+        let sys = tmp("ir-sys");
+        for n in ["video0", "video1", "video2"] {
+            fs::write(dev.join(n), "").unwrap();
+        }
+        let got = enumerate(&dev, &sys, |p| {
+            Ok(Some(match p.file_name().unwrap().to_str().unwrap() {
+                "video0" => with_formats("/dev/video0", "usb-1", &["MJPG", "YUYV"]),
+                "video1" => with_formats("/dev/video1", "usb-1", &["GREY"]),
+                _ => with_formats("/dev/video2", "usb-2", &["GREY", "YUYV"]),
+            }))
+        });
+        let paths: Vec<_> = got.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["/dev/video0", "/dev/video2"]);
+        assert!(
+            !with_formats("/dev/video9", "usb-9", &[]).is_infrared(),
+            "no list: kept"
+        );
     }
 
     /// The kernel ABI: struct sizes and ioctl request numbers (from linux/videodev2.h).

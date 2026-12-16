@@ -709,6 +709,31 @@ impl CallModel {
         true
     }
 
+    /// A camera was plugged in or taken out: the picker lists `found` from now on (the "Default
+    /// camera" row only when there is none), and keeps the camera that was chosen while it is
+    /// still there. True when the list changed.
+    pub fn refresh_cameras(&mut self, found: Vec<Device>) -> bool {
+        let mut rows = found;
+        if rows.is_empty() {
+            rows.push(Device {
+                id: None,
+                name: DEFAULT_CAMERA.into(),
+            });
+        }
+        if rows == self.devices.cameras {
+            return false;
+        }
+        let chosen = self.camera_id();
+        self.devices.camera = chosen
+            .and_then(|id| {
+                rows.iter()
+                    .position(|d| d.id.as_deref() == Some(id.as_str()))
+            })
+            .unwrap_or(0);
+        self.devices.cameras = rows;
+        true
+    }
+
     /// The chosen camera's id (`None`: the default).
     pub fn camera_id(&self) -> Option<String> {
         self.devices.cameras.get(self.devices.camera)?.id.clone()

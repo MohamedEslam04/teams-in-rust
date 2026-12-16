@@ -96,6 +96,10 @@ impl CallDriver for LiveDriver {
         off_the_workers(list_devices)
     }
 
+    fn cameras(&self) -> Option<Vec<Device>> {
+        Some(camera::found())
+    }
+
     fn join(&self, target: JoinTarget, opts: JoinOptions, sink: EventSink) -> Box<dyn CallHandle> {
         let (tx, rx) = mpsc::unbounded_channel();
         tokio::spawn(run_meeting(self.hub.clone(), target, opts, sink, rx));

@@ -587,6 +587,10 @@ pub(super) fn push_devices(w: &AppWindow, c: &Ctl) {
             )));
             g.set_speakers(rows(st::audio_rows(&l.outputs, all, d.speaker.as_deref())));
             g.set_cameras(rows(st::camera_rows(&l.cameras)));
+            // A camera an older version remembered by its bus is shown checked under its new id.
+            if let Some(camera) = d.find_camera(&l.cameras) {
+                g.set_camera(s(camera.id()));
+            }
             g.set_devices_status(s(l.error.clone().unwrap_or_default()));
         }
         None => g.set_devices_status(s(if c.listing {
