@@ -128,7 +128,7 @@ pub enum VideoLayout {
 impl Default for MediaOptions {
     fn default() -> Self {
         Self {
-            udp_addrs: vec!["0.0.0.0:0".to_owned()],
+            udp_addrs: default_udp_addrs(),
             relay_only: false,
             video: Vec::new(),
             data_channel: false,
@@ -136,6 +136,29 @@ impl Default for MediaOptions {
             layout: VideoLayout::default(),
         }
     }
+}
+
+/// Every IPv4 interface, and every IPv6 one when the system has an IPv6 route out. On IPv4 only,
+/// a network that gives IPv6 alone (or a peer reachable over IPv6 alone) had no host candidate
+/// and no use for an IPv6 relay (calls audit 2026-12-16, edge #9). Not bound where there is no
+/// IPv6 route: webrtc-rs would bind the wildcard itself and offer `::` as a candidate.
+pub fn default_udp_addrs() -> Vec<String> {
+    let mut addrs = vec!["0.0.0.0:0".to_owned()];
+    if has_ipv6_route() {
+        addrs.push("[::]:0".to_owned());
+    }
+    addrs
+}
+
+/// Whether the system routes to a global IPv6 address (2000::1; a UDP connect sends nothing).
+fn has_ipv6_route() -> bool {
+    let global = std::net::Ipv6Addr::new(0x2000, 0, 0, 0, 0, 0, 0, 1);
+    std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0))
+        .and_then(|s| {
+            s.connect((global, 9))?;
+            s.local_addr()
+        })
+        .is_ok_and(|local| !local.ip().is_unspecified())
 }
 
 /// The peer connection's state, as RTCPeerConnection names it.
@@ -174,6 +197,9 @@ pub struct MediaEvents {
 /// One call's media peer.
 pub struct MediaSession {
     pc: Arc<dyn PeerConnection>,
+    /// The loopback shim to the relay over TLS that the ICE servers name, kept as long as the
+    /// session ([`Self::with_relay`]): dropping it ends the session's allocations.
+    turn_shim: Option<crate::relay::tls::TlsShim>,
     sender: AudioSender,
     video: Vec<VideoSender>,
     /// The receive-only gallery lines ([`MediaOptions::receive_slots`]).
@@ -299,6 +325,18 @@ impl MediaSession {
     /// A peer using `ice_servers` (TURN from `trap/tokens`), bound on every interface.
     pub async fn new(ice_servers: Vec<IceServer>) -> Result<(Self, MediaEvents)> {
         Self::with_options(ice_servers, MediaOptions::default()).await
+    }
+
+    /// [`Self::with_options`] on the relay [`crate::relay::resolve`] found. Over TLS the session
+    /// keeps the relay's shim until it is dropped, so the relay lasts as long as the call.
+    pub async fn with_relay(
+        relay: crate::relay::Relay,
+        options: MediaOptions,
+    ) -> Result<(Self, MediaEvents)> {
+        let (ice_servers, shim) = relay.into_parts();
+        let (mut session, events) = Self::with_options(ice_servers, options).await?;
+        session.turn_shim = shim;
+        Ok((session, events))
     }
 
     pub async fn with_options(
@@ -481,6 +519,7 @@ impl MediaSession {
         Ok((
             Self {
                 pc,
+                turn_shim: None,
                 sender,
                 video,
                 slots,

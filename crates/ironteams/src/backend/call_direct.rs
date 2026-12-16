@@ -996,16 +996,15 @@ impl Engine {
             i.session = Some(s.callbacks.session_id().to_owned());
             i.events = Some(tx);
         }
-        let ice =
-            match calling::relay::resolve_ice_servers(&self.client, &ngc.endpoints().region, None)
-                .await
-            {
-                Ok((ice, _)) => ice,
-                Err(err) => {
-                    tracing::warn!(%err, "no TURN relay; host candidates only");
-                    vec![]
-                }
-            };
+        // UDP raced against TLS 443, cached per region: no 10-21 s probe before the answer.
+        let relay = match calling::relay::resolve(&self.client, &ngc.endpoints().region, None).await
+        {
+            Ok(relay) => relay,
+            Err(err) => {
+                tracing::warn!(%err, "no TURN relay; host candidates only");
+                calling::relay::Relay::none()
+            }
+        };
         let multi_party = calling::invitation::is_multi_party(inv);
         let how = answer_as(multi_party, m.video_allowed());
         tracing::info!(multi_party, answer_as = ?how, "answering a ring");
@@ -1016,7 +1015,7 @@ impl Engine {
             }
             AnswerAs::Direct => call::share::media_options(),
         };
-        let (media, media_events) = MediaSession::with_options(ice, options).await?;
+        let (media, media_events) = MediaSession::with_relay(relay, options).await?;
         let observe = |name: &str, text: &str| call::live::dump_answer(name, text);
         let answered = match calling::incoming::answer_invitation_as(
             &ngc,
@@ -1436,16 +1435,15 @@ impl Engine {
         let m = manager()?;
         let ngc = m.ngc().await?;
         let surl = m.surl().context("the calling connection is down")?;
-        let ice =
-            match calling::relay::resolve_ice_servers(&self.client, &ngc.endpoints().region, None)
-                .await
-            {
-                Ok((ice, _)) => ice,
-                Err(err) => {
-                    tracing::warn!(%err, "no TURN relay; host candidates only");
-                    vec![]
-                }
-            };
+        // UDP raced against TLS 443, cached per region: no 10-21 s probe before the answer.
+        let relay = match calling::relay::resolve(&self.client, &ngc.endpoints().region, None).await
+        {
+            Ok(relay) => relay,
+            Err(err) => {
+                tracing::warn!(%err, "no TURN relay; host candidates only");
+                calling::relay::Relay::none()
+            }
+        };
         // A test call talks to Teams' echo bot: audio only, as rusty-teams runs it live.
         let test = mri == ECHO_BOT_MRI;
         let options = if test {
@@ -1453,7 +1451,7 @@ impl Engine {
         } else {
             call::share::media_options()
         };
-        let (media, media_events) = MediaSession::with_options(ice, options).await?;
+        let (media, media_events) = MediaSession::with_relay(relay, options).await?;
         // Nothing is shared yet: the sharing line receives only. The camera line receives only,
         // unless this is a Video call (see `dial_offer`).
         let camera_line = media.video_sender(VideoRole::MainVideo).is_some();

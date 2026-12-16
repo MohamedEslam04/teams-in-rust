@@ -1090,6 +1090,44 @@ the application only through an interceptor that marks it; IronTeams still sends
   restart on a fresh session, so two IronTeams clients restarting together are untested); that the
   call comes back after a real network break.
 
+## Restricted networks: UDP blocked, proxy only, IPv6 (2026-12-16, UNVERIFIED live)
+
+Calls audit 2026-12-16, edge #1, #2, #9, #11.
+
+- **UDP blocked.** Every call path now uses `relay::resolve`. It probes the region's gateways over UDP and, 1.5 s later, over TLS on port 443; the first relay found wins. Over TLS, webrtc-rs talks to a loopback shim (`relay::tls::TlsShim`) that the call's `MediaSession` owns. The search gives up after 8 s, so an answer no longer waits 10-21 s for a silent UDP probe. The relay found is cached per region for as long as the grant lasts, at most one hour, and only while the system routes to it from the same local address.
+- **Proxy only.** Both trouter websockets (chat and calling) and the TLS relay connection now go through the system proxy, chosen the way reqwest's `system-proxy` chooses it: `HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`, else the OS settings. They use an HTTP CONNECT tunnel (`teams_proto::proxy`). Only `http://` proxies are spoken. The relay's address still comes from local DNS.
+- **IPv6.** Media binds `[::]` next to `0.0.0.0` when the system has an IPv6 route. Relays are still probed over IPv4 first.
+- **Region `apac`.** No `gateway-apac` exists. `gateway-world` is a Traffic Manager name that resolves to the nearest relays (Japan West, Australia Southeast, Southeast Asia and Central India were seen), so `apac` tries `world`, then `in`, then `eu`.
+
+How to test live on Linux:
+
+1. **UDP blocked.** Drop all outgoing UDP except loopback and DNS, place a 1:1 call and answer one, then remove the table:
+
+   ```sh
+   sudo nft add table inet ironteams_test
+   sudo nft add chain inet ironteams_test out '{ type filter hook output priority 0; }'
+   sudo nft add rule inet ironteams_test out oifname lo accept
+   sudo nft add rule inet ironteams_test out udp dport != 53 drop
+   # ... test ...
+   sudo nft delete table inet ironteams_test
+   ```
+
+   Expect `TURN relay resolved transport=Tls` in the log within about 2-3 s, two-way audio, and only `typ relay` candidates that connect.
+2. **Proxy only.** Run tinyproxy (its default config allows CONNECT to 443) on `127.0.0.1:8888`. Block everything your own user sends off the machine, so only tinyproxy (its own user) gets out, then start IronTeams with the proxy:
+
+   ```sh
+   sudo nft add table inet ironteams_test
+   sudo nft add chain inet ironteams_test out '{ type filter hook output priority 0; }'
+   sudo nft add rule inet ironteams_test out oifname lo accept
+   sudo nft add rule inet ironteams_test out meta skuid $(id -u) drop
+   HTTPS_PROXY=http://127.0.0.1:8888 ironteams
+   # ... test ...
+   sudo nft delete table inet ironteams_test
+   ```
+
+   Expect an incoming call to ring, tinyproxy's log to show `CONNECT` to the trouter host and to a relay address on 443, and `transport=Tls` for the relay.
+3. **IPv6.** On a dual-stack network, the offer's `a=candidate` lines include IPv6 host candidates.
+
 ## The content-sharing session: presenting in a meeting (2026-11-20, everything UNVERIFIED)
 
 Facts only from teams-lite (`NATIVE-CALLING.md` § 10.3-10.6 and its measured notes of 2026-08-06

@@ -263,14 +263,14 @@ impl Call {
             Ok(a) => Ok((a, false)),
             Err(e) => {
                 tracing::info!(%e, "re-offer answered on a new media session");
-                if self.ice.is_empty() {
-                    self.ice = self.hub.ice_servers(&self.ngc.endpoints().region).await;
-                }
+                // A relay of its own (over TLS, its own shim); the region's relay is cached, so
+                // this does not probe again.
+                let relay = self.hub.relay(&self.ngc.endpoints().region).await;
                 // None: host and server-reflexive candidates only, no relay to fall back on.
-                tracing::info!(ice_servers = self.ice.len(), "new media session's TURN");
+                tracing::info!(ice_servers = relay.ice.len(), transport = ?relay.transport, "new media session's TURN");
                 // A meeting's fresh session has the gallery lines too, as its join had.
-                match MediaSession::with_options(
-                    self.ice.clone(),
+                match MediaSession::with_relay(
+                    relay,
                     restart_options(self.meeting, self.video_lines, sdp),
                 )
                 .await
