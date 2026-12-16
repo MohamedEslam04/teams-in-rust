@@ -267,6 +267,10 @@ mod encoder {
         inner: Encoder,
         keyframe: bool,
         started: Instant,
+        /// What the source asks for (a camera's current tier), and the bitrate cap on it
+        /// ([`Self::cap_bitrate`]).
+        settings: EncoderSettings,
+        cap: Option<u32>,
         /// A camera that follows [`Governor`]: when its frames are encoded, at what size.
         adapt: Option<Adapt>,
     }
@@ -306,8 +310,46 @@ mod encoder {
                 inner: open(settings)?,
                 keyframe: true,
                 started: Instant::now(),
+                settings,
+                cap: None,
                 adapt: None,
             })
+        }
+
+        /// The settings the encoder runs with: the source's, at no more than the cap.
+        fn capped(&self) -> EncoderSettings {
+            let mut s = self.settings;
+            if let Some(cap) = self.cap {
+                s.bitrate_bps = s.bitrate_bps.min(cap);
+            }
+            s
+        }
+
+        /// The bitrate the source asks for (a camera's at its current tier).
+        pub fn base_bitrate(&self) -> u32 {
+            self.settings.bitrate_bps
+        }
+
+        /// The bitrate it encodes at now.
+        pub fn bitrate(&self) -> u32 {
+            self.capped().bitrate_bps
+        }
+
+        /// Encodes at no more than `cap` bit/s (`None`: the source's own bitrate). A new
+        /// bitrate is a new encoder, which starts with a keyframe: change it seldom.
+        pub fn cap_bitrate(&mut self, cap: Option<u32>) {
+            let before = self.bitrate();
+            self.cap = cap;
+            if self.bitrate() == before {
+                return;
+            }
+            match open(self.capped()) {
+                Ok(inner) => {
+                    self.inner = inner;
+                    self.keyframe = true;
+                }
+                Err(e) => tracing::warn!(%e, "video encoder kept its bitrate"),
+            }
         }
 
         /// The camera: [`CameraTier::Full`] to begin with, stepping down when this machine
@@ -348,7 +390,8 @@ mod encoder {
             } else {
                 frame
             };
-            if std::mem::take(&mut self.keyframe) {
+            let forced = std::mem::take(&mut self.keyframe);
+            if forced {
                 self.inner.force_intra_frame();
             }
             let (y, u, v) = frame.planes();
@@ -361,13 +404,15 @@ mod encoder {
                 .map_err(|e| Error::Media(format!("H.264 encode: {e}")))?;
             let data = bits.to_vec();
             self.adapt(began);
+            let keyframe = is_keyframe(&data);
+            // Rate control may skip the very frame a keyframe was forced on: the next one is.
+            if forced && !keyframe {
+                self.keyframe = true;
+            }
             if data.is_empty() {
                 return Ok(None);
             }
-            Ok(Some(EncodedFrame {
-                keyframe: is_keyframe(&data),
-                data,
-            }))
+            Ok(Some(EncodedFrame { keyframe, data }))
         }
 
         /// Tells the governor how long the frame that began at `began` took, and follows it to a
@@ -378,13 +423,18 @@ mod encoder {
             let Some(tier) = a.governor.observe(began.elapsed()) else {
                 return;
             };
-            match open(tier.settings()) {
+            let before = self.settings;
+            self.settings = tier.settings();
+            match open(self.capped()) {
                 Ok(inner) => {
                     tracing::info!(?tier, "camera encoder changed its quality to fit the CPU");
                     self.inner = inner;
                     self.keyframe = true;
                 }
-                Err(e) => tracing::warn!(%e, "camera encoder kept as it was"),
+                Err(e) => {
+                    self.settings = before;
+                    tracing::warn!(%e, "camera encoder kept as it was");
+                }
             }
         }
     }
