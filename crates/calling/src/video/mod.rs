@@ -34,6 +34,7 @@ pub mod receive;
 pub mod remote_input;
 #[cfg(feature = "screen-share")]
 pub mod screencast;
+pub mod send;
 #[cfg(all(feature = "screen-share", any(windows, test)))]
 mod share_rules;
 #[cfg(all(feature = "screen-share", windows))]
@@ -316,8 +317,9 @@ pub fn fit_within(source: (u32, u32), max: (u32, u32)) -> (u32, u32) {
 }
 
 /// Encodes every frame from `frames` and sends it on `sender` until the source ends, the
-/// sender's call goes away or `keyframes` closes. A message on `keyframes` forces the next frame
-/// to be a keyframe (a PLI, or `KeyFrame=1` in the media controller's sender control).
+/// sender's call goes away or `requests` closes. `requests` carries what the media controller asks
+/// (`controlVideoStreaming`: a keyframe, limits); the other side's RTCP feedback (PLI, FIR, REMB,
+/// loss) and the session's own keyframe asks come through the sender ([`send`]).
 ///
 /// The encoding (software H.264, tens of milliseconds a frame for a 1080p screen) runs on a
 /// thread of its own, as the decoders do ([`receive`]), not on the runtime's few workers; the
@@ -327,14 +329,16 @@ pub fn pump(
     frames: tokio::sync::mpsc::Receiver<I420Frame>,
     encoder: h264::H264Encoder,
     sender: crate::media::VideoSender,
-    keyframes: tokio::sync::mpsc::UnboundedReceiver<()>,
+    requests: tokio::sync::mpsc::UnboundedReceiver<send::SenderRequest>,
 ) -> tokio::task::JoinHandle<()> {
     let role = sender.role();
+    let feedback = sender.feedback();
+    let looped = send::SendLoop::new(encoder, role, sender.source_id(), std::time::Instant::now());
     // One access unit in flight while the next frame encodes.
     let (encoded_tx, mut encoded) = tokio::sync::mpsc::channel(1);
     let spawned = std::thread::Builder::new()
         .name("ironteams-video-encode".into())
-        .spawn(move || encode_frames(frames, encoder, keyframes, encoded_tx, role));
+        .spawn(move || encode_frames(frames, looped, requests, Some(feedback), encoded_tx));
     if let Err(e) = &spawned {
         tracing::warn!(%e, ?role, "no video encoder thread");
     }
@@ -343,11 +347,12 @@ pub fn pump(
         // other side, so it is said at warn (the 1st, 2nd, 4th... time), not only at debug.
         let mut failed = 0u64;
         while let Some(unit) = encoded.recv().await {
-            let Encoded {
+            let send::Encoded {
                 data,
                 duration,
                 width,
                 height,
+                ..
             } = unit;
             match sender.send(data, duration).await {
                 Ok(()) if failed > 0 => {
@@ -367,78 +372,101 @@ pub fn pump(
     })
 }
 
-/// One encoded frame on its way to the sender.
+/// What wakes [`pump`]'s encoder thread.
 #[cfg(feature = "screen-share")]
-struct Encoded {
-    data: Vec<u8>,
-    duration: std::time::Duration,
-    width: usize,
-    height: usize,
+enum Input {
+    Frame(I420Frame),
+    Request(send::SenderRequest),
+    /// [`send::SendLoop::wake_at`] came with nothing else.
+    Wake,
+    End,
 }
 
-/// [`pump`]'s encoder thread: until the frames end, `keyframes` closes or the sending task is
-/// gone. A keyframe asked for applies to the next frame encoded, so the asks are taken as each
-/// frame comes.
+/// [`pump`]'s encoder thread: until the frames end, `requests` closes or the sending task is
+/// gone. It waits for whichever comes first of a frame, a request, the feedback or the loop's
+/// wake (a still source's keyframe), on a small runtime of its own.
 #[cfg(feature = "screen-share")]
-fn encode_frames(
+fn encode_frames<E: send::Encode>(
     mut frames: tokio::sync::mpsc::Receiver<I420Frame>,
-    mut encoder: h264::H264Encoder,
-    mut keyframes: tokio::sync::mpsc::UnboundedReceiver<()>,
-    encoded: tokio::sync::mpsc::Sender<Encoded>,
-    role: VideoRole,
+    mut looped: send::SendLoop<E>,
+    mut requests: tokio::sync::mpsc::UnboundedReceiver<send::SenderRequest>,
+    mut feedback: Option<tokio::sync::mpsc::UnboundedReceiver<send::SenderRequest>>,
+    encoded: tokio::sync::mpsc::Sender<send::Encoded>,
 ) {
-    use tokio::sync::mpsc::error::TryRecvError;
-    let mut last = std::time::Instant::now();
-    // Frames the encoder refused, in a row: logged at the 1st, 2nd, 4th... like the sends.
-    let mut unencoded = 0u64;
-    while let Some(frame) = frames.blocking_recv() {
-        loop {
-            match keyframes.try_recv() {
-                Ok(()) => {
-                    let asked = crate::diag::keyframe_asked(role);
-                    if asked.is_power_of_two() {
-                        tracing::info!(?role, asked, "keyframe asked of our video");
-                    }
-                    encoder.request_keyframe();
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return,
-            }
-        }
-        let now = std::time::Instant::now();
-        let duration = now - last;
-        last = now;
-        let (width, height) = (frame.width, frame.height);
-        let data = match encoder.encode(&frame) {
-            Ok(Some(e)) => e.data,
-            Ok(None) => continue,
-            Err(e) => {
-                unencoded += 1;
-                if unencoded.is_power_of_two() {
-                    tracing::warn!(%e, ?role, unencoded, "video frame not encoded");
-                }
-                continue;
-            }
-        };
-        if unencoded > 0 {
-            tracing::info!(?role, unencoded, "video frames encoded again");
-            unencoded = 0;
-        }
-        let unit = Encoded {
-            data,
-            duration,
-            width,
-            height,
-        };
-        if encoded.blocking_send(unit).is_err() {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(%e, "video encoder has no timer");
             return;
         }
+    };
+    loop {
+        let wake = looped.wake_at();
+        let input = runtime.block_on(next_input(&mut frames, &mut requests, &mut feedback, wake));
+        let now = std::time::Instant::now();
+        let unit = match input {
+            Input::Frame(frame) => looped.frame(frame, now),
+            Input::Request(r) => looped.request(r, now),
+            Input::Wake => looped.wake(now),
+            Input::End => return,
+        };
+        if let Some(unit) = unit
+            && encoded.blocking_send(unit).is_err()
+        {
+            return;
+        }
+    }
+}
+
+/// The next thing for the encoder thread; requests before frames, so a keyframe asked for applies
+/// to the next frame encoded.
+#[cfg(feature = "screen-share")]
+async fn next_input(
+    frames: &mut tokio::sync::mpsc::Receiver<I420Frame>,
+    requests: &mut tokio::sync::mpsc::UnboundedReceiver<send::SenderRequest>,
+    feedback: &mut Option<tokio::sync::mpsc::UnboundedReceiver<send::SenderRequest>>,
+    wake: Option<std::time::Instant>,
+) -> Input {
+    tokio::select! {
+        biased;
+        r = requests.recv() => r.map_or(Input::End, Input::Request),
+        r = next_feedback(feedback) => Input::Request(r),
+        f = frames.recv() => f.map_or(Input::End, Input::Frame),
+        () = sleep_until(wake) => Input::Wake,
+    }
+}
+
+/// The next feedback; never, once it closed (another encoder took the line's feedback over).
+#[cfg(feature = "screen-share")]
+async fn next_feedback(
+    feedback: &mut Option<tokio::sync::mpsc::UnboundedReceiver<send::SenderRequest>>,
+) -> send::SenderRequest {
+    loop {
+        match feedback {
+            Some(rx) => match rx.recv().await {
+                Some(r) => return r,
+                None => *feedback = None,
+            },
+            None => std::future::pending().await,
+        }
+    }
+}
+
+#[cfg(feature = "screen-share")]
+async fn sleep_until(at: Option<std::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await,
+        None => std::future::pending().await,
     }
 }
 
 #[cfg(all(test, feature = "screen-share"))]
 mod pump_tests {
     use super::*;
+    use std::time::Duration;
     use tokio::sync::mpsc;
 
     /// The size `tests/video_h264.rs` encodes at.
@@ -453,6 +481,45 @@ mod pump_tests {
         h264::H264Encoder::new(h264::EncoderSettings::screen()).unwrap()
     }
 
+    type Requests = mpsc::UnboundedReceiver<send::SenderRequest>;
+
+    /// [`encode_frames`] on a thread, as [`pump`] runs it, without a line's feedback.
+    fn spawn(
+        frames: mpsc::Receiver<I420Frame>,
+        requests: Requests,
+        encoded: mpsc::Sender<send::Encoded>,
+        role: VideoRole,
+    ) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            let looped = send::SendLoop::new(
+                encoder(),
+                role,
+                Default::default(),
+                std::time::Instant::now(),
+            );
+            encode_frames(frames, looped, requests, None, encoded)
+        })
+    }
+
+    /// The next access unit within `wait`.
+    fn within(
+        encoded: &mut mpsc::Receiver<send::Encoded>,
+        wait: Duration,
+    ) -> Option<send::Encoded> {
+        let until = std::time::Instant::now() + wait;
+        while std::time::Instant::now() < until {
+            if let Ok(u) = encoded.try_recv() {
+                return Some(u);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+
+    fn pli() -> send::SenderRequest {
+        send::SenderRequest::Keyframe(send::KeyframeReason::Pli)
+    }
+
     /// The encoding runs on a thread of its own, off the runtime: frames in, access units out,
     /// a keyframe asked for applying to the next frame; the thread ends with the frames.
     #[test]
@@ -461,8 +528,7 @@ mod pump_tests {
         let (keys_tx, keys) = mpsc::unbounded_channel();
         let (encoded_tx, mut encoded) = mpsc::channel(16);
         let role = VideoRole::ApplicationSharing;
-        let thread =
-            std::thread::spawn(move || encode_frames(frames, encoder(), keys, encoded_tx, role));
+        let thread = spawn(frames, keys, encoded_tx, role);
         frames_tx.blocking_send(frame(16)).unwrap();
         let first = encoded.blocking_recv().expect("the first frame encoded");
         assert!(h264::is_keyframe(&first.data), "starts with a keyframe");
@@ -472,7 +538,7 @@ mod pump_tests {
             frames_tx.blocking_send(frame(shade)).unwrap();
         }
         // Applies to one of the frames still to come (the first is done).
-        keys_tx.send(()).unwrap();
+        keys_tx.send(pli()).unwrap();
         frames_tx.blocking_send(frame(200)).unwrap();
         drop(frames_tx);
         thread.join().unwrap();
@@ -500,8 +566,7 @@ mod pump_tests {
         let (frames_tx, frames) = mpsc::channel(8);
         let (keys_tx, keys) = mpsc::unbounded_channel();
         let (encoded_tx, _encoded) = mpsc::channel(256);
-        let thread =
-            std::thread::spawn(move || encode_frames(frames, encoder(), keys, encoded_tx, role));
+        let thread = spawn(frames, keys, encoded_tx, role);
         drop(keys_tx);
         assert!(until_gone(&frames_tx), "ended with its keyframe channel");
         thread.join().unwrap();
@@ -509,10 +574,48 @@ mod pump_tests {
         let (frames_tx, frames) = mpsc::channel(8);
         let (_keys_tx, keys) = mpsc::unbounded_channel();
         let (encoded_tx, encoded) = mpsc::channel(256);
-        let thread =
-            std::thread::spawn(move || encode_frames(frames, encoder(), keys, encoded_tx, role));
+        let thread = spawn(frames, keys, encoded_tx, role);
         drop(encoded);
         assert!(until_gone(&frames_tx), "ended with the sending task");
+        thread.join().unwrap();
+    }
+
+    /// Share audit #1 (c): a keyframe asked of a source that sends nothing new (a still window)
+    /// goes out at once, as its last picture again.
+    #[test]
+    fn a_keyframe_asked_of_a_still_source_goes_out_without_a_new_frame() {
+        let (frames_tx, frames) = mpsc::channel(8);
+        let (keys_tx, keys) = mpsc::unbounded_channel();
+        let (encoded_tx, mut encoded) = mpsc::channel(16);
+        let thread = spawn(frames, keys, encoded_tx, VideoRole::ApplicationSharing);
+        frames_tx.blocking_send(frame(16)).unwrap();
+        let first = within(&mut encoded, Duration::from_secs(5)).expect("first frame");
+        assert!(first.keyframe && h264::is_keyframe(&first.data));
+        // Past the gap after the first keyframe, well before the still source's own repeat.
+        std::thread::sleep(send::KEYFRAME_GAP + Duration::from_millis(100));
+        keys_tx.send(pli()).unwrap();
+        let again = within(&mut encoded, Duration::from_millis(800)).expect("answered at once");
+        assert!(again.keyframe && h264::is_keyframe(&again.data));
+        assert!(again.duration >= send::KEYFRAME_GAP, "{:?}", again.duration);
+        drop(keys_tx);
+        thread.join().unwrap();
+    }
+
+    /// A source that sends nothing for [`send::KEYFRAME_EVERY`] sends its picture again as a
+    /// keyframe, so a viewer that missed the first one gets a picture without asking.
+    #[test]
+    fn a_still_source_repeats_its_picture_as_a_keyframe() {
+        let (frames_tx, frames) = mpsc::channel(8);
+        let (keys_tx, keys) = mpsc::unbounded_channel();
+        let (encoded_tx, mut encoded) = mpsc::channel(16);
+        let thread = spawn(frames, keys, encoded_tx, VideoRole::ApplicationSharing);
+        frames_tx.blocking_send(frame(16)).unwrap();
+        within(&mut encoded, Duration::from_secs(5)).expect("first frame");
+        let started = std::time::Instant::now();
+        let again = within(&mut encoded, send::KEYFRAME_EVERY * 2).expect("repeated");
+        assert!(again.keyframe && h264::is_keyframe(&again.data));
+        assert!(started.elapsed() >= send::KEYFRAME_EVERY - Duration::from_millis(200));
+        drop(keys_tx);
         thread.join().unwrap();
     }
 }

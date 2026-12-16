@@ -373,7 +373,9 @@ async fn connect_once(
     if let Some(sk) = &tokens.skype {
         req.headers_mut().insert("X-Skypetoken", hv(sk)?);
     }
-    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req))
+    // Through the system proxy, as every REST call goes: on a proxy-only network a direct
+    // websocket never opened and calls never rang (calls audit 2026-12-16, edge #2).
+    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, teams_proto::proxy::connect_websocket(req))
         .await
         .map_err(|_| {
             teams_proto::Error::Protocol("calling trouter websocket did not open in time".into())

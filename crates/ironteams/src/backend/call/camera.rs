@@ -16,10 +16,11 @@ use super::share;
 use super::{Device, EventSink, VideoSlot};
 use calling::Links;
 use calling::media::MediaSession;
-use calling::signaling::video::parse_sender_controls;
+use calling::signaling::video::sender_requests;
 use calling::video::camera::{CameraCapture, CameraChoice, CameraSettings, open_choice};
 use calling::video::effects;
 use calling::video::h264::{EncoderSettings, H264Encoder};
+use calling::video::send::SenderRequest;
 use calling::video::{I420Frame, RgbFrame, VideoRole, i420_to_rgb, pump, step_for, tap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
@@ -266,7 +267,8 @@ pub struct Camera {
     opening: bool,
     capture: Option<CameraCapture>,
     encoder: Option<JoinHandle<()>>,
-    keyframes: Option<mpsc::UnboundedSender<()>>,
+    /// The media controller's asks (keyframes, limits) to the running encoder.
+    keyframes: Option<mpsc::UnboundedSender<SenderRequest>>,
     /// What the UI was last told: (available, on).
     shown: Option<(bool, bool)>,
 }
@@ -378,12 +380,14 @@ impl Camera {
         self.opening = false;
     }
 
-    /// A `controlVideoStreaming` callback: a keyframe request reaches the encoder.
+    /// A `controlVideoStreaming` callback: its keyframe request and its limits (`max-fs`,
+    /// `max-fps`, `max-br`; 0 pauses) reach the encoder, which takes the limits named for its
+    /// own source.
     pub fn sender_control(&self, body: &serde_json::Value) {
-        if parse_sender_controls(body).iter().any(|c| c.keyframe())
-            && let Some(k) = &self.keyframes
-        {
-            let _ = k.send(());
+        if let Some(k) = &self.keyframes {
+            for request in sender_requests(body) {
+                let _ = k.send(request);
+            }
         }
     }
 

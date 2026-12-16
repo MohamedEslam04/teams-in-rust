@@ -53,7 +53,7 @@ use calling::signaling::organizer::meeting_locked;
 use calling::signaling::roster::{Presence, roster_snapshot};
 use calling::signaling::{CallSession, Controls, NgcClient, Roster};
 use calling::video::remote_input::InputInjector;
-use calling::{CallInvitation, IceServer, Links, Modality, OpusPacket, SdpBlob};
+use calling::{CallInvitation, Links, Modality, OpusPacket, SdpBlob};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -274,7 +274,6 @@ struct Call {
     links: Links,
     controller: String,
     media: MediaSession,
-    ice: Vec<IceServer>,
     answered: bool,
     roster: Roster,
     controls: Controls,
