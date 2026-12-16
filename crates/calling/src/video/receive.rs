@@ -194,6 +194,141 @@ impl H264Depacketizer {
     }
 }
 
+/// The most packets held after a missing one while it may still come (a retransmission the NACK
+/// asked for, or one the network reordered), and the longest one is held: about 50 packets or 100
+/// ms (camera audit 2026-12-16 #9: without it every gap dropped a picture and asked a keyframe).
+pub const VIDEO_REORDER_PACKETS: usize = 50;
+pub const VIDEO_REORDER_WAIT: Duration = Duration::from_millis(100);
+/// Further ahead than this is a stream that started over, not loss.
+const VIDEO_MAX_GAP: u16 = 3000;
+
+/// Puts one remote video track's packets back in sequence order before the depacketizer. A
+/// packet ahead of a missing one is held for at most [`VIDEO_REORDER_WAIT`], and at most
+/// [`VIDEO_REORDER_PACKETS`] are held; then the missing one is given up and the depacketizer sees
+/// the gap (and drops its picture). One that comes after it was given up is dropped. Time is
+/// passed in, so a test drives it with a clock of its own.
+#[derive(Debug)]
+pub struct VideoReorder<T> {
+    /// The source and the sequence number it owes next.
+    next: Option<(u32, u16)>,
+    /// Packets ahead of `next`, in sequence order, with when each arrived.
+    held: Vec<(u16, Instant, T)>,
+    reordered: u64,
+    late: u64,
+}
+
+impl<T> Default for VideoReorder<T> {
+    fn default() -> Self {
+        VideoReorder {
+            next: None,
+            held: Vec::new(),
+            reordered: 0,
+            late: 0,
+        }
+    }
+}
+
+impl<T> VideoReorder<T> {
+    /// Takes packet `seq` of source `ssrc`, arrived `now`; returns, in order, what may go on.
+    /// Another source lets out what was held of the one before and starts afresh.
+    pub fn push(&mut self, ssrc: u32, seq: u16, item: T, now: Instant) -> Vec<T> {
+        let mut out = self.expire(now);
+        let next = match self.next {
+            Some((source, next)) if source == ssrc => next,
+            _ => {
+                self.flush(&mut out);
+                self.release(ssrc, seq, item, &mut out);
+                return out;
+            }
+        };
+        match seq.wrapping_sub(next) {
+            0 => {
+                if !self.held.is_empty() {
+                    self.reordered += 1;
+                }
+                self.release(ssrc, seq, item, &mut out);
+            }
+            // Behind: given up already, or a duplicate.
+            0x8000.. => self.late += 1,
+            ahead if ahead > VIDEO_MAX_GAP => {
+                self.flush(&mut out);
+                self.release(ssrc, seq, item, &mut out);
+            }
+            ahead => {
+                if self.held.iter().any(|(s, ..)| *s == seq) {
+                    self.late += 1;
+                    return out;
+                }
+                let at = self
+                    .held
+                    .iter()
+                    .position(|(s, ..)| s.wrapping_sub(next) > ahead)
+                    .unwrap_or(self.held.len());
+                self.held.insert(at, (seq, now, item));
+                while self.held.len() > VIDEO_REORDER_PACKETS {
+                    self.skip_to_held(&mut out);
+                }
+            }
+        }
+        out
+    }
+
+    /// Gives up on the missing packets whose successors waited [`VIDEO_REORDER_WAIT`] by `now`.
+    pub fn expire(&mut self, now: Instant) -> Vec<T> {
+        let mut out = Vec::new();
+        while self.deadline().is_some_and(|d| d <= now) {
+            self.skip_to_held(&mut out);
+        }
+        out
+    }
+
+    /// When the oldest held packet has waited long enough, if any is held.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.held
+            .iter()
+            .map(|(_, at, _)| *at + VIDEO_REORDER_WAIT)
+            .min()
+    }
+
+    /// Packets put back in their place so far.
+    pub fn reordered(&self) -> u64 {
+        self.reordered
+    }
+
+    /// Packets dropped for coming after their place was given up (or twice) so far.
+    pub fn late(&self) -> u64 {
+        self.late
+    }
+
+    fn release(&mut self, ssrc: u32, seq: u16, item: T, out: &mut Vec<T>) {
+        out.push(item);
+        let mut next = seq.wrapping_add(1);
+        while self.held.first().is_some_and(|(s, ..)| *s == next) {
+            let (_, _, item) = self.held.remove(0);
+            out.push(item);
+            next = next.wrapping_add(1);
+        }
+        self.next = Some((ssrc, next));
+    }
+
+    fn skip_to_held(&mut self, out: &mut Vec<T>) {
+        let Some((ssrc, _)) = self.next else {
+            return;
+        };
+        if self.held.is_empty() {
+            return;
+        }
+        let (seq, _, item) = self.held.remove(0);
+        self.release(ssrc, seq, item, out);
+    }
+
+    fn flush(&mut self, out: &mut Vec<T>) {
+        while !self.held.is_empty() {
+            self.skip_to_held(out);
+        }
+    }
+}
+
 /// Asks the sender for a keyframe (an RTCP PLI) when the depacketizer drops an access unit, so
 /// the pictures after a lost one — which reference it and come out concealed, not as a decode
 /// error — are followed by a fresh keyframe. Debounced to at most once per window per line, so a
@@ -244,7 +379,10 @@ pub struct StatsSample {
     pub drawn: (usize, usize),
     /// The integer downscale ratio between them (1 = drawn at full size).
     pub step: usize,
+    /// Pictures drawn a second, whole (a slow share's 0.5 is 0)...
     pub fps: u32,
+    /// ...and in tenths (5), as the log shows it.
+    pub fps_tenths: u32,
     /// Received video payload bitrate over the interval.
     pub kbit_s: u32,
     pub packets: u64,
@@ -359,6 +497,7 @@ impl ReceiveStats {
             drawn: self.drawn,
             step: self.step,
             fps: (self.frames * 1000 / ms) as u32,
+            fps_tenths: (self.frames * 10_000 / ms) as u32,
             kbit_s: (self.bytes * 8 / ms) as u32,
             packets: self.packets,
             lost: self.lost,
@@ -378,12 +517,17 @@ impl ReceiveStats {
     }
 }
 
+/// A frame rate in tenths as the log shows it, one decimal: `0.5`, `15.0`.
+pub fn fps_text(tenths: u32) -> String {
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
 #[cfg(feature = "camera")]
 pub use decoder::{H264Decoder, spawn_decoder, spawn_decoder_sized};
 
 #[cfg(feature = "camera")]
 mod decoder {
-    use super::{H264Depacketizer, LossKeyframe, ReceiveStats, VideoPacket};
+    use super::{H264Depacketizer, LossKeyframe, ReceiveStats, VideoPacket, VideoReorder};
     use crate::video::h264::{nal_type, split_annexb};
     use crate::video::{I420Frame, RgbFrame, box_downscale, i420_to_rgb, step_for};
     use crate::{Error, Result};
@@ -539,6 +683,7 @@ mod decoder {
                 let mut decoding = false;
                 let mut loss = LossKeyframe::new(LOSS_KEYFRAME);
                 let mut stats = ReceiveStats::new(STATS_INTERVAL);
+                let mut reorder = VideoReorder::default();
                 while let Some(p) = packets.blocking_recv() {
                     if track.is_none() && super::carries_keyframe(&p.payload) {
                         tracing::info!(track = %p.track, ssrc = p.ssrc, "showing remote video");
@@ -551,65 +696,69 @@ mod decoder {
                         continue;
                     }
                     stats.packet(p.sequence, p.payload.len());
-                    let unit = depacketizer.push(&p);
-                    stats.au_dropped(depacketizer.dropped());
-                    if loss.on_loss(depacketizer.dropped(), Instant::now()) {
-                        // A dropped access unit (a sequence gap): every picture after it
-                        // references one we never decoded, and OpenH264 conceals rather than
-                        // errors, so ask the sender for a fresh keyframe.
-                        p.keyframe.request();
-                        stats.pli();
-                    }
-                    if let Some(s) = stats.sample(Instant::now()) {
-                        log_stats(mid.as_deref(), &s);
-                        // The Call health panel shows each remote line.
-                        crate::diag::video_received(mid.as_deref(), &s, Instant::now());
-                    }
-                    let Some(unit) = unit else {
-                        continue;
-                    };
-                    failures.saw(&unit);
-                    let frame = match decoder.decode(&unit) {
-                        Ok(Some(f)) => f,
-                        Ok(None) => continue,
-                        Err(e) => {
-                            // OpenH264 (without error concealment) decodes nothing more until
-                            // the next IDR with its SPS and PPS: ask the sender for one.
+                    let (ssrc, sequence) = (p.ssrc, p.sequence);
+                    let ready = reorder.push(ssrc, sequence, p, Instant::now());
+                    for p in ready {
+                        let unit = depacketizer.push(&p);
+                        stats.au_dropped(depacketizer.dropped());
+                        if loss.on_loss(depacketizer.dropped(), Instant::now()) {
+                            // A dropped access unit (a sequence gap): every picture after it
+                            // references one we never decoded, and OpenH264 conceals rather than
+                            // errors, so ask the sender for a fresh keyframe.
                             p.keyframe.request();
                             stats.pli();
+                        }
+                        if let Some(s) = stats.sample(Instant::now()) {
+                            log_stats(mid.as_deref(), &s);
+                            // The Call health panel shows each remote line.
+                            crate::diag::video_received(mid.as_deref(), &s, Instant::now());
+                        }
+                        let Some(unit) = unit else {
+                            continue;
+                        };
+                        failures.saw(&unit);
+                        let frame = match decoder.decode(&unit) {
+                            Ok(Some(f)) => f,
+                            Ok(None) => continue,
+                            Err(e) => {
+                                // OpenH264 (without error concealment) decodes nothing more until
+                                // the next IDR with its SPS and PPS: ask the sender for one.
+                                p.keyframe.request();
+                                stats.pli();
+                                decoding = false;
+                                tracing::debug!(%e, "remote video frame not decoded");
+                                failures.failed(&e, &unit, depacketizer.dropped());
+                                continue;
+                            }
+                        };
+                        let max_width = max_width.load(Ordering::Relaxed);
+                        if max_width == 0 {
+                            // Nobody sees the line: decoded (the next picture needs this one), not
+                            // drawn. Seen again, its first drawn picture is logged anew.
                             decoding = false;
-                            tracing::debug!(%e, "remote video frame not decoded");
-                            failures.failed(&e, &unit, depacketizer.dropped());
                             continue;
                         }
-                    };
-                    let max_width = max_width.load(Ordering::Relaxed);
-                    if max_width == 0 {
-                        // Nobody sees the line: decoded (the next picture needs this one), not
-                        // drawn. Seen again, its first drawn picture is logged anew.
-                        decoding = false;
-                        continue;
-                    }
-                    let step = step_for(frame.width, max_width);
-                    let scaled = box_downscale(&frame, max_width);
-                    let rgb = i420_to_rgb(&scaled, 1, false);
-                    let changed =
-                        stats.frame((frame.width, frame.height), (rgb.width, rgb.height), step);
-                    if !std::mem::replace(&mut decoding, true) || changed {
-                        tracing::info!(
-                            mid = ?mid,
-                            decoded_width = frame.width,
-                            decoded_height = frame.height,
-                            drawn_width = rgb.width,
-                            drawn_height = rgb.height,
-                            step,
-                            "remote video decoding"
-                        );
-                    }
-                    match tx.try_send(rgb) {
-                        Ok(()) => {}
-                        Err(mpsc::error::TrySendError::Full(_)) => stats.queue_full(),
-                        Err(mpsc::error::TrySendError::Closed(_)) => return,
+                        let step = step_for(frame.width, max_width);
+                        let scaled = box_downscale(&frame, max_width);
+                        let rgb = i420_to_rgb(&scaled, 1, false);
+                        let changed =
+                            stats.frame((frame.width, frame.height), (rgb.width, rgb.height), step);
+                        if !std::mem::replace(&mut decoding, true) || changed {
+                            tracing::info!(
+                                mid = ?mid,
+                                decoded_width = frame.width,
+                                decoded_height = frame.height,
+                                drawn_width = rgb.width,
+                                drawn_height = rgb.height,
+                                step,
+                                "remote video decoding"
+                            );
+                        }
+                        match tx.try_send(rgb) {
+                            Ok(()) => {}
+                            Err(mpsc::error::TrySendError::Full(_)) => stats.queue_full(),
+                            Err(mpsc::error::TrySendError::Closed(_)) => return,
+                        }
                     }
                 }
             });
@@ -628,7 +777,7 @@ mod decoder {
             drawn_width = s.drawn.0,
             drawn_height = s.drawn.1,
             step = s.step,
-            fps = s.fps,
+            fps = %fps_text(s.fps_tenths),
             kbit_s = s.kbit_s,
             packets = s.packets,
             lost = s.lost,
