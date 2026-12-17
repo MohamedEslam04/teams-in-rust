@@ -1,0 +1,55 @@
+// A search box with a clear button and Esc: both empty the box and tell the page, so the list
+// under it is the whole list again. (`SearchBox` stays the plain box.)
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { IconButton } from "../atoms/widgets.slint";
+import { SearchBox } from "../atoms/search_box.slint";
+
+export component ClearSearch inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> placeholder;
+    // A binding is the starting text; typing replaces it.
+    in-out property <string> text <=> box.text;
+    // The input's accessible name.
+    in property <string> label;
+    in property <bool> clip-placeholder: false;
+    out property <bool> has-focus: box.has-focus;
+    // Typing (and the clear button or Esc: with an empty text).
+    callback edited(string);
+    callback accepted(string);
+    public function focus-input() { box.focus-input(); }
+    public function clear() {
+        box.text = "";
+        root.edited("");
+    }
+    height: 32px;
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape && box.text != "" {
+                root.clear();
+                return accept;
+            }
+            reject
+        }
+        box := SearchBox {
+            c: root.c;
+            width: parent.width;
+            height: parent.height;
+            label: root.label;
+            placeholder: root.placeholder;
+            clip-placeholder: root.clip-placeholder;
+            edited(q) => { root.edited(q); }
+            accepted(q) => { root.accepted(q); }
+        }
+    }
+    if box.text != "": IconButton {
+        c: root.c;
+        icon: @image-url("../icons/close.svg");
+        tooltip: @tr("Clear search");
+        size: 24px;
+        // The box itself is not mirrored (magnifier on the left), so the clear button stays on the right.
+        x: parent.width - self.width - 4px;
+        y: (parent.height - self.height) / 2;
+        clicked => { root.clear(); box.focus-input(); }
+    }
+}

@@ -2,34 +2,20 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { ActivityRow, Msg } from "../tokens/types.slint";
-import { Icon, IconButton } from "../atoms/widgets.slint";
+import { IconButton } from "../atoms/widgets.slint";
 import { Pill } from "../atoms/chip.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { MenuFrame, MenuFrameVariant, MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { ClearSearch } from "../molecules/clear_search.slint";
+import { PageEmpty } from "../molecules/page_empty.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { MessageRow } from "../organisms/message_row.slint";
 import { DirectCallStore } from "../organisms/call_incoming.slint";
 import { PersonHover } from "../molecules/people.slint";
 import { MentionInput } from "../molecules/mention_input.slint";
 import { SkeletonList, Spinner } from "../tokens/motion.slint";
-import { Fixed } from "../tokens/fixed.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { AccountStore } from "../stores/account_store.slint";
-
-component MenuEntry inherits Rectangle {
-    in property <string> label;
-    in property <string> hint;
-    callback activated();
-    height: 34px;
-    background: t.has-hover ? Theme.surface-hover : transparent;
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 16px;
-        Text { text: root.label; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
-        Rectangle { horizontal-stretch: 1; }
-        Text { text: root.hint; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: center; }
-    }
-    t := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } }
-}
 
 component ActivityItem inherits Rectangle {
     in property <ActivityRow> data;
@@ -55,6 +41,9 @@ component ActivityItem inherits Rectangle {
     accessible-label: root.data.unread ? @tr("{}, unread", root.data.title) : root.data.title;
     accessible-item-selected: root.selected;
     accessible-description: root.data.preview + " · " + root.data.location;
+
+    // The open item is marked by more than a fill (the fill alone is hard to tell from hover).
+    if root.selected: Rectangle { x: 0; width: 3px; height: parent.height - 16px; y: 8px; border-radius: 1.5px; background: Theme.accent; }
 
     HorizontalLayout {
         padding-left: 12px;
@@ -167,19 +156,24 @@ component ActivityItem inherits Rectangle {
     menu := PopupWindow {
         x: root.menu-x;
         y: root.menu-y;
-        width: 190px;
-        height: 36px;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: 4px;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 6px;
-            drop-shadow-color: Fixed.black-80;
-            toggle := MenuEntry {
-                y: 1px;
-                label: root.data.unread ? @tr("Mark as read") : @tr("Mark as unread");
-                activated => { root.toggle-read(); menu.close(); }
+        width: 220px;
+        height: 2 * 32px + 10px;
+        close-policy: close-on-click-outside;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { menu.close(); return accept; }
+                reject
+            }
+            MenuFrame { variant: MenuFrameVariant.parity;
+                VerticalLayout {
+                    padding: 4px;
+                    toggle := MenuItem { variant: MenuItemVariant.parity;
+                        label: root.data.unread ? @tr("Mark as read") : @tr("Mark as unread");
+                        clicked => { menu.close(); root.toggle-read(); }
+                    }
+                    MenuItem { variant: MenuItemVariant.parity; label: @tr("Open chat"); clicked => { menu.close(); root.open-chat(); } }
+                }
             }
         }
     }
@@ -340,38 +334,16 @@ export component ActivityView inherits Rectangle {
                         Rectangle { width: 6px; }
                         more := IconButton {
                             icon: @image-url("../icons/more.svg");
+                            tooltip: @tr("More options");
                             y: 12px;
                             clicked => { more-menu.show(); }
                         }
                     }
 
-                    Rectangle {
-                        height: 32px;
-                        border-radius: 4px;
-                        background: search-input.has-focus ? Theme.panel : Theme.surface;
-                        border-width: 1px;
-                        border-color: search-input.has-focus ? Theme.accent : Theme.border;
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 8px;
-                            Icon { source: @image-url("../icons/search.svg"); width: 16px; height: 16px; y: 8px; }
-                            search-input := TextInput {
-                                color: Theme.fg;
-                                font-size: 13px * Theme.font-scale;
-                                vertical-alignment: center;
-                                single-line: true;
-                                accessible-label: @tr("Search activity");
-                                edited => { root.search(self.text); }
-                            }
-                        }
-                        if search-input.text == "": Text {
-                            x: 36px;
-                            text: @tr("Search activity");
-                            color: Theme.fg-subtle;
-                            font-size: 13px * Theme.font-scale;
-                            vertical-alignment: center;
-                        }
+                    search-box := ClearSearch {
+                        label: @tr("Search activity");
+                        placeholder: @tr("Search activity");
+                        edited(q) => { root.search(q); }
                     }
                     Rectangle { height: 8px; }
 
@@ -402,14 +374,17 @@ export component ActivityView inherits Rectangle {
                     }
 
                     if root.banner != "": Rectangle {
-                        height: 34px;
+                        height: 48px;
                         background: Theme.danger-soft;
+                        accessible-role: groupbox;
+                        accessible-label: @tr("Error: {}", root.banner);
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 6px;
                             spacing: 8px;
-                            Text { text: root.banner; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; y: 5px; clicked => { root.dismiss-banner(); } }
+                            // Two lines: a long message is not cut at the first.
+                            Text { text: root.banner; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; overflow: elide; accessible-role: none; }
+                            IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Dismiss"); size: 24px; y: 12px; clicked => { root.dismiss-banner(); } }
                         }
                     }
 
@@ -436,12 +411,21 @@ export component ActivityView inherits Rectangle {
                             }
                         }
                         if root.items.length == 0 && root.loading: SkeletonList { count: 8; label: @tr("Loading activity"); }
-                        if root.items.length == 0 && !root.loading: Text {
-                            text: root.filter == "all" && search-input.text == "" ? @tr("No activity yet") : @tr("Nothing matches");
-                            color: Theme.fg-subtle;
-                            font-size: 13px * Theme.font-scale;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        if root.items.length == 0 && !root.loading && root.filter == "all" && search-box.text == "": PageEmpty {
+                            icon: @image-url("../icons/activity.svg");
+                            title: @tr("No activity yet");
+                            help: @tr("Mentions, replies and reactions to your messages show up here.");
+                        }
+                        if root.items.length == 0 && !root.loading && (root.filter != "all" || search-box.text != ""): PageEmpty {
+                            icon: @image-url("../icons/search.svg");
+                            title: @tr("Nothing matches");
+                            help: @tr("Nothing in your activity fits this filter or search.");
+                            action: @tr("Clear filter");
+                            activated => {
+                                root.filter = "all";
+                                root.set-filter("all");
+                                search-box.clear();
+                            }
                         }
                     }
                 }
@@ -470,22 +454,11 @@ export component ActivityView inherits Rectangle {
                                 Text { text: root.preview-title; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; overflow: elide; horizontal-alignment: Theme.start-align; }
                                 Text { text: root.preview-location; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
                             }
-                            go := Rectangle {
-                                width: go-text.preferred-width + 28px;
-                                height: 30px;
-                                y: 17px;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: Theme.accent;
-                                background: go-touch.has-hover ? Theme.accent-soft : transparent;
-                                go-text := Text {
-                                    text: root.preview-is-channel ? @tr("Go to channel") : @tr("Go to chat");
-                                    color: Theme.fg;
-                                    font-size: 12px * Theme.font-scale;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                                go-touch := TouchArea { mouse-cursor: pointer; clicked => { root.go-to(); } }
+                            go := Button {
+                                variant: ButtonVariant.kit;
+                                label: root.preview-is-channel ? @tr("Go to channel") : @tr("Go to chat");
+                                y: 16px;
+                                clicked => { root.go-to(); }
                             }
                         }
                         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
@@ -544,6 +517,7 @@ export component ActivityView inherits Rectangle {
                             }
                             reply-send := IconButton {
                                 icon: @image-url("../icons/send.svg");
+                                tooltip: @tr("Send reply");
                                 tint: Theme.accent;
                                 y: 4px;
                                 clicked => { root.reply-now(); }
@@ -556,27 +530,30 @@ export component ActivityView inherits Rectangle {
     }
 
     more-menu := PopupWindow {
-        x: 122px;
-        y: 52px;
+        // Under the "…" button, ending at its edge.
+        x: more.absolute-position.x - root.absolute-position.x + more.width - self.width;
+        y: more.absolute-position.y - root.absolute-position.y + more.height + 4px;
         width: 250px;
-        height: 70px;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: 4px;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 6px;
-            drop-shadow-color: Fixed.black-80;
-            VerticalLayout {
-                padding-top: 1px;
-                mark-all-entry := MenuEntry {
-                    label: @tr("Mark all as read");
-                    hint: "Shift+Esc";
-                    activated => { root.mark-all(); more-menu.close(); }
-                }
-                settings-entry := MenuEntry {
-                    label: @tr("Notification settings");
-                    activated => { root.notification-settings(); more-menu.close(); }
+        height: 2 * 32px + 10px;
+        close-policy: close-on-click-outside;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape && !e.modifiers.shift { more-menu.close(); return accept; }
+                reject
+            }
+            MenuFrame { variant: MenuFrameVariant.parity;
+                VerticalLayout {
+                    padding: 4px;
+                    mark-all-entry := MenuItem { variant: MenuItemVariant.parity;
+                        label: @tr("Mark all as read");
+                        keys: "Shift+Esc";
+                        clicked => { more-menu.close(); root.mark-all(); }
+                    }
+                    settings-entry := MenuItem { variant: MenuItemVariant.parity;
+                        label: @tr("Notification settings");
+                        clicked => { more-menu.close(); root.notification-settings(); }
+                    }
                 }
             }
         }
