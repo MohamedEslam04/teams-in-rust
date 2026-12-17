@@ -1,7 +1,11 @@
-// An "i" icon that explains a setting in a bubble to its left while the pointer is over it.
+// An "i" icon that explains a setting in the app's tooltip (atoms/tooltip.slint) while the pointer
+// is over it, or at once when Tab reaches it. The tooltip is drawn over the window, so a scrolling
+// panel never cuts it.
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Icon } from "../atoms/widgets.slint";
+import { TipSource } from "../atoms/tooltip.slint";
+import { FocusRing, FocusTarget } from "../atoms/focus_ring.slint";
 
 export component InfoTip inherits Rectangle {
     in property <Tokens> c: Theme.content;
@@ -13,31 +17,18 @@ export component InfoTip inherits Rectangle {
     Icon {
         c: root.c;
         source: @image-url("../icons/info.svg");
-        tint: touch.has-hover ? root.c.fg : root.c.fg-muted;
+        tint: touch.has-hover || keys.ring ? root.c.fg : root.c.fg-muted;
         width: 16px;
         height: 16px;
         x: 2px;
         y: 2px;
     }
-    if touch.has-hover: Rectangle {
-        z: 10;
-        x: root.width - self.width;
-        y: root.height + 4px;
-        width: 210px;
-        height: bubble.preferred-height + 16px;
-        border-radius: 4px;
-        border-width: 1px;
-        border-color: root.c.border;
-        background: root.c.surface;
-        bubble := Text {
-            x: 8px;
-            y: 8px;
-            width: parent.width - 16px;
-            text: root.tip;
-            color: root.c.fg;
-            font-size: 12px * Theme.font-scale;
-            wrap: word-wrap;
-        }
-    }
     touch := TouchArea { }
+    keys := FocusTarget { }
+    TipSource {
+        text: root.tip;
+        hovered: touch.has-hover;
+        focused: keys.ring;
+    }
+    if keys.ring: FocusRing { c: root.c; radius: 10px; }
 }
