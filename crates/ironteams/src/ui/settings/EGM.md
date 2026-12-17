@@ -125,7 +125,7 @@ Files:
 - `[command.rs:"general" arm]` autostart entry is set only if saving general prefs succeeded (r.is_ok())
 - `[updates.rs:check_updates]` No check if hooks.updates is Some (self-updating), one already running (c.checking), or auto check already done and !force; there is no on/off switch
 - `[command.rs:"date-format"|"time-format"|"link-previews"]` Engine Redraw is sent so already drawn rows pick up the change; globals applied only when env.apply_globals
-- `[command.rs:"theme"|"accent"|"density"|"font-*"|"high-contrast"|"reduced-motion"|"larger-text"|"a11y"|"language"|"date-format"|"time-format"|"time-zone"|"startup"]` Call look_changed after saving, so a changed look (colours, h24) reaches the main window and the popout; an unchanged look is not applied again
+- `[command.rs:"theme"|"accent"|"font-*"|"high-contrast"|"reduced-motion"|"larger-text"|"a11y"|"language"|"date-format"|"time-format"|"time-zone"|"startup"]` Call look_changed after saving, so a changed look (colours, h24) reaches the main window and the popout; an unchanged look is not applied again
 - `[updates.rs:check_updates]` update_auto_done set only for non-forced (automatic) checks, so at most one automatic check per start
 - `[command.rs:"pause"]` Legacy args "0"/"" mean off and "1" means tomorrow; unknown expiry returns an error notice and re-pushes server state
 - `[updates.rs:update_checked]` The answer is always applied (status text, info banner when newer); a failed check only sets "Could not check for updates"

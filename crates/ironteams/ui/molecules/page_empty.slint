@@ -22,13 +22,9 @@ export component PageEmpty inherits Rectangle {
         alignment: center;
         spacing: 8px;
         padding: 24px;
-        if root.icon.width > 0: Icon {
-            c: root.c;
-            source: root.icon;
-            tint: root.c.fg-subtle;
-            width: 40px;
-            height: 40px;
-            x: (parent.width - self.width) / 2;
+        if root.icon.width > 0: HorizontalLayout {
+            alignment: center;
+            Icon { c: root.c; source: root.icon; tint: root.c.fg-subtle; width: 40px; height: 40px; }
         }
         Text {
             text: root.title;
