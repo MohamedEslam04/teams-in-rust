@@ -25,7 +25,7 @@ pub use call_ops::TransferOutcome;
 pub use callbacks::CallbackLinks;
 pub use controls::{Controls, HandReceipt};
 pub use endpoints::CallingEndpoints;
-pub use meeting::MeetingTarget;
+pub use meeting::{JoinVia, MeetingTarget};
 pub use roster::Roster;
 
 use crate::error::{Error, Result};
@@ -70,6 +70,11 @@ pub struct CallSession {
     pub callbacks: CallbackLinks,
     pub chain_id: String,
     pub media_leg_id: String,
+}
+
+/// The error of a join target with nothing to join by.
+fn no_context() -> Error {
+    Error::Protocol("the call has neither a code, a conversation nor a chat to join by".into())
 }
 
 fn new_id() -> String {
@@ -542,11 +547,12 @@ impl NgcClient {
         let body = match (meeting.meeting_data(), meeting.meeting_info()) {
             (Some(data), _) => bodies::code_join_body(s, &data, Some((offer, modalities))),
             (None, Some(info)) => bodies::join_meeting_body(s, &info, offer, modalities),
-            (None, None) => {
-                return Err(Error::Protocol(
-                    "meeting has neither a code nor a thread context".into(),
-                ));
-            }
+            (None, None) => match meeting.thread_id.as_deref() {
+                Some(thread) => {
+                    bodies::join_chat_call_body(s, thread, &meeting.message_id, offer, modalities)
+                }
+                None => return Err(no_context()),
+            },
         };
         let r = self
             .post("join_conversation_url", s, conversation_url, &body)
@@ -560,8 +566,9 @@ impl NgcClient {
         })
     }
 
-    /// Joins `meeting` the best-supported way: by code when it has one (works across tenants),
-    /// else by thread + `meetingInfo`.
+    /// Joins `meeting` the best-supported way ([`MeetingTarget::join_via`]): by code when it has
+    /// one (works across tenants), else by thread + `meetingInfo`, else by the running
+    /// conversation's URL, else by the chat's thread alone (a call in a 1:1 or group chat).
     pub async fn join(
         &self,
         s: &CallSession,
@@ -569,13 +576,36 @@ impl NgcClient {
         offer: &SdpBlob,
         modalities: &[Modality],
     ) -> Result<Conversation> {
-        if let Some(data) = meeting.meeting_data() {
-            return self.join_meeting_by_code(s, &data, offer, modalities).await;
+        match meeting.join_via() {
+            JoinVia::Code => {
+                let data = meeting.meeting_data().ok_or_else(no_context)?;
+                self.join_meeting_by_code(s, &data, offer, modalities).await
+            }
+            JoinVia::Info => {
+                let info = meeting.meeting_info().ok_or_else(no_context)?;
+                self.join_meeting(s, &info, offer, modalities).await
+            }
+            JoinVia::ConversationUrl => {
+                let url = meeting.conversation_url.as_deref().ok_or_else(no_context)?;
+                self.join_conversation_url(s, url, meeting, offer, modalities)
+                    .await
+            }
+            JoinVia::Chat => {
+                let thread = meeting.thread_id.as_deref().ok_or_else(no_context)?;
+                let body =
+                    bodies::join_chat_call_body(s, thread, &meeting.message_id, offer, modalities);
+                let r = self
+                    .post(
+                        "join_chat_call",
+                        s,
+                        &self.endpoints.conversation_service_url,
+                        &body,
+                    )
+                    .await?;
+                bodies::parse_conversation(&r.body, r.location.as_deref())
+            }
+            JoinVia::Nothing => Err(no_context()),
         }
-        let info = meeting.meeting_info().ok_or_else(|| {
-            Error::Protocol("meeting has neither a code nor a thread context".into())
-        })?;
-        self.join_meeting(s, &info, offer, modalities).await
     }
 
     /// Claims a forked incoming call (`attach`) and joins its conversation. Returns the leg's links
@@ -758,6 +788,35 @@ impl NgcClient {
         self.send("reject", s, method, &url, Some(&body))
             .await
             .map(drop)
+    }
+
+    /// Declines the ringing invitation `inv`: on its `reject` link; when that answers 405 (live:
+    /// it does not take our POST) by attaching the leg and ending it; a call that is already gone
+    /// counts as declined.
+    pub async fn decline(&self, s: &CallSession, inv: &CallInvitation) -> Result<()> {
+        if bodies::reject_request(&inv.links).is_some() {
+            match self.reject(s, &inv.links).await {
+                Ok(()) => return Ok(()),
+                Err(e) => match bodies::after_reject_failure(&e) {
+                    bodies::DeclineNext::Gone => return Ok(()),
+                    bodies::DeclineNext::AttachAndEndLeg => {
+                        tracing::info!(%e, "the reject link refused; declining through the call leg");
+                    }
+                    bodies::DeclineNext::Failed => return Err(e),
+                },
+            }
+        }
+        let links = match self.attach(s, inv).await {
+            Ok(links) => links,
+            Err(e) if bodies::after_reject_failure(&e) == bodies::DeclineNext::Gone => {
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        match self.reject(s, &links).await {
+            Err(e) if bodies::after_reject_failure(&e) == bodies::DeclineNext::Gone => Ok(()),
+            other => other,
+        }
     }
 
     /// Sends our answer to a media offer on its `mediaAnswer` link; returns the call leg links its

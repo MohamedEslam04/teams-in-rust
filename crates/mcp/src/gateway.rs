@@ -57,10 +57,13 @@ use teams_proto::delivery::Importance;
 use teams_proto::images::{
     ImageHost, ImageRef, image_refs, is_previewable_file, is_sharepoint_url, shared_file_ref,
 };
+use teams_proto::meeting_events::{
+    MeetingEvent, RecordingEvent, RecordingState, parse_meeting_event,
+};
 use teams_proto::model::{Conversation, ConversationKind, FileRef, Message, conversation_kind};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
-use teams_proto::recaps::Cue;
+use teams_proto::recaps::{ChatRecording, Cue, parse_recording_message};
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
 use teams_proto::time::now_ms;
 
@@ -291,6 +294,13 @@ pub trait Backend: Send + Sync {
     /// user's Settings, and stores the result in the account's transcripts file under `key`
     /// ([`sound_key`]). One job at a time per process, as [`Backend::transcribe_voice`].
     async fn transcribe_sound(&self, _key: &str, _sound: Vec<u8>) -> BResult<Transcription> {
+        Err(ServiceError::NotAllowed)
+    }
+    /// Teams' transcript of a finished meeting recording a chat announced, read from the
+    /// recording's SharePoint host on the account's own token
+    /// (`teams_proto::Client::recording_transcript`). `Ok(None)` when the recording has none. A
+    /// recording whose link is not on SharePoint is refused.
+    async fn meeting_transcript(&self, _recording: &ChatRecording) -> BResult<Option<Vec<Cue>>> {
         Err(ServiceError::NotAllowed)
     }
 }
@@ -898,6 +908,13 @@ impl Backend for Live {
             .run(key, move || async move { Ok(sound) })
             .await
     }
+
+    async fn meeting_transcript(&self, recording: &ChatRecording) -> BResult<Option<Vec<Cue>>> {
+        if !recording.web_url.as_deref().is_some_and(is_sharepoint_url) {
+            return Err(ServiceError::NotAllowed);
+        }
+        svc(self.client.recording_transcript(recording).await)
+    }
 }
 
 /// Proof that one resource may be used for one tool. Only the gateway makes them: the fields are
@@ -1143,6 +1160,56 @@ fn message_time(id: &str) -> Option<i64> {
         return None;
     }
     id.parse().ok()
+}
+
+/// How many pages of a conversation `read_meeting_transcript` reads to find a finished
+/// recording, and how many messages each page holds.
+pub const TRANSCRIPT_PAGES: usize = 5;
+const TRANSCRIPT_PAGE: u32 = 200;
+
+/// The conversation announced no finished recording and nothing in progress.
+pub const NO_MEETING_RECORDING: &str = "This chat has no finished meeting recording or transcript. Teams posts one in the meeting chat a few minutes after a recorded or transcribed meeting ends.";
+/// A transcript or a recording was started, but Teams has not posted the finished one yet.
+pub const MEETING_TRANSCRIPT_NOT_READY: &str = "Teams has not finished saving this meeting's recording and transcript yet. Try again a few minutes after the meeting ends.";
+/// The recording has no transcript.
+pub const NO_MEETING_TRANSCRIPT: &str =
+    "This meeting recording has no transcript: nobody turned on transcription in the meeting.";
+/// SharePoint refused the transcript (or the recording is not on SharePoint).
+pub const MEETING_TRANSCRIPT_NO_ACCESS: &str = "This account cannot open the meeting's transcript. Teams lets only the people the recording is shared with read it, usually the organizer and the people invited.";
+/// The recording or its transcript is gone.
+pub const MEETING_TRANSCRIPT_GONE: &str = "Teams no longer has this meeting recording or its transcript: it may have expired or been deleted.";
+
+/// `read_meeting_transcript` named a message that is not a finished recording.
+pub fn not_a_recording(message_id: &str, recordings: &[&str]) -> String {
+    let named: String = message_id.chars().take(40).collect();
+    format!(
+        "Message {named} is not a finished meeting recording in this chat. The finished recordings here are messages {}.",
+        recordings.join(", ")
+    )
+}
+
+/// The finished recording a message announces (status `Success`), from a message that is still
+/// there.
+fn finished_recording(m: &Message) -> Option<ChatRecording> {
+    if m.deleted || !m.is_chat_content() {
+        return None;
+    }
+    parse_recording_message(&m.message_type, &m.content)
+}
+
+/// Teams' transcript of one meeting recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeetingTranscript {
+    /// The recording's file name without `.mp4` (often the meeting title and a time).
+    pub title: String,
+    /// The chat message that announced the finished recording.
+    pub message_id: String,
+    pub posted_ms: i64,
+    /// When the recording started: the first message of the same recording.
+    pub started_ms: Option<i64>,
+    pub duration_ms: Option<i64>,
+    /// Speaker, offset from the start of the recording, and text.
+    pub cues: Vec<Cue>,
 }
 
 /// A search the gateway runs.
@@ -2563,6 +2630,113 @@ impl Gateway {
             sender_name: m.sender_name,
             sender_mri: m.sender_mri,
             sent_ms: m.compose_ms,
+        })
+    }
+
+    /// `read_meeting_transcript`: Teams' transcript of a meeting recording announced in the
+    /// permit's chat (a meeting chat, any chat, a channel or a channel thread), with speaker names
+    /// and offsets:
+    ///
+    /// 1. the conversation's messages are fetched by the gateway itself, newest first, up to
+    ///    [`TRANSCRIPT_PAGES`] pages, until a finished recording (`RichText/Media_CallRecording`
+    ///    with status `Success`) is found, or the one `message_id` names;
+    /// 2. without one, a fixed text says whether Teams is still saving it (a transcript or a
+    ///    recording in progress was announced) or the chat has none;
+    /// 3. the backend reads the transcript from the recording's SharePoint host
+    ///    ([`Backend::meeting_transcript`]); the permit is checked before and after, so a setting
+    ///    changed during the call returns nothing;
+    /// 4. a refusal or a missing transcript is a fixed text; raw errors never reach the model.
+    ///
+    /// The access line is the permit's (the chat's level decides, as for `read_chat`).
+    pub async fn meeting_transcript(
+        &self,
+        p: &Permit,
+        message_id: Option<&str>,
+    ) -> Result<MeetingTranscript, String> {
+        let fetch = p.fetch_id().ok_or_else(|| REFUSAL.to_string())?;
+        let wanted =
+            |m: &Message| finished_recording(m).is_some() && message_id.is_none_or(|id| m.id == id);
+        let mut seen: Vec<Message> = Vec::new();
+        let mut before = None;
+        for _ in 0..TRANSCRIPT_PAGES {
+            let page = self
+                .read(p, self.backend.messages(&fetch, before, TRANSCRIPT_PAGE))
+                .await?;
+            let oldest = page.messages.iter().map(|m| m.compose_ms).min();
+            let more = page.more;
+            seen.extend(page.messages);
+            if seen.iter().any(&wanted) {
+                break;
+            }
+            match oldest {
+                Some(o) if more => before = Some(o),
+                _ => break,
+            }
+        }
+        let recordings: Vec<(&Message, ChatRecording)> = seen
+            .iter()
+            .filter_map(|m| finished_recording(m).map(|r| (m, r)))
+            .collect();
+        let chosen = match message_id {
+            Some(id) => recordings.iter().find(|(m, _)| m.id == id),
+            None => recordings.iter().max_by_key(|(m, _)| m.compose_ms),
+        };
+        let Some((m, rec)) = chosen else {
+            if let Some(id) = message_id
+                && !recordings.is_empty()
+            {
+                let ids: Vec<&str> = recordings.iter().map(|(m, _)| m.id.as_str()).collect();
+                return Err(not_a_recording(id, &ids));
+            }
+            let pending = seen.iter().any(|m| {
+                matches!(
+                    parse_meeting_event(&m.message_type, &m.content),
+                    Some(MeetingEvent::Transcript { .. })
+                        | Some(MeetingEvent::Recording(RecordingEvent {
+                            state: RecordingState::InProgress,
+                            ..
+                        }))
+                )
+            });
+            return Err(if pending {
+                MEETING_TRANSCRIPT_NOT_READY
+            } else {
+                NO_MEETING_RECORDING
+            }
+            .to_string());
+        };
+        // When the recording started: the first message of the same recording (its call id).
+        let started_ms = rec.call_id.as_deref().and_then(|call| {
+            seen.iter()
+                .filter(|m| match parse_meeting_event(&m.message_type, &m.content) {
+                    Some(MeetingEvent::Recording(r)) => r.call_id.as_deref() == Some(call),
+                    _ => false,
+                })
+                .map(|m| m.compose_ms)
+                .min()
+        });
+        self.ensure(p)?;
+        let got = self.backend.meeting_transcript(rec).await;
+        self.ensure(p)?;
+        let cues = match got {
+            Ok(Some(cues)) if !cues.is_empty() => cues,
+            Ok(_) => return Err(NO_MEETING_TRANSCRIPT.to_string()),
+            Err(ServiceError::NotAllowed) => return Err(MEETING_TRANSCRIPT_NO_ACCESS.to_string()),
+            Err(ServiceError::NotFound) => return Err(MEETING_TRANSCRIPT_GONE.to_string()),
+            Err(e) => return Err(e.text().to_string()),
+        };
+        let title = rec.name.trim();
+        Ok(MeetingTranscript {
+            title: title
+                .strip_suffix(".mp4")
+                .unwrap_or(title)
+                .trim()
+                .to_string(),
+            message_id: m.id.clone(),
+            posted_ms: m.compose_ms,
+            started_ms,
+            duration_ms: rec.duration_ms,
+            cues,
         })
     }
 

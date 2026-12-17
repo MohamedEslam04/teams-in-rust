@@ -254,6 +254,29 @@ pub fn join_meeting_body(
     b
 }
 
+/// `POST <conversation service or running conversation>`: join the call going on in a 1:1 or
+/// group chat by naming the chat (`groupChat`), with no meeting context (such a chat has no code
+/// and no organizer). Rings nobody. UNVERIFIED live: the shape is a meeting join's without
+/// `meetingInfo`.
+pub fn join_chat_call_body(
+    s: &CallSession,
+    thread_id: &str,
+    message_id: &str,
+    offer: &SdpBlob,
+    modalities: &[Modality],
+) -> Value {
+    let mut b = conversation_body(s, true);
+    b["clientEndpointCapabilities"] = json!(MEETING_CLIENT_CAPABILITIES);
+    let message_id = if message_id.is_empty() {
+        "0"
+    } else {
+        message_id
+    };
+    b["groupChat"] = json!({"threadId": thread_id, "messageId": message_id});
+    b["callInvitation"] = meeting_invitation(s, offer, modalities);
+    b
+}
+
 /// Join a meeting by its code (`meetingData {meetingCode, passcode, meetingUrl}`), as the web
 /// client does for a `/meet/<code>?p=<passcode>` link, also for a meeting outside our tenant
 /// (mautrix-teams `joinByCode`, whose test uses a `teams.live.com` link). Without `offer` the body
@@ -487,6 +510,29 @@ pub fn reject_request(links: &Links) -> Option<(Method, String, Value)> {
     links
         .get("callLeg")
         .map(|url| (Method::DELETE, url.to_owned(), reject_body()))
+}
+
+/// What to do after declining a ring failed with `err`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclineNext {
+    /// The ring's `reject` link does not take our POST (405, live 2026-11-30 and 2026-12-16):
+    /// attach the leg and end it, as rusty-teams declines.
+    AttachAndEndLeg,
+    /// The call is already gone (404, 410): nothing left to decline.
+    Gone,
+    /// A real failure.
+    Failed,
+}
+
+/// Reads why a decline failed.
+pub fn after_reject_failure(err: &Error) -> DeclineNext {
+    match err {
+        Error::Status { status: 405, .. } => DeclineNext::AttachAndEndLeg,
+        Error::Status {
+            status: 404 | 410, ..
+        } => DeclineNext::Gone,
+        _ => DeclineNext::Failed,
+    }
 }
 
 /// `POST <conversation leave>`: hang up our side.
