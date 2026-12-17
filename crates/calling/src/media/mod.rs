@@ -28,6 +28,7 @@ pub mod inbound_probe;
 pub mod sdp;
 pub mod source_request;
 pub mod stats;
+pub mod wire_log;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
@@ -941,6 +942,16 @@ impl MediaSession {
             }
             keep
         });
+        if wanted.iter().any(|l| !running.contains_key(&l.mid)) {
+            // Both SDPs whole (secrets and addresses left out) for each new request: a native
+            // peer's share never came in a peer-to-peer call (12-09 to 12-16), and the summary
+            // lines leave out the attributes it may hang on.
+            tracing::info!(
+                offer = ?sdp::redacted(offer),
+                answer = ?sdp::redacted(answer),
+                "video asked of a native peer: the negotiation in full"
+            );
+        }
         for line in wanted {
             if running.contains_key(&line.mid) {
                 continue;
