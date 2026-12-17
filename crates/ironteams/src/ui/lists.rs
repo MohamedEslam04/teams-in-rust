@@ -15,6 +15,7 @@ impl UiHandle {
     /// The sections between Favorites and Chats, and where "Move to section" can put an item.
     pub fn sections(&self, sections: Vec<SectionData>, choices: Vec<ChoiceData>) {
         self.list_store(move |s| {
+            s.set_section_items(sections.iter().map(|d| d.items.len()).sum::<usize>() as i32);
             s.set_sections(model(
                 sections
                     .into_iter()

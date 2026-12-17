@@ -171,6 +171,8 @@ fn set(w: &AppWindow, d: TeamsData) {
         d.communities
             .into_iter()
             .map(|c: CommunityData| TCommunity {
+                initials: crate::data::initials(&c.name).into(),
+                color: rgb(crate::data::color_for(&c.id)),
                 id: c.id.into(),
                 name: c.name.into(),
                 desc: c.description.into(),
