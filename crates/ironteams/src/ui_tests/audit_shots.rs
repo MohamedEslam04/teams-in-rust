@@ -47,17 +47,17 @@ const AR_GROUP: &str = "مجموعة عمل ترحيل البنية التحتي
 const LONG_PREVIEW: &str = "Ahmed: can you please review the cache invalidation PR before the release branch is cut tonight, it blocks three other teams";
 
 /// What a scene's setup gets: the window, its size and whether the scene runs in Arabic.
-struct S<'a> {
-    app: &'a AppWindow,
-    win: &'a MinimalSoftwareWindow,
-    w: u32,
-    h: u32,
-    ar: bool,
+pub(super) struct S<'a> {
+    pub(super) app: &'a AppWindow,
+    pub(super) win: &'a MinimalSoftwareWindow,
+    pub(super) w: u32,
+    pub(super) h: u32,
+    pub(super) ar: bool,
 }
 
 /// Draws without keeping the picture: Slint makes what an `if` or a timer adds when it first
 /// draws it.
-fn warm(win: &MinimalSoftwareWindow, w: u32, h: u32) {
+pub(super) fn warm(win: &MinimalSoftwareWindow, w: u32, h: u32) {
     win.set_size(PhysicalSize::new(w, h));
     let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
     win.request_redraw();
@@ -66,7 +66,7 @@ fn warm(win: &MinimalSoftwareWindow, w: u32, h: u32) {
     });
 }
 
-fn warm_settle(s: &S) {
+pub(super) fn warm_settle(s: &S) {
     warm(s.win, s.w, s.h);
     settle();
     warm(s.win, s.w, s.h);
@@ -169,7 +169,7 @@ fn chats() -> Vec<ChatRow> {
 }
 
 fn messages() -> Vec<Msg> {
-    let mention = r#"<p>Hi <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Mohamed Eslam</span>, can you review the cache PR today?</p>"#;
+    let mention = r#"<p>Hi <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Karim Nabil</span>, can you review the cache PR today?</p>"#;
     let long_link = "<p>The plan: <a href=\"https://contoso.sharepoint.com/sites/engineering/Shared%20Documents/Infrastructure/Migration/2026-Q4/rollback-plan-and-on-call-handover-final-v7.docx\">https://contoso.sharepoint.com/sites/engineering/Shared%20Documents/Infrastructure/Migration/2026-Q4/rollback-plan-and-on-call-handover-final-v7.docx</a></p>";
     let mut v = vec![
         Msg {
@@ -224,7 +224,7 @@ fn messages() -> Vec<Msg> {
     v
 }
 
-fn open_chat(app: &AppWindow) {
+pub(super) fn open_chat(app: &AppWindow) {
     app.set_view("chat".into());
     app.set_synced(true);
     app.set_connected(true);
@@ -399,7 +399,7 @@ fn meeting_people() -> Vec<CallPerson> {
         CallPerson {
             me: true,
             role: "organizer".into(),
-            ..call_person("Mohamed Eslam")
+            ..call_person("Karim Nabil")
         },
         CallPerson {
             speaking: true,
@@ -439,7 +439,7 @@ fn meeting(app: &AppWindow) {
     let s = app.global::<CallStore>();
     s.set_kind("meeting".into());
     s.set_title(LONG_MEETING.into());
-    s.set_my_name("Mohamed Eslam".into());
+    s.set_my_name("Karim Nabil".into());
     s.set_my_initials("ME".into());
     s.set_timer("1:12:34".into());
     s.set_chat_id("c5".into());
@@ -488,7 +488,7 @@ fn direct_call(app: &AppWindow) {
     let s = app.global::<CallStore>();
     s.set_kind("direct".into());
     s.set_title(LONG_NAME.into());
-    s.set_my_name("Mohamed Eslam".into());
+    s.set_my_name("Karim Nabil".into());
     s.set_my_initials("ME".into());
     s.set_timer("04:12".into());
     s.set_chat_id("c2".into());
@@ -498,7 +498,7 @@ fn direct_call(app: &AppWindow) {
     let people = vec![
         CallPerson {
             me: true,
-            ..call_person("Mohamed Eslam")
+            ..call_person("Karim Nabil")
         },
         CallPerson {
             speaking: true,
@@ -540,7 +540,7 @@ fn look(app: &AppWindow, name: &str, value: &str) {
         .invoke_command(name.into(), value.into());
 }
 
-fn reset(app: &AppWindow) {
+pub(super) fn reset(app: &AppWindow) {
     close_popups(app);
     // The dark theme, without high contrast, unless a scene changed it.
     let theme = app.global::<crate::Theme>();
@@ -648,7 +648,7 @@ fn reset(app: &AppWindow) {
     settle();
 }
 
-type Setup = Box<dyn Fn(&S)>;
+pub(super) type Setup = Box<dyn Fn(&S)>;
 
 /// Row `i` of the open message menu, top to bottom (the same in English and Arabic).
 fn message_menu_row(app: &AppWindow, i: usize) -> ElementHandle {
@@ -658,10 +658,10 @@ fn message_menu_row(app: &AppWindow, i: usize) -> ElementHandle {
 }
 
 /// A scene: its file name, whether it is drawn again in Arabic, and how it is set up.
-struct Scene {
-    name: String,
-    ar: bool,
-    setup: Setup,
+pub(super) struct Scene {
+    pub(super) name: String,
+    pub(super) ar: bool,
+    pub(super) setup: Setup,
 }
 
 /// The Workflows screen opened from a channel: the list, or (`details`) a webhook flow's
@@ -848,7 +848,7 @@ fn tab_to_icon_button(app: &AppWindow) {
     panic!("Tab did not reach an icon button");
 }
 
-fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
+pub(super) fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
     Scene {
         name: name.into(),
         ar,
@@ -856,7 +856,7 @@ fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
     }
 }
 
-fn scenes() -> Vec<Scene> {
+pub(super) fn scenes() -> Vec<Scene> {
     let mut v = vec![
         // ---- Sign-in ----
         scene("login-checking", true, |s| {
