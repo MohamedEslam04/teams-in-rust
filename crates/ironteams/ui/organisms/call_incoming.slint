@@ -7,8 +7,8 @@
 // Decline.
 // Keyboard (taken in `app_keys.slint` wherever the focus is, only while the toast shows and the
 // call has not been answered; the chords are in `RESERVED` in `src/shortcut_keys.rs`, so they
-// cannot be rebound): Ctrl+Shift+A answers with audio (Hold and accept when a call runs),
-// Ctrl+Shift+V answers with video and Ctrl+Shift+D declines, as Teams does. The buttons also take
+// cannot be rebound): Ctrl+Shift+S answers with audio (Hold and accept when a call runs),
+// Ctrl+Shift+A answers with video and Ctrl+Shift+D declines, as Teams does. The buttons also take
 // Tab and answer to Space and Enter, and show their chord under the label.
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
@@ -231,7 +231,7 @@ export component CallIncoming inherits Rectangle {
                 icon: @image-url("../icons/call-direct.svg");
                 label: @tr("Hold and accept");
                 note: @tr("Puts your current call on hold");
-                hint: "Ctrl+Shift+A";
+                hint: "Ctrl+Shift+S";
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("hold-accept", ""); }
             }
@@ -270,7 +270,7 @@ export component CallIncoming inherits Rectangle {
                 icon: @image-url("../icons/video.svg");
                 label: @tr("Accept with video");
                 note: CallStore.camera-available ? "" : @tr("Video isn't available yet: answers with audio");
-                hint: "Ctrl+Shift+V";
+                hint: "Ctrl+Shift+A";
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("accept-video", ""); }
             }
@@ -278,7 +278,7 @@ export component CallIncoming inherits Rectangle {
                 c: root.c;
                 icon: @image-url("../icons/call-direct.svg");
                 label: @tr("Accept with audio");
-                hint: "Ctrl+Shift+A";
+                hint: "Ctrl+Shift+S";
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("accept-audio", ""); }
             }

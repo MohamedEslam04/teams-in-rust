@@ -1,9 +1,9 @@
 //! Keys that belong to dialogs and to the call that rings, driven through the real window: Esc
-//! closes a dialog and the keyboard comes back, the incoming call is answered with Ctrl+Shift+A,
-//! Ctrl+Shift+V and Ctrl+Shift+D wherever the focus is (`ui/organisms/app_keys.slint`).
+//! closes a dialog and the keyboard comes back, the incoming call is answered with Ctrl+Shift+S,
+//! Ctrl+Shift+A and Ctrl+Shift+D wherever the focus is (`ui/organisms/app_keys.slint`).
 
 use super::*;
-use crate::{DirectCallStore, PeopleStore};
+use crate::{DictationStore, DirectCallStore, PeopleStore};
 
 fn chord(app: &AppWindow, mods: &[Key], text: &str) {
     for m in mods {
@@ -47,8 +47,8 @@ fn ringing(app: &AppWindow) -> Log {
 }
 
 fn answer_keys(app: &AppWindow) {
-    chord(app, &[Key::Control, Key::Shift], "a");
-    chord(app, &[Key::Control, Key::Shift], "V");
+    chord(app, &[Key::Control, Key::Shift], "s");
+    chord(app, &[Key::Control, Key::Shift], "A");
     chord(app, &[Key::Control, Key::Shift], "d");
 }
 
@@ -62,12 +62,32 @@ fn a_ringing_call_is_answered_with_audio_video_or_declined_from_the_keyboard() {
     assert_eq!(
         *log.borrow(),
         ["accept-audio", "accept-video", "decline"],
-        "Ctrl+Shift+A, V and D"
+        "Ctrl+Shift+S, A and D"
     );
 }
 
 #[test]
-fn a_call_that_rings_over_another_call_holds_it_on_a_and_cannot_take_video() {
+fn stopping_a_dictation_does_not_answer_the_call_that_rings() {
+    let app = app_with_messages(vec![]);
+    let log = ringing(&app);
+    let dictation = app.global::<DictationStore>();
+    let stops = Rc::new(std::cell::Cell::new(0));
+    let n = stops.clone();
+    dictation.on_toggle(move || n.set(n.get() + 1));
+    dictation.set_state("listening".into());
+    composer(&app).mock_single_click(PointerEventButton::Left);
+    chord(&app, &[Key::Control, Key::Shift], "s");
+    assert_eq!(stops.get(), 1, "the dictation stops");
+    assert!(log.borrow().is_empty(), "answered: {:?}", log.borrow());
+    // With no dictation running, the same keys answer.
+    dictation.set_state("idle".into());
+    chord(&app, &[Key::Control, Key::Shift], "s");
+    assert_eq!(*log.borrow(), ["accept-audio"]);
+    assert_eq!(stops.get(), 1);
+}
+
+#[test]
+fn a_call_that_rings_over_another_call_holds_it_on_s_and_cannot_take_video() {
     let app = app_with_messages(vec![]);
     let log = ringing(&app);
     app.global::<DirectCallStore>().set_incoming_waiting(true);
@@ -123,8 +143,8 @@ fn the_answer_buttons_say_which_keys_do_the_same() {
             .unwrap_or_else(|| panic!("no button {label:?} with its keys"))
             .to_string()
     };
-    assert!(described("Accept with audio").contains("Ctrl+Shift+A"));
-    assert!(described("Accept with video").contains("Ctrl+Shift+V"));
+    assert!(described("Accept with audio").contains("Ctrl+Shift+S"));
+    assert!(described("Accept with video").contains("Ctrl+Shift+A"));
     assert!(described("Decline").contains("Ctrl+Shift+D"));
 }
 

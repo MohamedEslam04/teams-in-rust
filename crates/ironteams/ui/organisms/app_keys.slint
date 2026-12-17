@@ -4,7 +4,7 @@
 // Also here: Esc in the Calendar (a peek's menu, then a popover, a dialog, the event form, the
 // peek), the Calendar's plain keys (Left / Right: previous / next, T: today, 1 to 4: Day, Work
 // week, Week, Month, N: new event) while nothing is open, the incoming call's answer keys
-// (Ctrl+Shift+A / V / D, see `call_incoming.slint`), and the keyboard coming back to the window
+// (Ctrl+Shift+S / A / D, see `call_incoming.slint`), and the keyboard coming back to the window
 // when a dialog closes (its text box or buttons are gone, and with them the focus).
 import { AccountStore } from "../stores/account_store.slint";
 import { AppsStore } from "../stores/apps_store.slint";
@@ -102,14 +102,16 @@ export component AppKeys inherits FocusScope {
     // Shift+Esc marks every chat read, wherever the focus is. The Activity view handles it
     // itself (marks every Activity item read).
     capture-key-pressed(event) => {
-        // A call rings: Ctrl+Shift+A answers with audio (or holds the current call and answers),
-        // Ctrl+Shift+V with video, Ctrl+Shift+D declines, wherever the focus is.
+        // A call rings: Ctrl+Shift+S answers with audio (or holds the current call and answers),
+        // Ctrl+Shift+A with video, Ctrl+Shift+D declines, wherever the focus is (Teams' keys).
+        // Ctrl+Shift+S also stops a running dictation: that one goes first, so stopping it never
+        // answers a call that has just started to ring.
         if DirectCallStore.incoming-open && DirectCallStore.incoming-shown && DirectCallStore.incoming-status == "" && event.modifiers.control && event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta {
-            if (event.text == "A" || event.text == "a") && !DirectCallStore.incoming-elsewhere {
+            if (event.text == "S" || event.text == "s") && DictationStore.state == "idle" && !DirectCallStore.incoming-elsewhere {
                 if !event.repeat { DirectCallStore.command(DirectCallStore.incoming-waiting ? "hold-accept" : "accept-audio", ""); }
                 return accept;
             }
-            if (event.text == "V" || event.text == "v") && !DirectCallStore.incoming-waiting && !DirectCallStore.incoming-elsewhere {
+            if (event.text == "A" || event.text == "a") && !DirectCallStore.incoming-waiting && !DirectCallStore.incoming-elsewhere {
                 if !event.repeat { DirectCallStore.command("accept-video", ""); }
                 return accept;
             }
