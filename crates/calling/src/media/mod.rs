@@ -453,7 +453,13 @@ impl MediaSession {
             .with_setting_engine(settings)
             .with_interceptor_registry(registry)
             .with_handler(Arc::new(handler))
-            .with_udp_addrs(options.udp_addrs.into_iter().map(local_addrs::Bind).collect())
+            .with_udp_addrs(
+                options
+                    .udp_addrs
+                    .into_iter()
+                    .map(local_addrs::Bind)
+                    .collect(),
+            )
             .build()
             .await
             .map_err(media_err("build peer connection"))?;
