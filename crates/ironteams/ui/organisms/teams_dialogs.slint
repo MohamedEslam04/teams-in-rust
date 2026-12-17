@@ -12,7 +12,7 @@ import { Check, CheckVariant } from "../atoms/check.slint";
 
 component ButtonRow inherits HorizontalLayout {
     spacing: 8px;
-    alignment: end;
+    alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
     height: 32px;
 }
 
@@ -52,10 +52,31 @@ component MemberLine inherits Rectangle {
 }
 
 component ConfirmDialog inherits ModalDialog {
-    title: @tr("Are you sure?");
+    // The dialog says what it will do and to what: "Delete channel", not "Are you sure?" and "Yes".
+    // `confirm-command` is the engine command the answer runs (see `TeamsActions.confirm`).
+    property <bool> restore: (TeamsStore.confirm-command == "team-archive" || TeamsStore.confirm-command == "channel-archive") && TeamsStore.confirm-arg.ends-with("\u{1f}0");
+    property <string> action: TeamsStore.confirm-command == "leave-team" ? @tr("Leave team")
+        : TeamsStore.confirm-command == "leave-channel" ? @tr("Leave channel")
+        : TeamsStore.confirm-command == "team-archive" ? (root.restore ? @tr("Restore team") : @tr("Archive team"))
+        : TeamsStore.confirm-command == "channel-archive" ? (root.restore ? @tr("Restore channel") : @tr("Archive channel"))
+        : TeamsStore.confirm-command == "team-delete" ? @tr("Delete team")
+        : TeamsStore.confirm-command == "channel-delete" ? @tr("Delete channel")
+        : TeamsStore.confirm-command == "tag-delete" ? @tr("Delete tag")
+        : "";
+    property <string> verb: TeamsStore.confirm-command == "leave-team" || TeamsStore.confirm-command == "leave-channel" ? @tr("Leave")
+        : TeamsStore.confirm-command == "team-archive" || TeamsStore.confirm-command == "channel-archive" ? (root.restore ? @tr("Restore") : @tr("Archive"))
+        : TeamsStore.confirm-command == "team-delete" || TeamsStore.confirm-command == "channel-delete" || TeamsStore.confirm-command == "tag-delete" ? @tr("Delete")
+        : @tr("Yes");
+    title: root.action != "" ? root.action : @tr("Are you sure?");
     panel-width: 440px;
     panel-height: 170px;
+    grab: true;
+    enter: true;
     close => { TeamsStore.dialog = ""; }
+    accepted => {
+        TeamsStore.dialog = "";
+        TeamsStore.command(TeamsStore.confirm-command, TeamsStore.confirm-arg);
+    }
     VerticalLayout {
         padding: 18px;
         spacing: 16px;
@@ -64,8 +85,8 @@ component ConfirmDialog inherits ModalDialog {
         ButtonRow {
             Button { variant: ButtonVariant.dialog; label: @tr("Cancel"); clicked => { TeamsStore.dialog = ""; } }
             Button { variant: ButtonVariant.dialog;
-                label: @tr("Yes");
-                danger: true;
+                label: root.verb;
+                danger: !root.restore;
                 clicked => {
                     TeamsStore.dialog = "";
                     TeamsStore.command(TeamsStore.confirm-command, TeamsStore.confirm-arg);
@@ -84,7 +105,7 @@ component JoinDialog inherits ModalDialog {
     VerticalLayout {
         padding: 18px;
         spacing: 12px;
-        code := Field { variant: FieldVariant.dialog; label: @tr("Team code"); placeholder: @tr("Paste the code the team owner gave you"); accepted(c) => { TeamsStore.command("join-code", c); } }
+        code := Field { variant: FieldVariant.dialog; autofocus: true; label: @tr("Team code"); placeholder: @tr("Paste the code the team owner gave you"); accepted(c) => { TeamsStore.command("join-code", c); } }
         if TeamsStore.join-info != "": Text { text: TeamsStore.join-info; color: Theme.success; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; accessible-label: TeamsStore.join-info; }
         Rectangle { vertical-stretch: 1; }
         ButtonRow {
@@ -106,7 +127,7 @@ component NewChannelDialog inherits ModalDialog {
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
-        cname := Field { variant: FieldVariant.dialog; label: @tr("Channel name"); placeholder: @tr("Name the channel"); }
+        cname := Field { variant: FieldVariant.dialog; autofocus: true; label: @tr("Channel name"); placeholder: @tr("Name the channel"); }
         cdesc := Field { variant: FieldVariant.dialog; label: @tr("Description"); placeholder: @tr("What is this channel for? (optional)"); }
         Text { text: @tr("Type"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; }
         TChoice {
@@ -169,7 +190,7 @@ component EditChannelDialog inherits ModalDialog {
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
-        cname := Field { variant: FieldVariant.dialog; label: @tr("Channel name"); text: TeamsStore.d-name; }
+        cname := Field { variant: FieldVariant.dialog; autofocus: true; label: @tr("Channel name"); text: TeamsStore.d-name; }
         cdesc := Field { variant: FieldVariant.dialog; label: @tr("Description"); placeholder: @tr("Leave empty to keep the description"); }
         Rectangle { vertical-stretch: 1; }
         ButtonRow {
@@ -202,6 +223,7 @@ component PermRow inherits Rectangle {
 
 component ModerationDialog inherits ModalDialog {
     title: @tr("Manage channel: {}", TeamsStore.d-channel-name);
+    grab: true;
     panel-width: 560px;
     panel-height: 400px;
     error: TeamsStore.d-error;
@@ -223,6 +245,8 @@ component ModerationDialog inherits ModalDialog {
 component MembersDialog inherits ModalDialog {
     in property <bool> channel-scope: TeamsStore.d-channel != "";
     title: (root.channel-scope ? @tr("Members of {}", TeamsStore.d-channel-name) : @tr("Members of {}", TeamsStore.d-team-name));
+    // A standard channel's members have no search box to focus.
+    grab: root.channel-scope && TeamsStore.d-kind == "standard";
     panel-width: 580px;
     panel-height: 640px;
     error: TeamsStore.d-error;
@@ -232,6 +256,7 @@ component MembersDialog inherits ModalDialog {
         spacing: 8px;
         if root.channel-scope && TeamsStore.d-kind == "standard": Text { text: @tr("A standard channel has the same members as its team. Add or remove people on the team."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
         if !(root.channel-scope && TeamsStore.d-kind == "standard"): find := Field { variant: FieldVariant.dialog;
+            autofocus: true;
             label: @tr("Add people");
             placeholder: @tr("Search by name or email");
             edited(q) => { TeamsStore.command("member-search", q); }
@@ -279,7 +304,7 @@ component TagsDialog inherits ModalDialog {
         HorizontalLayout {
             spacing: 8px;
             height: 58px;
-            tname := Field { variant: FieldVariant.dialog; label: @tr("New tag"); placeholder: @tr("Tag name, for example Designers"); horizontal-stretch: 1; accepted(n) => { TeamsStore.command("tag-create", TeamsActions.j2(n, "")); } }
+            tname := Field { variant: FieldVariant.dialog; autofocus: true; label: @tr("New tag"); placeholder: @tr("Tag name, for example Designers"); horizontal-stretch: 1; accepted(n) => { TeamsStore.command("tag-create", TeamsActions.j2(n, "")); } }
             Button { variant: ButtonVariant.dialog; label: @tr("Create tag"); primary: true; y: 22px; enabled: tname.text != ""; clicked => { TeamsStore.command("tag-create", TeamsActions.j2(tname.text, "")); } }
         }
         Text { text: TeamsStore.tags.length == 0 ? @tr("No tags yet. Create one to @mention a group of people.") : @tr("Tags (select one to see and change its people)"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; accessible-role: text; }
@@ -336,6 +361,7 @@ component TagsDialog inherits ModalDialog {
 component EmailDialog inherits ModalDialog {
     property <bool> domains: false;
     title: @tr("Email address of {}", TeamsStore.d-channel-name);
+    grab: true;
     panel-width: 560px;
     panel-height: 330px;
     error: TeamsStore.d-error;
@@ -386,6 +412,7 @@ component EmailDialog inherits ModalDialog {
 
 component NotifyDialog inherits ModalDialog {
     title: @tr("Notifications for {}", TeamsStore.d-channel-name);
+    grab: true;
     panel-width: 520px;
     panel-height: 330px;
     error: TeamsStore.d-error;
@@ -420,7 +447,7 @@ component NewTeamDialog inherits ModalDialog {
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
-        tname := Field { variant: FieldVariant.dialog; label: @tr("Team name"); placeholder: @tr("Name the team"); }
+        tname := Field { variant: FieldVariant.dialog; autofocus: true; label: @tr("Team name"); placeholder: @tr("Name the team"); }
         tdesc := Field { variant: FieldVariant.dialog; label: @tr("Description"); placeholder: @tr("What is this team about? (optional)"); }
         Text { text: @tr("Privacy"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; }
         TChoice {
@@ -445,6 +472,7 @@ component NewTeamDialog inherits ModalDialog {
 
 component ManageTeamDialog inherits ModalDialog {
     title: @tr("Manage {}", TeamsStore.d-team-name);
+    grab: true;
     panel-width: 640px;
     panel-height: 680px;
     error: TeamsStore.d-error;
@@ -503,6 +531,7 @@ component ManageTeamDialog inherits ModalDialog {
 
 component DeletedDialog inherits ModalDialog {
     title: @tr("Deleted channels in {}", TeamsStore.d-team-name);
+    grab: true;
     panel-width: 540px;
     panel-height: 420px;
     error: TeamsStore.d-error;

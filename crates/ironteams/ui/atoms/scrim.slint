@@ -25,3 +25,32 @@ export component Scrim inherits Rectangle {
     TouchArea { clicked => { root.dismissed(); } }
     @children
 }
+
+// Keys for a dialog or a popover: put the dialog's content inside it. Esc calls `escaped()`, and
+// Enter calls `accepted()` when `enter` is on (a text box that has the focus keeps its own Enter
+// and Esc: they never get here). It takes the keyboard when it appears (`grab`), so the keys work
+// without a click and Tab goes on from the dialog's first control. A dialog that focuses a text
+// box of its own (`Field { autofocus: true }`) sets `grab: false`.
+export component DialogKeys inherits FocusScope {
+    in property <bool> grab: true;
+    in property <bool> enter: false;
+    callback escaped();
+    callback accepted();
+    focus-on-click: false;
+    init => {
+        if root.grab {
+            self.focus();
+        }
+    }
+    key-pressed(event) => {
+        if event.text == Key.Escape && !event.modifiers.shift {
+            root.escaped();
+            return accept;
+        }
+        if root.enter && event.text == Key.Return && !event.repeat {
+            root.accepted();
+            return accept;
+        }
+        reject
+    }
+}
