@@ -1849,6 +1849,54 @@ fn a_right_click_on_a_link_of_a_post_opens_that_links_menu() {
     }
 }
 
+/// A picture of a post, or of a reply in its thread, opens its own menu on a right click.
+#[test]
+fn a_right_click_on_a_picture_of_a_post_or_a_reply_opens_that_pictures_menu() {
+    let h = grouped_replies_harness((SARA, "Sara Hassan"));
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    let set = |m: &mut Msg, url: &str| {
+        m.images = ModelRc::new(VecModel::from(vec![crate::ImageItem {
+            url: url.into(),
+            loaded: true,
+            w: 120.,
+            h: 90.,
+            ..Default::default()
+        }]));
+        m.grid_w = 120.;
+        m.grid_h = 90.;
+    };
+    let check = |url: &str| {
+        settle();
+        let (l, t, r, b) = rect(&first(&h.app, "Open image 1"));
+        let middle = LogicalPosition::new((l + r) / 2., (t + b) / 2.);
+        super::link_hover::right_click(&h.app, middle);
+        assert!(h.app.get_menu_open(), "{url}");
+        assert_eq!(h.app.get_menu_image_url(), url);
+        assert_eq!(
+            menu_labels(&h.app),
+            ["Open", "Copy image", "Download", "Open in browser"]
+        );
+        h.app.set_menu_open(false);
+        settle();
+    };
+
+    let posts = cs(&h.app).get_posts();
+    let i = posts.iter().position(|p| p.post.id == "1000").unwrap();
+    let plain = posts.row_data(i).unwrap();
+    let mut p = plain.clone();
+    set(&mut p.post, "https://x.example/post.png");
+    posts.set_row_data(i, p);
+    check("https://x.example/post.png");
+    posts.set_row_data(i, plain);
+
+    h.runner()(Cmd::Channels(ChannelCmd::Thread("1000".into())));
+    let replies = cs(&h.app).get_thread_replies();
+    let mut r = replies.row_data(1).unwrap();
+    set(&mut r, "https://x.example/reply.png");
+    replies.set_row_data(1, r);
+    check("https://x.example/reply.png");
+}
+
 /// Teams draws a post as a card across the post column, its text the card's full width: a short
 /// post is not a narrow chat bubble, and a chat message keeps its bubble.
 #[test]

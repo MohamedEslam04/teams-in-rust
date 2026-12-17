@@ -631,6 +631,7 @@ fn reset(app: &AppWindow) {
     app.set_menu_link_url("".into());
     app.set_menu_link_host("".into());
     app.set_menu_link_text("".into());
+    app.set_menu_image_url("".into());
     app.set_select_mode(false);
     app.set_picker_open(false);
     app.global::<PeopleStore>().set_pinned(ModelRc::default());
@@ -984,6 +985,56 @@ fn scenes() -> Vec<Scene> {
             s.app.set_menu_x(s.w as f32 * 0.45);
             s.app.set_menu_y(s.h as f32 * 0.35);
             s.app.set_menu_open(true);
+        }),
+        // A right click on the second of three pictures: that picture's menu.
+        scene("main-picture-menu", true, |s| {
+            open_chat(s.app);
+            let picture = |i: u32| {
+                let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(160, 110);
+                px.make_mut_slice().fill(slint::Rgba8Pixel::new(
+                    60 + i as u8 * 50,
+                    110,
+                    190 - i as u8 * 40,
+                    255,
+                ));
+                crate::ImageItem {
+                    url: format!("https://pics.invalid/{i}.png").into(),
+                    img: slint::Image::from_rgba8(px),
+                    loaded: true,
+                    x: i as f32 * 164.,
+                    w: 160.,
+                    h: 110.,
+                    ..Default::default()
+                }
+            };
+            let mut v = messages();
+            v.push(Msg {
+                images: model((0..3).map(picture).collect()),
+                grid_w: 488.,
+                grid_h: 110.,
+                ..message(
+                    "m7",
+                    "Sara Hassan",
+                    false,
+                    "09:55",
+                    "<p>The three options</p>",
+                )
+            });
+            s.app.set_messages(model(v));
+            warm_settle(s);
+            let name = if s.ar {
+                "فتح الصورة 2"
+            } else {
+                "Open image 2"
+            };
+            let e = ElementHandle::find_by_accessible_label(s.app, name)
+                .next()
+                .expect("the second picture");
+            super::link_hover::right_click(s.app, {
+                let (p, z) = (e.absolute_position(), e.size());
+                LogicalPosition::new(p.x + z.width / 2., p.y + z.height / 2.)
+            });
+            assert_eq!(s.app.get_menu_image_url(), "https://pics.invalid/1.png");
         }),
         // The pointer on a link: its address in the corner.
         scene("main-link-address", true, |s| {

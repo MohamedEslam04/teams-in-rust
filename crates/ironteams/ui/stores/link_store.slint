@@ -1,5 +1,6 @@
 // The link under the pointer in a message's words: its address shows before the click (`LinkPill`)
-// and a right click on it opens that link's menu (`MessageMenu`).
+// and a right click on it opens that link's menu (`MessageMenu`). A right click on one of its
+// pictures works the same way.
 //
 // API (one instance per window; Slint globals are per window):
 //
@@ -14,9 +15,13 @@
 //   plain text. A press outside any message text does not change them, so the window clears them
 //   on every press, before the text sees it (`clear-context()` in app.slint `pointer-pressed`):
 //   the menu, which opens when the button goes up, never offers the link of an older right click.
-// - `menu-for(on-link, keyboard)`: a message row opens its menu: for the link of the right click
-//   when `on-link` and there is one, for the message otherwise. It sets `menu-url`, `menu-host`,
-//   `menu-text` and `menu-keyboard` (the window's `menu-link-*` and `menu-keyboard`).
+// - `context-image` (string, "" for none), `context-image-loaded` and `context-image-msg`: the
+//   picture that press was on (`ImageGrid`), whether it was shown yet, and the message it is in.
+//   Cleared with the link.
+// - `menu-for(at-pointer, keyboard, msg)`: the row of message `msg` opens its menu: for the link or
+//   the picture of the right click when `at-pointer` and there is one, for the message otherwise.
+//   It sets `menu-url`, `menu-host`, `menu-text`, `menu-image`, `menu-image-loaded` and
+//   `menu-keyboard` (the window's `menu-link-*`, `menu-image-*` and `menu-keyboard`).
 // - `address(url)`, `host(url)` and `words(text, url)` are answered by Rust (`src/ui/links.rs`).
 //
 // Set by `MessageText` (`atoms/message_text.slint`) from the `link-hovered` and
@@ -27,9 +32,14 @@ export global LinkStore {
     in-out property <int> beats;
     in-out property <string> context-url;
     in-out property <string> context-text;
+    in-out property <string> context-image;
+    in-out property <bool> context-image-loaded;
+    in-out property <string> context-image-msg;
     in-out property <string> menu-url;
     in-out property <string> menu-host;
     in-out property <string> menu-text;
+    in-out property <string> menu-image;
+    in-out property <bool> menu-image-loaded;
     in-out property <bool> menu-keyboard;
 
     // The address to show for a link: the link itself, "" for the app's own ones.
@@ -42,12 +52,16 @@ export global LinkStore {
     public function clear-context() {
         root.context-url = "";
         root.context-text = "";
+        root.context-image = "";
     }
 
-    public function menu-for(on-link: bool, keyboard: bool) {
-        root.menu-url = on-link ? root.address(root.context-url) : "";
+    public function menu-for(at-pointer: bool, keyboard: bool, msg: string) {
+        root.menu-url = at-pointer ? root.address(root.context-url) : "";
         root.menu-host = root.host(root.menu-url);
         root.menu-text = root.menu-url != "" ? root.context-text : "";
+        // A press on a picture that ends on another message opens that message's menu.
+        root.menu-image = at-pointer && root.context-image-msg == msg ? root.context-image : "";
+        root.menu-image-loaded = root.context-image-loaded;
         root.menu-keyboard = keyboard;
     }
 }

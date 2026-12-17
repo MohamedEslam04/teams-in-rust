@@ -84,6 +84,7 @@ mod page_states;
 mod page_switch;
 mod palette;
 mod people;
+mod picture_menu;
 mod picture_window;
 mod presence_dot;
 #[cfg(feature = "calls")]
