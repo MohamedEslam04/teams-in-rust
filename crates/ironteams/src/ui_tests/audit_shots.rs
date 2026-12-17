@@ -8,6 +8,8 @@
 //! area `login`, `main`, `dlg` (dialogs, menus, pages other than chat) or `call`. The names, titles
 //! and emails are long on purpose (40+ characters, Arabic too), to show where text is cut.
 //!
+//! `IRONTEAMS_SHOTS_ONLY=<prefix>` draws only the scenes whose name starts with the prefix.
+//!
 //! A scene that panics (a label that changed, a missing element) is written to `failures.txt` and
 //! the others go on: the run is for pictures, not a check.
 
@@ -1811,7 +1813,12 @@ fn all_screens_to_png() {
     let scenes = scenes();
     for ar in [false, true] {
         lang(if ar { "ar" } else { "en" });
-        for sc in scenes.iter().filter(|sc| !ar || sc.ar) {
+        // `IRONTEAMS_SHOTS_ONLY=main-chat-` draws only the scenes whose name starts with it.
+        let only = std::env::var("IRONTEAMS_SHOTS_ONLY").unwrap_or_default();
+        for sc in scenes
+            .iter()
+            .filter(|sc| (!ar || sc.ar) && sc.name.starts_with(only.as_str()))
+        {
             let sizes: &[(u32, u32)] = if ar { &[(1280, 800)] } else { &SIZES };
             for &(w, h) in sizes {
                 let file = format!("{}-{w}x{h}{}.png", sc.name, if ar { "-ar" } else { "" });
