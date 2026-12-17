@@ -263,7 +263,7 @@ export component MessageRow inherits TouchArea {
     in property <bool> kb-focus: false;
     in property <bool> kb-active: false;
     // The pane asked for the menu of the focused row (or, with none focused, of the hovered one):
-    // Shift+F10, the Menu key and Ctrl+. count this up.
+    // Shift+F10 and the Menu key count this up.
     in property <int> kb-menu-tick: 0;
     // This message is the one being edited (`EditStore`): its editor takes the place of its words.
     property <bool> editing-here: root.key-edit && root.m.id != "" && EditStore.id == root.m.id;

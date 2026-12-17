@@ -107,7 +107,7 @@ export component MessagePane inherits Rectangle {
     // reuses rows and older pages shift every index, so the id is the truth).
     property <string> kb-id: "";
     property <int> kb-index: -1;
-    // Counted up by Shift+F10, the Menu key and Ctrl+.: the focused (or hovered) row opens its menu.
+    // Counted up by Shift+F10 and the Menu key: the focused (or hovered) row opens its menu.
     property <int> kb-menu-tick: 0;
     // The message at `i` can be acted on (the keyboard skips the day lines, system lines, deleted
     // and unsent messages).
@@ -538,10 +538,8 @@ export component MessagePane inherits Rectangle {
                 root.kb-go(root.kb-id == "" ? root.kb-step(root.messages.length, -1) : root.kb-step(root.kb-index, -1));
                 return accept;
             }
-            // Shift+F10, the Menu key and Ctrl+. open the menu of the message the keyboard is on.
-            // (The window binds Ctrl+. to the shortcut list first, `AppKeys`, so it only gets here
-            // when the user has moved that chord.)
-            if (event.text == Key.F10 && event.modifiers.shift) || event.text == Key.Menu || (event.text == "." && event.modifiers.control) {
+            // Shift+F10 and the Menu key open the menu of the message the keyboard is on.
+            if (event.text == Key.F10 && event.modifiers.shift) || event.text == Key.Menu {
                 root.kb-menu-tick += 1;
                 return accept;
             }
