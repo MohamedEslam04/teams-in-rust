@@ -52,11 +52,11 @@ export component NotesView inherits Rectangle {
     background: Theme.main;
     init => { NotesStore.command("notes-enter", ""); }
     HorizontalLayout {
-        PickColumn { title: "NOTEBOOKS"; rows: NotesStore.notebooks; picked(id) => { NotesStore.command("notes-notebook", id); } }
+        PickColumn { title: @tr("NOTEBOOKS"); rows: NotesStore.notebooks; picked(id) => { NotesStore.command("notes-notebook", id); } }
         Rectangle { width: 1px; background: Theme.border; }
-        PickColumn { title: "SECTIONS"; rows: NotesStore.sections; picked(id) => { NotesStore.command("notes-section", id); } }
+        PickColumn { title: @tr("SECTIONS"); rows: NotesStore.sections; picked(id) => { NotesStore.command("notes-section", id); } }
         Rectangle { width: 1px; background: Theme.border; }
-        PickColumn { title: "PAGES"; rows: NotesStore.pages; picked(id) => { NotesStore.command("notes-page", id); } }
+        PickColumn { title: @tr("PAGES"); rows: NotesStore.pages; picked(id) => { NotesStore.command("notes-page", id); } }
         VerticalLayout {
             horizontal-stretch: 1;
             Rectangle {
@@ -66,11 +66,11 @@ export component NotesView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 8px;
                     Text { text: NotesStore.page-title == "" ? "OneNote" : NotesStore.page-title; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "New page"; primary: true; enabled: NotesStore.can-new-page; clicked => { NotesStore.command("page-new", ""); } }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "Open in OneNote on the web"; enabled: NotesStore.can-open-web; clicked => { NotesStore.command("notes-open-web", ""); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("New page"); primary: true; enabled: NotesStore.can-new-page; clicked => { NotesStore.command("page-new", ""); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("Open in OneNote on the web"); enabled: NotesStore.can-open-web; clicked => { NotesStore.command("notes-open-web", ""); } }
                 }
             }
-            if NotesStore.loading: KitNote { text: "Loading…"; busy: true; }
+            if NotesStore.loading: KitNote { text: @tr("Loading…"); busy: true; }
             if NotesStore.status != "": KitNote { text: NotesStore.status; }
             ScrollView {
                 vertical-stretch: 1;
@@ -81,7 +81,7 @@ export component NotesView inherits Rectangle {
                     Text { text: NotesStore.page-text; color: Theme.fg; font-size: 14px * Theme.font-scale; wrap: word-wrap; }
                 }
             }
-            KitNote { text: "New page adds a page with a title and a first line. Edit a page's content in OneNote."; text-size: 11px; }
+            KitNote { text: @tr("New page adds a page with a title and a first line. Edit a page's content in OneNote."); text-size: 11px; }
         }
     }
 }
@@ -93,9 +93,9 @@ export component ListsView inherits Rectangle {
     // Room for the Edit button at the start of an item's row.
     property <length> edit-col: 36px;
     HorizontalLayout {
-        PickColumn { title: "SITES"; rows: ListsStore.sites; picked(id) => { ListsStore.command("lists-site", id); } }
+        PickColumn { title: @tr("SITES"); rows: ListsStore.sites; picked(id) => { ListsStore.command("lists-site", id); } }
         Rectangle { width: 1px; background: Theme.border; }
-        PickColumn { title: "LISTS"; rows: ListsStore.lists; picked(id) => { ListsStore.command("lists-list", id); } }
+        PickColumn { title: @tr("LISTS"); rows: ListsStore.lists; picked(id) => { ListsStore.command("lists-list", id); } }
         VerticalLayout {
             horizontal-stretch: 1;
             Rectangle {
@@ -105,10 +105,10 @@ export component ListsView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 8px;
                     Text { text: ListsStore.title == "" ? "Lists" : ListsStore.title; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "New item"; primary: true; enabled: ListsStore.can-edit; clicked => { ListsStore.command("item-new", ""); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("New item"); primary: true; enabled: ListsStore.can-edit; clicked => { ListsStore.command("item-new", ""); } }
                 }
             }
-            if ListsStore.loading: KitNote { text: "Loading…"; busy: true; }
+            if ListsStore.loading: KitNote { text: @tr("Loading…"); busy: true; }
             if ListsStore.status != "": KitNote { text: ListsStore.status; }
             if ListsStore.columns.length > 0: Rectangle {
                 height: 32px;
@@ -139,7 +139,7 @@ export component ListsView inherits Rectangle {
                                     y: 4px;
                                     size: 28px;
                                     icon: @image-url("../icons/edit.svg");
-                                    tooltip: "Edit " + (row.cells.length > 0 ? row.cells[0] : "item");
+                                    tooltip: @tr("Edit {}", row.cells.length > 0 ? row.cells[0] : @tr("item"));
                                     clicked => { ListsStore.command("item-edit", row.id); }
                                 }
                             }
@@ -148,7 +148,7 @@ export component ListsView inherits Rectangle {
                     }
                 }
             }
-            KitNote { text: "New item and Edit fill in the first columns. Delete items in Lists on the web."; text-size: 11px; }
+            KitNote { text: @tr("New item and Edit fill in the first columns. Delete items in Lists on the web."); text-size: 11px; }
         }
     }
 }

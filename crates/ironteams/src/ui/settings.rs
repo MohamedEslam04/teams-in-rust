@@ -10,7 +10,7 @@
 //! open, close, page, query, profile, theme, theme-pick, theme-mode, theme-slot, theme-time,
 //! reset-theme, font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
 //! editor-hex, editor-lch, editor-name, editor-keep, editor-save, editor-cancel (`themes.rs`),
-//! accent, density, message-style, show-avatars, show-timestamps, show-reactions,
+//! accent, message-style, show-avatars, show-timestamps, show-reactions,
 //! font-step, font-scale, skin-tone,
 //! language, date-format, time-format, time-zone, startup, renderer, high-contrast, reduced-motion,
 //! larger-text, a11y, rail-move, rail-show, rail-auto, notify, pause, test-notification, privacy, unblock, priority-remove,
@@ -45,7 +45,7 @@ use crate::{
     SettingsStore, Theme,
 };
 use app_store::DevicePermission;
-use appearance::{Density, MessageStyle, PortalChange, PortalSettings, Rgb};
+use appearance::{MessageStyle, PortalChange, PortalSettings, Rgb};
 use session::OpenChatAt;
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::RefCell;

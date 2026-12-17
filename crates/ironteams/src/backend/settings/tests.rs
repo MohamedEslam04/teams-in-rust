@@ -90,7 +90,8 @@ fn literal_tokens_follow_theme_contrast_and_accent() {
 
 /// Every token of the four literal palettes, in `Tokens` order: DARK, LIGHT, CONTRAST_DARK,
 /// CONTRAST_LIGHT, as `0xRRGGBBAA` (docs/designs/theme-engine.md, "Values in the four literal
-/// palettes"). These are the colours the screens drew before the tokens, so nothing moves.
+/// palettes"). These are the colours the screens drew before the tokens, except the light
+/// palettes' leftovers from the dark one (UI audit 2026-12-17, O1) and the raised dark `fg-subtle`.
 #[test]
 fn appearance_literal_tokens_keep_todays_colours() {
     let token = |p: &Tokens, name: &str| -> u32 {
@@ -108,25 +109,25 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ("panel", [0x1f1f1fff, 0xf5f5f5ff, 0x000000ff, 0xffffffff]),
         ("rail", [0x0f0f0fff, 0xebebebff, 0x000000ff, 0xffffffff]),
         ("topbar", [0x0f0f0fff, 0xebebebff, 0x000000ff, 0xffffffff]),
-        ("bg-alt", [0x181818ff, 0x181818ff, 0x181818ff, 0x181818ff]),
-        ("bg-sunk", [0x101010ff, 0x101010ff, 0x101010ff, 0x101010ff]),
+        ("bg-alt", [0x181818ff, 0xf5f5f5ff, 0x181818ff, 0xf5f5f5ff]),
+        ("bg-sunk", [0x101010ff, 0xebebebff, 0x101010ff, 0xebebebff]),
         (
             "grid-line",
-            [0x3a3a3aff, 0x3a3a3aff, 0x3a3a3aff, 0x3a3a3aff],
+            [0x3a3a3aff, 0xd1d1d1ff, 0x3a3a3aff, 0x767676ff],
         ),
         (
             "grid-line-soft",
-            [0x262626ff, 0x262626ff, 0x262626ff, 0x262626ff],
+            [0x262626ff, 0xebebebff, 0x262626ff, 0xb3b3b3ff],
         ),
         ("fg", [0xffffffff, 0x242424ff, 0xffffffff, 0x000000ff]),
         ("fg-muted", [0xadadadff, 0x5c5c5cff, 0xffffffff, 0x000000ff]),
         (
             "fg-subtle",
-            [0x8a8a8aff, 0x6e6e6eff, 0xe6e6e6ff, 0x1a1a1aff],
+            [0x9a9a9aff, 0x6e6e6eff, 0xe6e6e6ff, 0x1a1a1aff],
         ),
         (
             "fg-strong",
-            [0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff],
+            [0xffffffff, 0x242424ff, 0xffffffff, 0x000000ff],
         ),
         ("accent", [0x7f85f5ff, 0x5b5fc7ff, 0xffff00ff, 0x00009fff]),
         (
@@ -139,27 +140,27 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ),
         (
             "accent-soft",
-            [0x3b3d6bff, 0x3b3d6bff, 0x3b3d6bff, 0x3b3d6bff],
+            [0x3b3d6bff, 0xdfe1faff, 0x3b3d6bff, 0xd6e4ffff],
         ),
         (
             "accent-subtle",
-            [0x34365cff, 0x34365cff, 0x34365cff, 0x34365cff],
+            [0x34365cff, 0xe6e8fbff, 0x34365cff, 0xe0eaffff],
         ),
         (
             "accent-muted",
-            [0x2b2d52ff, 0x2b2d52ff, 0x2b2d52ff, 0x2b2d52ff],
+            [0x2b2d52ff, 0xeeeffcff, 0x2b2d52ff, 0xebf1ffff],
         ),
         (
             "accent-faint",
-            [0x17172aff, 0x17172aff, 0x17172aff, 0x17172aff],
+            [0x17172aff, 0xf6f6fdff, 0x17172aff, 0xf5f8ffff],
         ),
         (
             "accent-wash",
-            [0x7f85f526, 0x7f85f526, 0x7f85f526, 0x7f85f526],
+            [0x7f85f526, 0x7f85f526, 0x7f85f526, 0x00009f26],
         ),
         (
             "accent-tint",
-            [0x7f85f540, 0x7f85f540, 0x7f85f540, 0x7f85f540],
+            [0x7f85f540, 0x7f85f540, 0x7f85f540, 0x00009f40],
         ),
         (
             "bubble-mine",
@@ -171,14 +172,14 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ),
         (
             "bubble-mention",
-            [0x3a3a63ff, 0x3a3a63ff, 0x3a3a63ff, 0x3a3a63ff],
+            [0x3a3a63ff, 0xdcdff8ff, 0x3a3a63ff, 0xd6e4ffff],
         ),
         ("mention", [0xb4b8ffff, 0x4f52b2ff, 0xffff00ff, 0x00009fff]),
         ("code-bg", [0x1b1b1bff, 0xebebebff, 0x000000ff, 0xffffffff]),
         ("danger", [0xd13438ff, 0xc4314bff, 0xff6b6bff, 0xa80000ff]),
         (
             "danger-hover",
-            [0xe04a4fff, 0xe04a4fff, 0xe04a4fff, 0xe04a4fff],
+            [0xe04a4fff, 0xa4262cff, 0xe04a4fff, 0x8a0000ff],
         ),
         (
             "on-danger",
@@ -186,25 +187,25 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ),
         (
             "danger-text",
-            [0xff8a8dff, 0xff8a8dff, 0xff8a8dff, 0xff8a8dff],
+            [0xff8a8dff, 0xb10e1cff, 0xff8a8dff, 0xa80000ff],
         ),
         (
             "danger-soft",
-            [0x3b1f22ff, 0x3b1f22ff, 0x3b1f22ff, 0x3b1f22ff],
+            [0x3b1f22ff, 0xfde7e9ff, 0x3b1f22ff, 0xfde7e9ff],
         ),
-        ("warning", [0xffb900ff, 0xffb900ff, 0xffb900ff, 0xffb900ff]),
+        ("warning", [0xffb900ff, 0x8a5a00ff, 0xffb900ff, 0x6b4700ff]),
         (
             "warning-soft",
             [0x3a3320ff, 0xfff4ceff, 0x3a3320ff, 0xfff4ceff],
         ),
-        ("success", [0x6bd69bff, 0x6bd69bff, 0x6bd69bff, 0x6bd69bff]),
+        ("success", [0x6bd69bff, 0x237b4bff, 0x6bd69bff, 0x0b6a0bff]),
         (
             "success-soft",
-            [0x1e2f27ff, 0x1e2f27ff, 0x1e2f27ff, 0x1e2f27ff],
+            [0x1e2f27ff, 0xdcf3e5ff, 0x1e2f27ff, 0xdff6ddff],
         ),
         (
             "info-soft",
-            [0x1f2a3bff, 0x1f2a3bff, 0x1f2a3bff, 0x1f2a3bff],
+            [0x1f2a3bff, 0xe6eefaff, 0x1f2a3bff, 0xe6eefaff],
         ),
         (
             "unread-badge",

@@ -15,11 +15,12 @@ pub const AUDIT_FILE: &str = "mcp-audit.jsonl";
 const HASH_CHARS: usize = 12;
 
 /// The tools that return the content of conversations (an image or a voice message's transcript of
-/// a chat message too, and a watch's polls). A refused call, a draft, and the calendar and people
+/// a chat message too, a meeting recording's transcript, and a watch's polls). A refused call, a draft, and the calendar and people
 /// tools are not "reads" of a conversation.
-const READ_TOOLS: [&str; 7] = [
+const READ_TOOLS: [&str; 8] = [
     "list_chats",
     "read_chat",
+    "read_meeting_transcript",
     "catch_up",
     "search_messages",
     "read_attachment",
@@ -153,6 +154,7 @@ mod tests {
         for tool in [
             "list_chats",
             "read_chat",
+            "read_meeting_transcript",
             "catch_up",
             "search_messages",
             "read_attachment",

@@ -1243,12 +1243,6 @@ export component AppearancePage inherits SettingsSections {
     SettingsSection {
         title: @tr("Layout");
         SettingsChoiceRow {
-            label: @tr("Message density");
-            options: [{v: "comfy", l: @tr("Comfy")}, {v: "compact", l: @tr("Compact")}];
-            value: SettingsStore.density;
-            picked(v) => { SettingsStore.density = v; SettingsStore.command("density", v); }
-        }
-        SettingsChoiceRow {
             label: @tr("Skin tone");
             description: @tr("Used for emoji in reactions and the composer.");
             options: [{v: "0", l: "👋"}, {v: "1", l: "👋🏻"}, {v: "2", l: "👋🏼"}, {v: "3", l: "👋🏽"}, {v: "4", l: "👋🏾"}, {v: "5", l: "👋🏿"}];

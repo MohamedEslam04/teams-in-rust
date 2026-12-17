@@ -209,19 +209,12 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_accounts(w, &c);
             saved(w, r);
         }
-        "accent" | "density" | "font-step" | "font-scale" | "message-style" | "show-avatars"
+        "accent" | "font-step" | "font-scale" | "message-style" | "show-avatars"
         | "show-timestamps" | "show-reactions" => {
             let mut c = shared.borrow_mut();
             let a = &mut c.local.appearance;
             match name {
                 "accent" => a.accent = Rgb::from_hex(arg),
-                "density" => {
-                    a.density = if arg == "compact" {
-                        Density::Compact
-                    } else {
-                        Density::Comfy
-                    }
-                }
                 "message-style" => {
                     a.message_style = MessageStyle::from_slug(arg).unwrap_or_default();
                 }
