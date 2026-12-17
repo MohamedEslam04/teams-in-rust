@@ -14,9 +14,10 @@ import { ListView } from "std-widgets.slint";
 import { PersonHover } from "../molecules/people.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { SkeletonList } from "../tokens/motion.slint";
-import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { MenuFrame, MenuFrameVariant, MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { ClearSearch } from "../molecules/clear_search.slint";
+import { PageEmpty } from "../molecules/page_empty.slint";
 import { CallsPageStore, CallHistoryItem, CallPersonItem, VoicemailItem } from "../stores/calls_page_store.slint";
-import { Fixed } from "../tokens/fixed.slint";
 import { DialKeys } from "../molecules/dial_keys.slint";
 export { CallsPageStore, CallHistoryItem, CallPersonItem, VoicemailItem } from "../stores/calls_page_store.slint";
 
@@ -109,7 +110,7 @@ component HistoryLine inherits Rectangle {
             spacing: 2px;
             Text {
                 text: root.item.name;
-                color: root.item.missed ? Theme.danger : Theme.fg;
+                color: root.item.missed ? Theme.danger-text : Theme.fg;
                 font-size: 14px * Theme.font-scale;
                 font-weight: root.item.missed ? 600 : 400;
                 overflow: elide;
@@ -126,7 +127,7 @@ component HistoryLine inherits Rectangle {
                 }
                 Text {
                     text: CallsPageStore.outcome-label(root.item.outcome, root.item.direction);
-                    color: root.item.missed ? Theme.danger : Theme.fg-subtle;
+                    color: root.item.missed ? Theme.danger-text : Theme.fg-subtle;
                     font-size: 12px * Theme.font-scale;
                     overflow: elide;
                 }
@@ -272,34 +273,11 @@ export component CallsPage inherits Rectangle {
                 Text { text: @tr("Calls"); color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; horizontal-alignment: Theme.start-align; }
                 HorizontalLayout {
                 spacing: 6px;
-                Rectangle {
+                query := ClearSearch {
                     horizontal-stretch: 1;
-                    height: 34px;
-                    border-radius: 4px;
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: query.has-focus ? Theme.accent : Theme.border;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 6px;
-                        Icon { source: @image-url("../icons/search.svg"); width: 16px; height: 16px; y: 9px; }
-                        query := TextInput {
-                            vertical-alignment: center;
-                            color: Theme.fg;
-                            font-size: 13px * Theme.font-scale;
-                            single-line: true;
-                            accessible-label: @tr("Type a name");
-                            edited => { CallsPageStore.command("query", self.text); }
-                        }
-                    }
-                    if query.text == "": Text {
-                        x: 30px;
-                        text: @tr("Type a name");
-                        color: Theme.fg-subtle;
-                        font-size: 13px * Theme.font-scale;
-                        vertical-alignment: center;
-                    }
+                    label: @tr("Type a name");
+                    placeholder: @tr("Type a name");
+                    edited(q) => { CallsPageStore.command("query", q); }
                 }
                 // The dial pad, where the account can call numbers.
                 if CallsPageStore.pstn: IconButton {
@@ -371,7 +349,7 @@ export component CallsPage inherits Rectangle {
                     spacing: 6px;
                     Text { text: @tr("Speed dial"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; horizontal-stretch: 1; }
                     // Add: find the person above, then star them (speed dial is kept on this computer).
-                    IconButton { icon: @image-url("../icons/plus.svg"); size: 26px; tooltip: @tr("Add to speed dial"); clicked => { query.focus(); root.adding = true; } }
+                    IconButton { icon: @image-url("../icons/plus.svg"); size: 26px; tooltip: @tr("Add to speed dial"); clicked => { query.focus-input(); root.adding = true; } }
                 }
                 if root.adding && CallsPageStore.speed.length > 0: Text {
                     text: @tr("Type a name above, then star the person.");
@@ -457,32 +435,41 @@ export component CallsPage inherits Rectangle {
             }
             Rectangle { height: 1px; background: Theme.border; }
             if CallsPageStore.loading: SkeletonList { count: 7; avatar: 36px; row-height: 60px; label: @tr("Loading…"); }
-            if CallsPageStore.filter != "voicemail" && CallsPageStore.error != "": Text { text: CallsPageStore.error == "Your call history could not be loaded." ? @tr("Your call history could not be loaded.") : CallsPageStore.error; color: Theme.danger; font-size: 13px * Theme.font-scale; horizontal-alignment: center; height: 40px; vertical-alignment: center; wrap: word-wrap; overflow: elide; }
-            if CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-error != "": Text { text: CallsPageStore.voicemail-error == "Voicemail could not be loaded." ? @tr("Voicemail could not be loaded.") : CallsPageStore.voicemail-error; color: Theme.danger; font-size: 13px * Theme.font-scale; horizontal-alignment: center; height: 40px; vertical-alignment: center; wrap: word-wrap; overflow: elide; }
-            if !CallsPageStore.loading && CallsPageStore.filter != "voicemail" && CallsPageStore.error == "" && CallsPageStore.history.length == 0: Text {
-                text: @tr("No calls to show");
-                color: Theme.fg-muted;
-                font-size: 13px * Theme.font-scale;
-                horizontal-alignment: center;
-                height: 40px;
-                vertical-alignment: center;
+            if !CallsPageStore.loading && CallsPageStore.filter != "voicemail" && CallsPageStore.error != "": PageEmpty {
+                vertical-stretch: 1;
+                icon: @image-url("../icons/sync.svg");
+                title: CallsPageStore.error == "Your call history could not be loaded." ? @tr("Your call history could not be loaded.") : CallsPageStore.error;
+                action: @tr("Try again");
+                activated => { CallsPageStore.command("open", ""); }
             }
-            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-error == "" && !CallsPageStore.voicemail-unavailable && CallsPageStore.voicemails.length == 0: Text {
-                text: @tr("No voicemail");
-                color: Theme.fg-muted;
-                font-size: 13px * Theme.font-scale;
-                horizontal-alignment: center;
-                height: 40px;
-                vertical-alignment: center;
+            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-error != "": PageEmpty {
+                vertical-stretch: 1;
+                icon: @image-url("../icons/sync.svg");
+                title: CallsPageStore.voicemail-error == "Voicemail could not be loaded." ? @tr("Voicemail could not be loaded.") : CallsPageStore.voicemail-error;
+                action: @tr("Try again");
+                activated => { CallsPageStore.command("filter", "voicemail"); }
             }
-            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-unavailable: Text {
-                text: @tr("Voicemail isn't available for this account in this organization");
-                color: Theme.fg-muted;
-                font-size: 13px * Theme.font-scale;
-                horizontal-alignment: center;
-                height: 40px;
-                vertical-alignment: center;
-                wrap: word-wrap;
+            if !CallsPageStore.loading && CallsPageStore.filter != "voicemail" && CallsPageStore.error == "" && CallsPageStore.history.length == 0: PageEmpty {
+                vertical-stretch: 1;
+                icon: @image-url("../icons/call-direct.svg");
+                title: CallsPageStore.filter == "missed" ? @tr("No missed calls")
+                    : CallsPageStore.filter == "incoming" ? @tr("No incoming calls")
+                    : CallsPageStore.filter == "outgoing" ? @tr("No outgoing calls")
+                    : @tr("No calls yet");
+                help: CallsPageStore.filter == "all" ? @tr("Calls you make and answer show up here.") : "";
+                action: CallsPageStore.filter == "all" ? "" : @tr("Show all calls");
+                activated => { CallsPageStore.command("filter", "all"); }
+            }
+            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-error == "" && !CallsPageStore.voicemail-unavailable && CallsPageStore.voicemails.length == 0: PageEmpty {
+                vertical-stretch: 1;
+                icon: @image-url("../icons/call-direct.svg");
+                title: @tr("No voicemail");
+                help: @tr("Voicemail left for you shows up here.");
+            }
+            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-unavailable: PageEmpty {
+                vertical-stretch: 1;
+                icon: @image-url("../icons/call-direct.svg");
+                title: @tr("Voicemail isn't available for this account in this organization");
             }
             if CallsPageStore.filter != "voicemail": ListView {
                 vertical-stretch: 1;
@@ -518,17 +505,19 @@ export component CallsPage inherits Rectangle {
         width: root.width;
         height: root.height;
         TouchArea { clicked => { root.menu-open = false; } }
-        Rectangle {
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { root.menu-open = false; return accept; }
+                reject
+            }
+        }
+        MenuFrame {
+            variant: MenuFrameVariant.parity;
             x: max(8px, min(root.menu-x, root.width - self.width - 8px));
             y: max(8px, min(root.menu-y, root.height - self.height - 8px));
             width: 220px;
             height: history-menu.preferred-height;
-            border-radius: 6px;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 12px;
-            drop-shadow-color: Fixed.black-90;
             accessible-role: groupbox;
             accessible-label: @tr("Call actions");
             TouchArea { }
