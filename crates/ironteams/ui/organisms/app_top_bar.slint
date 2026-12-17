@@ -37,7 +37,9 @@ component UpdateChipBody inherits Rectangle {
     Rectangle {
         border-radius: 14px;
         clip: true;
-        background: root.ready ? (touch.has-hover ? Theme.accent-strong : Theme.accent)
+        // "Restart to update" is a filled button: the strong accent under white text (the light
+        // accent is too pale for it), the light one while the pointer is on it.
+        background: root.ready ? (touch.has-hover ? Theme.accent : Theme.accent-strong)
             : root.failed ? Theme.danger-soft
             : (touch.has-hover ? Theme.accent-muted : Theme.accent-soft);
         HorizontalLayout {
@@ -137,7 +139,7 @@ export component AppTopBar inherits Rectangle {
             // Narrow windows give the room to the search box: the logo alone.
             width: root.window-width < 1000px ? 30px : 260px;
             spacing: 8px;
-            Image { source: @image-url("../icons/logo.svg"); colorize: Theme.accent; width: 22px; height: 22px; y: 13px; }
+            Image { source: @image-url("../icons/logo.svg"); colorize: Theme.accent; width: 22px; height: 22px; y: (parent.height - self.height) / 2; }
             if root.window-width >= 1000px: Text { text: "IronTeams"; color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
         }
         NavButtons { }
@@ -146,7 +148,7 @@ export component AppTopBar inherits Rectangle {
         if !root.connected: Text { text: @tr("Reconnecting…"); color: Theme.warning; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
         // Focus mode (banners held back, this device only): click to turn it off.
         if SettingsStore.focus-on: Pill {
-            y: 11px;
+            y: (parent.height - self.height) / 2;
             label: @tr("Focus");
             active: true;
             accessible-description: SettingsStore.focus-label();
@@ -154,15 +156,15 @@ export component AppTopBar inherits Rectangle {
         }
         // Only a copy that updates itself has anything to show.
         if SettingsStore.update-progress >= 0 && !SettingsStore.update-ready: UpdateProgressChip {
-            y: 10px;
+            y: (parent.height - self.height) / 2;
             narrow: root.window-width < 1000px;
         }
         if SettingsStore.update-ready || (SettingsStore.update-failed && SettingsStore.update-progress < 0): UpdateActionChip {
-            y: 10px;
+            y: (parent.height - self.height) / 2;
             narrow: root.window-width < 1000px;
         }
-        MoreButton { y: 9px; }
-        Avatar { initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: 9px;
+        MoreButton { y: (parent.height - self.height) / 2; }
+        Avatar { initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: (parent.height - self.height) / 2;
             // A rest shows our own card, as in Teams; a click opens the profile menu.
             me-photo := PersonHover { person: PeopleStore.me; click-opens: false; activated => { if !root.profile-closed-by-press { SettingsStore.open-profile(); } root.profile-closed-by-press = false; } accessible-role: button; accessible-label: @tr("Profile menu"); accessible-value: SettingsStore.others-unread > 0 ? @tr("{} unread in other accounts", SettingsStore.others-unread) : ""; accessible-action-default => { SettingsStore.open-profile(); } }
             // Unread chats in another account or organization (backend/other_accounts.rs), as

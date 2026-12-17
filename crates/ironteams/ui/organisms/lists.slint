@@ -10,8 +10,10 @@ import { MediaStore } from "media.slint";
 import { FlowsStore } from "../stores/apps_store.slint";
 import { Motion } from "../tokens/motion.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { Button } from "../atoms/button.slint";
+import { Field } from "../atoms/field.slint";
+import { DialogFrame } from "../atoms/dialog_frame.slint";
 import { Tokens } from "../tokens/types.slint";
-import { Fixed } from "../tokens/fixed.slint";
 import { AiAccessLevels, AiAccessStore, AiAttachmentsToggle } from "ai_access.slint";
 
 // A section of the list: sections made in Teams (read from the account) and local ones.
@@ -30,6 +32,9 @@ export struct SectionChoice { id: string, name: string }
 
 export global ListStore {
     in property <[SectionRow]> sections;
+    // How many rows the custom sections hold in all, so the list can tell it has nothing to show
+    // (a filter that matches no chat).
+    in property <int> section-items: 0;
     // Where "Move to section" can put an item (Favorites and every section).
     in property <[SectionChoice]> choices;
     // List options ("…" menu).
@@ -93,6 +98,51 @@ export global ListStore {
     // makes the move `keys-step` (1 down, -1 up, 2 the end, -2 the start).
     in-out property <int> keys-tick;
     in-out property <int> keys-step;
+}
+
+// The first row of a menu's second view ("Mute", "Snooze", "Move to section"…): a chevron that
+// points back and the name of the view. A click returns to the menu's first view. The chevron
+// turns around for a right-to-left language.
+export component MenuBackRow inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> label;
+    callback clicked();
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole row into every menu instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 4px;
+        background: touch.has-hover ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Icon {
+            c: root.c;
+            source: @image-url("../icons/chevron-left.svg");
+            width: 14px;
+            height: 14px;
+            y: (parent.height - 14px) / 2;
+            tint: root.c.fg-subtle;
+            transform-rotation: Theme.rtl ? 180deg : 0deg;
+        }
+        Text {
+            text: root.label;
+            color: root.c.fg-subtle;
+            font-size: 13px * Theme.font-scale;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            overflow: elide;
+            horizontal-stretch: 1;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 // The notification choices of a channel, shared by both channel menus.
@@ -243,7 +293,7 @@ export component ItemMenu inherits Rectangle {
             }
         }
         if root.view == "sections": VerticalLayout {
-            MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("‹ Move to section"); dim: true; clicked => { root.view = "main"; } }
+            MenuBackRow { c: root.c; label: @tr("Move to section"); clicked => { root.view = "main"; } }
             for c in ListStore.choices: MenuItem { c: root.c; variant: MenuItemVariant.list;
                 label: c.name;
                 clicked => { ListStore.command("move", root.data.id + "\u{9}" + c.id); root.done(); }
@@ -259,13 +309,13 @@ export component ItemMenu inherits Rectangle {
             }
         }
         if root.view == "snooze": VerticalLayout {
-            MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("‹ Snooze"); dim: true; clicked => { root.view = "main"; } }
+            MenuBackRow { c: root.c; label: @tr("Snooze"); clicked => { root.view = "main"; } }
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("For 1 hour"); clicked => { RemindStore.command("snooze", root.data.id + "\u{9}1h"); root.done(); } }
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Until tomorrow 9:00"); clicked => { RemindStore.command("snooze", root.data.id + "\u{9}tomorrow"); root.done(); } }
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Until next week (Monday 9:00)"); clicked => { RemindStore.command("snooze", root.data.id + "\u{9}week"); root.done(); } }
         }
         if root.view == "mute": VerticalLayout {
-            MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("‹ Mute"); dim: true; clicked => { root.view = "main"; } }
+            MenuBackRow { c: root.c; label: @tr("Mute"); clicked => { root.view = "main"; } }
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("For 1 hour"); clicked => { ListStore.command("mute-for", root.data.id + "\u{9}1h"); root.done(); } }
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("For 8 hours"); clicked => { ListStore.command("mute-for", root.data.id + "\u{9}8h"); root.done(); } }
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Until tomorrow 8:00"); clicked => { ListStore.command("mute-for", root.data.id + "\u{9}tomorrow"); root.done(); } }
@@ -273,11 +323,11 @@ export component ItemMenu inherits Rectangle {
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Until I turn it off"); clicked => { ListStore.command("mute", root.data.id); root.done(); } }
         }
         if root.view == "notify": VerticalLayout {
-            MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("‹ Manage notifications"); dim: true; clicked => { root.view = "main"; } }
+            MenuBackRow { c: root.c; label: @tr("Manage notifications"); clicked => { root.view = "main"; } }
             NotifyChoices { c: root.c; channel: root.data.id; done => { root.done(); } }
         }
         if root.view == "ai": VerticalLayout {
-            MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("‹ AI access"); dim: true; clicked => { root.view = "main"; } }
+            MenuBackRow { c: root.c; label: @tr("AI access"); clicked => { root.view = "main"; } }
             // The level is set for this row by its id, whatever chat is open.
             AiAccessLevels {
                 c: root.c;
@@ -334,44 +384,59 @@ export component ChannelMenu inherits Rectangle {
             if root.is-private: MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Leave channel"); danger: true; clicked => { ListStore.dialog-target = root.channel; ListStore.dialog = "leave-channel"; root.done(); } }
         }
         if root.view == "notify": VerticalLayout {
-            MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("‹ Manage notifications"); dim: true; clicked => { root.view = "main"; } }
+            MenuBackRow { c: root.c; label: @tr("Manage notifications"); clicked => { root.view = "main"; } }
             NotifyChoices { c: root.c; channel: root.channel; done => { root.done(); } }
         }
     }
 }
 
 // A section header: chevron, name, an unread dot while collapsed, and a "…" for sections made
-// here (rename, delete).
+// here (rename, delete). It is drawn as `SectionHeader` (the fixed sections' header) is, so every
+// section of the list looks the same.
 export component SectionHead inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     in property <SectionRow> section;
     // The menu has "Sort by" (the Meetings section has none).
     in property <bool> sortable: true;
     callback toggle();
-    height: 30px;
-    background: head-touch.has-hover ? root.c.surface-hover : transparent;
-    animate background { duration: Motion.quick; }
+    height: 32px;
     accessible-role: button;
     accessible-label: root.section.name + (root.section.expanded ? @tr(", expanded") : @tr(", collapsed"));
     accessible-expandable: true;
     accessible-expanded: root.section.expanded;
     accessible-action-default => { root.toggle(); }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole header into every list instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 4px;
+        background: head-touch.has-hover ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 8px;
-        spacing: 4px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
         Icon {
             c: root.c;
             source: root.section.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-            width: 14px;
-            height: 14px;
-            y: 8px;
+            tint: head-touch.has-hover ? root.c.fg : root.c.fg-muted;
+            width: 12px;
+            height: 12px;
+            y: (parent.height - 12px) / 2;
         }
-        Text { text: root.section.name; color: root.c.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Text {
+            text: root.section.name;
+            color: head-touch.has-hover ? root.c.fg : root.c.fg-muted;
+            font-size: 12px * Theme.font-scale;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
         if !root.section.expanded && root.section.unread > 0: Rectangle {
             width: 8px;
             height: 8px;
-            y: 11px;
+            y: (parent.height - 8px) / 2;
             border-radius: 4px;
             background: root.c.accent;
             accessible-role: text;
@@ -389,7 +454,7 @@ export component SectionHead inherits Rectangle {
         if root.sortable && head-touch.has-hover: IconButton {
             c: root.c;
             x: parent.width - 30px;
-            y: 4px;
+            y: (parent.height - 22px) / 2;
             size: 22px;
             icon: @image-url("../icons/more.svg");
             tooltip: @tr("Section options");
@@ -425,127 +490,89 @@ export component SectionHead inherits Rectangle {
     }
 }
 
-// The name dialog of "New section" and "Rename section".
-export component SectionDialog inherits Rectangle {
-    in property <Tokens> c: Theme.content;
+// The name dialog of "New section" and "Rename section". It is a `DialogFrame` that is as tall as
+// its content (a larger text size makes it taller); Esc cancels and Enter creates or renames.
+export component SectionDialog inherits DialogFrame {
     callback confirm(string);
     callback cancel();
-    width: 360px;
-    height: 168px;
-    border-radius: 8px;
-    background: root.c.surface;
-    border-width: 1px;
-    border-color: root.c.border;
-    drop-shadow-blur: 16px;
-    drop-shadow-color: Fixed.black-a0;
-    accessible-role: groupbox;
-    accessible-label: ListStore.dialog == "rename-section" ? @tr("Rename section") : @tr("New section");
-    VerticalLayout {
-        padding: 16px;
+    // The frame's padding, header and spacing, then the content.
+    height: 70px + body.preferred-height;
+    dialog-width: 360px;
+    title: ListStore.dialog == "rename-section" ? @tr("Rename section") : @tr("New section");
+    close => { root.cancel(); }
+    body := VerticalLayout {
         spacing: 12px;
-        Text { text: ListStore.dialog == "rename-section" ? @tr("Rename section") : @tr("New section"); color: root.c.fg; font-size: 16px * Theme.font-scale; font-weight: 700; }
-        Rectangle {
-            height: 34px;
-            border-radius: 4px;
-            background: root.c.panel;
-            border-width: 1px;
-            border-color: name-input.has-focus ? root.c.accent : root.c.border;
-            FocusScope {
-                capture-key-pressed(event) => {
-                    if event.text == Key.Escape { root.cancel(); return accept; }
-                    if event.text == Key.Return && ListStore.dialog-text != "" { root.confirm(ListStore.dialog-text); return accept; }
-                    reject
-                }
-                name-input := TextInput {
-                    x: 10px;
-                    width: parent.width - 20px;
-                    text <=> ListStore.dialog-text;
-                    color: root.c.fg;
-                    font-size: 14px * Theme.font-scale;
-                    single-line: true;
-                    vertical-alignment: center;
-                    accessible-role: text-input;
-                    accessible-label: @tr("Section name");
-                    init => { self.focus(); self.select-all(); }
+        FocusScope {
+            height: 58px;
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape { root.cancel(); return accept; }
+                reject
+            }
+            Field {
+                c: root.c;
+                label: @tr("Section name");
+                text <=> ListStore.dialog-text;
+                autofocus: true;
+                accepted(name) => {
+                    if name != "" { root.confirm(name); }
                 }
             }
-            if ListStore.dialog-text == "": Text { x: 10px; text: @tr("Section name"); color: root.c.fg-subtle; font-size: 14px * Theme.font-scale; vertical-alignment: center; }
         }
         HorizontalLayout {
             spacing: 8px;
             alignment: end;
-            Rectangle {
-                width: 84px;
-                height: 32px;
-                border-radius: 4px;
-                background: cancel-touch.has-hover ? root.c.surface-hover : transparent;
-                border-width: 1px;
-                border-color: root.c.border;
-                accessible-role: button;
-                accessible-label: @tr("Cancel");
-                Text { text: @tr("Cancel"); color: root.c.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-                cancel-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel(); } }
+            if Theme.rtl: Button {
+                c: root.c;
+                label: ListStore.dialog == "rename-section" ? @tr("Rename") : @tr("Create");
+                primary: true;
+                enabled: ListStore.dialog-text != "";
+                clicked => { root.confirm(ListStore.dialog-text); }
             }
-            Rectangle {
-                width: 84px;
-                height: 32px;
-                border-radius: 4px;
-                background: ListStore.dialog-text == "" ? Fixed.accent-disabled : (ok-touch.has-hover ? root.c.accent : root.c.accent-strong);
-                accessible-role: button;
-                accessible-label: ListStore.dialog == "rename-section" ? @tr("Rename") : @tr("Create");
-                accessible-enabled: ListStore.dialog-text != "";
-                Text { text: ListStore.dialog == "rename-section" ? @tr("Rename") : @tr("Create"); color: ListStore.dialog-text == "" ? Fixed.white : root.c.on-accent; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-                ok-touch := TouchArea { enabled: ListStore.dialog-text != ""; mouse-cursor: pointer; clicked => { root.confirm(ListStore.dialog-text); } }
+            Button { c: root.c; label: @tr("Cancel"); clicked => { root.cancel(); } }
+            if !Theme.rtl: Button {
+                c: root.c;
+                label: ListStore.dialog == "rename-section" ? @tr("Rename") : @tr("Create");
+                primary: true;
+                enabled: ListStore.dialog-text != "";
+                clicked => { root.confirm(ListStore.dialog-text); }
             }
         }
     }
 }
 
-// "Leave this channel?" for a private channel.
-export component LeaveChannelDialog inherits Rectangle {
-    in property <Tokens> c: Theme.content;
+// "Leave this channel?" for a private channel. Esc cancels and Enter leaves.
+export component LeaveChannelDialog inherits DialogFrame {
     callback confirm();
     callback cancel();
-    width: 380px;
-    height: 150px;
-    border-radius: 8px;
-    background: root.c.surface;
-    border-width: 1px;
-    border-color: root.c.border;
-    drop-shadow-blur: 16px;
-    drop-shadow-color: Fixed.black-a0;
-    accessible-role: groupbox;
-    accessible-label: @tr("Leave this channel?");
-    VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
-        Text { text: @tr("Leave this channel?"); color: root.c.fg; font-size: 16px * Theme.font-scale; font-weight: 700; }
-        Text { text: @tr("You will lose access to its posts and files until someone adds you again."); color: root.c.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+    height: 70px + body.preferred-height;
+    dialog-width: 380px;
+    title: @tr("Leave this channel?");
+    close => { root.cancel(); }
+    body := VerticalLayout {
+        spacing: 12px;
+        Text {
+            text: @tr("You will lose access to its posts and files until someone adds you again.");
+            color: root.c.fg-muted;
+            font-size: 13px * Theme.font-scale;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.start-align;
+        }
         HorizontalLayout {
             spacing: 8px;
             alignment: end;
-            Rectangle {
-                width: 84px;
-                height: 32px;
-                border-radius: 4px;
-                border-width: 1px;
-                border-color: root.c.border;
-                background: no-touch.has-hover ? root.c.surface-hover : transparent;
-                accessible-role: button;
-                accessible-label: @tr("Cancel");
-                Text { text: @tr("Cancel"); color: root.c.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-                no-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel(); } }
+            // The keys: Esc and Enter, from the moment the dialog opens.
+            FocusScope {
+                width: 0px;
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape { root.cancel(); return accept; }
+                    if event.text == Key.Return { root.confirm(); return accept; }
+                    reject
+                }
             }
-            Rectangle {
-                width: 84px;
-                height: 32px;
-                border-radius: 4px;
-                background: yes-touch.has-hover ? root.c.danger-hover : root.c.danger;
-                accessible-role: button;
-                accessible-label: @tr("Leave");
-                Text { text: @tr("Leave"); color: root.c.on-danger; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-                yes-touch := TouchArea { mouse-cursor: pointer; clicked => { root.confirm(); } }
-            }
+            if Theme.rtl: Button { c: root.c; label: @tr("Leave"); danger: true; clicked => { root.confirm(); } }
+            Button { c: root.c; label: @tr("Cancel"); clicked => { root.cancel(); } }
+            if !Theme.rtl: Button { c: root.c; label: @tr("Leave"); danger: true; clicked => { root.confirm(); } }
         }
     }
 }

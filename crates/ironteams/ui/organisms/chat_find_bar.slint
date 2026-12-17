@@ -42,25 +42,25 @@ export component ChatFindBar inherits Rectangle {
                         single-line: true;
                         vertical-alignment: center;
                         accessible-role: text-input;
-                        accessible-label: root.channel ? "Find in channel" : "Find in chat";
+                        accessible-label: root.channel ? @tr("Find in channel") : @tr("Find in chat");
                         edited => { FindStore.command("find-query", self.text); }
                         init => { self.focus(); }
                     }
                 }
-                if find-input.text == "": Text { x: 10px; text: root.channel ? "Find in channel" : "Find in chat"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                if find-input.text == "": Text { x: 10px; text: root.channel ? @tr("Find in channel") : @tr("Find in chat"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
             }
             Text {
                 horizontal-stretch: 0;
                 vertical-alignment: center;
                 color: Theme.fg-muted;
                 font-size: 12px * Theme.font-scale;
-                text: FindStore.chat-find-query == "" ? "" : (FindStore.chat-find-count == 0 ? "No results" : FindStore.chat-find-index + " of " + FindStore.chat-find-count);
+                text: FindStore.chat-find-query == "" ? "" : (FindStore.chat-find-count == 0 ? @tr("No results") : @tr("{} of {}", FindStore.chat-find-index, FindStore.chat-find-count));
                 accessible-role: text;
                 accessible-label: self.text;
             }
-            IconButton { icon: @image-url("../icons/chevron-up.svg"); tooltip: "Previous match"; y: 6px; size: 32px; clicked => { FindStore.command("find-prev", ""); } }
-            IconButton { icon: @image-url("../icons/chevron-down.svg"); tooltip: "Next match"; y: 6px; size: 32px; clicked => { FindStore.command("find-next", ""); } }
-            IconButton { icon: @image-url("../icons/close.svg"); tooltip: "Close find"; y: 6px; size: 32px; clicked => { FindStore.command("find-close", ""); } }
+            IconButton { icon: @image-url("../icons/chevron-up.svg"); tooltip: @tr("Previous match"); y: 6px; size: 32px; clicked => { FindStore.command("find-prev", ""); } }
+            IconButton { icon: @image-url("../icons/chevron-down.svg"); tooltip: @tr("Next match"); y: 6px; size: 32px; clicked => { FindStore.command("find-next", ""); } }
+            IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close find"); y: 6px; size: 32px; clicked => { FindStore.command("find-close", ""); } }
         }
         Rectangle { height: 1px; background: Theme.border; }
     }

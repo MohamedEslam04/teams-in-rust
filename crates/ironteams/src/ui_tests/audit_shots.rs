@@ -589,6 +589,9 @@ fn reset(app: &AppWindow) {
     p.set_leave_confirm("".into());
     app.global::<ChatHeaderStore>()
         .set_remove_history("".into());
+    app.global::<crate::ListStore>().set_dialog("".into());
+    app.global::<crate::FindStore>().set_chat_tab("chat".into());
+    app.set_filter("all".into());
     let st = app.global::<SettingsStore>();
     if st.get_open() {
         st.invoke_close();
@@ -1704,6 +1707,62 @@ fn scenes() -> Vec<Scene> {
             s.app.global::<CallStore>().set_menu(menu.into());
         }));
     }
+    // The chat list and the shell (UI audit wave 5): the open chat against a hovered row, a
+    // filter with no match, the communities, and the small dialogs.
+    v.extend(vec![
+        scene("main-chat-list-hover", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let rows: Vec<_> = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .filter(|e| e.size().height > 0.)
+                .collect();
+            let row = &rows[1];
+            let p = row.absolute_position();
+            let z = row.size();
+            s.app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(p.x + z.width / 2., p.y + z.height / 2.),
+            });
+        }),
+        scene("main-chat-list-filter-empty", true, |s| {
+            open_chat(s.app);
+            s.app.set_chats_main(model(vec![]));
+            s.app.set_filter("unread".into());
+        }),
+        scene("main-chat-list-communities", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<crate::TeamsStore>()
+                .set_communities(model(vec![
+                    crate::TCommunity {
+                        id: "1".into(),
+                        name: "All Company".into(),
+                        initials: initials("All Company"),
+                        color: color("1"),
+                        ..Default::default()
+                    },
+                    crate::TCommunity {
+                        id: "2".into(),
+                        name: AR_GROUP.into(),
+                        initials: initials(AR_GROUP),
+                        color: color("2"),
+                        ..Default::default()
+                    },
+                ]));
+            s.app.set_filter("communities".into());
+        }),
+        scene("dlg-leave-channel", true, |s| {
+            open_chat(s.app);
+            let ls = s.app.global::<crate::ListStore>();
+            ls.set_dialog_target("c1".into());
+            ls.set_dialog("leave-channel".into());
+        }),
+        scene("dlg-section-name", true, |s| {
+            open_chat(s.app);
+            let ls = s.app.global::<crate::ListStore>();
+            ls.set_dialog_text("Projects".into());
+            ls.set_dialog("new-section".into());
+        }),
+    ]);
     // Settings, every page.
     for page in [
         "general",
@@ -1781,6 +1840,27 @@ fn scenes() -> Vec<Scene> {
                 .find(|e| e.size().height > 0.)
                 .expect("a chat row");
             row.mock_single_click(PointerEventButton::Right);
+        }),
+        scene("main-chat-list-more-filters", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(s.app, "More filters")
+                .next()
+                .expect("the More chip")
+                .mock_single_click(PointerEventButton::Left);
+        }),
+        scene("main-chat-item-menu-snooze", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let row = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .find(|e| e.size().height > 0.)
+                .expect("a chat row");
+            row.mock_single_click(PointerEventButton::Right);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(s.app, "Snooze")
+                .find(|e| e.type_name().as_deref() == Some("MenuItem"))
+                .expect("the Snooze row")
+                .mock_single_click(PointerEventButton::Left);
         }),
         scene("main-chat-header-menu", true, |s| {
             open_chat(s.app);

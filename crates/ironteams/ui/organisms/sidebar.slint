@@ -31,11 +31,21 @@ component TeamChannelLine inherits Rectangle {
     // The channel's id and its "Team › Channel" title.
     callback select(string, string);
     height: 34px;
+    // The open channel is an accent wash with a bar on its start edge, so it reads as open even
+    // while the pointer rests on another row (whose hover is only a grey).
     border-radius: 4px;
-    background: root.ch.id == root.current-id ? root.c.selected : (ct.has-hover ? root.c.surface-hover : transparent);
+    background: root.ch.id == root.current-id ? root.c.accent-tint : (ct.has-hover ? root.c.surface-hover : transparent);
     // The channel the arrow keys selected (Enter or Space opens it).
     border-width: ListStore.cursor-id == root.ch.id ? 2px : 0px;
     border-color: root.c.accent;
+    Rectangle {
+        x: 0px;
+        y: 7px;
+        width: 3px;
+        height: parent.height - 14px;
+        border-radius: 2px;
+        background: root.ch.id == root.current-id ? root.c.accent : transparent;
+    }
     HorizontalLayout {
         padding-left: 50px;
         padding-right: 32px;
@@ -101,7 +111,7 @@ component HiddenRow inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     in property <string> label;
     in property <bool> open;
-    in property <length> indent: 8px;
+    in property <length> indent: 10px;
     callback clicked();
     height: 30px;
     border-radius: 4px;
@@ -149,6 +159,80 @@ component MoreRow inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// The last chip of the filter row: "More", or the name of the filter that was picked from its menu
+// (Meeting chats, Drafts, Communities), so the row always says which filter is on.
+component MoreFilters inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <string> filter;
+    // The Channels filter is in the menu (the list is too narrow for its chip).
+    in property <bool> with-channels: false;
+    // A narrow list keeps the chip short: "More" turns accent while a filter is on, and the menu
+    // checks which one.
+    in property <bool> compact: false;
+    // The filter that was picked; the owner turns it on, or off when it already is.
+    callback pick(string);
+    property <string> name: root.filter == "channels" && root.with-channels ? @tr("Channels")
+        : root.filter == "meetings" ? @tr("Meeting chats")
+        : root.filter == "drafts" ? @tr("Drafts")
+        : root.filter == "communities" ? @tr("Communities")
+        : "";
+    width: chip.natural-width;
+    height: 26px;
+    chip := Pill {
+        c: root.c;
+        label: root.name != "" && !root.compact ? root.name : @tr("More");
+        a11y-label: root.name != "" ? @tr("More filters: {}", root.name) : @tr("More filters");
+        active: root.name != "";
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: 190px;
+        height: items.preferred-height + 2px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.content.surface;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.content.border;
+            items := VerticalLayout {
+                padding: 4px;
+                if root.with-channels: MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Channels"); checked: root.filter == "channels"; clicked => { menu.close(); root.pick("channels"); } }
+                MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Meeting chats"); checked: root.filter == "meetings"; clicked => { menu.close(); root.pick("meetings"); } }
+                MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Drafts"); checked: root.filter == "drafts"; clicked => { menu.close(); root.pick("drafts"); } }
+                MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Communities"); checked: root.filter == "communities"; clicked => { menu.close(); root.pick("communities"); } }
+            }
+        }
+    }
+}
+
+// What the list says when a filter is on and no chat matches it, with the way out.
+component FilterEmpty inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <string> text;
+    callback clear();
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding-top: 28px;
+        padding-bottom: 16px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Text {
+            text: root.text;
+            color: root.c.fg-muted;
+            font-size: 13px * Theme.font-scale;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Pill { c: root.c; width: self.natural-width; label: @tr("Clear filter"); clicked => { root.clear(); } }
+        }
+    }
+}
+
 component ChatItem inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     in property <ChatRow> data;
@@ -182,17 +266,30 @@ component ChatItem inherits Rectangle {
     // whole row into every list instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
         border-radius: 4px;
-        background: root.selected ? root.c.selected : (t.has-hover ? root.c.surface-hover : transparent);
+        // The open chat is an accent wash with a bar on its start edge (as the rail marks the
+        // open app), so it reads as open even while the pointer rests on another row, whose
+        // hover is only a grey.
+        background: root.selected ? root.c.accent-tint : (t.has-hover ? root.c.surface-hover : transparent);
         // The chat the arrow keys selected (Enter or Space opens it).
         border-width: ListStore.cursor-id == root.data.id ? 2px : 0px;
         border-color: root.c.accent;
         animate background { duration: Motion.quick; }
+        Rectangle {
+            x: 0px;
+            y: 10px;
+            width: 3px;
+            height: parent.height - 20px;
+            border-radius: 2px;
+            background: root.selected ? root.c.accent : transparent;
+        }
     }
     Rectangle {
         visible: root.in-view;
         HorizontalLayout {
             padding-left: 12px;
-            padding-right: 10px;
+            // While the pointer rests on the row, the star and "…" take the end of it, so they
+            // never sit over the preview, the time or the unread dot.
+            padding-right: t.has-hover ? 62px : 10px;
             spacing: 10px;
             alignment: stretch;
             // Each kind of row has its own avatar, as in Teams: a person's photo (or initials) with
@@ -272,7 +369,9 @@ component ChatItem inherits Rectangle {
                         overflow: elide;
                         // A private channel's lock follows the name.
                         horizontal-stretch: root.data.private ? 0 : 1;
-                        horizontal-alignment: root.data.rtl-title ? right : left;
+                        // The UI's reading side, so the names line up in one column; the text
+                        // keeps its own direction inside.
+                        horizontal-alignment: Theme.start-align;
                     }
                     if root.data.private: Icon {
                         c: root.c;
@@ -311,7 +410,7 @@ component ChatItem inherits Rectangle {
                         font-weight: root.data.unread ? 600 : 400;
                         font-size: 12px * Theme.font-scale;
                         overflow: elide;
-                        horizontal-alignment: root.data.rtl-preview ? right : left;
+                        horizontal-alignment: Theme.start-align;
                     }
                 }
             }
@@ -361,6 +460,7 @@ component ChatItem inherits Rectangle {
                 size: 22px;
                 icon: @image-url("../icons/star.svg");
                 tint: root.data.favorite ? Fixed.favorite : root.c.fg-subtle;
+                tooltip: root.data.favorite ? @tr("Unfavorite") : @tr("Favorite");
                 clicked => { root.toggle-favorite(); }
             }
             // The same menu as a right click.
@@ -404,10 +504,18 @@ component NewMessageRow inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     height: 56px;
     border-radius: 4px;
-    background: root.c.selected;
+    background: root.c.accent-tint;
     accessible-role: list-item;
     accessible-label: @tr("New message");
     accessible-item-selected: true;
+    Rectangle {
+        x: 0px;
+        y: 10px;
+        width: 3px;
+        height: parent.height - 20px;
+        border-radius: 2px;
+        background: root.c.accent;
+    }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 10px;
@@ -549,8 +657,21 @@ export component Sidebar inherits Rectangle {
         list-keys.focus();
         root.list-key(ListStore.keys-step);
     }
-    // The filter row's chevron shows the less used filters (Communities).
-    property <bool> more-filters: root.filter == "communities";
+    // The list has no room for four filter chips in one row.
+    property <bool> narrow: root.width < 300px;
+    // Picks a filter, or clears it when it is the one already on.
+    function toggle-filter(name: string) {
+        root.filter = root.filter == name ? "all" : name;
+        root.set-filter(root.filter);
+    }
+    // A filter is on and nothing in the list matches it.
+    property <bool> filter-empty: root.view == "chat" && root.filter != "all" && root.filter != "communities" && !root.loading
+        && root.chats-favorites.length == 0 && root.chats-main.length == 0 && root.chats-channels.length == 0 && ListStore.section-items == 0;
+    property <string> filter-empty-text: root.filter == "unread" ? @tr("No unread chats")
+        : root.filter == "channels" ? @tr("No channels")
+        : root.filter == "meetings" ? @tr("No meeting chats")
+        : root.filter == "drafts" ? @tr("No drafts")
+        : @tr("No chats");
     // The list menu's "Customize view" shows its options.
     property <bool> customize-open: false;
     property <string> away-summary: (root.catch-chats == 1 ? @tr("1 chat with new messages") : @tr("{} chats with new messages", root.catch-chats))
@@ -601,30 +722,20 @@ export component Sidebar inherits Rectangle {
                 clicked => { root.customize-open = false; list-menu.show(); }
             }
         }
-        if root.view == "chat": VerticalLayout {
+        // The filters, in one row: the three most used, then "More" with the rest in a menu. A
+        // filter picked from the menu shows by name on the "More" chip, so the row always says
+        // which filter is on.
+        if root.view == "chat": HorizontalLayout {
             padding-left: 12px;
+            padding-right: 12px;
             padding-bottom: 8px;
             spacing: 6px;
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Pill { c: root.c; label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.filter = root.filter == "unread" ? "all" : "unread"; root.set-filter(root.filter); } }
-                // Teams free has no channels: no chip for them.
-                if !AccountStore.personal: Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.filter = root.filter == "channels" ? "all" : "channels"; root.set-filter(root.filter); } }
-                Pill { c: root.c; label: @tr("Chats"); active: root.filter == "chats"; clicked => { root.filter = root.filter == "chats" ? "all" : "chats"; root.set-filter(root.filter); } }
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Pill { c: root.c; label: @tr("Meeting chats"); active: root.filter == "meetings"; clicked => { root.filter = root.filter == "meetings" ? "all" : "meetings"; root.set-filter(root.filter); } }
-                Pill { c: root.c; label: @tr("Drafts"); active: root.filter == "drafts"; clicked => { root.filter = root.filter == "drafts" ? "all" : "drafts"; root.set-filter(root.filter); } }
-                Pill { c: root.c; label: root.more-filters ? "‹" : "›"; accessible-label: root.more-filters ? @tr("Fewer filters") : @tr("More filters"); clicked => { root.more-filters = !root.more-filters; } }
-            }
-            if root.more-filters: HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Pill { c: root.c; label: @tr("Communities"); active: root.filter == "communities"; clicked => { root.filter = root.filter == "communities" ? "all" : "communities"; root.set-filter(root.filter); } }
-            }
+            alignment: start;
+            Pill { c: root.c; label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.toggle-filter("unread"); } }
+            // Teams free has no channels: no chip for them. A narrow list moves them into More.
+            if !AccountStore.personal && !root.narrow: Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.toggle-filter("channels"); } }
+            Pill { c: root.c; label: @tr("Chats"); active: root.filter == "chats"; clicked => { root.toggle-filter("chats"); } }
+            MoreFilters { c: root.c; filter: root.filter; with-channels: !AccountStore.personal && root.narrow; compact: root.narrow; pick(name) => { root.toggle-filter(name); } }
         }
         Rectangle { height: 1px; background: root.c.border; }
         if root.view == "chat" && root.away-visible: HorizontalLayout {
@@ -695,7 +806,7 @@ export component Sidebar inherits Rectangle {
                         }
                         // The chat being started in the New chat pane, as Teams lists it.
                         if PeopleStore.new-chat-open: NewMessageRow { c: root.c; }
-                        if root.filter != "communities": SortHeader { c: root.c; label: @tr("Favorites"); target: "favorites"; sort: ListStore.favorites-sort; expanded <=> ListStore.favorites-open; }
+                        if root.filter != "communities" && !root.filter-empty: SortHeader { c: root.c; label: @tr("Favorites"); target: "favorites"; sort: ListStore.favorites-sort; expanded <=> ListStore.favorites-open; }
                         if ListStore.favorites-open: Reveal { for c in root.chats-favorites: ChatItem {
                             c: root.c;
                             data: c;
@@ -708,7 +819,7 @@ export component Sidebar inherits Rectangle {
                             leave => { root.leave-chat(c.id); }
                         } }
                         for sec in ListStore.sections: VerticalLayout {
-                            SectionHead { c: root.c; section: sec; toggle => { Motion.toggled = true; ListStore.command("section-toggle", sec.id); } }
+                            if !root.filter-empty: SectionHead { c: root.c; section: sec; toggle => { Motion.toggled = true; ListStore.command("section-toggle", sec.id); } }
                             if sec.expanded: Reveal { for c in sec.items: ChatItem {
                                 c: root.c;
                                 data: c;
@@ -721,7 +832,7 @@ export component Sidebar inherits Rectangle {
                                 leave => { root.leave-chat(c.id); }
                             } }
                         }
-                        if root.filter != "communities": SortHeader { c: root.c; label: @tr("Chats"); target: "chats"; sort: ListStore.chats-sort; expanded <=> ListStore.chats-open; }
+                        if root.filter != "communities" && !root.filter-empty: SortHeader { c: root.c; label: @tr("Chats"); target: "chats"; sort: ListStore.chats-sort; expanded <=> ListStore.chats-open; }
                         if ListStore.chats-open: Reveal { for c in root.chats-main: VerticalLayout {
                             if c.section != "meetings" && c.section != "muted": ChatItem {
                                 c: root.c;
@@ -785,7 +896,7 @@ export component Sidebar inherits Rectangle {
                             label: ListStore.muted-all ? @tr("Show less") : @tr("See all ({})", ListStore.muted-count);
                             clicked => { ListStore.muted-all = !ListStore.muted-all; }
                         }
-                        if !ListStore.combined && root.filter != "communities" && !AccountStore.personal: SortHeader { c: root.c; label: @tr("Teams and channels"); target: "channels"; sort: ListStore.channels-sort; expanded <=> ListStore.channels-open; }
+                        if !ListStore.combined && root.filter != "communities" && !root.filter-empty && !AccountStore.personal: SortHeader { c: root.c; label: @tr("Teams and channels"); target: "channels"; sort: ListStore.channels-sort; expanded <=> ListStore.channels-open; }
                         if ListStore.channels-open && !ListStore.combined && !AccountStore.personal: Reveal { for c in root.chats-channels: ChatItem {
                             c: root.c;
                             data: c;
@@ -807,6 +918,7 @@ export component Sidebar inherits Rectangle {
                             height: 40px;
                             vertical-alignment: center;
                         }
+                        if root.filter-empty: FilterEmpty { c: root.c; text: root.filter-empty-text; clear => { root.toggle-filter(root.filter); } }
                         // Under everything else, so it never moves a row.
                         if root.loading: SkeletonList { c: root.c; count: 8; label: @tr("Loading chats"); }
                     }

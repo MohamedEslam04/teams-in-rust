@@ -42,7 +42,8 @@ export struct TTag { id: string, name: string, desc: string, count: int, mine: b
 export struct TDeleted { id: string, name: string, when: string }
 export struct TSetting { key: string, group: string, label: string, on: bool }
 export struct TStat { label: string, value: string }
-export struct TCommunity { id: string, name: string, desc: string, people: int, company: bool }
+// `initials` and `color` give the community's round picture in the chat list its letters and tone.
+export struct TCommunity { id: string, name: string, desc: string, people: int, company: bool, initials: string, color: color }
 export struct TPost { id: string, sender: string, time: string, text: string, likes: int, reply: bool, url: string }
 
 export global TeamsStore {
