@@ -226,7 +226,6 @@ fn calendar_day(app: &AppWindow) {
 /// message menu, which fades in after a timer) when it first draws it; `shoot` then lets the
 /// animations run before the picture that is kept.
 fn warm_up(window: &MinimalSoftwareWindow) {
-    super::settings_shots::diag_mark("warm_up");
     window.set_size(PhysicalSize::new(W, H));
     let mut buf = vec![Rgb8Pixel::default(); (W * H) as usize];
     window.request_redraw();

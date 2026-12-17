@@ -55,42 +55,6 @@ impl Platform for ShotPlatform {
     }
 }
 
-// DIAGNOSTIC (temporary): where the shots run out of memory or stall on CI.
-static DIAG_LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-static DIAG_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-fn diag_rss_kb() -> u64 {
-    std::fs::read_to_string("/proc/self/statm")
-        .ok()
-        .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
-        .unwrap_or(0)
-        * 4
-}
-pub(super) fn diag_mark(what: &str) {
-    *DIAG_LAST.lock().unwrap() = what.to_string();
-    *DIAG_AT.lock().unwrap() = Some(std::time::Instant::now());
-    eprintln!("DIAG: {what} rss={}kB", diag_rss_kb());
-    static WATCH: std::sync::Once = std::sync::Once::new();
-    WATCH.call_once(|| {
-        std::thread::spawn(|| {
-            loop {
-                std::thread::sleep(Duration::from_millis(200));
-                let rss = diag_rss_kb();
-                let stalled = DIAG_AT
-                    .lock()
-                    .unwrap()
-                    .is_some_and(|t| t.elapsed() > Duration::from_secs(120));
-                if rss > 4_000_000 || stalled {
-                    eprintln!(
-                        "DIAG: abort, rss={rss}kB stalled={stalled} after {}",
-                        DIAG_LAST.lock().unwrap()
-                    );
-                    std::process::abort();
-                }
-            }
-        });
-    });
-}
-
 pub(super) fn settle() {
     for _ in 0..20 {
         testing::mock_elapsed_time(Duration::from_millis(50));
@@ -106,10 +70,8 @@ pub(super) fn shoot(
     whole: bool,
     path: &std::path::Path,
 ) {
-    diag_mark(&format!("shoot {}", path.display()));
     window.set_size(PhysicalSize::new(w, h));
     settle();
-    diag_mark(&format!("draw {}", path.display()));
     let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
     window.request_redraw();
     window.draw_if_needed(|r| {
