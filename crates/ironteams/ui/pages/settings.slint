@@ -39,10 +39,11 @@ export component SettingsPage inherits Rectangle {
     // and the page scrolls it into view.
     property <length> want-y: SettingsStore.target-y;
     changed want-y => {
-        if self.want-y >= 0 {
+        // A row above the window has a negative place: only the "no row waits" value is skipped.
+        if self.want-y > -1000000px {
             sv.content-y = -clamp(self.want-y - sv.absolute-position.y - sv.content-y - 24px, 0px, max(0px, sv.content-height - sv.height));
             root.scrolled-page = SettingsStore.page;
-            SettingsStore.target-y = -1px;
+            SettingsStore.target-y = -1000000px;
         }
     }
     // A page opens at its top: the column would keep the scroll of the page before (Appearance

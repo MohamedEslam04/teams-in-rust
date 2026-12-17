@@ -1764,6 +1764,42 @@ fn a_find_result_scrolls_its_setting_into_view() {
 }
 
 #[test]
+fn a_find_result_above_the_scrolled_page_comes_back_into_view() {
+    // The page is already open and scrolled down to a lower setting: the next result's row sits
+    // above the window, at a negative place.
+    let ui = window(Home::new("find-scroll-up"));
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 500.));
+    open_page(app, "appearance");
+    for (query, result, shown) in [
+        (
+            "message style",
+            "Result: Message style in Appearance",
+            "Message style: Bubbles",
+        ),
+        (
+            "font size",
+            "Result: Font size in Appearance",
+            "Larger font",
+        ),
+    ] {
+        control(app, "Find in Settings").set_accessible_value(query);
+        press(app, result);
+        for _ in 0..4 {
+            testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+        }
+        let row = ElementHandle::find_by_accessible_label(app, shown)
+            .next()
+            .unwrap_or_else(|| panic!("{shown:?} is in view"));
+        let (y, h) = (row.absolute_position().y, row.size().height);
+        assert!(
+            y >= 0. && y + h <= 500.,
+            "{shown:?} is in view: y={y} h={h}"
+        );
+    }
+}
+
+#[test]
 fn theme_choice_changes_the_theme_global_live() {
     let ui = window(Home::new("theme"));
     let app = &ui.app;

@@ -50,9 +50,10 @@ export global SettingsStore {
     in-out property <string> page: "general";
     in-out property <string> query;
     // The setting a Find result opened (its label), and where its row is once the page is up
-    // (window y); the page list scrolls it into view (settings.slint).
+    // (window y, negative for a row scrolled off the top); the page list scrolls it into view
+    // (settings.slint). -1000000px: no row waits.
     in-out property <string> target;
-    in-out property <length> target-y: -1px;
+    in-out property <length> target-y: -1000000px;
     in-out property <[SFind]> found;
     // A short message at the bottom of the page (saved, dry run).
     in-out property <string> notice;
