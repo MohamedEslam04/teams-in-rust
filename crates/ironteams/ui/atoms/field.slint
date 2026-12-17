@@ -4,7 +4,8 @@
 //
 // `text` is what the box holds: a binding to it is the starting text, which typing replaces.
 // `edited` fires on every keystroke, `accepted` on Enter, and `committed` on Enter and when the
-// focus leaves the box.
+// focus leaves the box. `error` (not "") draws the box's edge in the danger colour and says what
+// is wrong under it; `enabled: false` dims the box and takes no typing.
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 
@@ -33,6 +34,9 @@ export component Field inherits Rectangle {
     in property <length> field-height: 30px;
     // Focus the box when it is shown.
     in property <bool> autofocus: false;
+    // What is wrong with the text, shown under the box ("" shows nothing).
+    in property <string> error;
+    in property <bool> enabled: true;
     out property <bool> has-focus: input.has-focus;
     callback edited(string);
     callback accepted(string);
@@ -47,16 +51,17 @@ export component Field inherits Rectangle {
     // `bare`: the box's own height.
     property <length> bare-height: root.multiline ? max(root.field-height, 88px) : root.field-height;
 
-    height: root.bare ? root.bare-height
+    property <bool> has-error: root.error != "";
+    height: root.bare ? (root.has-error ? lay.preferred-height : root.bare-height)
         : root.settings ? lay.preferred-height
-        : 58px;
+        : max(58px, lay.preferred-height);
 
     lay := VerticalLayout {
         spacing: root.bare ? 0px : 4px;
         if !root.bare: Text {
             horizontal-alignment: root.settings ? Theme.start-align : TextHorizontalAlignment.left;
             text: root.label;
-            color: root.settings ? root.c.fg : root.c.fg-muted;
+            color: !root.enabled ? root.c.fg-subtle : root.settings ? root.c.fg : root.c.fg-muted;
             font-size: root.settings ? Theme.font-body : 12px * Theme.font-scale;
             overflow: root.variant == FieldVariant.kit ? TextOverflow.elide : TextOverflow.clip;
         }
@@ -65,8 +70,9 @@ export component Field inherits Rectangle {
             max-width: root.settings ? 360px : 100000px;
             border-radius: 4px;
             background: root.settings ? root.c.surface : root.c.panel;
-            border-width: 1px;
-            border-color: input.has-focus ? root.c.accent : root.c.border;
+            opacity: root.enabled ? 1.0 : 0.4;
+            border-width: root.has-error ? 2px : 1px;
+            border-color: root.has-error ? root.c.danger-text : input.has-focus ? root.c.accent : root.c.border;
             input := TextInput {
                 x: root.inset;
                 y: root.bare ? (root.multiline ? 6px : 0px) : (parent.height - self.height) / 2;
@@ -77,12 +83,14 @@ export component Field inherits Rectangle {
                 color: root.c.fg;
                 font-size: root.text-size;
                 single-line: !root.multiline;
+                enabled: root.enabled;
                 input-type: root.input-type;
                 wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
                 vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
                 accessible-role: text-input;
                 accessible-label: root.bare ? root.placeholder : root.label;
                 accessible-placeholder-text: root.bare ? root.placeholder : "";
+                accessible-description: root.error;
                 edited => { root.edited(self.text); }
                 accepted => {
                     root.accepted(self.text);
@@ -103,6 +111,14 @@ export component Field inherits Rectangle {
                 font-size: root.text-size;
                 vertical-alignment: center;
             }
+        }
+        if root.has-error: err := Text {
+            horizontal-alignment: root.settings || root.bare ? Theme.start-align : TextHorizontalAlignment.left;
+            text: root.error;
+            color: root.c.danger-text;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+            accessible-role: none;
         }
     }
     init => {
