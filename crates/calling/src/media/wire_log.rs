@@ -21,7 +21,6 @@ use rtc::rtcp::raw_packet::RawPacket;
 use rtc::rtcp::receiver_report::ReceiverReport;
 use rtc::rtcp::reception_report::ReceptionReport;
 use rtc::rtcp::sender_report::SenderReport;
-use rtc::shared::marshal::Marshal;
 
 use super::source_request::ReceivedRequest;
 
