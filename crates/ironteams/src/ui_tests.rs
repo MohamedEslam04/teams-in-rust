@@ -60,6 +60,7 @@ mod global_search;
 mod inline_scale;
 mod language;
 mod later;
+mod link_hover;
 mod list_parity;
 mod list_stability;
 mod lists;
