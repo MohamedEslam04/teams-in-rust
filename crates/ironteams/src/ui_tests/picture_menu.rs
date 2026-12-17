@@ -49,7 +49,7 @@ fn center(e: &ElementHandle) -> LogicalPosition {
 fn picture(row: &ElementHandle, n: usize) -> LogicalPosition {
     center(
         &row.query_descendants()
-            .match_accessible_label(&format!("Open image {n}"))
+            .match_accessible_label(format!("Open image {n}"))
             .find_first()
             .unwrap_or_else(|| panic!("picture {n}")),
     )
