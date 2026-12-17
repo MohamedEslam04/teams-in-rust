@@ -1,0 +1,186 @@
+// The app's one tooltip (UI audit 2026-12-17, section 1.A).
+//
+// API for other components (keep it this small):
+//
+//   TipSource { text: …; hovered: touch.has-hover; }
+//       Put it inside a control, as a direct child of an element that is not a layout: it fills
+//       its parent, so the tip is anchored to the parent. It draws nothing and takes no input.
+//       in  text      what the tip says ("" shows nothing; a translated `@tr` string)
+//       in  shortcut  optional key hint drawn after the text, quieter ("Ctrl+Shift+R")
+//       in  hovered   the control's `TouchArea.has-hover`: the tip shows after 500 ms
+//       in  focused   the control has the keyboard focus from Tab: the tip shows at once
+//       in  pressed   the control's `TouchArea.pressed`: a press hides the tip
+//       in  beside    false: below, centred, above when there is no room; true: on the end side
+//                     (right, left in Arabic), as the app bar wants
+//
+//   TipLayer { width: root.width; height: root.height; }
+//       Drawn once per window, over everything (app.slint mounts the main window's). Nothing else
+//       mounts it. Reads `TipStore` (stores/tip_store.slint).
+//
+// Behaviour: shows 500 ms after the pointer rests on a control; moving to another control within
+// 300 ms shows its tip at once; hides on leave, on a press and while a list scrolls. Placement is
+// clamped 8 px inside the window; in a right-to-left language the `beside` side and the order of
+// text and shortcut mirror. Look: `surface`, 1 px `border`, radius 4 px, padding 6 x 8, 12 px text,
+// at most 320 px wide and three lines.
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { Motion } from "../tokens/motion.slint";
+import { TipStore } from "../stores/tip_store.slint";
+
+// No look of its own: a transparent rectangle that fills its parent, so its position and size
+// are the anchor's.
+export component TipSource inherits Rectangle {
+    in property <string> text;
+    in property <string> shortcut;
+    in property <bool> hovered;
+    in property <bool> focused;
+    in property <bool> pressed;
+    in property <bool> beside;
+    property <int> token: -1;
+    property <bool> wants-tip: (root.hovered || root.focused) && root.text != "";
+    function sync(at-once: bool) {
+        if root.wants-tip {
+            root.token = TipStore.enter(root.text, root.shortcut, root.beside, at-once, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        } else {
+            TipStore.leave(root.token);
+        }
+    }
+    changed wants-tip => { root.sync(root.focused); }
+    // A new text while the tip shows (a toggle's label flips) replaces it in place.
+    changed text => {
+        if root.wants-tip {
+            root.sync(root.focused);
+        }
+    }
+    changed pressed => {
+        if root.pressed && root.wants-tip {
+            TipStore.dismiss();
+        }
+    }
+    // The owner ticks while it has the tip: a control that is rebuilt or hidden under the pointer
+    // never reports leaving, and the layer hides the tip when the ticks stop.
+    Timer {
+        interval: 250ms;
+        running: root.wants-tip;
+        triggered => { TipStore.beat(root.token); }
+    }
+}
+
+export component TipLayer inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    accessible-role: none;
+    // The window's direction, for the side placement and the order of text and shortcut.
+    property <bool> rtl: Theme.rtl;
+    property <length> margin: 8px;
+    property <length> gap: 4px;
+    property <length> pad-x: 8px;
+    property <length> pad-y: 6px;
+    property <length> max-w: 320px;
+    property <length> text-size: 12px * Theme.font-scale;
+    property <length> sc-gap: 12px;
+    // A scroll hides the tip: the anchor moved.
+    property <bool> scrolling: Motion.scrolling;
+    changed scrolling => {
+        if root.scrolling {
+            TipStore.dismiss();
+        }
+    }
+    // The hover delay.
+    Timer {
+        interval: 500ms;
+        running: TipStore.wanted && !TipStore.shown;
+        triggered => { TipStore.shown = true; }
+    }
+    // A tip that just closed keeps the next one quick for 300 ms.
+    Timer {
+        interval: 300ms;
+        running: TipStore.warm && !TipStore.wanted;
+        triggered => { TipStore.warm = false; }
+    }
+    // The owner's ticks stopped: it went without saying so.
+    property <int> seen-beats;
+    Timer {
+        interval: 700ms;
+        running: TipStore.wanted;
+        triggered => {
+            if TipStore.beats == root.seen-beats {
+                TipStore.dismiss();
+            }
+            root.seen-beats = TipStore.beats;
+        }
+    }
+    // The text's width on one line, to size the card before it wraps.
+    measure := Text {
+        visible: false;
+        text: TipStore.text;
+        font-size: root.text-size;
+        accessible-role: none;
+        // Silent: the control already carries this text as its name.
+        accessible-label: "";
+    }
+    measure-sc := Text {
+        visible: false;
+        text: TipStore.shortcut;
+        font-size: root.text-size;
+        accessible-role: none;
+        // Silent: the control already carries this text as its name.
+        accessible-label: "";
+    }
+    property <length> sc-w: TipStore.shortcut == "" ? 0px : measure-sc.preferred-width + root.sc-gap;
+    property <length> text-w: min(root.max-w - root.pad-x * 2 - root.sc-w, measure.preferred-width);
+    if TipStore.shown && TipStore.wanted: card := Rectangle {
+        property <length> w: root.text-w + root.sc-w + root.pad-x * 2;
+        property <length> h: label.height + root.pad-y * 2;
+        // Below and centred, or above when it would leave the window.
+        property <length> below-y: TipStore.ay + TipStore.ah + root.gap;
+        property <length> above-y: TipStore.ay - root.gap - self.h;
+        property <length> centre-x: TipStore.ax + (TipStore.aw - self.w) / 2;
+        // Beside: the end side first, the start side when there is no room.
+        property <length> after-x: TipStore.ax + TipStore.aw + root.gap;
+        property <length> before-x: TipStore.ax - root.gap - self.w;
+        property <length> end-x: root.rtl ? (self.before-x >= root.margin ? self.before-x : self.after-x)
+            : (self.after-x + self.w <= root.width - root.margin ? self.after-x : self.before-x);
+        property <length> want-x: TipStore.beside ? self.end-x : self.centre-x;
+        property <length> want-y: TipStore.beside ? TipStore.ay + (TipStore.ah - self.h) / 2
+            : (self.below-y + self.h <= root.height - root.margin ? self.below-y : self.above-y);
+        x: max(root.margin, min(self.want-x, root.width - root.margin - self.w));
+        y: max(root.margin, min(self.want-y, root.height - root.margin - self.h));
+        width: self.w;
+        height: self.h;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.c.border;
+        background: root.c.surface;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: Fixed.black-60;
+        accessible-role: none;
+        label := Text {
+            x: root.rtl ? parent.width - root.pad-x - self.width : root.pad-x;
+            y: root.pad-y;
+            width: root.text-w;
+            // At most three lines; the last one elides.
+            height: min(self.preferred-height, root.text-size * 1.4 * 3);
+            text: TipStore.text;
+            color: root.c.fg;
+            font-size: root.text-size;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-alignment: Theme.start-align;
+            accessible-role: none;
+            // Silent: the control already carries this text as its name.
+            accessible-label: "";
+        }
+        if TipStore.shortcut != "": shortcut := Text {
+            x: root.rtl ? root.pad-x : parent.width - root.pad-x - self.width;
+            y: root.pad-y;
+            text: TipStore.shortcut;
+            color: root.c.fg-subtle;
+            font-size: root.text-size;
+            accessible-role: none;
+            // Silent: the control already carries this text as its name.
+            accessible-label: "";
+        }
+    }
+}

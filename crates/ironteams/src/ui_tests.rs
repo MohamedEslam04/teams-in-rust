@@ -79,6 +79,7 @@ mod page_switch;
 mod palette;
 mod people;
 mod picture_window;
+mod presence_dot;
 #[cfg(feature = "calls")]
 mod quit;
 mod quote_author;
@@ -98,6 +99,7 @@ mod split_view;
 mod teams;
 mod theme_shots;
 mod themes;
+mod tooltips;
 mod topbar;
 mod unreads;
 #[cfg(feature = "calls")]
