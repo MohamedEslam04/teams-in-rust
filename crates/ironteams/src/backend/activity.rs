@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::{ConvFilter, ConvKind, ConversationRow, MessageRow};
-use teams_proto::activity::{ActivityFilter, ActivityItem, ActivityKind, filter};
+use teams_proto::activity::{ActivityFilter, ActivityItem, ActivityKind, filter, newest};
 use teams_proto::model::split_thread;
 use teams_proto::time::now_ms;
 
@@ -115,6 +115,13 @@ pub(crate) struct State {
     /// The feed's read position on the server: everything at or before this time was read, in any
     /// Teams client. The other clients move this instead of flagging each item.
     server_read_until: i64,
+    /// The position the last "Mark all as read" sent to Teams, until a read-back is compared
+    /// with it.
+    sent_read: Option<i64>,
+    /// Times of the unread items older than the loaded page: they count in the badge only.
+    older_unread: Vec<i64>,
+    /// The newest item and the read position `older_unread` was counted for.
+    counted: Option<(String, i64)>,
     /// Coalesces the reloads that pushes ask for.
     gate: RefreshGate,
 }
@@ -130,6 +137,9 @@ impl Default for State {
             overrides: HashMap::new(),
             all_read_until: 0,
             server_read_until: 0,
+            sent_read: None,
+            older_unread: vec![],
+            counted: None,
             gate: RefreshGate::default(),
         }
     }
@@ -162,7 +172,7 @@ impl State {
         let before = self.overrides.len();
         self.overrides
             .retain(|id, _| fetched.iter().any(|i| i.id == *id));
-        let read_until = self.all_read_until.max(self.server_read_until);
+        let read_until = self.read_until();
         for item in &mut fetched {
             if let Some(&read) = self.overrides.get(&item.id) {
                 if item.is_read == read {
@@ -188,6 +198,59 @@ impl State {
                 item.is_read = true;
             }
         }
+    }
+
+    /// Everything at or before this time counts as read.
+    fn read_until(&self) -> i64 {
+        self.all_read_until.max(self.server_read_until)
+    }
+
+    /// Compares a read-back with what "Mark all as read" sent (`sent`): the position sent when the
+    /// server's is still older.
+    pub(crate) fn fell_short(sent: Option<i64>, server_ms: i64) -> Option<i64> {
+        sent.filter(|s| server_ms < *s)
+    }
+
+    /// Whether the unread items behind the loaded page must be counted: the feed has older pages
+    /// (`has_older`) and the loaded one does not reach the read position. Gives the position to
+    /// count back to, once per change of the newest item or of the position.
+    pub(crate) fn count_due(&mut self, has_older: bool) -> Option<i64> {
+        let read_until = self.read_until();
+        if !has_older || self.items.iter().any(|i| i.timestamp_ms <= read_until) {
+            self.older_unread.clear();
+            self.counted = None;
+            return None;
+        }
+        let key = (newest(&self.items)?.id.clone(), read_until);
+        if self.counted.as_ref() == Some(&key) {
+            return None;
+        }
+        self.counted = Some(key);
+        Some(read_until)
+    }
+
+    /// Takes the items newer than the read position and keeps the unread ones behind the loaded
+    /// page.
+    pub(crate) fn set_counted(&mut self, newer: &[ActivityItem]) {
+        let Some(oldest) = self.items.iter().map(|i| i.timestamp_ms).min() else {
+            return;
+        };
+        self.older_unread = newer
+            .iter()
+            .filter(|i| !i.is_read && i.timestamp_ms < oldest)
+            .map(|i| i.timestamp_ms)
+            .collect();
+    }
+
+    /// The unread count of the badge: the loaded items and the ones behind them.
+    pub(crate) fn badge_unread(&self) -> usize {
+        let read_until = self.read_until();
+        self.unread()
+            + self
+                .older_unread
+                .iter()
+                .filter(|t| **t > read_until)
+                .count()
     }
 
     /// Items after the filter and the search box, newest first.
@@ -408,7 +471,9 @@ impl Engine {
                 self.activity_save();
                 self.mark(|d| d.activity = true);
                 if !self.offline.load(std::sync::atomic::Ordering::Relaxed) {
-                    self.client.mark_all_activity_read().await?;
+                    let newest = newest(&self.activity.lock().unwrap().items).cloned();
+                    self.client.mark_all_activity_read(newest.as_ref()).await?;
+                    self.activity.lock().unwrap().sent_read = newest.map(|i| i.timestamp_ms);
                 }
             }
             ActivityCmd::GoTo => self.activity_go_to(),
@@ -419,31 +484,63 @@ impl Engine {
 
     /// Loads the newest feed items.
     /// The feed's read position comes with it, so items read in another client stop counting.
+    /// When the page does not reach that position, the unread items behind it are counted for the
+    /// badge.
     pub(super) async fn activity_refresh(self: &Arc<Self>) -> anyhow::Result<()> {
         // Teams free: a feed that has had no activity answers 404 LocationLookupFailed, which the
         // client reads as an empty feed and a read position of 0.
-        let fetched = self.client.activity(FEED_PAGE).await?;
+        let page = self.client.activity_page(FEED_PAGE).await?;
+        let fetched = page.items;
+        // Taken before the read: one that was already on its way says nothing about the write.
+        let sent = self.activity.lock().unwrap().sent_read.take();
         let horizon = self.client.activity_read_horizon().await;
         let newest_item_ms = fetched.iter().map(|i| i.timestamp_ms).max().unwrap_or(0);
-        let mut st = self.activity.lock().unwrap();
-        match horizon {
-            Ok(ms) => {
-                tracing::info!(
-                    server_read_ms = ms,
-                    newest_item_ms,
-                    items = fetched.len(),
-                    "activity refresh"
-                );
-                st.set_server_horizon(ms);
+        let (choices_changed, count_to) = {
+            let mut st = self.activity.lock().unwrap();
+            let known = horizon.is_ok();
+            match horizon {
+                Ok(ms) => {
+                    tracing::info!(
+                        server_read_ms = ms,
+                        newest_item_ms,
+                        items = fetched.len(),
+                        "activity refresh"
+                    );
+                    if let Some(sent_ms) = State::fell_short(sent, ms) {
+                        tracing::warn!(
+                            server_read_ms = ms,
+                            sent_ms,
+                            "Teams took the activity read position but did not move it"
+                        );
+                    }
+                    st.set_server_horizon(ms);
+                }
+                Err(err) => {
+                    st.sent_read = st.sent_read.or(sent);
+                    tracing::warn!(%err, "activity read position failed");
+                }
             }
-            Err(err) => tracing::warn!(%err, "activity read position failed"),
-        }
-        let choices_changed = st.merge(fetched);
-        drop(st);
+            let choices_changed = st.merge(fetched);
+            let count_to = if known {
+                st.count_due(page.older.is_some())
+            } else {
+                None
+            };
+            (choices_changed, count_to)
+        };
         if choices_changed {
             self.activity_save();
         }
         self.mark(|d| d.activity = true);
+        if let Some(read_until) = count_to {
+            match self.client.activity_newer_than(read_until).await {
+                Ok(newer) => {
+                    self.activity.lock().unwrap().set_counted(&newer);
+                    self.mark(|d| d.activity = true);
+                }
+                Err(err) => tracing::warn!(%err, "counting the older unread activity failed"),
+            }
+        }
         Ok(())
     }
 
@@ -678,7 +775,7 @@ impl Engine {
 
     /// Pushes the unread counts (the window title, the rail, the tray and the launcher badge).
     pub(super) fn render_badges(&self) {
-        let unread = self.activity.lock().unwrap().unread();
+        let unread = self.activity.lock().unwrap().badge_unread();
         let current = self.view.lock().unwrap().current.clone();
         // A snoozed chat leaves the unread counts until it comes back.
         let snoozed = self.remind_snoozed();
@@ -1020,6 +1117,60 @@ mod tests {
         // An older value (a stale answer) never un-reads anything.
         s.set_server_horizon(10);
         assert_eq!(s.unread(), 0);
+    }
+
+    #[test]
+    fn a_read_back_older_than_the_position_sent_is_noticed() {
+        assert_eq!(State::fell_short(Some(40), 25), Some(40));
+        assert_eq!(State::fell_short(Some(40), 40), None);
+        assert_eq!(State::fell_short(Some(40), 41), None);
+        assert_eq!(State::fell_short(None, 0), None, "nothing was sent");
+    }
+
+    fn unread_at(ts: i64) -> ActivityItem {
+        item(&ts.to_string(), ActivityKind::Reply, "Kim", "x", ts, false)
+    }
+
+    #[test]
+    fn the_badge_counts_the_unread_items_behind_the_loaded_page() {
+        let page = |r: std::ops::Range<i64>| r.rev().map(unread_at).collect::<Vec<_>>();
+        let mut s = State::default();
+        s.set_server_horizon(5);
+        s.merge(page(90..100));
+        assert_eq!(s.count_due(true), Some(5));
+        assert_eq!(s.count_due(true), None, "once, not on every refresh");
+        let mut newer = page(6..100);
+        newer[90].is_read = true;
+        s.set_counted(&newer);
+        assert_eq!(s.badge_unread(), 93);
+        assert_eq!(s.unread(), 10, "the list holds its page only");
+        assert_eq!(s.visible().len(), 10);
+        // Reading one item takes one off.
+        s.set_read("99", true);
+        assert_eq!(s.badge_unread(), 92);
+        // A new item is a reason to count again, and so is a read position that moved.
+        s.merge(page(91..101));
+        assert_eq!(s.count_due(true), Some(5));
+        s.set_server_horizon(50);
+        assert_eq!(
+            s.badge_unread(),
+            9 + 39,
+            "51 to 89 behind the page, and the page but for the one read here"
+        );
+        assert_eq!(s.count_due(true), Some(50));
+        s.mark_all_read(200);
+        assert_eq!(s.badge_unread(), 0);
+    }
+
+    #[test]
+    fn a_page_that_reaches_the_read_position_or_the_end_of_the_feed_is_the_whole_count() {
+        let mut s = State::default();
+        s.merge(vec![unread_at(40), unread_at(30)]);
+        assert_eq!(s.count_due(false), None, "no older page");
+        s.set_server_horizon(30);
+        assert_eq!(s.count_due(true), None, "30 was read");
+        assert_eq!(s.badge_unread(), 1);
+        assert_eq!(State::default().count_due(true), None, "an empty feed");
     }
 
     #[test]
