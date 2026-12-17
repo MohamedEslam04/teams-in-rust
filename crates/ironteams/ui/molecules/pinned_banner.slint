@@ -1,6 +1,6 @@
 // Pinned messages banner: a strip under the chat header showing one pinned message. Clicking it
-// jumps to the message and moves on to the next pin; the arrows cycle without jumping; the "…"
-// menu has Unpin. Resolving a pin to its sender and text happens in Rust.
+// jumps to the message and stays on that pin; the arrows cycle without jumping; the button at the
+// end unpins the pin shown. Resolving a pin to its sender and text happens in Rust.
 import { Theme } from "../tokens/theme.slint";
 import { PinnedItem, Tokens } from "../tokens/types.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
@@ -29,6 +29,7 @@ export component PinnedBanner inherits Rectangle {
             horizontal-stretch: 1;
             accessible-role: button;
             accessible-label: @tr("Go to pinned message");
+            accessible-action-default => { root.jump(root.current.id); }
             HorizontalLayout {
                 spacing: 6px;
                 if root.current.sender != "": Text { text: root.current.sender; color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 0; overflow: elide; max-width: 160px; }
@@ -36,10 +37,7 @@ export component PinnedBanner inherits Rectangle {
             }
             TouchArea {
                 mouse-cursor: pointer;
-                clicked => {
-                    root.jump(root.current.id);
-                    root.index = mod(root.shown + 1, root.items.length);
-                }
+                clicked => { root.jump(root.current.id); }
             }
         }
         if root.items.length > 1: pin-prev := IconButton {
@@ -65,39 +63,14 @@ export component PinnedBanner inherits Rectangle {
             y: 4px;
             clicked => { root.index = mod(root.shown + 1, root.items.length); }
         }
-        pin-more := IconButton {
+        pin-unpin := IconButton {
             c: root.c;
-            icon: @image-url("../icons/more.svg");
-            tooltip: @tr("Pinned message options");
+            icon: @image-url("../icons/close.svg");
+            tooltip: @tr("Unpin");
             size: 28px;
             y: 4px;
-            clicked => { pin-menu.show(); }
+            clicked => { root.unpin(root.current.id); }
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: root.c.border; }
-
-    pin-menu := PopupWindow {
-        x: parent.width - 160px;
-        y: parent.height;
-        width: 140px;
-        height: 40px;
-        Rectangle {
-            background: root.c.surface;
-            border-radius: 6px;
-            border-width: 1px;
-            border-color: root.c.border;
-            VerticalLayout {
-                padding: 4px;
-                pin-unpin := Rectangle {
-                    height: 32px;
-                    border-radius: 4px;
-                    background: unpin-touch.has-hover ? root.c.surface-hover : transparent;
-                    accessible-role: button;
-                    accessible-label: @tr("Unpin");
-                    Text { x: 10px; text: @tr("Unpin"); color: root.c.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
-                    unpin-touch := TouchArea { mouse-cursor: pointer; clicked => { root.unpin(root.current.id); } }
-                }
-            }
-        }
-    }
 }
