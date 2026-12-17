@@ -1,6 +1,6 @@
 //! Activity feed: the system conversation `48:notifications` (mentions, replies, reactions, …).
 
-use crate::chatsvc::encode_conversation;
+use crate::chatsvc::{encode_conversation, horizon_value};
 use crate::client::Client;
 use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 
 const FEED: &str = "48:notifications";
 const MENTIONS: &str = "48:mentions";
+/// [`Client::activity_newer_than`]: the size of a page, and the most items and pages it reads.
+const COUNT_PAGE: u32 = 200;
+const COUNT_MAX_ITEMS: usize = 600;
+const COUNT_MAX_PAGES: usize = 6;
 
 /// What kind of activity a feed row announces.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +160,60 @@ pub fn parse_activity(v: &Value) -> Vec<ActivityItem> {
     items
 }
 
+/// One page of the feed.
+#[derive(Debug, Default)]
+pub struct ActivityPage {
+    /// The page's items, newest first.
+    pub items: Vec<ActivityItem>,
+    /// The link to the next older page (`_metadata.backwardLink`), when there is one.
+    pub older: Option<String>,
+}
+
+fn parse_activity_page(v: &Value) -> ActivityPage {
+    ActivityPage {
+        items: parse_activity(v),
+        older: v
+            .pointer("/_metadata/backwardLink")
+            .and_then(Value::as_str)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned),
+    }
+}
+
+/// Collects the feed from `first_url` (`fetch` gives a URL's JSON) back to the read position
+/// `read_ms`, following `_metadata.backwardLink`. Stops at the first page that reaches the
+/// position, when there is no older page, after `COUNT_MAX_ITEMS` items or `COUNT_MAX_PAGES`
+/// requests, or when a page adds nothing new (a link that points back).
+async fn collect_activity<F, Fut>(
+    first_url: String,
+    read_ms: i64,
+    mut fetch: F,
+) -> Result<Vec<ActivityItem>>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
+    let mut out: Vec<ActivityItem> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut url = first_url;
+    for _ in 0..COUNT_MAX_PAGES {
+        let page = parse_activity_page(&fetch(url).await?);
+        let before = out.len();
+        let reached = page.items.iter().any(|i| i.timestamp_ms <= read_ms);
+        out.extend(page.items.into_iter().filter(|i| seen.insert(i.id.clone())));
+        if reached || out.len() >= COUNT_MAX_ITEMS || out.len() == before {
+            break;
+        }
+        match page.older {
+            Some(next) => url = next,
+            None => break,
+        }
+    }
+    out.retain(|i| i.timestamp_ms > read_ms);
+    out.truncate(COUNT_MAX_ITEMS);
+    Ok(out)
+}
+
 fn item_from_row(row: &Value) -> Option<ActivityItem> {
     let a = activity_object(row)?;
     let activity_type = str_of(&a, "activityType");
@@ -207,9 +265,33 @@ pub fn mark_read_body(read: bool) -> Value {
     json!({ "isread": if read { "true" } else { "false" } })
 }
 
-/// Consumption horizon that marks the whole feed read at `now_ms`.
+/// The "Mark all as read" bookmark (`consumptionHorizonBookmark`) that covers the whole feed at
+/// `now_ms`. Not a read position: see [`feed_read_body`].
 pub fn all_read_horizon(now_ms: i64) -> String {
     format!("0;{now_ms};0")
+}
+
+/// The newest item of the feed: the one that arrived last (ids are arrival times).
+pub fn newest(items: &[ActivityItem]) -> Option<&ActivityItem> {
+    items
+        .iter()
+        .max_by_key(|i| (i.id.parse::<i64>().unwrap_or(0), i.timestamp_ms))
+}
+
+/// Body that moves the feed's read position (`consumptionhorizon`) to `item`, in the form a
+/// chat's read uses. Its first field is the arrival id of the last read item: with 0 there (what
+/// was sent before) the service never moved the position.
+pub fn feed_read_body(item: &ActivityItem) -> Value {
+    json!({ "consumptionhorizon": horizon_value(&item.id, item.timestamp_ms, &item.id) })
+}
+
+/// The outcome of a write for the log: no text of the answer.
+fn outcome(r: &Result<Value>) -> String {
+    match r {
+        Ok(_) => "accepted".into(),
+        Err(Error::Status { status, .. }) => format!("HTTP {status}"),
+        Err(_) => "no answer".into(),
+    }
 }
 
 /// Where the feed has been read up to, from the `48:notifications` conversation. The other Teams
@@ -237,11 +319,15 @@ impl Client {
         )
     }
 
-    async fn system_feed(&self, conv: &str, page_size: u32) -> Result<Value> {
-        let url = format!(
+    async fn system_feed_url(&self, conv: &str, page_size: u32) -> String {
+        format!(
             "{}/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize={page_size}&startTime=1",
             self.system_conv_url(conv).await
-        );
+        )
+    }
+
+    async fn system_feed(&self, conv: &str, page_size: u32) -> Result<Value> {
+        let url = self.system_feed_url(conv, page_size).await;
         // The Activity feed reads a missing thread as an empty feed ([`Client::activity`]), so
         // that answer is no warning in the log. The other system conversations keep theirs.
         let expected: Option<Expected> = if conv == FEED {
@@ -255,12 +341,28 @@ impl Client {
 
     /// Reads the newest `page_size` Activity items, newest first.
     pub async fn activity(&self, page_size: u32) -> Result<Vec<ActivityItem>> {
+        Ok(self.activity_page(page_size).await?.items)
+    }
+
+    /// [`Client::activity`] with the link to the older items.
+    pub async fn activity_page(&self, page_size: u32) -> Result<ActivityPage> {
         match self.system_feed(FEED, page_size).await {
-            Ok(v) => Ok(parse_activity(&v)),
+            Ok(v) => Ok(parse_activity_page(&v)),
             // Teams free: the feed's thread exists after the first activity.
-            Err(e) if is_missing_feed(&e) => Ok(Vec::new()),
+            Err(e) if is_missing_feed(&e) => Ok(ActivityPage::default()),
             Err(e) => Err(e),
         }
+    }
+
+    /// The items newer than the read position `read_ms`, newest first, at most 600: what the
+    /// unread count needs when one page of the feed does not reach the position.
+    pub async fn activity_newer_than(&self, read_ms: i64) -> Result<Vec<ActivityItem>> {
+        let first = self.system_feed_url(FEED, COUNT_PAGE).await;
+        collect_activity(first, read_ms, |url| async move {
+            self.json(Endpoint::MessageList, Method::GET, &url, None)
+                .await
+        })
+        .await
     }
 
     /// Reads how far the feed has been read, on any Teams client (see [`feed_read_horizon_ms`]).
@@ -324,9 +426,11 @@ impl Client {
         .map(|_| ())
     }
 
-    /// Marks the whole feed read by moving its consumption horizon to now.
-    pub async fn mark_all_activity_read(&self) -> Result<()> {
-        // Teams writes the bookmark (documented by rusty-teams) plus the read horizon.
+    /// Marks the whole feed read: the bookmark (documented by rusty-teams) goes to now and the
+    /// read position to `newest`, the feed's newest item ([`newest`]). An empty feed has no
+    /// position to move to. That this moves the position in the other Teams clients is UNVERIFIED
+    /// (docs/protocol.md, "Activity feed read position").
+    pub async fn mark_all_activity_read(&self, newest: Option<&ActivityItem>) -> Result<()> {
         let base = self.system_conv_url(FEED).await;
         let now = now_ms();
         let url = format!("{base}/properties?name=consumptionHorizonBookmark");
@@ -338,16 +442,25 @@ impl Client {
             Some(&body),
         )
         .await?;
+        let Some(item) = newest else {
+            return Ok(());
+        };
         let url = format!("{base}/properties?name=consumptionhorizon");
-        let body = json!({ "consumptionhorizon": all_read_horizon(now) });
-        self.json(
-            Endpoint::ConversationSetProperty,
-            Method::PUT,
-            &url,
-            Some(&body),
-        )
-        .await
-        .map(|_| ())
+        let r = self
+            .json(
+                Endpoint::ConversationSetProperty,
+                Method::PUT,
+                &url,
+                Some(&feed_read_body(item)),
+            )
+            .await;
+        tracing::info!(
+            item = %item.id,
+            read_ms = item.timestamp_ms,
+            outcome = %outcome(&r),
+            "activity read position write"
+        );
+        r.map(|_| ())
     }
 }
 
@@ -587,7 +700,7 @@ mod tests {
             feed_read_horizon_ms(&conv(json!("1795000000500;1795000009000;123"))),
             1_795_000_009_000
         );
-        // Our own "mark all read" form.
+        // The form "mark all read" sent before: no read id, only a time.
         assert_eq!(
             feed_read_horizon_ms(&conv(json!(all_read_horizon(1795)))),
             1795
@@ -635,5 +748,97 @@ mod tests {
         assert_eq!(mark_read_body(true), json!({"isread": "true"}));
         assert_eq!(mark_read_body(false), json!({"isread": "false"}));
         assert_eq!(all_read_horizon(1795), "0;1795;0");
+    }
+
+    /// A feed row as the service sends it, reduced to what the parser reads.
+    fn row(id: i64) -> Value {
+        json!({"id": id.to_string(), "properties": {"isread": "false", "activity": {
+            "activityType": "reply", "activityTimestamp": "",
+        }}})
+    }
+
+    #[test]
+    fn the_read_position_names_the_newest_item_like_a_chats_read_does() {
+        let mut items = parse_activity(&json!([
+            row(1_795_000_000_100),
+            row(1_795_000_000_300),
+            row(1_795_000_000_200)
+        ]));
+        // The order of the list does not matter: the arrival id does.
+        items.reverse();
+        let item = newest(&items).expect("an item");
+        assert_eq!(
+            feed_read_body(item),
+            json!({"consumptionhorizon": "1795000000300;1795000000300;1795000000300"})
+        );
+        // What the write says is what the read-back gives.
+        let conv = json!({"properties": feed_read_body(item)});
+        assert_eq!(feed_read_horizon_ms(&conv), item.timestamp_ms);
+        assert!(newest(&[]).is_none(), "an empty feed has no position");
+    }
+
+    fn feed_page(ids: std::ops::Range<i64>, older: Option<&str>) -> Value {
+        let mut v = json!({"messages": ids.rev().map(row).collect::<Vec<_>>()});
+        if let Some(o) = older {
+            v["_metadata"] = json!({ "backwardLink": o });
+        }
+        v
+    }
+
+    /// Runs the collection over pages held by URL; gives the number of items and the URLs asked.
+    async fn collect(
+        pages: Vec<(&'static str, Value)>,
+        read_ms: i64,
+    ) -> (Result<usize>, Vec<String>) {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let pages: std::collections::HashMap<_, _> = pages.into_iter().collect();
+        let out = collect_activity("first".into(), read_ms, |url| {
+            asked.lock().unwrap().push(url.clone());
+            let page = pages.get(url.as_str()).cloned();
+            async move { page.ok_or_else(|| Error::Protocol("no such page".into())) }
+        })
+        .await;
+        (out.map(|v| v.len()), asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_count_follows_the_older_pages_to_the_end_of_the_feed() {
+        let (n, asked) = collect(
+            vec![
+                ("first", feed_page(400..600, Some("p2"))),
+                // Pages may overlap: an item counts once.
+                ("p2", feed_page(210..410, Some("p3"))),
+                ("p3", feed_page(100..210, None)),
+            ],
+            0,
+        )
+        .await;
+        assert_eq!(n.unwrap(), 500);
+        assert_eq!(asked, ["first", "p2", "p3"]);
+    }
+
+    #[tokio::test]
+    async fn the_count_stops_at_the_read_position_and_at_its_limits() {
+        let pages = vec![
+            ("first", feed_page(800..1000, Some("p2"))),
+            ("p2", feed_page(600..800, Some("p3"))),
+            ("p3", feed_page(400..600, Some("p4"))),
+            ("p4", feed_page(200..400, None)),
+        ];
+        // Read up to 749: 750 to 999 are newer, and the third page is not asked for.
+        let (n, asked) = collect(pages.clone(), 749).await;
+        assert_eq!(n.unwrap(), 250);
+        assert_eq!(asked, ["first", "p2"]);
+        // Never read: at most 600.
+        let (n, asked) = collect(pages, 0).await;
+        assert_eq!(n.unwrap(), COUNT_MAX_ITEMS);
+        assert_eq!(asked, ["first", "p2", "p3"]);
+        // A link that points back ends it.
+        let (n, asked) = collect(vec![("first", feed_page(1..3, Some("first")))], 0).await;
+        assert_eq!(n.unwrap(), 2);
+        assert_eq!(asked, ["first", "first"]);
+        // A page that fails is an error: half a count is not shown as the count.
+        let (n, _) = collect(vec![("first", feed_page(1..3, Some("gone")))], 0).await;
+        assert!(n.is_err());
     }
 }
