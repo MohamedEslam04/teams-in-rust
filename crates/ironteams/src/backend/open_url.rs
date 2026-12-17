@@ -11,8 +11,7 @@
 //!   (Call is one press away; a link never rings anyone by itself);
 //! - the app's own `kelma-media:` and `kelma-file:` links play a voice message or a video, and open
 //!   a file card; `kelma-loop:` opens a Loop component in the Loop view; `kelma-person:` (a mention,
-//!   `markdown::link_mentions`) opens the person's profile card. A message's own words open that
-//!   card next to the click themselves (`atoms/message_text.slint`); this is for the other places.
+//!   `markdown::link_mentions`) opens the person's profile card next to the click.
 //!
 //! Nothing is registered with the operating system for `tel:`, `sip:` or `mailto:`: only a link
 //! inside a message is acted on. Logs carry the kind only, never the link, number or address.
@@ -91,7 +90,7 @@ impl Engine {
             Kind::Loop(component) => self.open_loop(component),
             Kind::Person(mri) => {
                 tracing::info!("link: a mention, opening the person's card");
-                self.profile_in(mri.to_owned(), false).await?;
+                self.ui.card_at_pointer(mri.to_owned());
             }
             // Boxed: a link to a message reaches `handle` again through the thread it opens.
             Kind::Teams => Box::pin(self.open_link(url)).await?,

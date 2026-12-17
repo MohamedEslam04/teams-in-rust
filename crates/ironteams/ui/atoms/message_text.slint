@@ -2,7 +2,6 @@
 // that). A selection across messages (`MsgSelect`) selects it whole instead.
 import { MsgSelect } from "../stores/msg_select_store.slint";
 import { LinkStore } from "../stores/link_store.slint";
-import { PeopleStore } from "../molecules/people.slint";
 
 export component MessageText inherits StyledText {
     // The message's id while it is inside a selection across messages, "" otherwise.
@@ -12,17 +11,12 @@ export component MessageText inherits StyledText {
     callback open-link(string);
     // The link this text last put in `LinkStore.hovered-url`, "" for none.
     property <string> hovered-here;
+    // A mention is a `kelma-person:` link (`markdown::link_mentions`): `backend::open_url` opens the
+    // person's profile card next to the click.
     link-clicked(url) => {
-        if MsgSelect.active {
-            return;
+        if !MsgSelect.active {
+            root.open-link(url);
         }
-        // A mention (`markdown::link_mentions`) opens the person's profile card where the click
-        // was (the press put the pointer in `MsgSelect`), as Teams does.
-        if url.starts-with("kelma-person:") {
-            PeopleStore.open-card(url.replace-all("kelma-person:", ""), MsgSelect.px, MsgSelect.py, 1px, 1px, false);
-            return;
-        }
-        root.open-link(url);
     }
     // The link under the pointer (`LinkStore`). Another text may have taken the store already when
     // the pointer leaves this one: only the text that set it clears it.

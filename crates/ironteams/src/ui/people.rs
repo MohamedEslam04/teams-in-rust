@@ -2,7 +2,7 @@
 
 use super::{UiHandle, img, model, rgb};
 use crate::data::{CardData, OrgData, PersonData, PinnedData, color_for, initials};
-use crate::{AppWindow, PeopleStore, PersonItem, PinnedItem, SettingsStore};
+use crate::{AppWindow, MsgSelect, PeopleStore, PersonItem, PinnedItem, SettingsStore};
 use slint::{ComponentHandle, ModelRc};
 
 fn person(d: PersonData) -> PersonItem {
@@ -136,6 +136,17 @@ impl UiHandle {
                 s.set_profile_open(false);
             }
             fill_card(&s, c);
+        });
+    }
+
+    /// Opens the profile card of `mri` next to where the last press was (`MsgSelect`, filled by
+    /// the window's pointer hook), as a click on a photo opens it: a mention clicked in a message.
+    pub fn card_at_pointer(&self, mri: String) {
+        self.run(move |w: AppWindow| {
+            let s = w.global::<MsgSelect>();
+            let (x, y) = (s.get_px(), s.get_py());
+            w.global::<PeopleStore>()
+                .invoke_open_card(mri.into(), x, y, 1.0, 1.0, false);
         });
     }
 

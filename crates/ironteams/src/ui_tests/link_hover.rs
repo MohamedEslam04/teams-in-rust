@@ -2,7 +2,7 @@
 //! callbacks of the patched `StyledText` (`third_party/i-slint-core-1.19.0-patched`): the pointer
 //! on a link of a message puts its address in `hovered-url`, plain text or leaving the words
 //! clears it, a right click on a link puts it in `context-url`. A mention is a `kelma-person:`
-//! link that opens the person's card.
+//! link that opens the person's card next to the click.
 
 use super::*;
 use crate::{LinkStore, MsgSelect, PeopleStore};
@@ -133,7 +133,15 @@ fn a_click_on_a_mention_opens_the_persons_card_where_the_click_was() {
         "kelma-person:8:orgid:00000000-0000-0000-0000-000000000001"
     );
     press(&app, on_name, PointerEventButton::Left);
+    // The click goes out as any link does (`backend::open_url`, `Kind::Person`)...
+    assert_eq!(
+        *opened.borrow(),
+        ["kelma-person:8:orgid:00000000-0000-0000-0000-000000000001"]
+    );
 
+    // ...which opens the card next to the press, as a click on a photo does.
+    UiHandle::new(app.as_weak())
+        .card_at_pointer("8:orgid:00000000-0000-0000-0000-000000000001".into());
     assert_eq!(
         *sent.borrow(),
         ["profile 8:orgid:00000000-0000-0000-0000-000000000001"]
@@ -141,5 +149,4 @@ fn a_click_on_a_mention_opens_the_persons_card_where_the_click_was() {
     let people = app.global::<PeopleStore>();
     assert_eq!(people.get_anchor_x(), on_name.x);
     assert!(!people.get_card_by_hover());
-    assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
 }
