@@ -502,7 +502,12 @@ fn a_short_window_scrolls_the_menu_and_end_reaches_the_last_row() {
         "a scroll bar says there is more"
     );
     let delete = || rect(&menu_item(&app, "Delete"));
-    assert!(delete().3 > main.3, "Delete starts below the fold");
+    // Rows scrolled out of the card are not on screen (the search skips clipped elements).
+    assert!(
+        !menu_labels(&app).contains(&"Delete".to_string()),
+        "Delete starts below the fold: {:?}",
+        menu_labels(&app)
+    );
 
     tap_key(&app, Key::End);
     tick(16);
