@@ -6,6 +6,7 @@
 // every row, so the columns line up; the table asks for the width its columns' words want
 // (`chars`) and takes no more than the bubble gives it: in a narrow bubble the columns narrow and
 // their words wrap, nothing runs out of the bubble.
+import { MessageText } from "../atoms/message_text.slint";
 import { Tokens, TableRowItem } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 
@@ -57,7 +58,7 @@ export component MessageTable inherits Rectangle {
                                 padding-right: 10px;
                                 padding-top: 6px;
                                 padding-bottom: 6px;
-                                StyledText {
+                                MessageText {
                                     text: cell.body;
                                     // With no minimum the words wrap inside the cell, breaking
                                     // a word longer than the cell is wide.
@@ -65,9 +66,8 @@ export component MessageTable inherits Rectangle {
                                     default-color: root.c.fg;
                                     default-font-size: 14px * Theme.font-scale;
                                     link-color: root.c.accent;
-                                    selectable: true;
                                     horizontal-alignment: cell.rtl ? right : left;
-                                    link-clicked(url) => {
+                                    open-link(url) => {
                                         root.open-url(url);
                                     }
                                 }

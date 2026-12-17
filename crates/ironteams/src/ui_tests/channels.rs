@@ -1814,6 +1814,41 @@ fn one_post_harness(html: &str) -> Harness {
     h
 }
 
+/// A link of a post, here in a list of its body, opens its own menu on a right click, as in a
+/// chat; its other words open the post's.
+#[test]
+fn a_right_click_on_a_link_of_a_post_opens_that_links_menu() {
+    let h = one_post_harness(
+        "<p>Before you start:</p><ul><li><a href=\"https://example.com/plan\">plan</a> first</li></ul>",
+    );
+    settle();
+    let mut texts: Vec<_> =
+        ElementHandle::find_by_element_type_name(&h.app, "MessageText").collect();
+    texts.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    let (first, item) = (texts.first().unwrap(), texts.last().unwrap());
+    for (e, url) in [(item, "https://example.com/plan"), (first, "")] {
+        let (p, s) = (e.absolute_position(), e.size());
+        let at = LogicalPosition::new(p.x + 6., p.y + s.height / 2.);
+        let w = h.app.window();
+        w.dispatch_event(WindowEvent::PointerMoved { position: at });
+        crate::pointer_pressed(&h.app, at);
+        w.dispatch_event(WindowEvent::PointerPressed {
+            position: at,
+            button: PointerEventButton::Right,
+        });
+        w.dispatch_event(WindowEvent::PointerReleased {
+            position: at,
+            button: PointerEventButton::Right,
+        });
+        crate::right_click_released(&h.app);
+        settle();
+        assert!(h.app.get_menu_open());
+        assert_eq!(h.app.get_menu_link_url(), url);
+        h.app.set_menu_open(false);
+        settle();
+    }
+}
+
 /// Teams draws a post as a card across the post column, its text the card's full width: a short
 /// post is not a narrow chat bubble, and a chat message keeps its bubble.
 #[test]
