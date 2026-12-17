@@ -105,7 +105,7 @@ export component SettingsPage inherits Rectangle {
                         Icon { x: 8px; source: @image-url("../icons/search.svg"); width: 16px; height: 16px; }
                         find-input := TextInput {
                             x: 32px;
-                            width: parent.width - 40px;
+                            width: parent.width - (find-input.text == "" ? 40px : 68px);
                             color: Theme.fg;
                             font-size: Theme.font-body;
                             single-line: true;
@@ -113,6 +113,20 @@ export component SettingsPage inherits Rectangle {
                             accessible-role: text-input;
                             accessible-label: @tr("Find in Settings");
                             edited => { SettingsStore.query = self.text; SettingsStore.command("query", self.text); }
+                        }
+                        // Empties the box, as Esc does.
+                        if find-input.text != "": IconButton {
+                            icon: @image-url("../icons/close.svg");
+                            tooltip: @tr("Clear search");
+                            size: 24px;
+                            x: parent.width - self.width - 4px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                find-input.text = "";
+                                SettingsStore.query = "";
+                                SettingsStore.command("query", "");
+                                find-input.focus();
+                            }
                         }
                         if find-input.text == "": Text {
                             x: 32px;
@@ -132,14 +146,14 @@ export component SettingsPage inherits Rectangle {
                         {key: "privacy", label: @tr("Privacy"), icon: @image-url("../icons/lock.svg")},
                         {key: "notifications", label: @tr("Notifications and activity"), icon: @image-url("../icons/activity.svg")},
                         {key: "appearance", label: @tr("Appearance"), icon: @image-url("../icons/eye.svg")},
-                        {key: "accessibility", label: @tr("Accessibility"), icon: @image-url("../icons/people.svg")},
+                        {key: "accessibility", label: @tr("Accessibility"), icon: @image-url("../icons/hand.svg")},
                         {key: "shortcuts", label: @tr("Keyboard shortcuts"), icon: @image-url("../icons/shortcut.svg")},
                         {key: "devices", label: @tr("Devices"), icon: @image-url("../icons/video.svg")},
                         {key: "calls", label: @tr("Calls"), icon: @image-url("../icons/call-direct.svg")},
                         {key: "files", label: @tr("Files and links"), icon: @image-url("../icons/file.svg")},
                         {key: "storage", label: @tr("Storage"), icon: @image-url("../icons/folder.svg")},
                         {key: "speech", label: @tr("Speech to text"), icon: @image-url("../icons/mic.svg")},
-                        {key: "permissions", label: @tr("App permissions"), icon: @image-url("../icons/shortcut.svg")},
+                        {key: "permissions", label: @tr("App permissions"), icon: @image-url("../icons/app.svg")},
                     ]: SNavItem {
                         label: p.label;
                         icon: p.icon;
