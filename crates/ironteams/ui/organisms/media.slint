@@ -18,7 +18,9 @@ export global MediaStore {
     callback command(string, string);
 }
 
-// A link preview card: thumbnail, domain, title and description. Clicking opens the link.
+// A link preview card: thumbnail, domain, title and description. Clicking opens the link. While
+// the pointer is on it, the domain line shows the whole address, so where it goes is seen before
+// the click (as a browser's status bar).
 export component LinkCardView inherits Rectangle {
     in property <LinkCard> c;
     callback open(string);
@@ -29,7 +31,8 @@ export component LinkCardView inherits Rectangle {
     background: touch.has-hover ? Theme.surface : Theme.panel;
     clip: true;
     accessible-role: button;
-    accessible-label: "Open link " + (root.c.title != "" ? root.c.title : root.c.domain);
+    accessible-label: @tr("Open link {}", root.c.title != "" ? root.c.title : root.c.domain);
+    accessible-description: root.c.url;
     accessible-action-default => { root.open(root.c.url); }
 
     row := HorizontalLayout {
@@ -47,7 +50,7 @@ export component LinkCardView inherits Rectangle {
         VerticalLayout {
             padding: 10px;
             spacing: 2px;
-            Text { text: root.c.domain; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text { text: touch.has-hover ? root.c.url : root.c.domain; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
             if root.c.title != "": Text {
                 text: root.c.title;
                 color: Theme.fg;
@@ -139,14 +142,14 @@ export component ImageViewer inherits Rectangle {
         y: parent.height / 2 - 40px;
     }
     if !MediaStore.viewer-loaded && !MediaStore.viewer-failed: Text {
-        text: "Loading image…";
+        text: @tr("Loading image…");
         color: Theme.fg-muted;
         font-size: 14px * Theme.font-scale;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     if MediaStore.viewer-failed: Text {
-        text: "This image could not be loaded.";
+        text: @tr("This image could not be loaded.");
         color: Theme.fg-muted;
         font-size: 14px * Theme.font-scale;
         horizontal-alignment: center;
@@ -196,14 +199,14 @@ export component ImageViewer inherits Rectangle {
                 font-size: 13px * Theme.font-scale;
                 vertical-alignment: center;
                 accessible-role: text;
-                accessible-label: "Picture " + (MediaStore.viewer-index + 1) + " of " + MediaStore.viewer-count;
+                accessible-label: @tr("Picture {} of {}", MediaStore.viewer-index + 1, MediaStore.viewer-count);
             }
-            IconButton { icon: @image-url("../icons/plus.svg"); tooltip: "Zoom in"; clicked => { root.zoom-by(1.25); } }
+            IconButton { icon: @image-url("../icons/plus.svg"); tooltip: @tr("Zoom in"); clicked => { root.zoom-by(1.25); } }
             Text { text: round(root.fit * root.zoom * 100) + "%"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; min-width: 40px; horizontal-alignment: center; }
-            IconButton { icon: @image-url("../icons/minus.svg"); tooltip: "Zoom out"; clicked => { root.zoom-by(0.8); } }
-            IconButton { icon: @image-url("../icons/download.svg"); tooltip: "Save image"; clicked => { MediaStore.command("image-save", ""); } }
-            IconButton { icon: @image-url("../icons/copy.svg"); tooltip: "Copy image"; clicked => { MediaStore.command("image-copy", ""); } }
-            IconButton { icon: @image-url("../icons/close.svg"); tooltip: "Close viewer"; clicked => { MediaStore.command("image-close", ""); } }
+            IconButton { icon: @image-url("../icons/minus.svg"); tooltip: @tr("Zoom out"); clicked => { root.zoom-by(0.8); } }
+            IconButton { icon: @image-url("../icons/download.svg"); tooltip: @tr("Save image"); clicked => { MediaStore.command("image-save", ""); } }
+            IconButton { icon: @image-url("../icons/copy.svg"); tooltip: @tr("Copy image"); clicked => { MediaStore.command("image-copy", ""); } }
+            IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close viewer"); clicked => { MediaStore.command("image-close", ""); } }
         }
     }
 
@@ -215,7 +218,7 @@ export component ImageViewer inherits Rectangle {
         border-radius: 24px;
         background: prev-touch.has-hover ? Fixed.media-hover : Fixed.black-90;
         accessible-role: button;
-        accessible-label: "Previous image";
+        accessible-label: @tr("Previous image");
         accessible-action-default => { root.step(-1); }
         Icon { source: @image-url("../icons/chevron-left.svg"); tint: Theme.fg; width: 24px; height: 24px; }
         prev-touch := TouchArea { mouse-cursor: pointer; clicked => { root.step(-1); } }
@@ -228,7 +231,7 @@ export component ImageViewer inherits Rectangle {
         border-radius: 24px;
         background: next-touch.has-hover ? Fixed.media-hover : Fixed.black-90;
         accessible-role: button;
-        accessible-label: "Next image";
+        accessible-label: @tr("Next image");
         accessible-action-default => { root.step(1); }
         Icon { source: @image-url("../icons/chevron-right.svg"); tint: Theme.fg; width: 24px; height: 24px; }
         next-touch := TouchArea { mouse-cursor: pointer; clicked => { root.step(1); } }

@@ -22,20 +22,21 @@ export global CardStore {
     callback act(string, int, int);
 }
 
+// The bands and text tones of a card, in the dark or the light pair of the theme (`c.dark`).
 export global CardColors {
     pure public function band(b: string, c: Tokens) -> color {
         if b == "emphasis" { return c.surface-hover; }
-        if b == "good" { return Fixed.card-band-good; }
-        if b == "attention" { return Fixed.card-band-attention; }
-        if b == "warning" { return Fixed.card-band-warning; }
-        if b == "accent" { return Fixed.card-band-accent; }
+        if b == "good" { return c.dark ? Fixed.card-band-good : Fixed.card-band-good-light; }
+        if b == "attention" { return c.dark ? Fixed.card-band-attention : Fixed.card-band-attention-light; }
+        if b == "warning" { return c.dark ? Fixed.card-band-warning : Fixed.card-band-warning-light; }
+        if b == "accent" { return c.dark ? Fixed.card-band-accent : Fixed.card-band-accent-light; }
         return transparent;
     }
     pure public function tone(t: string, subtle: bool, c: Tokens) -> color {
-        if t == "accent" { return Fixed.card-tone-accent; }
-        if t == "good" { return Fixed.card-tone-good; }
-        if t == "warning" { return Fixed.card-tone-warning; }
-        if t == "attention" { return Fixed.card-tone-attention; }
+        if t == "accent" { return c.dark ? Fixed.card-tone-accent : Fixed.card-tone-accent-light; }
+        if t == "good" { return c.dark ? Fixed.card-tone-good : Fixed.card-tone-good-light; }
+        if t == "warning" { return c.dark ? Fixed.card-tone-warning : Fixed.card-tone-warning-light; }
+        if t == "attention" { return c.dark ? Fixed.card-tone-attention : Fixed.card-tone-attention-light; }
         if t == "light" { return Fixed.white; }
         return subtle ? c.fg-muted : c.fg;
     }
@@ -54,7 +55,7 @@ export component CardView inherits Rectangle {
     background: root.c.panel;
     clip: true;
     accessible-role: groupbox;
-    accessible-label: "Card";
+    accessible-label: @tr("Card");
 
     lay := VerticalLayout {
         for r[ri] in root.rows: Rectangle {
@@ -72,7 +73,7 @@ export component CardView inherits Rectangle {
                     font-weight: 700;
                     wrap: word-wrap;
                     accessible-role: text;
-                    accessible-label: "Announcement " + r.plain;
+                    accessible-label: @tr("Announcement {}", r.plain);
                 }
                 if r.kind == "text": StyledText {
                     text: r.text;
@@ -130,7 +131,7 @@ export component CardView inherits Rectangle {
                 if r.kind == "image": Rectangle {
                     height: r.img-h;
                     if r.has-img: Image { source: r.img; width: min(r.img-w, parent.width); height: parent.height; image-fit: contain; x: 0px; }
-                    if !r.has-img: Skeleton { c: root.c; x: 0px; width: min(r.img-w, parent.width); height: parent.height; accessible-role: image; accessible-label: "Loading image…"; }
+                    if !r.has-img: Skeleton { c: root.c; x: 0px; width: min(r.img-w, parent.width); height: parent.height; accessible-role: image; accessible-label: @tr("Loading image…"); }
                 }
                 if r.kind == "actions": HorizontalLayout {
                     spacing: 8px;
