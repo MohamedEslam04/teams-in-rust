@@ -25,6 +25,7 @@ pub mod codec;
 pub mod dtmf;
 pub mod feedback;
 pub mod inbound_probe;
+mod local_addrs;
 pub mod sdp;
 pub mod source_request;
 pub mod stats;
@@ -143,7 +144,8 @@ impl Default for MediaOptions {
     }
 }
 
-/// Every IPv4 interface, and every IPv6 one when the system has an IPv6 route out. On IPv4 only,
+/// Every real IPv4 interface (not Docker's or a VM's bridges, see `local_addrs.rs`), and every IPv6
+/// one when the system has an IPv6 route out. On IPv4 only,
 /// a network that gives IPv6 alone (or a peer reachable over IPv6 alone) had no host candidate
 /// and no use for an IPv6 relay (calls audit 2026-12-16, edge #9). Not bound where there is no
 /// IPv6 route: webrtc-rs would bind the wildcard itself and offer `::` as a candidate.
@@ -451,7 +453,13 @@ impl MediaSession {
             .with_setting_engine(settings)
             .with_interceptor_registry(registry)
             .with_handler(Arc::new(handler))
-            .with_udp_addrs(options.udp_addrs)
+            .with_udp_addrs(
+                options
+                    .udp_addrs
+                    .into_iter()
+                    .map(local_addrs::Bind)
+                    .collect(),
+            )
             .build()
             .await
             .map_err(media_err("build peer connection"))?;
