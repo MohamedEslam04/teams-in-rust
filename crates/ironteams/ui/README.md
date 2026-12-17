@@ -40,7 +40,7 @@ becomes a failing check once the open UI branches are in.
    (text), `font-weight` (weight), `padding`, `padding-*` or `spacing` (pad), or `drop-shadow-blur`
    or `drop-shadow-offset-*` (elev) is counted per file and kind. A literal inside an expression
    counts too (`13px * Theme.font-scale`). `0px` and values with no literal (`self.height / 2`,
-   `Metrics.x`) do not.
+   `Theme.radius-card`) do not.
    - `literal-baseline.txt` holds one line per file that has literals:
      `<path> <radius> <text> <weight> <pad> <elev>`, sorted by path. A file not listed has none.
      A new file starts at zero.

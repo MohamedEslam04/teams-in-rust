@@ -18,7 +18,7 @@
 #     literal `Npx` (N > 0) or a weight number used as the value of `border-radius` (radius),
 #     `font-size` (text), `font-weight` (weight), `padding`, `padding-*` or `spacing` (pad), or
 #     `drop-shadow-blur` or `drop-shadow-offset-*` (elev) is counted per file and kind. `0px` and
-#     expressions (`self.height / 2`, `Metrics.x`) are not counted. ui/literal-baseline.txt holds
+#     expressions (`self.height / 2`, `Theme.radius-card`) are not counted. ui/literal-baseline.txt holds
 #     one line per file with literals: `<path> <radius> <text> <weight> <pad> <elev>`, sorted by
 #     path (a file not listed has none). A count above its line fails, and so does a count below
 #     it until `--update` rewrites the baseline, so a cleaned file cannot fill up again. A new file
@@ -178,7 +178,7 @@ done
 kinds=(radius text weight pad elev)
 baseline=literal-baseline.txt
 clean_list=token-clean.txt
-lit_hint="is a literal; use a Metrics role (ui/tokens/metrics.slint) or add // px-ok: <reason>"
+lit_hint="is a literal; use a size role on Theme (ui/tokens/theme.slint, the SizeTokens aliases such as Theme.radius-card) or add // px-ok: <reason>"
 mapfile -t lit_files < <(printf '%s\n' "${files[@]}" | grep -v '^tokens/' || true)
 scan=$(mktemp)
 trap 'rm -f "$scan"' EXIT
