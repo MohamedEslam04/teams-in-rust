@@ -1,7 +1,9 @@
-// Popup menus: the rows (`MenuItem`) and the card they sit on (`MenuFrame`). Every menu of the
-// app used to draw its own rows; they are now variants of `MenuItem`, each drawn exactly like the
-// copy it replaces (ui/README.md maps the old names). The row carries the accessible name, so
-// its texts stay out of the accessibility tree.
+// Popup menus: the rows (`MenuItem`), the line between groups (`MenuSeparator`), a muted heading
+// (`MenuHeading`) and the card they sit on (`MenuFrame`, `MenuColumn`). Every menu of the app used
+// to draw its own rows; they are variants of `MenuItem` (ui/README.md maps the old names), and all
+// of them now share one look: the same padding, text size, check and chevron icons, hover fill,
+// keyboard ring and disabled state. A variant only picks which parts a row shows and its height.
+// The row carries the accessible name, so its texts stay out of the accessibility tree.
 import { Fixed } from "../tokens/fixed.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
@@ -9,36 +11,82 @@ import { Motion } from "../tokens/motion.slint";
 import { Icon } from "widgets.slint";
 
 export enum MenuItemVariant {
-    // A label at 10px (the chat list's "…" menu).
+    // A label (the chat list's "…" menu).
     plain,
-    // A label at 10px, `danger` in light red (Teams page menus).
+    // A label, `danger` in red (Teams page menus).
     dialog,
-    // An eliding label at 8px (call window share menu).
+    // An eliding label (call window share menu).
     share,
-    // An eliding label, `strong` in bold (spelling suggestions).
+    // An eliding label, `strong` in bold (spelling suggestions), 30px high.
     spell,
     // An eliding label, `danger` in red (Find's file menus).
     file,
     // An eliding label (file and Loop card menus).
     card,
-    // A label at 10px, 30px high (composer formatting menus).
+    // A label, 30px high (composer formatting menus).
     format,
-    // A 16px icon and a label in the body size, 36px high (the top bar's "…" menu).
+    // A 16px icon and a label, 36px high (the top bar's "…" menu).
     icon,
-    // Label, then a check, the shortcut (`keys`) and a "›" for a submenu (chat header menus).
+    // Label, then a check, the shortcut (`keys`) and a chevron for a submenu (chat header menus).
     header,
-    // As `header`, with a second line (`note`) and a check icon (chat list and web-parity menus).
+    // As `header`, with a second line (`note`) (chat list and web-parity menus).
     parity,
-    // An icon (none when `indent`), the label and a chevron icon (the message "…" menu).
+    // An icon (none when `indent`), the label, the shortcut and a chevron (the message menu).
     message,
-    // Label, then a check or `hint` on the right, the label in `tone` (calendar menus).
+    // Label, then a check or `hint` on the right, the label in `tone` (calendar menus), 30px high.
     calendar,
     // Label, then a check or `hint` on the right (app screens).
     kit,
     // An icon, the label and a check on the right (OneDrive menus).
     drive,
-    // Label (`dim` greys it), a check and a chevron icon (chat list section and item menus).
+    // Label (`dim` greys it), a check and a chevron (chat list section and item menus).
     list,
+}
+
+// The keyboard ring of the row the arrow keys are on: the same 2px accent ring as `Button`'s.
+// Drawn here until `atoms/focus_ring.slint` is on dev; then this becomes that `FocusRing`.
+component RowFocusRing inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    border-radius: 4px;
+    border-width: 2px;
+    border-color: root.c.accent;
+}
+
+// What sits at the end of a row: a check or a hint, the shortcut and the submenu chevron. In a
+// right-to-left window the row is mirrored, so this part comes first and in the other order.
+component MenuTrail inherits HorizontalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <bool> mirrored;
+    in property <bool> check;
+    in property <string> hint;
+    in property <string> keys;
+    in property <bool> chevron;
+    spacing: 8px;
+    if root.mirrored && root.chevron: Icon {
+        c: root.c;
+        source: @image-url("../icons/chevron-left.svg");
+        width: 14px;
+        height: 14px;
+        y: (parent.height - self.height) / 2;
+    }
+    if root.mirrored && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+    if root.check: Icon {
+        c: root.c;
+        source: @image-url("../icons/check.svg");
+        tint: root.c.accent;
+        width: 14px;
+        height: 14px;
+        y: (parent.height - self.height) / 2;
+    }
+    if !root.check && root.hint != "": Text { text: root.hint; color: root.c.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+    if !root.mirrored && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+    if !root.mirrored && root.chevron: Icon {
+        c: root.c;
+        source: @image-url("../icons/chevron-right.svg");
+        width: 14px;
+        height: 14px;
+        y: (parent.height - self.height) / 2;
+    }
 }
 
 export component MenuItem inherits Rectangle {
@@ -50,7 +98,7 @@ export component MenuItem inherits Rectangle {
     in property <bool> danger: false;
     in property <bool> checked: false;
     in property <bool> chevron: false;
-    // `header`, `parity`: the keyboard shortcut.
+    // The keyboard shortcut, shown at the end in a muted colour.
     in property <string> keys;
     // `parity`: a second line.
     in property <string> note;
@@ -58,35 +106,42 @@ export component MenuItem inherits Rectangle {
     in property <string> hint;
     // `calendar`: the label colour.
     in property <color> tone: root.c.fg;
-    // `message`: no icon, the label lines up with the labels after the icons.
+    // `message`: no icon (a submenu's rows).
     in property <bool> indent: false;
     // `spell`: a bold label.
     in property <bool> strong: false;
     // `list`: a greyed label.
     in property <bool> dim: false;
+    // The arrow keys are on this row: the focus ring.
+    in property <bool> active: false;
+    // The submenu this row opens is showing: the row keeps its hover fill.
+    in property <bool> open: false;
+    // The pointer is on the row (a menu opens a submenu after a short hover).
+    out property <bool> hovered: touch.has-hover;
     callback clicked();
 
     property <bool> header-like: root.variant == MenuItemVariant.header || root.variant == MenuItemVariant.parity;
-    // The touch area follows `enabled` (disabled rows keep their pointer otherwise).
-    property <bool> guarded: root.header-like || root.variant == MenuItemVariant.calendar;
     property <bool> has-lead-icon: root.variant == MenuItemVariant.icon || root.variant == MenuItemVariant.drive || (root.variant == MenuItemVariant.message && !root.indent);
-    property <bool> trailing-always: root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.kit || root.variant == MenuItemVariant.drive;
-
-    height: root.variant == MenuItemVariant.icon ? 36px
-        : root.variant == MenuItemVariant.message ? 34px
+    // The check: header, parity, list, calendar, kit and drive rows show one when `checked`.
+    property <bool> shows-check: root.checked && (root.header-like || root.variant == MenuItemVariant.list || root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.kit || root.variant == MenuItemVariant.drive);
+    property <string> trail-hint: root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.kit ? root.hint : "";
+    property <bool> has-trail: root.shows-check || root.trail-hint != "" || root.keys != "" || root.chevron;
+    property <bool> mirrored: Theme.rtl;
+    property <length> base-height: root.variant == MenuItemVariant.icon ? 36px
         : root.variant == MenuItemVariant.spell || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.calendar ? 30px
         : root.variant == MenuItemVariant.parity && root.note != "" ? 44px
         : 32px;
+
+    // The row grows with the text size (Settings > Accessibility), never below its own height.
+    height: root.base-height * max(1, Theme.font-scale);
     accessible-role: button;
     accessible-label: root.variant == MenuItemVariant.format && root.hint != "" ? root.hint : root.label;
-    accessible-description: root.variant == MenuItemVariant.header ? root.keys
-        : root.variant == MenuItemVariant.parity ? (root.note != "" ? root.note : root.keys)
-        : "";
-    accessible-enabled: root.header-like ? root.enabled : true;
+    accessible-description: root.variant == MenuItemVariant.parity && root.note != "" ? root.note : root.keys;
+    accessible-enabled: root.enabled;
     accessible-checkable: root.variant == MenuItemVariant.list ? root.checked : false;
     accessible-checked: root.header-like || root.variant == MenuItemVariant.list ? root.checked : false;
     accessible-action-default => {
-        if root.enabled || root.variant == MenuItemVariant.calendar {
+        if root.enabled {
             root.clicked();
         }
     }
@@ -95,71 +150,78 @@ export component MenuItem inherits Rectangle {
     // Slint copy the whole row into every menu instead of sharing one (ui/README.md, "Shared
     // components").
     body := Rectangle {
-        border-radius: root.variant == MenuItemVariant.share ? 3px : 4px;
-        opacity: root.variant == MenuItemVariant.drive && !root.enabled ? 0.4 : 1.0;
-        background: touch.has-hover && (root.enabled || !(root.guarded || root.variant == MenuItemVariant.drive)) ? root.c.surface-hover : transparent;
+        border-radius: 4px;
+        // Disabled: faded, no hover, the default pointer.
+        opacity: root.enabled ? 1.0 : 0.4;
+        background: root.enabled && (touch.has-hover || root.open || root.active) ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
         HorizontalLayout {
-            padding-left: root.variant == MenuItemVariant.message && root.indent ? 34px
-                : root.variant == MenuItemVariant.share ? 8px
-                : root.variant == MenuItemVariant.icon || root.variant == MenuItemVariant.kit ? 12px
-                : 10px;
-            padding-right: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.icon ? 0px
-                : root.variant == MenuItemVariant.share ? 8px
-                : root.variant == MenuItemVariant.kit ? 12px
-                : 10px;
-            spacing: root.header-like || root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.list ? 8px : 10px;
-            if root.has-lead-icon: Icon {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            if root.mirrored && root.has-trail: MenuTrail {
+                c: root.c;
+                mirrored: true;
+                check: root.shows-check;
+                hint: root.trail-hint;
+                keys: root.keys;
+                chevron: root.chevron;
+            }
+            if !root.mirrored && root.has-lead-icon: Icon {
                 c: root.c;
                 source: root.icon;
                 width: 16px;
                 height: 16px;
-                y: root.variant == MenuItemVariant.icon ? 10px : root.variant == MenuItemVariant.message ? 9px : 8px;
-                tint: root.variant == MenuItemVariant.icon ? root.c.fg-muted : (root.danger ? root.c.danger : root.c.fg-muted);
+                y: (parent.height - self.height) / 2;
+                tint: root.danger ? root.c.danger : root.c.fg-muted;
             }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
-                Text {
+                label-text := Text {
                     text: root.label;
-                    color: root.header-like ? (!root.enabled ? root.c.fg-subtle : root.danger ? root.c.danger : root.c.fg)
-                        : root.variant == MenuItemVariant.dialog ? (root.danger ? root.c.danger-text : root.c.fg)
-                        : root.variant == MenuItemVariant.calendar ? (root.enabled ? root.tone : root.c.fg-subtle)
-                        : root.variant == MenuItemVariant.list ? (root.danger ? root.c.danger : (root.dim ? root.c.fg-subtle : root.c.fg))
-                        : root.variant == MenuItemVariant.file || root.variant == MenuItemVariant.kit || root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.drive ? (root.danger ? root.c.danger : root.c.fg)
+                    color: root.danger ? root.c.danger-text
+                        : root.variant == MenuItemVariant.calendar ? root.tone
+                        : root.variant == MenuItemVariant.list && root.dim ? root.c.fg-subtle
                         : root.c.fg;
-                    font-size: root.variant == MenuItemVariant.icon ? Theme.font-body : 13px * Theme.font-scale;
+                    font-size: Theme.font-body;
                     font-weight: root.variant == MenuItemVariant.spell && root.strong ? 700 : 400;
-                    horizontal-alignment: root.variant == MenuItemVariant.list ? Theme.start-align : TextHorizontalAlignment.left;
+                    horizontal-alignment: root.mirrored ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                     vertical-alignment: center;
-                    overflow: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.drive ? TextOverflow.clip : TextOverflow.elide;
+                    overflow: elide;
                     accessible-role: none;
                 }
-                if root.variant == MenuItemVariant.parity && root.note != "": Text { text: root.note; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
+                if root.variant == MenuItemVariant.parity && root.note != "": Text {
+                    text: root.note;
+                    color: root.c.fg-subtle;
+                    font-size: 11px * Theme.font-scale;
+                    horizontal-alignment: root.mirrored ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    overflow: elide;
+                    accessible-role: none;
+                }
             }
-            if (root.variant == MenuItemVariant.header || root.variant == MenuItemVariant.list) && root.checked: Text { text: "✓"; color: root.c.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
-            if root.variant == MenuItemVariant.parity && root.checked: Icon { c: root.c; source: @image-url("../icons/check.svg"); tint: root.c.accent; width: 14px; height: 14px; y: (parent.height - 14px) / 2; }
-            if root.trailing-always: Text {
-                text: root.checked ? "✓" : (root.variant == MenuItemVariant.drive ? "" : root.hint);
-                color: root.checked ? root.c.accent : root.c.fg-subtle;
-                font-size: (root.variant == MenuItemVariant.drive ? 13px : 12px) * Theme.font-scale;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-            if root.header-like && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
-            if root.header-like && root.chevron: Text { text: "›"; color: root.c.fg-muted; font-size: 15px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
-            if (root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.list) && root.chevron: Icon {
+            if !root.mirrored && root.has-trail: MenuTrail {
                 c: root.c;
-                source: @image-url("../icons/chevron-right.svg");
-                width: 14px;
-                height: 14px;
-                y: root.variant == MenuItemVariant.message ? 10px : 9px;
+                mirrored: false;
+                check: root.shows-check;
+                hint: root.trail-hint;
+                keys: root.keys;
+                chevron: root.chevron;
+            }
+            if root.mirrored && root.has-lead-icon: Icon {
+                c: root.c;
+                source: root.icon;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                tint: root.danger ? root.c.danger : root.c.fg-muted;
             }
         }
+        if root.active: ring := RowFocusRing { c: root.c; }
     }
+    // Always on, so a press on a disabled row is not taken by what lies under the menu.
     touch := TouchArea {
-        enabled: root.variant == MenuItemVariant.drive ? root.enabled : true;
-        mouse-cursor: root.guarded && !root.enabled ? MouseCursor.default : MouseCursor.pointer;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
             if root.enabled {
                 root.clicked();
@@ -168,24 +230,57 @@ export component MenuItem inherits Rectangle {
     }
 }
 
+// The line between two groups of a menu.
+export component MenuSeparator inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    height: 9px;
+    Rectangle {
+        y: 4px;
+        height: 1px;
+        background: root.c.border;
+    }
+}
+
+// A muted line at the top of a menu that says what it is about (the link's site).
+export component MenuHeading inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> text;
+    height: 28px * max(1, Theme.font-scale);
+    accessible-role: text;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+            horizontal-alignment: Theme.start-align;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+}
+
 export enum MenuFrameVariant {
-    // Chat list and web-parity menus: 6px corners, a light shadow.
+    // Chat list and web-parity menus.
     parity,
-    // Calendar popovers and dialogs: 8px corners, a deep shadow.
+    // Calendar popovers and dialogs.
     card,
 }
 
-// The card a popup menu sits on; its content places itself.
+// The card a popup menu sits on; its content places itself. Every menu card has the same corners
+// (`Theme.radius`) and the same shadow; the variants are kept for their callers.
 export component MenuFrame inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <MenuFrameVariant> variant: MenuFrameVariant.parity;
-    property <bool> card: root.variant == MenuFrameVariant.card;
-    border-radius: root.card ? 8px : 6px;
+    border-radius: Theme.radius;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: root.card ? 16px : 8px;
-    drop-shadow-color: root.card ? Fixed.black-a0 : Fixed.black-60;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Fixed.black-90;
     // It fades in and grows from 0.97 (150 ms) each time it opens.
     property <bool> shown: Theme.reduced-motion;
     opacity: root.shown ? 1.0 : 0.0;
@@ -199,12 +294,13 @@ export component MenuFrame inherits Rectangle {
 }
 
 // The app screens' popup menu card: `menu-width` wide, its rows in a column, as tall as they are.
+// The same card as `MenuFrame`.
 export component MenuColumn inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <length> menu-width: 220px;
     width: root.menu-width;
     height: inner.preferred-height + 12px;
-    border-radius: 6px;
+    border-radius: Theme.radius;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
