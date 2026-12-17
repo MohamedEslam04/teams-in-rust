@@ -14,9 +14,33 @@
 #     `Theme.font-body`, ...) stay readable. Comments are not checked.
 #  4. Every `Theme.x` and `Fixed.x` read names a property the global declares, so a removed
 #     alias (`Theme.sidebar`, `Theme.card`) or a misspelt token fails here, not only in CI.
+#  5. Literal ratchet (docs/designs/ui-presets-phase0.md). Outside ui/tokens/ and comments, a
+#     literal `Npx` (N > 0) or a weight number used as the value of `border-radius` (radius),
+#     `font-size` (text), `font-weight` (weight), `padding`, `padding-*` or `spacing` (pad), or
+#     `drop-shadow-blur` or `drop-shadow-offset-*` (elev) is counted per file and kind. `0px` and
+#     expressions (`self.height / 2`, `Theme.radius-card`) are not counted. ui/literal-baseline.txt holds
+#     one line per file with literals: `<path> <radius> <text> <weight> <pad> <elev>`, sorted by
+#     path (a file not listed has none). A count above its line fails, and so does a count below
+#     it until `--update` rewrites the baseline, so a cleaned file cannot fill up again. A new file
+#     starts at zero. For now these count findings are only REPORTED ("report-only, not
+#     failing"); the check turns strict once the open UI branches are in. The files and folders in
+#     ui/token-clean.txt (one path under ui/ per line, `#` starts a comment) must have none at
+#     all: that part fails. A line ending in `// px-ok: <reason>` is not
+#     counted (icon drawing geometry, for example); every px-ok is listed with its reason.
 #
 # Run from anywhere: bash scripts/check-ui-layers.sh. Exits 1 and names each offence.
+# `--update` first rewrites ui/literal-baseline.txt from the files as they are now (commit it).
 set -euo pipefail
+
+update=0
+case "${1:-}" in
+    "") ;;
+    --update) update=1 ;;
+    *)
+        echo "usage: bash scripts/check-ui-layers.sh [--update]" >&2
+        exit 2
+        ;;
+esac
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ui="$repo/crates/ironteams/ui"
@@ -150,8 +174,170 @@ for global in Theme:tokens/theme.slint Fixed:tokens/fixed.slint; do
     unset known
 done
 
+# --- 5. literal ratchet ---
+kinds=(radius text weight pad elev)
+baseline=literal-baseline.txt
+clean_list=token-clean.txt
+lit_hint="is a literal; use a size role on Theme (ui/tokens/theme.slint, the SizeTokens aliases such as Theme.radius-card) or add // px-ok: <reason>"
+mapfile -t lit_files < <(printf '%s\n' "${files[@]}" | grep -v '^tokens/' || true)
+scan=$(mktemp)
+trap 'rm -f "$scan"' EXIT
+# One awk pass over every file. Output, tab separated: `C path r t w p e` (the counts of a file),
+# `D path line kind text` (each counted literal) and `X path line reason` (each px-ok line).
+LC_ALL=C awk '
+function trim(v) { gsub(/^[ \t]+|[ \t]+$/, "", v); return v }
+function scan_kind(kind, re, is_weight,    rest, hit, after, cut, val, n, num, name) {
+    rest = line
+    while (match(rest, re)) {
+        hit = substr(rest, RSTART, RLENGTH)
+        after = substr(rest, RSTART + RLENGTH)
+        cut = after
+        if (index(cut, ";")) cut = substr(cut, 1, index(cut, ";") - 1)
+        if (index(cut, "}")) cut = substr(cut, 1, index(cut, "}") - 1)
+        val = cut
+        n = 0
+        if (is_weight) {
+            # Spaces around the value, so every number has a character on each side.
+            cut = " " cut " "
+            while (match(cut, /[^A-Za-z0-9_.-][0-9]+[^A-Za-z0-9_.-]/)) {
+                n++
+                cut = substr(cut, RSTART + RLENGTH - 1)
+            }
+        } else {
+            while (match(cut, /[0-9]*\.?[0-9]+px/)) {
+                num = substr(cut, RSTART, RLENGTH - 2) + 0
+                if (num > 0) n++
+                cut = substr(cut, RSTART + RLENGTH)
+            }
+        }
+        if (n > 0) {
+            total[FILENAME, kind] += n
+            name = hit
+            sub(/^[^a-z]*/, "", name)
+            sub(/[ \t]*:$/, "", name)
+            printf "D\t%s\t%d\t%s\t%s: %s\n", FILENAME, FNR, kind, name, trim(val)
+        }
+        rest = after
+    }
+}
+FNR == 1 { order[++nf] = FILENAME }
+{
+    if (match($0, /\/\/[ \t]*px-ok:[ \t]*.*$/)) {
+        reason = substr($0, RSTART, RLENGTH)
+        sub(/^\/\/[ \t]*px-ok:[ \t]*/, "", reason)
+        printf "X\t%s\t%d\t%s\n", FILENAME, FNR, trim(reason)
+        next
+    }
+    line = $0
+    gsub(/\/\*[^*]*\*\//, "", line)
+    sub(/\/\/.*$/, "", line)
+    if (line !~ /radius|font-|padding|spacing|drop-shadow/) next
+    scan_kind("radius", "(^|[^a-z0-9-])border-radius[ \t]*:", 0)
+    scan_kind("text", "(^|[^a-z0-9-])font-size[ \t]*:", 0)
+    scan_kind("weight", "(^|[^a-z0-9-])font-weight[ \t]*:", 1)
+    scan_kind("pad", "(^|[^a-z0-9-])(padding(-[a-z]+)?|spacing)[ \t]*:", 0)
+    scan_kind("elev", "(^|[^a-z0-9-])drop-shadow-(blur|offset-[xy])[ \t]*:", 0)
+}
+END {
+    for (i = 1; i <= nf; i++) {
+        f = order[i]
+        printf "C\t%s\t%d\t%d\t%d\t%d\t%d\n", f, total[f, "radius"], total[f, "text"], total[f, "weight"], total[f, "pad"], total[f, "elev"]
+    }
+}' "${lit_files[@]}" | LC_ALL=C sort -t$'\t' -k1,1 -k2,2 -k3,3n >"$scan"
+
+declare -A cur=()
+declare -A base=()
+while IFS=$'\t' read -r tag path r t w p e; do
+    [ "$tag" = C ] || continue
+    [ $((r + t + w + p + e)) -eq 0 ] || cur[$path]="$r $t $w $p $e"
+done <"$scan"
+
+if [ "$update" -eq 1 ]; then
+    {
+        echo "# Literals per file: <path> <radius> <text> <weight> <pad> <elev> (scripts/check-ui-layers.sh, rule 5)."
+        echo "# A file not listed has none. Never edit by hand: bash scripts/check-ui-layers.sh --update"
+        for path in "${!cur[@]}"; do echo "$path ${cur[$path]}"; done | LC_ALL=C sort
+    } >"$baseline"
+    echo "literal: wrote crates/ironteams/ui/$baseline (${#cur[@]} files with literals)"
+fi
+
+# The counts only report for now: seven fix branches add literals while this lands. The token-clean
+# list below is enforced (it is empty until a sweep PR adds an area).
+lit_noted=0
+lit_note() {
+    [ "$lit_noted" -eq 0 ] || return 0
+    lit_noted=1
+    echo "rule 5 (literal ratchet): report-only, not failing"
+}
+baseline_path=crates/ironteams/ui/$baseline
+if [ ! -f "$baseline" ]; then
+    lit_note
+    echo "literal: $baseline_path is missing; bash scripts/check-ui-layers.sh --update writes it"
+else
+    while read -r path r t w p e; do
+        case "$path" in "" | "#"*) continue ;; esac
+        base[$path]="$r $t $w $p $e"
+    done <"$baseline"
+fi
+
+# The literals of one file and kind (all kinds when `kind` is empty), as the check names them.
+show_literals() {
+    awk -F'\t' -v f="$1" -v k="${2:-}" '$1 == "D" && $2 == f && (k == "" || $4 == k) {
+        printf "literal: %s:%s: %s %s\n", $2, $3, $5, hint
+    }' hint="$lit_hint" "$scan"
+}
+declare -A seen=()
+for path in "${!cur[@]}" "${!base[@]}"; do
+    [ -z "${seen[$path]:-}" ] || continue
+    seen[$path]=1
+    read -r -a c <<<"${cur[$path]:-0 0 0 0 0}"
+    read -r -a b <<<"${base[$path]:-0 0 0 0 0}"
+    for i in 0 1 2 3 4; do
+        if [ "${c[$i]}" -gt "${b[$i]}" ]; then
+            lit_note
+            echo "literal: $path has ${c[$i]} ${kinds[$i]} literals, the baseline allows ${b[$i]}:"
+            show_literals "$path" "${kinds[$i]}"
+        elif [ "${c[$i]}" -lt "${b[$i]}" ]; then
+            lit_note
+            echo "literal: $path has ${c[$i]} ${kinds[$i]} literals, the baseline says ${b[$i]}; bash scripts/check-ui-layers.sh --update rewrites $baseline_path"
+        fi
+    done
+done
+
+# The files and folders that must have none at all.
+if [ -f "$clean_list" ]; then
+    while read -r entry; do
+        entry=${entry%%#*}
+        entry=${entry%"${entry##*[![:space:]]}"}
+        entry=${entry#"${entry%%[![:space:]]*}"}
+        [ -n "$entry" ] || continue
+        entry=${entry%/}
+        matched=0
+        for f in "${lit_files[@]}"; do
+            [ "$f" = "$entry" ] || [[ "$f" == "$entry"/* ]] || continue
+            matched=1
+            if [ -n "${cur[$f]:-}" ]; then
+                echo "token-clean: $f is listed in $clean_list but has literals:"
+                show_literals "$f"
+                fail=1
+            fi
+        done
+        if [ "$matched" -eq 0 ]; then
+            echo "token-clean: $clean_list names $entry, which matches no file under ui/"
+            fail=1
+        fi
+    done <"$clean_list"
+fi
+
+px_ok=0
+while IFS=$'\t' read -r tag path line reason; do
+    [ "$tag" = X ] || continue
+    px_ok=$((px_ok + 1))
+    echo "px-ok: $path:$line: $reason"
+done <"$scan"
+
 if [ "$fail" -ne 0 ]; then
     echo "check-ui-layers: FAILED"
     exit 1
 fi
-echo "check-ui-layers: OK (${#files[@]} files)"
+echo "check-ui-layers: OK (${#files[@]} files, ${#cur[@]} with literals, $px_ok px-ok)"
