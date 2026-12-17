@@ -30,7 +30,7 @@ component SearchFilterChip inherits Rectangle {
         Text { text: root.value != "" ? root.label + ": " + root.value : root.label; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
         if root.value != "": IconButton {
             icon: @image-url("../icons/close.svg");
-            tooltip: "Clear " + root.label;
+            tooltip: @tr("Clear {}", root.label);
             size: 22px;
             y: 4px;
             clicked => { root.cleared(); }
@@ -300,7 +300,7 @@ export component SearchView inherits Rectangle {
         HorizontalLayout {
             spacing: 10px;
             height: 40px;
-            IconButton { icon: @image-url("../icons/back.svg"); tooltip: "Back to chat"; y: 4px; clicked => { root.close(); } }
+            IconButton { icon: @image-url("../icons/back.svg"); tooltip: @tr("Back to chat"); y: 4px; clicked => { root.close(); } }
             Rectangle {
                 border-radius: 4px;
                 background: Theme.panel;
@@ -330,7 +330,7 @@ export component SearchView inherits Rectangle {
                         single-line: true;
                         vertical-alignment: center;
                         accessible-role: text-input;
-                        accessible-label: "Search";
+                        accessible-label: @tr("Search");
                         accepted => { FindStore.command("search", self.text); }
                         init => { self.focus(); }
                         changed text => {
@@ -339,21 +339,21 @@ export component SearchView inherits Rectangle {
                     }
                     if FindStore.query != "": IconButton {
                         icon: @image-url("../icons/close.svg");
-                        tooltip: "Clear search";
+                        tooltip: @tr("Clear search");
                         size: 24px;
                         y: 8px;
                         clicked => { FindStore.query = ""; query-input.focus(); }
                     }
                 }
                 }
-                if query-input.text == "": Text { x: 40px; text: "Search messages, files, people and chats"; color: Theme.fg-subtle; font-size: 14px * Theme.font-scale; vertical-alignment: center; }
+                if query-input.text == "": Text { x: 40px; text: @tr("Search messages, files, people and chats"); color: Theme.fg-subtle; font-size: 14px * Theme.font-scale; vertical-alignment: center; }
             }
         }
         HorizontalLayout {
             spacing: 6px;
             alignment: start;
             height: 28px;
-            for t in [{key: "all", label: "All"}, {key: "messages", label: "Messages"}, {key: "files", label: "Files"}, {key: "people", label: "People"}, {key: "channels", label: "Channels"}, {key: "chats", label: "Group chats"}, {key: "meetings", label: "Meetings"}]: Pill {
+            for t in [{key: "all", label: @tr("All")}, {key: "messages", label: @tr("Messages")}, {key: "files", label: @tr("Files")}, {key: "people", label: @tr("People")}, {key: "channels", label: @tr("Channels")}, {key: "chats", label: @tr("Group chats")}, {key: "meetings", label: @tr("Meetings")}]: Pill {
                 label: t.label;
                 active: FindStore.tab == t.key;
                 clicked => { FindStore.tab = t.key; FindStore.command("search-tab", t.key); }
@@ -363,9 +363,9 @@ export component SearchView inherits Rectangle {
             spacing: 8px;
             alignment: start;
             height: 30px;
-            SearchFilterChip { label: "In"; value: FindStore.filter-in; clicked => { FindStore.filter-editor = FindStore.filter-editor == "in" ? "" : "in"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "in"); } }
-            SearchFilterChip { label: "Person"; value: FindStore.filter-person; clicked => { FindStore.filter-editor = FindStore.filter-editor == "person" ? "" : "person"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "person"); } }
-            SearchFilterChip { label: "Date"; value: FindStore.filter-date; clicked => { FindStore.filter-editor = FindStore.filter-editor == "date" ? "" : "date"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "date"); } }
+            SearchFilterChip { label: @tr("In"); value: FindStore.filter-in; clicked => { FindStore.filter-editor = FindStore.filter-editor == "in" ? "" : "in"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "in"); } }
+            SearchFilterChip { label: @tr("Person"); value: FindStore.filter-person; clicked => { FindStore.filter-editor = FindStore.filter-editor == "person" ? "" : "person"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "person"); } }
+            SearchFilterChip { label: @tr("Date"); value: FindStore.filter-date; clicked => { FindStore.filter-editor = FindStore.filter-editor == "date" ? "" : "date"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "date"); } }
         }
         if FindStore.filter-editor == "in" || FindStore.filter-editor == "person": HorizontalLayout {
             alignment: start;
@@ -387,7 +387,7 @@ export component SearchView inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.border;
                 VerticalLayout {
-                    for d in [{key: "", label: "Any time"}, {key: "24h", label: "Past 24 hours"}, {key: "7d", label: "Past week"}, {key: "30d", label: "Past month"}]: Rectangle {
+                    for d in [{key: "", label: @tr("Any time")}, {key: "24h", label: @tr("Past 24 hours")}, {key: "7d", label: @tr("Past week")}, {key: "30d", label: @tr("Past month")}]: Rectangle {
                         height: 40px;
                         background: dt.has-hover ? Theme.surface-hover : transparent;
                         accessible-role: button;
@@ -416,16 +416,16 @@ export component SearchView inherits Rectangle {
                 count: 7;
                 avatar: 36px;
                 row-height: 64px;
-                label: "Searching…";
+                label: @tr("Searching…");
             }
             if !FindStore.searching && FindStore.searched && FindStore.results.length == 0: VerticalLayout {
                 alignment: center;
                 spacing: 6px;
-                Text { text: "We couldn't find any results"; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; }
-                Text { text: "Check your spelling or try different keywords."; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; }
+                Text { text: @tr("We couldn't find any results"); color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; }
+                Text { text: @tr("Check your spelling or try different keywords."); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; }
             }
             if !FindStore.searched && !FindStore.searching: Text {
-                text: "Type a word or phrase and press Enter";
+                text: @tr("Type a word or phrase and press Enter");
                 color: Theme.fg-subtle;
                 font-size: 13px * Theme.font-scale;
                 horizontal-alignment: center;
@@ -468,7 +468,7 @@ export component QuickView inherits Rectangle {
                         clicked => { FindStore.command("unreads-read-all", ""); }
                     }
                 }
-                IconButton { icon: @image-url("../icons/close.svg"); tooltip: "Close"; y: 14px; clicked => { root.close(); } }
+                IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); y: 14px; clicked => { root.close(); } }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
         }
@@ -481,7 +481,7 @@ export component QuickView inherits Rectangle {
                 padding-top: 8px;
                 padding-bottom: 8px;
                 Text {
-                    text: "Popular posts from your teams in the last 7 days, ranked by reactions and replies. Built from the channel messages IronTeams has stored, not from Teams' Discover feed.";
+                    text: @tr("Popular posts from your teams in the last 7 days, ranked by reactions and replies. Built from the channel messages IronTeams has stored, not from Teams' Discover feed.");
                     color: Theme.fg-muted;
                     font-size: 12px * Theme.font-scale;
                     wrap: word-wrap;
@@ -505,10 +505,10 @@ export component QuickView inherits Rectangle {
                 }
                 if FindStore.quick-more && !FindStore.quick-loading: Rectangle {
                     height: 44px;
-                    Pill { label: "Show more"; x: 12px; y: 8px; clicked => { FindStore.command("more", ""); } }
+                    Pill { label: @tr("Show more"); x: 12px; y: 8px; clicked => { FindStore.command("more", ""); } }
                 }
             }
-            if FindStore.quick-loading && FindStore.quick-rows.length == 0: SkeletonList { count: 6; avatar: 36px; row-height: 64px; label: "Loading…"; }
+            if FindStore.quick-loading && FindStore.quick-rows.length == 0: SkeletonList { count: 6; avatar: 36px; row-height: 64px; label: @tr("Loading…"); }
             if !FindStore.quick-loading && FindStore.quick-rows.length == 0: VerticalLayout {
                 alignment: center;
                 spacing: 6px;
