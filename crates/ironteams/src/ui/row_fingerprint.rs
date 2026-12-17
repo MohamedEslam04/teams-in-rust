@@ -448,7 +448,16 @@ pub(crate) fn of(m: &MsgData) -> u64 {
         importance,
     )
         .hash(h);
-    (translate, translate_from, pinned, urls, joins, acked_by, undoable).hash(h);
+    (
+        translate,
+        translate_from,
+        pinned,
+        urls,
+        joins,
+        acked_by,
+        undoable,
+    )
+        .hash(h);
     float(h, *grid_w);
     float(h, *grid_h);
     pixels(h, avatar);

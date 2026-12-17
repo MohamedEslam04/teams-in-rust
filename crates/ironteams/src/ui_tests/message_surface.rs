@@ -342,7 +342,10 @@ fn a_code_blocks_copy_says_copied_for_a_moment() {
     assert!(find_label(&app, "Copy code").is_empty());
 
     testing::mock_elapsed_time(Duration::from_millis(1600));
-    assert!(find_label(&app, "Copied").is_empty(), "and stops after 1.5 s");
+    assert!(
+        find_label(&app, "Copied").is_empty(),
+        "and stops after 1.5 s"
+    );
     assert_eq!(find_label(&app, "Copy code").len(), 1);
 }
 
@@ -351,10 +354,7 @@ fn a_tall_code_block_stops_growing_and_scrolls() {
     let long: String = (0..80).map(|i| format!("let line_{i} = {i};\n")).collect();
     let app = app_with_messages(vec![with_code(long.trim_end())]);
     let tall = code_block(&app).size().height;
-    assert!(
-        (tall - 320.).abs() < 1.0,
-        "capped at 320 px, it was {tall}"
-    );
+    assert!((tall - 320.).abs() < 1.0, "capped at 320 px, it was {tall}");
 
     let app = app_with_messages(vec![with_code("let a = 1;\nlet b = 2;")]);
     assert!(
@@ -411,7 +411,10 @@ fn the_text_colours_the_message_surface_uses_read_on_what_they_sit_on() {
     // "URGENT!", "Failed to send", "Could not translate" on the dark bubbles: the light red made
     // for text (`danger-text`), not `danger`.
     for bg in ["bubble-mine", "bubble-other", "bubble-mention", "surface"] {
-        assert!(ratio(&DARK, "danger-text", bg) >= 4.5, "danger-text on {bg}");
+        assert!(
+            ratio(&DARK, "danger-text", bg) >= 4.5,
+            "danger-text on {bg}"
+        );
     }
     assert!(
         ratio(&DARK, "danger", "bubble-mine") < 4.5 && ratio(&DARK, "danger", "bubble-other") < 4.5,
@@ -425,7 +428,10 @@ fn the_text_colours_the_message_surface_uses_read_on_what_they_sit_on() {
     for t in [&DARK, &LIGHT] {
         assert!(ratio(t, "on-accent", "accent-strong") >= 4.5);
     }
-    assert!(ratio(&DARK, "on-accent", "accent") < 4.5, "white on accent was 3.2:1");
+    assert!(
+        ratio(&DARK, "on-accent", "accent") < 4.5,
+        "white on accent was 3.2:1"
+    );
     // The composer's placeholder on its surface.
     for t in [&DARK, &LIGHT] {
         assert!(ratio(t, "fg-muted", "surface") >= 4.5);

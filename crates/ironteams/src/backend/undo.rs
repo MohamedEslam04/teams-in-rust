@@ -197,7 +197,10 @@ mod tests {
         // The notice's button is dead after a while, the row's link is not.
         assert_eq!(s.take(n, t0 + ACCEPT_FOR + Duration::from_secs(1)), None);
         assert!(s.is_kept("m1"));
-        assert_eq!(s.kept("m1").map(|(c, r)| (c, r.id)), Some(("c1".into(), "m1".into())));
+        assert_eq!(
+            s.kept("m1").map(|(c, r)| (c, r.id)),
+            Some(("c1".into(), "m1".into()))
+        );
         assert!(!s.is_kept("m2"), "only what was deleted");
     }
 
@@ -215,7 +218,11 @@ mod tests {
         );
         s.forget("m1");
         assert!(!s.is_kept("m1"));
-        assert_eq!(s.take(n, t0), None, "restored from the row: the notice has nothing left");
+        assert_eq!(
+            s.take(n, t0),
+            None,
+            "restored from the row: the notice has nothing left"
+        );
     }
 
     #[test]

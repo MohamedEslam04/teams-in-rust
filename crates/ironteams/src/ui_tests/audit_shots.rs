@@ -963,20 +963,18 @@ fn scenes() -> Vec<Scene> {
         }),
         scene("main-chat-pinned", true, |s| {
             open_chat(s.app);
-            s.app
-                .global::<PeopleStore>()
-                .set_pinned(model(vec![
-                    crate::PinnedItem {
-                        id: "m1".into(),
-                        sender: "Sara Hassan".into(),
-                        preview: "Morning all, the build is green again.".into(),
-                    },
-                    crate::PinnedItem {
-                        id: "m3".into(),
-                        sender: AR_NAME.into(),
-                        preview: "صباح الخير، الملف جاهز للمراجعة".into(),
-                    },
-                ]));
+            s.app.global::<PeopleStore>().set_pinned(model(vec![
+                crate::PinnedItem {
+                    id: "m1".into(),
+                    sender: "Sara Hassan".into(),
+                    preview: "Morning all, the build is green again.".into(),
+                },
+                crate::PinnedItem {
+                    id: "m3".into(),
+                    sender: AR_NAME.into(),
+                    preview: "صباح الخير، الملف جاهز للمراجعة".into(),
+                },
+            ]));
         }),
         scene("main-chat-format-bar", true, |s| {
             open_chat(s.app);
