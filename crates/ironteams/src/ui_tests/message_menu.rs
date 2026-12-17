@@ -159,12 +159,11 @@ fn the_rows_show_their_shortcuts() {
             Some(keys),
             "{row}"
         );
-        let (l, t, r, b) = rect(&item);
         assert!(
-            ElementHandle::find_by_element_type_name(&app, "MenuTrail").any(|tr| {
-                let (x, y) = (tr.absolute_position().x, tr.absolute_position().y);
-                x >= l && x <= r && y >= t && y <= b
-            }),
+            item.query_descendants()
+                .match_type_name("MenuTrail")
+                .find_first()
+                .is_some(),
             "{row} draws its shortcut"
         );
     }
@@ -527,20 +526,19 @@ fn in_arabic_it_opens_to_the_left_and_its_rows_are_mirrored() {
     );
 
     // The icon at the right of the label, the shortcut at its left.
-    let row = rect(&menu_item(&app, "Reply with quote"));
-    let within = |e: &ElementHandle| {
-        let p = e.absolute_position();
-        p.x >= row.0 && p.x <= row.2 && p.y >= row.1 && p.y <= row.3
+    let row = menu_item(&app, "Reply with quote");
+    let part = |q: i_slint_backend_testing::ElementQuery, what: &str| {
+        q.find_first().unwrap_or_else(|| panic!("the row's {what}"))
     };
-    let text = ElementHandle::find_by_element_id(&app, "MenuItem::label-text")
-        .find(|e| within(e))
-        .expect("the row's label");
-    let icon = ElementHandle::find_by_element_type_name(&app, "Icon")
-        .find(|e| within(e))
-        .expect("the row's icon");
-    let keys = ElementHandle::find_by_element_type_name(&app, "MenuTrail")
-        .find(|e| within(e))
-        .expect("the row's shortcut");
+    let text = part(
+        row.query_descendants().match_id("MenuItem::label-text"),
+        "label",
+    );
+    let icon = part(row.query_descendants().match_type_name("Icon"), "icon");
+    let keys = part(
+        row.query_descendants().match_type_name("MenuTrail"),
+        "shortcut",
+    );
     let (tl, tr) = span(&text);
     assert!(
         icon.absolute_position().x >= tr - 0.5,
