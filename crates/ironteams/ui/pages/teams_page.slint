@@ -365,10 +365,12 @@ export component TeamsPage inherits Rectangle {
         : TeamsStore.sort == "people" ? @tr("Most people")
         : TeamsStore.sort == "channels" ? @tr("Most channels")
         : @tr("A to Z");
+    // Counts up to empty the search box (it is made by the Teams list below, out of this scope).
+    property <int> clear-tick: 0;
     function clear-filters() {
         TeamsStore.filter = "all";
         TeamsStore.command("filter", "all");
-        team-search.clear();
+        root.clear-tick += 1;
     }
     function set-tab(t: string) {
         TeamsStore.tab = t;
@@ -445,6 +447,8 @@ export component TeamsPage inherits Rectangle {
                 }
                 Rectangle { horizontal-stretch: 1; min-width: 12px; }
                 team-search := ClearSearch {
+                    property <int> tick: root.clear-tick;
+                    changed tick => { self.clear(); }
                     label: @tr("Search teams");
                     placeholder: @tr("Search teams");
                     clip-placeholder: true;
