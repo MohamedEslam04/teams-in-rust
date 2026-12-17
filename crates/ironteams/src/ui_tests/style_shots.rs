@@ -3,10 +3,13 @@
 //! comparison (.github/workflows/ui-compare.yml): the real window drawn by Slint's software
 //! renderer into memory and saved as PNG files. The workflow draws them at the base commit and at
 //! the pull request, and `scripts/ci/compare-shots.sh` compares the pixels. By hand:
-//! `IRONTEAMS_SHOTS_DIR=/tmp/shots cargo test -p ironteams --bin ironteams -- --ignored --exact ui_tests::style_shots::style_screens_to_png`.
+//! `IRONTEAMS_SHOTS_DIR=/tmp/shots cargo test -p ironteams --bin ironteams -- --ignored --exact ui_tests::style_shots::style_light_to_png`
+//! (and `style_dark_to_png`).
 //!
-//! Files: `style-<theme>-<language>-<screen>.png` (`dark` or `light`, `en` or `ar`), each at
-//! 1280x800 with the whole window. Most screens are scenes of `audit_shots` (its fake names and
+//! Files: `style-<screen>-1280x800[-ar]-<light|dark>.png`, the whole window. The names stay the
+//! same from the first pull request on, so every later one has pictures to compare with. Light and
+//! dark are two test functions, so each fits the workflow's 10-minute limit in a process of its
+//! own. Most screens are scenes of `audit_shots` (its fake names and
 //! messages, so they are one place to change): `rail-wide` (the chat view: the rail at its wide
 //! width, the top bar, a group chat header, the chat list with previews, message bubbles),
 //! `header-1to1` (a 1:1 chat header), `message-menu`, `dialog-forward`, `call`, `call-panel` (the
@@ -121,7 +124,18 @@ fn undo(app: &AppWindow) {
 
 #[test]
 #[ignore = "writes PNGs; run by .github/workflows/ui-compare.yml"]
-fn style_screens_to_png() {
+fn style_light_to_png() {
+    draw("light");
+}
+
+#[test]
+#[ignore = "writes PNGs; run by .github/workflows/ui-compare.yml"]
+fn style_dark_to_png() {
+    draw("dark");
+}
+
+/// Draws every screen in English and Arabic in `theme`.
+fn draw(theme: &str) {
     let dir = std::path::PathBuf::from(
         std::env::var_os("IRONTEAMS_SHOTS_DIR").expect("set IRONTEAMS_SHOTS_DIR to a directory"),
     );
@@ -157,41 +171,40 @@ fn style_screens_to_png() {
     // run fails at the end and names each one.
     let mut failures = Vec::new();
     let mut count = 0;
-    for theme in ["dark", "light"] {
-        for language in ["en", "ar"] {
-            lang(language);
-            for (name, sc) in &scenes {
-                let file = format!("style-{theme}-{language}-{name}.png");
-                let r = catch_unwind(AssertUnwindSafe(|| {
-                    // `reset` gives the dark theme back; the look is applied after it (it also
-                    // sets the colour mentions are drawn in, so the messages are made after).
-                    reset(&app);
-                    settings.invoke_command("theme".into(), theme.into());
-                    assert_eq!(app.global::<Theme>().get_dark(), theme == "dark");
-                    warm(&window, W, H);
-                    let s = S {
-                        app: &app,
-                        win: &window,
-                        w: W,
-                        h: H,
-                        ar: language == "ar",
-                    };
-                    (sc.setup)(&s);
-                    warm_settle(&s);
-                    shoot(&window, W, H, false, &dir.join(&file));
-                }));
-                let _ = catch_unwind(AssertUnwindSafe(|| undo(&app)));
-                match r {
-                    Ok(()) => count += 1,
-                    Err(e) => {
-                        let why = e
-                            .downcast_ref::<String>()
-                            .cloned()
-                            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
-                            .unwrap_or_default();
-                        eprintln!("FAILED {file}: {why}");
-                        failures.push(format!("{file}: {why}"));
-                    }
+    for language in ["en", "ar"] {
+        lang(language);
+        for (name, sc) in &scenes {
+            let ar = if language == "ar" { "-ar" } else { "" };
+            let file = format!("style-{name}-{W}x{H}{ar}-{theme}.png");
+            let r = catch_unwind(AssertUnwindSafe(|| {
+                // `reset` gives the dark theme back; the look is applied after it (it also
+                // sets the colour mentions are drawn in, so the messages are made after).
+                reset(&app);
+                settings.invoke_command("theme".into(), theme.into());
+                assert_eq!(app.global::<Theme>().get_dark(), theme == "dark");
+                warm(&window, W, H);
+                let s = S {
+                    app: &app,
+                    win: &window,
+                    w: W,
+                    h: H,
+                    ar: language == "ar",
+                };
+                (sc.setup)(&s);
+                warm_settle(&s);
+                shoot(&window, W, H, false, &dir.join(&file));
+            }));
+            let _ = catch_unwind(AssertUnwindSafe(|| undo(&app)));
+            match r {
+                Ok(()) => count += 1,
+                Err(e) => {
+                    let why = e
+                        .downcast_ref::<String>()
+                        .cloned()
+                        .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                        .unwrap_or_default();
+                    eprintln!("FAILED {file}: {why}");
+                    failures.push(format!("{file}: {why}"));
                 }
             }
         }

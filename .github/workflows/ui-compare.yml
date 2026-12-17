@@ -11,7 +11,8 @@
 # 14 minutes; one after the other they made the run 17-24 minutes), and a third job compares them.
 #
 # Each picture set is drawn by a test process of its own: Slint's mocked clock is process-wide, and
-# the three tests would move each other's animations.
+# the picture tests would move each other's animations (style_shots is two tests, light and dark,
+# so each fits the 10-minute limit).
 #
 # Fonts are pinned: SLINT_FONT_PATH names the DejaVu files of the runner's fonts-dejavu-core, so the
 # pictures do not depend on what fontconfig answers on the runner image.
@@ -100,7 +101,8 @@ jobs:
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
-          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_screens_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_light_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_dark_to_png
       - uses: actions/upload-artifact@v7
         with:
           name: ui-shots-head
@@ -166,7 +168,8 @@ jobs:
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
-          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_screens_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_light_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_dark_to_png
       - uses: actions/upload-artifact@v7
         if: steps.base.outputs.present == 'true'
         with:
