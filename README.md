@@ -138,13 +138,13 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     still running closes the older one and opens the new one, so an update installed by hand (as on
     Windows) takes effect; during a call the older one stays and says a newer version is waiting.
     Not yet confirmed live.
-  - calls (0.2.27; on macOS from 0.2.28): an outgoing call keeps ringing until the other
+  - calls (0.2.27; on macOS from 0.3.0): an outgoing call keeps ringing until the other
     person has really joined, and a call that is declined or answered on another device says so; a
     dropped call is joined again by itself, and waiting in the lobby no longer ends it; 1:1 calls with Teams free accounts; calls also work on networks that allow only
     HTTPS or need a proxy. Not yet confirmed live. Known problem: a screen share does not show in a
     1:1 call that the other person placed from the Teams desktop app; it shows when you place the
     call.
-  - call video and camera (0.2.27; on macOS from 0.2.28): your video and share recover
+  - call video and camera (0.2.27; on macOS from 0.3.0): your video and share recover
     faster after lost packets and follow the size and speed the other side asks for; the camera picture keeps its shape; a camera that is
     in use, not allowed or unplugged says so; no camera picture is sent while the call is on hold;
     closing a window you share stops the share with a notice. Not yet confirmed live.
@@ -226,9 +226,29 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     `muscle-tone1`, emoticons in messages, previews and notifications show as Teams shows them,
     and the reaction picker sends the same ids as the official client and finds emoji by name or
     shortcut (`flex`, `(flex)`)
-  - a message's right-click menu also has Copy image, Open in Browser, Download and Share for its
-    pictures, Open file, Download file, Copy file link and Share file for its files, and Save voice
-    message for its voice messages
+  - right-click menus (0.3.0): each thing has its own. A message: grouped actions with their
+    shortcuts and submenus, usable from the keyboard (Shift+F10 or the Menu key). One link: Open
+    link, Copy link address and Copy link text of that link only. One picture: open, copy, download
+    and open in the browser. A file keeps its actions on its card's "…", and Save voice message stays
+    in the message's menu. Not yet confirmed live.
+  - where a link goes (0.3.0): the site shows in grey after a link whose words are not its address,
+    a warning shows when the words look like another address, and resting the pointer on a link shows
+    its whole address at the bottom of the window. A click on an @mention opens the person's profile
+    card. Not yet confirmed live.
+  - the chat list (0.3.0): the open chat is marked with the accent colour, filters sit on one row, and
+    an empty filter says so with a Clear filter button. Settings › Chats has Compact rows (one line
+    and a small photo, for about twice as many chats on screen) and "Only show it in the list": Catch up
+    and a message notification then scroll the list to the chat without opening it, so the other
+    person does not see Seen. Not yet confirmed live.
+  - keyboard and reading (0.3.0): icon buttons show a tooltip and controls a focus ring, J and K move
+    through the messages, every dialog closes with Esc, the light themes are readable throughout, a
+    message you deleted has Undo in its place, and more screens are in Arabic. Not yet confirmed live.
+  - calls (0.3.0): Ctrl+Shift+S answers with audio, Ctrl+Shift+A with video and Ctrl+Shift+D declines,
+    as in Teams; Join works on a call still running in a 1:1 or group chat; Decline also stops the
+    ringing when Teams refuses the usual way; calls connect faster on a computer with Docker or other
+    virtual networks; the small call window opens when you minimize IronTeams. Not yet confirmed live.
+    Known problem: a screen share still does not show in a 1:1 call that the other person placed from
+    the Teams desktop app; it shows when you place the call.
   - links (0.2.18) are sent as real links, so they can be clicked in Teams and every other client,
     and the composer's preview shows the message the way Teams will show it; since 0.2.19 they go
     out exactly as Teams web sends them, so a click in Teams web opens a new tab
@@ -454,7 +474,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   with a live preview of the whole app (pointing at a colour, or focusing its hex box, shows what
   it changes) and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
   to 50), shared as one line that Import previews before saving, and a chip with a Preview button
-  under a message that is such a line; the accent colour (for IronTeams Dark and Light), density
+  under a message that is such a line; the accent colour (for IronTeams Dark and Light)
   and text size; the code font (code blocks and other fixed-width text) and the interface font,
   picked from the installed fonts and applied at once (colour emoji, bold and Arabic keep working);
   Reset theme in the command palette (Ctrl+Shift+P) or `--reset-theme`; a theme for
@@ -800,7 +820,7 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 | `crates/webhost` | Chromium `--app` window over CDP with a TeamsJS host shim |
 | `crates/preview` | PDF pages to images, Office files to PDF, spreadsheets and CSV to grids, JSON and text |
 | `crates/tray` | Tray icon, unread badge, autostart |
-| `crates/appearance` | Theme, accent, density, font scale and accessibility preferences |
+| `crates/appearance` | Theme, accent, font scale and accessibility preferences |
 | `crates/devices` | Audio devices and cameras for settings |
 | `crates/diag` | Redaction and the local problem report |
 | `crates/emoji` | Emoji table, search, shortcodes and skin tones |
@@ -886,4 +906,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 5fff5454 ("chore(release): version 0.2.28", 2026-12-16)
+Docs synced to commit dded477a ("chore(release): version 0.3.0", 2026-12-17)
