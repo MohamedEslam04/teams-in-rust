@@ -1,0 +1,25 @@
+import { Edge, ShellSpecUi } from "../tokens/types.slint";
+
+// The shell's geometry: what Rust says rarely changes (`spec`, from `appearance::ShellSpec`, set by
+// `apply_look` in src/ui/settings/push.rs) and the positions worked out from it. The global never
+// holds the window size: a component that needs it takes the last step itself
+// (`width: root.width - Shell.rail-width`), so resizing never calls Rust.
+// The defaults are `ShellSpec::classic()` (`ui_tests/metrics.rs` checks they stay equal).
+export global Shell {
+    in-out property <ShellSpecUi> spec: {
+        rail-edge: Edge.start,
+        rail-width-full: 68px,
+        rail-width-icons: 52px,
+        top-bar-height: 48px,
+    };
+    // The rail shows icons only.
+    in-out property <bool> icons-only: false;
+    // The join banner under the top bar: 40px while shown, else 0.
+    in-out property <length> banner-height: 0px;
+    out property <length> rail-width: root.icons-only ? root.spec.rail-width-icons : root.spec.rail-width-full;
+    // Always false for now: the rail is on the left. Follows `spec.rail-edge` and `Theme.rtl` later.
+    out property <bool> rail-at-right: false;
+    // Where the area beside the rail starts.
+    out property <length> content-x: root.rail-at-right ? 0px : root.rail-width;
+    out property <length> content-y: root.spec.top-bar-height + root.banner-height;
+}

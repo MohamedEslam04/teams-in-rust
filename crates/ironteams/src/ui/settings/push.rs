@@ -105,9 +105,112 @@ pub(super) fn ui_tokens(p: &appearance::Tokens) -> crate::Tokens {
     }
 }
 
-/// Sets every property of a window's `Theme` global from a look. The main window and each chat
-/// popout get it, so a new token needs no change in window code beyond `ui_tokens`.
-pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
+/// The Slint `MetricTokens` of a metrics set.
+pub(super) fn ui_metrics(m: &appearance::Metrics) -> crate::MetricTokens {
+    crate::MetricTokens {
+        radius_button: m.radius_button,
+        radius_button_stacked: m.radius_button_stacked,
+        radius_focus_ring: m.radius_focus_ring,
+        radius_tooltip: m.radius_tooltip,
+        radius_input: m.radius_input,
+        radius_swatch: m.radius_swatch,
+        radius_checkbox: m.radius_checkbox,
+        radius_list_row: m.radius_list_row,
+        radius_list_row_icon: m.radius_list_row_icon,
+        radius_menu_item: m.radius_menu_item,
+        radius_menu_item_share: m.radius_menu_item_share,
+        radius_menu: m.radius_menu,
+        radius_menu_card: m.radius_menu_card,
+        radius_dialog: m.radius_dialog,
+        radius_chip: m.radius_chip,
+        radius_tag: m.radius_tag,
+        radius_badge: m.radius_badge,
+        radius_count_badge: m.radius_count_badge,
+        radius_reaction: m.radius_reaction,
+        radius_slider_track: m.radius_slider_track,
+        radius_file_icon: m.radius_file_icon,
+        text_dialog_title: m.text_dialog_title,
+        text_panel_title: m.text_panel_title,
+        text_heading_section: m.text_heading_section,
+        text_heading: m.text_heading,
+        text_heading_caption: m.text_heading_caption,
+        text_heading_group: m.text_heading_group,
+        text_chip: m.text_chip,
+        text_badge: m.text_badge,
+        text_tag: m.text_tag,
+        text_count_badge: m.text_count_badge,
+        text_input: m.text_input,
+        text_field_label: m.text_field_label,
+        text_row: m.text_row,
+        text_menu_item: m.text_menu_item,
+        text_menu_secondary: m.text_menu_secondary,
+        text_menu_chevron: m.text_menu_chevron,
+        text_caption: m.text_caption,
+        text_check_mark: m.text_check_mark,
+        text_check_mark_round: m.text_check_mark_round,
+        text_section_header: m.text_section_header,
+        text_tooltip: m.text_tooltip,
+        text_dialog_error: m.text_dialog_error,
+        text_reaction_emoji: m.text_reaction_emoji,
+        text_reaction_count: m.text_reaction_count,
+        weight_body: m.weight_body,
+        weight_label: m.weight_label,
+        weight_strong: m.weight_strong,
+        pad_dialog: m.pad_dialog,
+        gap_dialog: m.gap_dialog,
+        pad_panel_title: m.pad_panel_title,
+        pad_panel_close: m.pad_panel_close,
+        gap_field_label: m.gap_field_label,
+        pad_row_x: m.pad_row_x,
+        gap_row: m.gap_row,
+        gap_choice_row: m.gap_choice_row,
+        pad_input_x: m.pad_input_x,
+        gap_input_icon: m.gap_input_icon,
+        pad_section_header_x: m.pad_section_header_x,
+        gap_section_header: m.gap_section_header,
+        pad_reaction_x: m.pad_reaction_x,
+        gap_reaction: m.gap_reaction,
+        pad_menu_item: m.pad_menu_item,
+        pad_menu_item_icon: m.pad_menu_item_icon,
+        pad_menu_item_share: m.pad_menu_item_share,
+        pad_menu_item_indent: m.pad_menu_item_indent,
+        gap_menu_item: m.gap_menu_item,
+        gap_menu_item_header: m.gap_menu_item_header,
+        pad_menu_column: m.pad_menu_column,
+        gap_slider_caption: m.gap_slider_caption,
+        gap_colour_picker: m.gap_colour_picker,
+        elev_dialog_blur: m.elev_dialog_blur,
+        elev_menu_card_blur: m.elev_menu_card_blur,
+        elev_menu_blur: m.elev_menu_blur,
+        elev_menu_column_blur: m.elev_menu_column_blur,
+    }
+}
+
+/// The Slint `ShellSpecUi` of a shell spec.
+pub(super) fn ui_shell(sp: &appearance::ShellSpec) -> crate::ShellSpecUi {
+    crate::ShellSpecUi {
+        rail_edge: match sp.rail_edge {
+            appearance::Edge::Start => crate::Edge::Start,
+            appearance::Edge::End => crate::Edge::End,
+        },
+        rail_width_full: sp.rail_width_full,
+        rail_width_icons: sp.rail_width_icons,
+        top_bar_height: sp.top_bar_height,
+    }
+}
+
+/// Sets every property of a window's `Theme` global from a look, and its `Metrics` and `Shell`
+/// globals. The main window, each chat popout, the share window and the call window get it, so a
+/// new token needs no change in window code beyond `ui_tokens`.
+pub(crate) fn apply_look<C: ComponentHandle>(w: &C, lk: &Look)
+where
+    for<'a> Theme<'a>: slint::Global<'a, C>,
+    for<'a> crate::Metrics<'a>: slint::Global<'a, C>,
+    for<'a> crate::Shell<'a>: slint::Global<'a, C>,
+{
+    w.global::<crate::Metrics>().set_v(ui_metrics(&lk.metrics));
+    w.global::<crate::Shell>().set_spec(ui_shell(&lk.shell));
+    let t = w.global::<Theme>();
     t.set_content(ui_tokens(&lk.content));
     t.set_nav(ui_tokens(&lk.nav));
     t.set_call(ui_tokens(&lk.call));
@@ -161,7 +264,13 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     if c.last_look.as_ref() == Some(&lk) {
         return;
     }
-    apply_look(&w.global::<Theme>(), &lk);
+    tracing::debug!(
+        theme = %lk.theme_id,
+        metrics_classic = lk.metrics == appearance::Metrics::classic(),
+        rail_edge = ?lk.shell.rail_edge,
+        "settings: look applied"
+    );
+    apply_look(w, &lk);
     crate::ui::popout::popout_apply_look(&lk);
     crate::ui::share_window::apply_look(&lk);
     crate::ui::desktop_call::apply_look(&lk);

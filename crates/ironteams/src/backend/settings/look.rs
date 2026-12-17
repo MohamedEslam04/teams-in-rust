@@ -34,6 +34,10 @@ pub struct Look {
     pub h24: bool,
     /// The accent in use, `None` for IronTeams's own.
     pub accent: Option<Rgb>,
+    /// The sizes of the UI by role (`Metrics` global).
+    pub metrics: appearance::Metrics,
+    /// The shell's geometry (`Shell` global).
+    pub shell: appearance::ShellSpec,
 }
 
 /// Combines the local preferences with what the desktop portal says (`None`: no portal), the
@@ -71,6 +75,8 @@ pub fn look(
         reduced_motion: appearance::resolve_reduced_motion(&local.a11y, portal),
         h24: local.general.time_format == TimeFormat::H24,
         accent: appearance::resolve_accent(&local.appearance, portal.and_then(|p| p.accent)),
+        metrics: appearance::Metrics::classic(),
+        shell: appearance::ShellSpec::classic(),
     }
 }
 

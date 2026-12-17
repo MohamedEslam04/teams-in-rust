@@ -15,7 +15,7 @@ use crate::{
     AiAccessStore, AppWindow, CalStore, ChatWindow, ClipStore, ComposeStore, ComposerApps,
     DictationStore, DriveStore, EmojiApi, FormatApi, GifStore, InlineImageStore, LineApi,
     MediaStore, MentionApi, Msg, PeopleStore, SendStore, SettingsStore, SnippetApi, SnippetStore,
-    SpellApi, SplitStore, Theme, VoiceRecStore, VoiceStore,
+    SpellApi, SplitStore, VoiceRecStore, VoiceStore,
 };
 use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -54,7 +54,7 @@ pub(crate) fn popout_apply_look(lk: &Look) {
     LOOK.with(|l| *l.borrow_mut() = Some(lk.clone()));
     POPOUT.with(|p| {
         if let Some(cw) = p.borrow().as_ref() {
-            settings::apply_look(&cw.global::<Theme>(), lk);
+            settings::apply_look(cw, lk);
         }
     });
 }
@@ -500,7 +500,7 @@ impl UiHandle {
                 let Some(cw) = p.as_ref() else { return };
                 LOOK.with(|l| {
                     if let Some(lk) = l.borrow().as_ref() {
-                        settings::apply_look(&cw.global::<Theme>(), lk);
+                        settings::apply_look(cw, lk);
                     }
                 });
                 cw.global::<SettingsStore>()

@@ -5,7 +5,7 @@
 
 use super::{call, settings};
 use crate::backend::settings::Look;
-use crate::{AppWindow, CallStore, ShareWindow, Theme};
+use crate::{AppWindow, CallStore, ShareWindow};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 
@@ -22,7 +22,7 @@ pub(crate) fn apply_look(lk: &Look) {
         if let Ok(w) = w.try_borrow()
             && let Some(win) = w.as_ref()
         {
-            settings::apply_look(&win.global::<Theme>(), lk);
+            settings::apply_look(&win, lk);
         }
     });
 }
@@ -63,7 +63,7 @@ pub(crate) fn open(app: &AppWindow) {
             super::share_view::wire(&win);
             LOOK.with(|l| {
                 if let Some(lk) = l.borrow().as_ref() {
-                    settings::apply_look(&win.global::<Theme>(), lk);
+                    settings::apply_look(&win, lk);
                 }
             });
             *w = Some(win);

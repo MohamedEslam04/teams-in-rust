@@ -1,0 +1,167 @@
+import { MetricTokens } from "types.slint";
+
+// The size of every role of the UI (a card's corner radius, a row title's text size, a dialog's
+// padding). Components read the `out` aliases below and never `v` itself; Rust sets `v` from
+// `appearance::Metrics` (`apply_look` in src/ui/settings/push.rs). The defaults are
+// `Metrics::classic()`: a window drawn before the look is applied, and every UI test that skips
+// it, look the same. `ui_tests/metrics.rs` checks the two stay equal.
+export global Metrics {
+    in-out property <MetricTokens> v: {
+        radius-button: 4px,
+        radius-button-stacked: 6px,
+        radius-focus-ring: 6px,
+        radius-tooltip: 4px,
+        radius-input: 4px,
+        radius-swatch: 4px,
+        radius-checkbox: 3px,
+        radius-list-row: 4px,
+        radius-list-row-icon: 6px,
+        radius-menu-item: 4px,
+        radius-menu-item-share: 3px,
+        radius-menu: 6px,
+        radius-menu-card: 8px,
+        radius-dialog: 8px,
+        radius-chip: 13px,
+        radius-tag: 9px,
+        radius-badge: 10px,
+        radius-count-badge: 8px,
+        radius-reaction: 12px,
+        radius-slider-track: 2px,
+        radius-file-icon: 3px,
+        text-dialog-title: 17px,
+        text-panel-title: 16px,
+        text-heading-section: 16px,
+        text-heading: 14px,
+        text-heading-caption: 12px,
+        text-heading-group: 11px,
+        text-chip: 12px,
+        text-badge: 11px,
+        text-tag: 10px,
+        text-count-badge: 10px,
+        text-input: 13px,
+        text-field-label: 12px,
+        text-row: 13px,
+        text-menu-item: 13px,
+        text-menu-secondary: 12px,
+        text-menu-chevron: 15px,
+        text-caption: 11px,
+        text-check-mark: 12px,
+        text-check-mark-round: 11px,
+        text-section-header: 12px,
+        text-tooltip: 12px,
+        text-dialog-error: 12px,
+        text-reaction-emoji: 13px,
+        text-reaction-count: 12px,
+        weight-body: 400,
+        weight-label: 600,
+        weight-strong: 700,
+        pad-dialog: 16px,
+        gap-dialog: 10px,
+        pad-panel-title: 18px,
+        pad-panel-close: 10px,
+        gap-field-label: 4px,
+        pad-row-x: 8px,
+        gap-row: 8px,
+        gap-choice-row: 10px,
+        pad-input-x: 10px,
+        gap-input-icon: 8px,
+        pad-section-header-x: 10px,
+        gap-section-header: 6px,
+        pad-reaction-x: 8px,
+        gap-reaction: 4px,
+        pad-menu-item: 10px,
+        pad-menu-item-icon: 12px,
+        pad-menu-item-share: 8px,
+        pad-menu-item-indent: 34px,
+        gap-menu-item: 10px,
+        gap-menu-item-header: 8px,
+        pad-menu-column: 6px,
+        gap-slider-caption: 2px,
+        gap-colour-picker: 12px,
+        elev-dialog-blur: 16px,
+        elev-menu-card-blur: 16px,
+        elev-menu-blur: 8px,
+        elev-menu-column-blur: 12px,
+    };
+    // Corner radii.
+    out property <length> radius-button: v.radius-button;
+    out property <length> radius-button-stacked: v.radius-button-stacked;
+    out property <length> radius-focus-ring: v.radius-focus-ring;
+    out property <length> radius-tooltip: v.radius-tooltip;
+    out property <length> radius-input: v.radius-input;
+    out property <length> radius-swatch: v.radius-swatch;
+    out property <length> radius-checkbox: v.radius-checkbox;
+    out property <length> radius-list-row: v.radius-list-row;
+    out property <length> radius-list-row-icon: v.radius-list-row-icon;
+    out property <length> radius-menu-item: v.radius-menu-item;
+    out property <length> radius-menu-item-share: v.radius-menu-item-share;
+    out property <length> radius-menu: v.radius-menu;
+    out property <length> radius-menu-card: v.radius-menu-card;
+    out property <length> radius-dialog: v.radius-dialog;
+    out property <length> radius-chip: v.radius-chip;
+    out property <length> radius-tag: v.radius-tag;
+    out property <length> radius-badge: v.radius-badge;
+    out property <length> radius-count-badge: v.radius-count-badge;
+    out property <length> radius-reaction: v.radius-reaction;
+    out property <length> radius-slider-track: v.radius-slider-track;
+    out property <length> radius-file-icon: v.radius-file-icon;
+    // Text sizes, in unscaled pixels.
+    out property <length> text-dialog-title: v.text-dialog-title;
+    out property <length> text-panel-title: v.text-panel-title;
+    out property <length> text-heading-section: v.text-heading-section;
+    out property <length> text-heading: v.text-heading;
+    out property <length> text-heading-caption: v.text-heading-caption;
+    out property <length> text-heading-group: v.text-heading-group;
+    out property <length> text-chip: v.text-chip;
+    out property <length> text-badge: v.text-badge;
+    out property <length> text-tag: v.text-tag;
+    out property <length> text-count-badge: v.text-count-badge;
+    out property <length> text-input: v.text-input;
+    out property <length> text-field-label: v.text-field-label;
+    out property <length> text-row: v.text-row;
+    out property <length> text-menu-item: v.text-menu-item;
+    out property <length> text-menu-secondary: v.text-menu-secondary;
+    out property <length> text-menu-chevron: v.text-menu-chevron;
+    out property <length> text-caption: v.text-caption;
+    out property <length> text-check-mark: v.text-check-mark;
+    out property <length> text-check-mark-round: v.text-check-mark-round;
+    out property <length> text-section-header: v.text-section-header;
+    out property <length> text-tooltip: v.text-tooltip;
+    out property <length> text-dialog-error: v.text-dialog-error;
+    out property <length> text-reaction-emoji: v.text-reaction-emoji;
+    out property <length> text-reaction-count: v.text-reaction-count;
+    // Font weights.
+    out property <int> weight-body: v.weight-body;
+    out property <int> weight-label: v.weight-label;
+    out property <int> weight-strong: v.weight-strong;
+    // Padding.
+    out property <length> pad-dialog: v.pad-dialog;
+    out property <length> pad-panel-title: v.pad-panel-title;
+    out property <length> pad-panel-close: v.pad-panel-close;
+    out property <length> pad-row-x: v.pad-row-x;
+    out property <length> pad-input-x: v.pad-input-x;
+    out property <length> pad-section-header-x: v.pad-section-header-x;
+    out property <length> pad-reaction-x: v.pad-reaction-x;
+    out property <length> pad-menu-item: v.pad-menu-item;
+    out property <length> pad-menu-item-icon: v.pad-menu-item-icon;
+    out property <length> pad-menu-item-share: v.pad-menu-item-share;
+    out property <length> pad-menu-item-indent: v.pad-menu-item-indent;
+    out property <length> pad-menu-column: v.pad-menu-column;
+    // Gaps between siblings.
+    out property <length> gap-dialog: v.gap-dialog;
+    out property <length> gap-field-label: v.gap-field-label;
+    out property <length> gap-row: v.gap-row;
+    out property <length> gap-choice-row: v.gap-choice-row;
+    out property <length> gap-input-icon: v.gap-input-icon;
+    out property <length> gap-section-header: v.gap-section-header;
+    out property <length> gap-reaction: v.gap-reaction;
+    out property <length> gap-menu-item: v.gap-menu-item;
+    out property <length> gap-menu-item-header: v.gap-menu-item-header;
+    out property <length> gap-slider-caption: v.gap-slider-caption;
+    out property <length> gap-colour-picker: v.gap-colour-picker;
+    // Shadow blur.
+    out property <length> elev-dialog-blur: v.elev-dialog-blur;
+    out property <length> elev-menu-card-blur: v.elev-menu-card-blur;
+    out property <length> elev-menu-blur: v.elev-menu-blur;
+    out property <length> elev-menu-column-blur: v.elev-menu-column-blur;
+}
