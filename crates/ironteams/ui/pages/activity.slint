@@ -172,7 +172,7 @@ component ActivityItem inherits Rectangle {
                         label: root.data.unread ? @tr("Mark as read") : @tr("Mark as unread");
                         clicked => { menu.close(); root.toggle-read(); }
                     }
-                    MenuItem { variant: MenuItemVariant.parity; label: @tr("Open chat"); clicked => { menu.close(); root.open-chat(); } }
+                    open-chat-entry := MenuItem { variant: MenuItemVariant.parity; label: @tr("Open chat"); clicked => { menu.close(); root.open-chat(); } }
                 }
             }
         }

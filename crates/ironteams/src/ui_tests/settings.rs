@@ -1980,6 +1980,20 @@ fn the_appearance_page_switches_photos_times_and_reactions_and_keeps_them() {
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
 
+/// The Find box of Settings has a clear button while it holds text.
+#[test]
+fn the_find_box_in_settings_has_a_clear_button() {
+    let ui = window(Home::new("find-clear"));
+    let app = &ui.app;
+    open_page(app, "general");
+    assert!(find_label(app, "Clear search").is_empty());
+    control(app, "Find in Settings").set_accessible_value("sound");
+    assert_eq!(store(app).get_query(), "sound");
+    press(app, "Clear search");
+    assert_eq!(store(app).get_query(), "");
+    assert!(find_label(app, "Clear search").is_empty());
+}
+
 /// "Message density" did nothing, so the row and its search entry are gone. A file saved by an
 /// older version may still hold the choice: it is read without a problem and then ignored.
 #[test]

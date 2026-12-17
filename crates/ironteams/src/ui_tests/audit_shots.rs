@@ -23,7 +23,7 @@ use crate::{
     CallStore, CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore,
     DriveRow, DriveStore, FlowRow, FlowTemplateRow, FlowsStore, MeetingAppRow, MeetingAppsStore,
     MeetingOptionsStore, MessageToastStore, PaletteStore, PeopleStore, PersonItem, PostItem,
-    SettingsStore, TeamRow, ToastCard, TopBarStore, VideoFxStore,
+    SettingsStore, TeamRow, TeamsStore, ToastCard, TopBarStore, VideoFxStore,
 };
 use serde_json::json;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -603,6 +603,12 @@ fn reset(app: &AppWindow) {
     app.global::<CalForm>().set_open(false);
     app.global::<DriveStore>().set_dialog("".into());
     app.global::<AppsStore>().set_form_title("".into());
+    app.global::<TeamsStore>().set_open(false);
+    app.global::<TeamsStore>().set_error("".into());
+    app.global::<TeamsStore>().set_filter("all".into());
+    app.global::<CallsPageStore>().set_error("".into());
+    app.global::<CallsPageStore>().set_filter("all".into());
+    app.set_activity_filter("all".into());
     app.set_menu_open(false);
     app.set_forward_open(false);
     app.set_shortcuts_open(false);
@@ -945,6 +951,53 @@ fn scenes() -> Vec<Scene> {
                 h("h4", "Sara Hassan", "outgoing", "No answer", false, false),
             ]));
             s.app.set_view("calls".into());
+        }),
+        // ---- Page states: nothing to list, and a list that failed to load ----
+        scene("main-activity-empty", true, |s| {
+            s.app.set_activity_items(ModelRc::default());
+            s.app.set_activity_selected("".into());
+            s.app.set_view("activity".into());
+        }),
+        scene("main-activity-nomatch", true, |s| {
+            s.app.set_activity_items(ModelRc::default());
+            s.app.set_activity_selected("".into());
+            s.app.set_activity_filter("unread".into());
+            s.app.set_view("activity".into());
+        }),
+        scene("main-calls-empty", true, |s| {
+            let cp = s.app.global::<CallsPageStore>();
+            cp.set_available(true);
+            cp.set_history(ModelRc::default());
+            cp.set_error("".into());
+            cp.set_filter("missed".into());
+            s.app.set_view("calls".into());
+        }),
+        scene("main-calls-error", true, |s| {
+            let cp = s.app.global::<CallsPageStore>();
+            cp.set_available(true);
+            cp.set_history(ModelRc::default());
+            cp.set_filter("all".into());
+            cp.set_error("Your call history could not be loaded.".into());
+            s.app.set_view("calls".into());
+        }),
+        scene("dlg-teams-page-empty", true, |s| {
+            let t = s.app.global::<TeamsStore>();
+            t.set_teams(ModelRc::default());
+            t.set_loading(false);
+            t.set_tab("teams".into());
+            t.set_filter("all".into());
+            t.set_query("".into());
+            t.set_error("".into());
+            t.set_open(true);
+        }),
+        scene("dlg-teams-page-error", true, |s| {
+            let t = s.app.global::<TeamsStore>();
+            t.set_teams(ModelRc::default());
+            t.set_loading(false);
+            t.set_tab("teams".into());
+            t.set_filter("owned".into());
+            t.set_error("Teams could not be loaded. Check your connection and try again; if it keeps failing, sign out and in again.".into());
+            t.set_open(true);
         }),
         scene("main-onedrive", true, |s| {
             let d = s.app.global::<DriveStore>();

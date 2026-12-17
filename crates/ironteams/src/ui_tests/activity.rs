@@ -546,3 +546,81 @@ fn the_arrow_keys_show_activity_items_or_only_select_them() {
     tap(&app, " ");
     assert_eq!(selects(&log).last(), Some(&ids[2]));
 }
+
+fn pill(app: &AppWindow, name: &str) -> ElementHandle {
+    ElementHandle::find_by_element_type_name(app, "Pill")
+        .find(|e| label(e) == name)
+        .unwrap_or_else(|| panic!("no pill {name:?}"))
+}
+
+fn button(app: &AppWindow, name: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(app, name)
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .unwrap_or_else(|| panic!("no button {name:?}"))
+}
+
+/// A filter that shows nothing says so and offers a way back, instead of an empty column.
+#[test]
+fn a_filter_that_matches_nothing_can_be_cleared_from_the_empty_state() {
+    let (app, _state, log) = feed();
+    key(&app, Key::Shift, true);
+    tap(&app, Key::Escape);
+    key(&app, Key::Shift, false);
+    assert!(!app.get_activity_items().iter().any(|r| r.unread));
+    click(&pill(&app, "Unread"));
+    assert!(shown(&app).is_empty(), "everything is read");
+    assert!(!find_label(&app, "Nothing matches").is_empty());
+    assert!(find_label(&app, "No activity yet").is_empty());
+    click(&button(&app, "Clear filter"));
+    assert!(log.borrow().iter().any(|l| l == "filter all"));
+    assert!(!shown(&app).is_empty());
+    assert!(find_label(&app, "Nothing matches").is_empty());
+}
+
+#[test]
+fn an_empty_feed_says_what_will_show_up() {
+    let (app, _state, _log) = feed();
+    app.set_activity_items(ModelRc::default());
+    assert!(!find_label(&app, "No activity yet").is_empty());
+    assert!(
+        find_label(&app, "Clear filter").is_empty(),
+        "no filter to clear"
+    );
+}
+
+/// The feed's search box has a clear button while it holds text, and Esc empties it too.
+#[test]
+fn the_feed_search_has_a_clear_button_and_esc_empties_it() {
+    let (app, _state, log) = feed();
+    let input = || {
+        ElementHandle::find_by_accessible_label(&app, "Search activity")
+            .find(|e| {
+                e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput)
+            })
+            .expect("the search box")
+    };
+    assert!(find_label(&app, "Clear search").is_empty());
+    click(&input());
+    type_text(&app, "zz");
+    assert_eq!(log.borrow().last().unwrap(), "search zz");
+    click(&button(&app, "Clear search"));
+    assert_eq!(log.borrow().last().unwrap(), "search ");
+    assert!(find_label(&app, "Clear search").is_empty());
+
+    click(&input());
+    type_text(&app, "q");
+    assert_eq!(log.borrow().last().unwrap(), "search q");
+    tap(&app, Key::Escape);
+    assert_eq!(log.borrow().last().unwrap(), "search ");
+}
+
+/// The row's right-click menu has "Open chat" next to Mark as read.
+#[test]
+fn the_row_menu_opens_the_chat() {
+    let (app, _state, log) = feed();
+    item_el(&app, 1).mock_single_click(PointerEventButton::Right);
+    by_id(&app, "ActivityItem::open-chat-entry")[0].mock_single_click(PointerEventButton::Left);
+    let last: Vec<String> = log.borrow().iter().rev().take(2).cloned().collect();
+    assert_eq!(last[0], "go-to");
+    assert!(last[1].starts_with("select "));
+}
