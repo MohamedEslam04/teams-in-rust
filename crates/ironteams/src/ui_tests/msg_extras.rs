@@ -62,48 +62,28 @@ fn a_pinned_message_offers_unpin_instead_of_pin() {
     assert!(!labels.contains(&"Unpin".to_string()));
 }
 
+/// The message menu never lists the message's links: with many of them it grew by a row per
+/// link. A right click on one link opens that link's own menu instead (`ui_tests::message_menu`).
 #[test]
-fn the_link_of_a_message_can_be_opened_and_copied_from_its_menu() {
-    let mut m = msg("m1", "see the docs", false);
-    m.urls = urls(&["https://example.com/a"]);
-    let app = app_with_messages(vec![m, msg("m2", "no links", false)]);
-    let log = store_log(&app);
-    let opened = Log::default();
-    let o = opened.clone();
-    app.on_open_url(move |u| o.borrow_mut().push(u.to_string()));
-
-    open_menu(&app, &rows(&app)[0]);
-    click(&menu_item(&app, "Open link"));
-    assert_eq!(*opened.borrow(), ["https://example.com/a"]);
-    open_menu(&app, &rows(&app)[0]);
-    click(&menu_item(&app, "Copy link"));
-    assert_eq!(*log.borrow(), ["media link-copy https://example.com/a"]);
-
-    open_menu(&app, &rows(&app)[1]);
-    let labels = menu_labels(&app);
-    assert!(!labels.contains(&"Open link".to_string()), "{labels:?}");
-}
-
-#[test]
-fn several_links_are_listed_under_open_link_and_copy_link() {
+fn the_message_menu_lists_none_of_the_messages_links() {
     let mut m = msg("m1", "two links", false);
     m.urls = urls(&["https://example.com/a", "https://example.com/b"]);
-    let app = app_with_messages(vec![m]);
-    let log = store_log(&app);
-    let opened = Log::default();
-    let o = opened.clone();
-    app.on_open_url(move |u| o.borrow_mut().push(u.to_string()));
+    let app = app_with_messages(vec![m, msg("m2", "no links", false)]);
 
+    open_menu(&app, &rows(&app)[1]);
+    let plain = menu_labels(&app);
+    app.set_menu_open(false);
     open_menu(&app, &rows(&app)[0]);
-    click(&menu_item(&app, "Open link"));
-    assert!(app.get_menu_open(), "the links are listed");
-    click(&menu_item(&app, "https://example.com/b"));
-    assert_eq!(*opened.borrow(), ["https://example.com/b"]);
-
-    open_menu(&app, &rows(&app)[0]);
-    click(&menu_item(&app, "Copy link"));
-    click(&menu_item(&app, "https://example.com/a"));
-    assert_eq!(*log.borrow(), ["media link-copy https://example.com/a"]);
+    let labels = menu_labels(&app);
+    assert_eq!(labels, plain, "the same rows as a message without links");
+    for gone in [
+        "Open link",
+        "Copy link",
+        "https://example.com/a",
+        "https://example.com/b",
+    ] {
+        assert!(!labels.contains(&gone.to_string()), "{gone}: {labels:?}");
+    }
 }
 
 #[test]
@@ -219,61 +199,33 @@ fn pictures(urls: &[&str]) -> ModelRc<ImageItem> {
     ))
 }
 
+/// Pictures are not listed in the message menu either: the picture viewer copies and saves them.
 #[test]
-fn a_picture_offers_copy_open_in_browser_download_and_share_in_the_message_menu() {
-    let mut m = msg("m1", "a screenshot", false);
-    m.images = pictures(&["https://pics.invalid/a.png"]);
-    let app = app_with_messages(vec![m, msg("m2", "no picture", false)]);
-    let log = store_log(&app);
-
-    open_menu(&app, &rows(&app)[0]);
-    let labels = menu_labels(&app);
-    for entry in ["Copy image", "Open in Browser", "Download", "Share"] {
-        assert!(labels.contains(&entry.to_string()), "{entry}: {labels:?}");
-    }
-    click(&menu_item(&app, "Copy image"));
-    assert!(!app.get_menu_open());
-    for (entry, cmd) in [("Open in Browser", "browser"), ("Download", "download")] {
-        open_menu(&app, &rows(&app)[0]);
-        click(&menu_item(&app, entry));
-        assert_eq!(
-            log.borrow().last().unwrap(),
-            &format!("media image-do {cmd}|m1|https://pics.invalid/a.png")
-        );
-    }
-    assert_eq!(
-        log.borrow()[0],
-        "media image-do copy|m1|https://pics.invalid/a.png"
-    );
-
-    open_menu(&app, &rows(&app)[1]);
-    let labels = menu_labels(&app);
-    assert!(!labels.contains(&"Copy image".to_string()), "{labels:?}");
-    assert!(
-        !labels.contains(&"Open in Browser".to_string()),
-        "{labels:?}"
-    );
-}
-
-#[test]
-fn several_pictures_are_listed_under_each_picture_entry() {
+fn the_message_menu_lists_none_of_the_messages_pictures() {
     let mut m = msg("m1", "two screenshots", false);
     m.images = pictures(&["https://pics.invalid/a.png", "https://pics.invalid/b.png"]);
-    let app = app_with_messages(vec![m]);
-    let log = store_log(&app);
+    let app = app_with_messages(vec![m, msg("m2", "no picture", false)]);
 
+    open_menu(&app, &rows(&app)[1]);
+    let plain = menu_labels(&app);
+    app.set_menu_open(false);
     open_menu(&app, &rows(&app)[0]);
-    click(&menu_item(&app, "Download"));
-    assert!(app.get_menu_open(), "the pictures are listed");
-    click(&menu_item(&app, "Image 2"));
-    assert_eq!(
-        *log.borrow(),
-        ["media image-do download|m1|https://pics.invalid/b.png"]
-    );
+    let labels = menu_labels(&app);
+    assert_eq!(labels, plain, "the same rows as a message without pictures");
+    for gone in [
+        "Copy image",
+        "Open in Browser",
+        "Download",
+        "Share",
+        "Image 1",
+    ] {
+        assert!(!labels.contains(&gone.to_string()), "{gone}: {labels:?}");
+    }
 }
 
+/// Nor its files: the file card's own "…" menu opens, downloads, copies and shares them.
 #[test]
-fn a_file_offers_open_download_copy_link_and_share_in_the_message_menu() {
+fn the_message_menu_lists_none_of_the_messages_files() {
     let mut m = msg("m1", "the plan", false);
     m.files = ModelRc::new(VecModel::from(vec![FileItem {
         name: "plan.docx".into(),
@@ -283,31 +235,22 @@ fn a_file_offers_open_download_copy_link_and_share_in_the_message_menu() {
         detail: "Opens in the desktop app".into(),
     }]));
     let app = app_with_messages(vec![m, msg("m2", "no file", false)]);
-    let log = store_log(&app);
-    let opened = Log::default();
-    let o = opened.clone();
-    app.on_open_url(move |u| o.borrow_mut().push(u.to_string()));
-
-    for (entry, cmd) in [
-        ("Download file", "download"),
-        ("Copy file link", "copy"),
-        ("Share file", "share"),
-    ] {
-        open_menu(&app, &rows(&app)[0]);
-        click(&menu_item(&app, entry));
-        assert!(!app.get_menu_open());
-        assert_eq!(
-            log.borrow().last().unwrap(),
-            &format!("media file {cmd}|{SP_FILE}")
-        );
-    }
-    open_menu(&app, &rows(&app)[0]);
-    click(&menu_item(&app, "Open file"));
-    assert_eq!(*opened.borrow(), [format!("kelma-file:DOCX:{SP_FILE}")]);
 
     open_menu(&app, &rows(&app)[1]);
+    let plain = menu_labels(&app);
+    app.set_menu_open(false);
+    open_menu(&app, &rows(&app)[0]);
     let labels = menu_labels(&app);
-    assert!(!labels.contains(&"Open file".to_string()), "{labels:?}");
+    assert_eq!(labels, plain, "the same rows as a message without files");
+    for gone in [
+        "Open file",
+        "Download file",
+        "Copy file link",
+        "Share file",
+        "plan.docx",
+    ] {
+        assert!(!labels.contains(&gone.to_string()), "{gone}: {labels:?}");
+    }
 }
 
 #[test]

@@ -21,7 +21,7 @@ export component ImportanceTag inherits HorizontalLayout {
             x: 10px;
             text: root.urgent ? @tr("URGENT!") : @tr("IMPORTANT!");
             color: Fixed.importance-fg;
-            font-size: 11px;
+            font-size: 11px * Theme.font-scale;
             font-weight: 800;
             vertical-alignment: center;
         }
@@ -34,7 +34,7 @@ export component ImportanceTag inherits HorizontalLayout {
             background: important-x.has-hover ? Fixed.importance-hover : transparent;
             accessible-role: button;
             accessible-label: root.urgent ? @tr("Remove urgent") : @tr("Remove important");
-            Text { text: "✕"; color: Fixed.importance-fg; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            Text { text: "✕"; color: Fixed.importance-fg; font-size: 10px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
             important-x := TouchArea {
                 mouse-cursor: pointer;
                 clicked => {

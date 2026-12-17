@@ -48,6 +48,7 @@ mod composer_lines;
 mod composer_send;
 mod desktop_call;
 mod desktop_cards;
+mod dialog_keys;
 mod dictation;
 mod drive;
 mod engage;
@@ -58,14 +59,18 @@ mod format;
 mod format_live;
 mod global_search;
 mod inline_scale;
+mod jump_in_list;
 mod language;
 mod later;
+mod link_hover;
 mod list_parity;
 mod list_stability;
 mod lists;
 mod media;
 mod meeting_cards;
+mod message_menu;
 mod message_style;
+mod message_surface;
 mod message_toast;
 mod message_ui;
 mod motion;
@@ -75,10 +80,12 @@ mod not_member;
 mod ongoing_call;
 pub(crate) mod overflow;
 mod overlay_order;
+mod page_states;
 mod page_switch;
 mod palette;
 mod people;
 mod picture_window;
+mod presence_dot;
 #[cfg(feature = "calls")]
 mod quit;
 mod quote_author;
@@ -90,6 +97,7 @@ mod seen_by;
 mod settings;
 mod settings_layout;
 mod settings_shots;
+mod shell_list;
 mod shortcut_keys;
 mod shortcuts;
 mod snippets;
@@ -99,6 +107,7 @@ mod style_shots;
 mod teams;
 mod theme_shots;
 mod themes;
+mod tooltips;
 mod topbar;
 mod unreads;
 #[cfg(feature = "calls")]
@@ -516,40 +525,42 @@ fn menu_for_others_message() {
         [
             "Reply with quote",
             "Forward",
+            "Share to Outlook",
             "Copy text",
             "Copy message link",
             "Save this message",
             "Pin for everyone",
             "Mark as unread",
             "Remind me",
-            "Immersive Reader",
-            "Share to Outlook",
             "Translation",
-            "Report this message",
+            "Immersive Reader",
             "More actions",
+            "Report this message",
         ]
     );
 }
 
+/// Edit first, Delete alone at the bottom; Save is offered on my own messages too, as in Teams.
 #[test]
-fn menu_for_own_message_has_edit_and_delete_but_no_save() {
+fn menu_for_own_message_has_edit_first_and_delete_last() {
     let app = app_with_messages(vec![msg("m1", "mine", true)]);
     open_menu(&app, &rows(&app)[0]);
     assert_eq!(
         menu_labels(&app),
         [
+            "Edit",
             "Reply with quote",
             "Forward",
+            "Share to Outlook",
             "Copy text",
             "Copy message link",
+            "Save this message",
             "Pin for everyone",
             "Mark as unread",
             "Remind me",
-            "Immersive Reader",
-            "Share to Outlook",
             "Translation",
+            "Immersive Reader",
             "More actions",
-            "Edit",
             "Delete",
         ]
     );

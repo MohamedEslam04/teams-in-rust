@@ -8,6 +8,8 @@
 //! area `login`, `main`, `dlg` (dialogs, menus, pages other than chat) or `call`. The names, titles
 //! and emails are long on purpose (40+ characters, Arabic too), to show where text is cut.
 //!
+//! `IRONTEAMS_SHOTS_ONLY=<prefix>` draws only the scenes whose name starts with the prefix.
+//!
 //! A scene that panics (a label that changed, a missing element) is written to `failures.txt` and
 //! the others go on: the run is for pictures, not a check.
 
@@ -23,7 +25,7 @@ use crate::{
     CallStore, CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore,
     DriveRow, DriveStore, FlowRow, FlowTemplateRow, FlowsStore, MeetingAppRow, MeetingAppsStore,
     MeetingOptionsStore, MessageToastStore, PaletteStore, PeopleStore, PersonItem, PostItem,
-    SettingsStore, TeamRow, ToastCard, TopBarStore, VideoFxStore,
+    SettingsStore, TeamRow, TeamsStore, ToastCard, TopBarStore, VideoFxStore,
 };
 use serde_json::json;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -344,16 +346,25 @@ fn open_teams(app: &AppWindow) {
 }
 
 fn calendar(app: &AppWindow, view: ::calendar::View) {
+    calendar_with(app, view, true);
+}
+
+/// The calendar page, with the day's events or, for the empty state, with none.
+fn calendar_with(app: &AppWindow, view: ::calendar::View, with_events: bool) {
     let day = ::calendar::Date::new(2026, 11, 18);
     let at = |h: &str| json!({"dateTime": format!("2026-11-18T{h}:00.0000000"), "timeZone": "UTC"});
     let ev = |id: &str, from: &str, to: &str| json!({"id": id, "subject": id, "start": at(from), "end": at(to)});
-    let events = ::calendar::parse_events(&json!({ "value": [
-        ev("Stand-up", "09:00", "09:15"),
-        ev(LONG_MEETING, "10:00", "10:30"),
-        ev("Overlapping review of the quarterly roadmap", "10:00", "11:00"),
-        ev("اجتماع مراجعة خطة الربع القادم مع فريق المنتج", "12:30", "13:30"),
-        ev("Sprint review", "15:00", "16:00"),
-    ]}));
+    let events = if with_events {
+        ::calendar::parse_events(&json!({ "value": [
+            ev("Stand-up", "09:00", "09:15"),
+            ev(LONG_MEETING, "10:00", "10:30"),
+            ev("Overlapping review of the quarterly roadmap", "10:00", "11:00"),
+            ev("اجتماع مراجعة خطة الربع القادم مع فريق المنتج", "12:30", "13:30"),
+            ev("Sprint review", "15:00", "16:00"),
+        ]}))
+    } else {
+        Vec::new()
+    };
     let refs: Vec<&::calendar::Event> = events.iter().collect();
     let data = build(
         &refs,
@@ -589,6 +600,9 @@ pub(super) fn reset(app: &AppWindow) {
     p.set_leave_confirm("".into());
     app.global::<ChatHeaderStore>()
         .set_remove_history("".into());
+    app.global::<crate::ListStore>().set_dialog("".into());
+    app.global::<crate::FindStore>().set_chat_tab("chat".into());
+    app.set_filter("all".into());
     let st = app.global::<SettingsStore>();
     if st.get_open() {
         st.invoke_close();
@@ -602,8 +616,26 @@ pub(super) fn reset(app: &AppWindow) {
     app.global::<CalStore>().invoke_close_all();
     app.global::<CalForm>().set_open(false);
     app.global::<DriveStore>().set_dialog("".into());
+    app.global::<TeamsStore>().set_dialog("".into());
     app.global::<AppsStore>().set_form_title("".into());
+    // Another chat and back: the message list forgets where the keyboard was.
+    app.set_current_id("".into());
+    app.global::<TeamsStore>().set_open(false);
+    app.global::<TeamsStore>().set_error("".into());
+    app.global::<TeamsStore>().set_filter("all".into());
+    app.global::<CallsPageStore>().set_error("".into());
+    app.global::<CallsPageStore>().set_filter("all".into());
+    app.set_activity_filter("all".into());
     app.set_menu_open(false);
+    app.set_menu_keyboard(false);
+    app.set_menu_link_url("".into());
+    app.set_menu_link_host("".into());
+    app.set_menu_link_text("".into());
+    app.set_select_mode(false);
+    app.set_picker_open(false);
+    app.global::<PeopleStore>().set_pinned(ModelRc::default());
+    app.global::<SettingsStore>()
+        .set_message_style("bubbles".into());
     app.set_forward_open(false);
     app.set_shortcuts_open(false);
     app.set_banner("".into());
@@ -617,6 +649,13 @@ pub(super) fn reset(app: &AppWindow) {
 }
 
 pub(super) type Setup = Box<dyn Fn(&S)>;
+
+/// Row `i` of the open message menu, top to bottom (the same in English and Arabic).
+fn message_menu_row(app: &AppWindow, i: usize) -> ElementHandle {
+    let mut v: Vec<_> = ElementHandle::find_by_element_type_name(app, "MenuItem").collect();
+    v.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    v.swap_remove(i)
+}
 
 /// A scene: its file name, whether it is drawn again in Arabic, and how it is set up.
 pub(super) struct Scene {
@@ -768,6 +807,47 @@ fn workflows_create(app: &AppWindow, fixed: bool) {
     f.set_create_open(true);
 }
 
+/// The first icon button of the composer's toolbar (the lowest row of icon buttons, leftmost).
+fn composer_button(app: &AppWindow) -> ElementHandle {
+    let buttons: Vec<_> = ElementHandle::find_by_element_type_name(app, "IconButton")
+        .filter(|e| e.size().height > 0. && !label(e).is_empty())
+        .collect();
+    let bottom = buttons
+        .iter()
+        .map(|e| e.absolute_position().y)
+        .fold(f32::MIN, f32::max);
+    buttons
+        .into_iter()
+        .filter(|e| (e.absolute_position().y - bottom).abs() < 2.)
+        .min_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x))
+        .expect("an icon button in the composer's toolbar")
+}
+
+/// Presses Tab until the keyboard focus ring is on an icon button.
+fn tab_to_icon_button(app: &AppWindow) {
+    for _ in 0..120 {
+        key(app, Key::Tab, true);
+        key(app, Key::Tab, false);
+        settle();
+        let on_button = ElementHandle::find_by_element_id(app, "FocusRing::ring")
+            .filter(|r| r.size().width > 0.)
+            .any(|r| {
+                let (rp, rs) = (r.absolute_position(), r.size());
+                ElementHandle::find_by_element_type_name(app, "IconButton").any(|b| {
+                    let (bp, bs) = (b.absolute_position(), b.size());
+                    bs.width > 0.
+                        && (rp.x - (bp.x - 3.)).abs() < 1.
+                        && (rp.y - (bp.y - 3.)).abs() < 1.
+                        && (rs.width - (bs.width + 6.)).abs() < 1.
+                })
+            });
+        if on_button {
+            return;
+        }
+    }
+    panic!("Tab did not reach an icon button");
+}
+
 pub(super) fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
     Scene {
         name: name.into(),
@@ -871,6 +951,149 @@ pub(super) fn scenes() -> Vec<Scene> {
             s.app.set_menu_y(s.h as f32 * 0.35);
             s.app.set_menu_open(true);
         }),
+        // Opened from the keyboard, with "Remind me ›" open beside it.
+        scene("main-message-menu-submenu", true, |s| {
+            open_chat(s.app);
+            s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_x(s.w as f32 * 0.3);
+            s.app.set_menu_y(s.h as f32 * 0.1);
+            s.app.set_menu_keyboard(true);
+            s.app.set_menu_open(true);
+            warm_settle(s);
+            message_menu_row(s.app, 8).mock_single_click(PointerEventButton::Left);
+        }),
+        // At the bottom right corner: the menu and its submenu flip to the left and up.
+        scene("main-message-menu-edge", true, |s| {
+            open_chat(s.app);
+            s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_x(s.w as f32 - 12.);
+            s.app.set_menu_y(s.h as f32 - 12.);
+            s.app.set_menu_open(true);
+            warm_settle(s);
+            message_menu_row(s.app, 8).mock_single_click(PointerEventButton::Left);
+        }),
+        // A right click on one link: that link's menu.
+        scene("main-message-menu-link", true, |s| {
+            open_chat(s.app);
+            s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_link_url(
+                "https://contoso.sharepoint.com/sites/engineering/rollback-plan.docx".into(),
+            );
+            s.app.set_menu_link_host("contoso.sharepoint.com".into());
+            s.app.set_menu_link_text("the rollback plan".into());
+            s.app.set_menu_x(s.w as f32 * 0.45);
+            s.app.set_menu_y(s.h as f32 * 0.35);
+            s.app.set_menu_open(true);
+        }),
+        // The message list and the composer for the keyboard and screen readers (message surface
+        // fixes): the keyboard's ring and hover bar, the menu opened by its key, a deleted
+        // message with Undo, an empty chat, a mention in Flat, a code block, the reaction picker
+        // and the pinned banner, the states of a row and the formatting bar.
+        scene("main-chat-keyboard-focus", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            s.app.set_msg_focus_tick(s.app.get_msg_focus_tick() + 1);
+            warm_settle(s);
+            for _ in 0..3 {
+                key(s.app, "j", true);
+                key(s.app, "j", false);
+            }
+        }),
+        scene("main-chat-keyboard-menu", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            s.app.set_msg_focus_tick(s.app.get_msg_focus_tick() + 1);
+            warm_settle(s);
+            for _ in 0..2 {
+                key(s.app, "j", true);
+                key(s.app, "j", false);
+            }
+            key(s.app, Key::Menu, true);
+            key(s.app, Key::Menu, false);
+        }),
+        scene("main-chat-deleted-undo", true, |s| {
+            open_chat(s.app);
+            let mut v = messages();
+            v[3].deleted = true;
+            v[3].undoable = true;
+            s.app.set_messages(model(v));
+        }),
+        scene("main-chat-empty", true, |s| {
+            open_chat(s.app);
+            s.app.set_loading_latest(false);
+            s.app.set_messages(ModelRc::default());
+        }),
+        scene("main-chat-flat-mention", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<SettingsStore>()
+                .set_message_style("flat".into());
+        }),
+        scene("main-chat-compact-mention", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<SettingsStore>()
+                .set_message_style("compact".into());
+        }),
+        scene("main-chat-code-block", true, |s| {
+            open_chat(s.app);
+            let code = (0..40)
+                .map(|i| format!("let line_{i} = compute({i});"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut v = messages();
+            v[0].parts = model(vec![crate::BodyPart {
+                code: code.into(),
+                is_code: true,
+                ..Default::default()
+            }]);
+            s.app.set_messages(model(v));
+        }),
+        scene("main-chat-row-states", true, |s| {
+            open_chat(s.app);
+            let mut v = messages();
+            v[0].importance = "urgent".into();
+            v[1].translate = "failed".into();
+            v[5].failed = true;
+            v[3].receipt = "seen".into();
+            v[3].receipt_names = "Sara Hassan, Ahmed Ali".into();
+            s.app.set_messages(model(v));
+        }),
+        scene("main-chat-select-mode", true, |s| {
+            open_chat(s.app);
+            s.app.set_select_mode(true);
+        }),
+        scene("main-chat-reaction-picker", true, |s| {
+            open_chat(s.app);
+            s.app.set_picker_msg_id("m2".into());
+            s.app.set_picker_x(s.w as f32 * 0.4);
+            s.app.set_picker_y(s.h as f32 * 0.3);
+            s.app.set_picker_open(true);
+        }),
+        scene("main-chat-pinned", true, |s| {
+            open_chat(s.app);
+            s.app.global::<PeopleStore>().set_pinned(model(vec![
+                crate::PinnedItem {
+                    id: "m1".into(),
+                    sender: "Sara Hassan".into(),
+                    preview: "Morning all, the build is green again.".into(),
+                },
+                crate::PinnedItem {
+                    id: "m3".into(),
+                    sender: AR_NAME.into(),
+                    preview: "صباح الخير، الملف جاهز للمراجعة".into(),
+                },
+            ]));
+        }),
+        scene("main-chat-format-bar", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            ElementHandle::find_by_element_type_name(s.app, "FormatToggle")
+                .next()
+                .expect("the formatting toggle")
+                .mock_single_click(PointerEventButton::Left);
+            warm_settle(s);
+        }),
         // ---- Main shell: other pages ----
         scene("main-teams", true, |s| open_teams(s.app)),
         scene("main-activity", true, |s| {
@@ -916,8 +1139,11 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("main-calendar-week", true, |s| {
             calendar(s.app, ::calendar::View::WorkWeek)
         }),
-        scene("main-calendar-month", false, |s| {
+        scene("main-calendar-month", true, |s| {
             calendar(s.app, ::calendar::View::Month)
+        }),
+        scene("main-calendar-empty", true, |s| {
+            calendar_with(s.app, ::calendar::View::WorkWeek, false)
         }),
         scene("main-calls", true, |s| {
             let cp = s.app.global::<CallsPageStore>();
@@ -945,6 +1171,53 @@ pub(super) fn scenes() -> Vec<Scene> {
                 h("h4", "Sara Hassan", "outgoing", "No answer", false, false),
             ]));
             s.app.set_view("calls".into());
+        }),
+        // ---- Page states: nothing to list, and a list that failed to load ----
+        scene("main-activity-empty", true, |s| {
+            s.app.set_activity_items(ModelRc::default());
+            s.app.set_activity_selected("".into());
+            s.app.set_view("activity".into());
+        }),
+        scene("main-activity-nomatch", true, |s| {
+            s.app.set_activity_items(ModelRc::default());
+            s.app.set_activity_selected("".into());
+            s.app.set_activity_filter("unread".into());
+            s.app.set_view("activity".into());
+        }),
+        scene("main-calls-empty", true, |s| {
+            let cp = s.app.global::<CallsPageStore>();
+            cp.set_available(true);
+            cp.set_history(ModelRc::default());
+            cp.set_error("".into());
+            cp.set_filter("missed".into());
+            s.app.set_view("calls".into());
+        }),
+        scene("main-calls-error", true, |s| {
+            let cp = s.app.global::<CallsPageStore>();
+            cp.set_available(true);
+            cp.set_history(ModelRc::default());
+            cp.set_filter("all".into());
+            cp.set_error("Your call history could not be loaded.".into());
+            s.app.set_view("calls".into());
+        }),
+        scene("dlg-teams-page-empty", true, |s| {
+            let t = s.app.global::<TeamsStore>();
+            t.set_teams(ModelRc::default());
+            t.set_loading(false);
+            t.set_tab("teams".into());
+            t.set_filter("all".into());
+            t.set_query("".into());
+            t.set_error("".into());
+            t.set_open(true);
+        }),
+        scene("dlg-teams-page-error", true, |s| {
+            let t = s.app.global::<TeamsStore>();
+            t.set_teams(ModelRc::default());
+            t.set_loading(false);
+            t.set_tab("teams".into());
+            t.set_filter("owned".into());
+            t.set_error("Teams could not be loaded. Check your connection and try again; if it keeps failing, sign out and in again.".into());
+            t.set_open(true);
         }),
         scene("main-onedrive", true, |s| {
             let d = s.app.global::<DriveStore>();
@@ -1191,6 +1464,24 @@ pub(super) fn scenes() -> Vec<Scene> {
             s.app
                 .global::<ChatHeaderStore>()
                 .set_remove_history("c1".into());
+        }),
+        // Wave 6a: the Teams dialogs name what they do, and read right to left.
+        scene("dlg-teams-confirm", true, |s| {
+            open_teams(s.app);
+            let t = s.app.global::<TeamsStore>();
+            t.set_confirm_text(
+                format!("Delete {LONG_GROUP}? Its group stays in the recycle bin for 30 days.")
+                    .into(),
+            );
+            t.set_confirm_command("team-delete".into());
+            t.set_confirm_arg("t1".into());
+            t.set_dialog("confirm".into());
+        }),
+        scene("dlg-teams-new-channel", true, |s| {
+            open_teams(s.app);
+            let t = s.app.global::<TeamsStore>();
+            t.set_d_team_name(LONG_GROUP.into());
+            t.set_dialog("new-channel".into());
         }),
         scene("dlg-meet-now", true, |s| {
             calendar(s.app, ::calendar::View::Day(1));
@@ -1610,6 +1901,62 @@ pub(super) fn scenes() -> Vec<Scene> {
             s.app.global::<CallStore>().set_menu(menu.into());
         }));
     }
+    // The chat list and the shell (UI audit wave 5): the open chat against a hovered row, a
+    // filter with no match, the communities, and the small dialogs.
+    v.extend(vec![
+        scene("main-chat-list-hover", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let rows: Vec<_> = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .filter(|e| e.size().height > 0.)
+                .collect();
+            let row = &rows[1];
+            let p = row.absolute_position();
+            let z = row.size();
+            s.app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(p.x + z.width / 2., p.y + z.height / 2.),
+            });
+        }),
+        scene("main-chat-list-filter-empty", true, |s| {
+            open_chat(s.app);
+            s.app.set_chats_main(model(vec![]));
+            s.app.set_filter("unread".into());
+        }),
+        scene("main-chat-list-communities", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<crate::TeamsStore>()
+                .set_communities(model(vec![
+                    crate::TCommunity {
+                        id: "1".into(),
+                        name: "All Company".into(),
+                        initials: initials("All Company"),
+                        color: color("1"),
+                        ..Default::default()
+                    },
+                    crate::TCommunity {
+                        id: "2".into(),
+                        name: AR_GROUP.into(),
+                        initials: initials(AR_GROUP),
+                        color: color("2"),
+                        ..Default::default()
+                    },
+                ]));
+            s.app.set_filter("communities".into());
+        }),
+        scene("dlg-leave-channel", true, |s| {
+            open_chat(s.app);
+            let ls = s.app.global::<crate::ListStore>();
+            ls.set_dialog_target("c1".into());
+            ls.set_dialog("leave-channel".into());
+        }),
+        scene("dlg-section-name", true, |s| {
+            open_chat(s.app);
+            let ls = s.app.global::<crate::ListStore>();
+            ls.set_dialog_text("Projects".into());
+            ls.set_dialog("new-section".into());
+        }),
+    ]);
     // Settings, every page.
     for page in [
         "general",
@@ -1636,6 +1983,47 @@ pub(super) fn scenes() -> Vec<Scene> {
             },
         ));
     }
+    // The app's one tooltip, the keyboard focus ring and the light palette (UI audit 2026-12-17,
+    // wave 1). The tip shows 500 ms after the pointer rests on a button: `warm_settle` waits a
+    // second after the setup.
+    v.extend(vec![
+        scene("main-tooltip", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            hover(s.app, &composer_button(s.app));
+        }),
+        scene("main-tooltip-light", true, |s| {
+            look(s.app, "theme", "light");
+            open_chat(s.app);
+            warm_settle(s);
+            hover(s.app, &composer_button(s.app));
+        }),
+        scene("main-chat-light", true, |s| {
+            look(s.app, "theme", "light");
+            open_chat(s.app);
+        }),
+        scene("main-calendar-week-light", true, |s| {
+            look(s.app, "theme", "light");
+            calendar(s.app, ::calendar::View::WorkWeek)
+        }),
+        scene("main-calendar-month-light", false, |s| {
+            look(s.app, "theme", "light");
+            calendar(s.app, ::calendar::View::Month)
+        }),
+        scene("dlg-profile-card-dnd", false, |s| {
+            open_chat(s.app);
+            let p = s.app.global::<PeopleStore>();
+            p.set_card(person(LONG_NAME));
+            p.set_card_presence("DoNotDisturb".into());
+            p.set_card_presence_label("Do not disturb".into());
+            p.set_anchor_x(320.);
+            p.set_anchor_y(160.);
+            p.set_anchor_w(32.);
+            p.set_anchor_h(32.);
+            p.set_card_by_hover(false);
+            p.set_card_open(true);
+        }),
+    ]);
     // Popup menus last: a PopupWindow is closed by `close_popups`, and should one stay open it
     // can only cover the scenes after it.
     v.extend(vec![
@@ -1647,6 +2035,27 @@ pub(super) fn scenes() -> Vec<Scene> {
                 .expect("a chat row");
             row.mock_single_click(PointerEventButton::Right);
         }),
+        scene("main-chat-list-more-filters", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(s.app, "More filters")
+                .next()
+                .expect("the More chip")
+                .mock_single_click(PointerEventButton::Left);
+        }),
+        scene("main-chat-item-menu-snooze", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let row = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .find(|e| e.size().height > 0.)
+                .expect("a chat row");
+            row.mock_single_click(PointerEventButton::Right);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(s.app, "Snooze")
+                .find(|e| e.type_name().as_deref() == Some("MenuItem"))
+                .expect("the Snooze row")
+                .mock_single_click(PointerEventButton::Left);
+        }),
         scene("main-chat-header-menu", true, |s| {
             open_chat(s.app);
             warm_settle(s);
@@ -1654,6 +2063,13 @@ pub(super) fn scenes() -> Vec<Scene> {
                 .find(|e| e.size().height > 0.)
                 .expect("the header's more button")
                 .mock_single_click(PointerEventButton::Left);
+        }),
+        // The keyboard focus stays on the button for the scenes after this one (nothing takes it
+        // back), so it is the last; the next pass starts with a sign-in screen, which drops it.
+        scene("main-focus-ring", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            tab_to_icon_button(s.app);
         }),
     ]);
     v
@@ -1698,7 +2114,12 @@ fn all_screens_to_png() {
     let scenes = scenes();
     for ar in [false, true] {
         lang(if ar { "ar" } else { "en" });
-        for sc in scenes.iter().filter(|sc| !ar || sc.ar) {
+        // `IRONTEAMS_SHOTS_ONLY=main-chat-` draws only the scenes whose name starts with it.
+        let only = std::env::var("IRONTEAMS_SHOTS_ONLY").unwrap_or_default();
+        for sc in scenes
+            .iter()
+            .filter(|sc| (!ar || sc.ar) && sc.name.starts_with(only.as_str()))
+        {
             let sizes: &[(u32, u32)] = if ar { &[(1280, 800)] } else { &SIZES };
             for &(w, h) in sizes {
                 let file = format!("{}-{w}x{h}{}.png", sc.name, if ar { "-ar" } else { "" });

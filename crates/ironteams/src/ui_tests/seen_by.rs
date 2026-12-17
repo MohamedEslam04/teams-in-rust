@@ -117,13 +117,13 @@ fn an_older_message_shows_a_compact_count_that_opens_the_list() {
         "the full line is only for the newest message"
     );
 
-    // It sits at the right, small.
+    // It sits at the right, and is a target of at least 24 px.
     let link = the_compact_mark(&app);
     let all_rows = rows(&app);
     let row = &all_rows[0];
     let right = |e: &ElementHandle| e.absolute_position().x + e.size().width;
     assert!(right(&link) <= right(row) + 1.0);
-    assert!(link.size().width > 0.0 && link.size().height <= 20.0);
+    assert!(link.size().width > 0.0 && link.size().height >= 24.0);
 
     click(&link);
     assert!(app.get_readers_open());

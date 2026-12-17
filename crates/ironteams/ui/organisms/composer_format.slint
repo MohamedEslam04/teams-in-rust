@@ -6,6 +6,7 @@
 // every button only names an action; `render::edit` (called through `FormatApi`) rewrites the
 // text and the selection. The preview strip shows the converted message before it is sent.
 import { Theme } from "../tokens/theme.slint";
+import { Icon } from "../atoms/widgets.slint";
 import { Motion } from "../tokens/motion.slint";
 import { ScrollView } from "std-widgets.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
@@ -62,6 +63,9 @@ component FmtButton inherits Rectangle {
     in property <bool> strike;
     in property <bool> active;
     in property <color> swatch: transparent;
+    // A picture instead of the letters (the lists, the quote, the link, "more").
+    in property <image> icon;
+    in property <bool> glyph: false;
     callback clicked();
     width: 30px;
     height: 28px;
@@ -69,7 +73,15 @@ component FmtButton inherits Rectangle {
     background: touch.has-hover || root.active ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.hint;
-    Text {
+    if root.glyph: Icon {
+        source: root.icon;
+        width: 16px;
+        height: 16px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        tint: touch.has-hover || root.active ? Theme.accent : Theme.fg-muted;
+    }
+    if !root.glyph: Text {
         text: root.label;
         color: touch.has-hover || root.active ? Theme.accent : Theme.fg-muted;
         font-size: 14px * Theme.font-scale;
@@ -232,6 +244,22 @@ export component FormatBar inherits Rectangle {
     property <int> table-cols: 3;
     property <color> last-color: Fixed.font-colours-1[0];
     property <color> last-highlight: Fixed.highlight-colours-1[2];
+    // The left edge of the buttons the popups belong to, from the row's layout (8px padding, 30px
+    // buttons 2px apart, a divider is 1px and 2px apart from its neighbours): each popup opens
+    // above its own button and is kept inside the bar.
+    property <length> x-color: 139px;
+    property <length> x-highlight: 171px;
+    property <length> x-size: 203px;
+    property <length> x-link: 337px;
+    property <length> x-code: 369px;
+    property <length> x-more: 401px;
+    function fit(x: length, w: length) -> length {
+        return max(0px, min(x, root.width - w));
+    }
+    // What the swatches are called, in the order of `Fixed.font-colours-1` and `-2` and of the
+    // highlight colours.
+    property <[string]> font-names: [@tr("Red"), @tr("Orange"), @tr("Yellow"), @tr("Green"), @tr("Teal"), @tr("Blue"), @tr("Purple"), @tr("Magenta"), @tr("White"), @tr("Gray")];
+    property <[string]> highlight-names: [@tr("Rose"), @tr("Peach"), @tr("Gold"), @tr("Lime"), @tr("Mint"), @tr("Aqua"), @tr("Sky"), @tr("Lilac")];
 
     public function open-link() {
         root.keep-anchor = root.sel-anchor;
@@ -284,20 +312,20 @@ export component FormatBar inherits Rectangle {
             Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
             FmtButton { label: "A"; hint: @tr("Font color"); swatch: root.last-color; clicked => { root.remember(); color-popup.show(); } }
             FmtButton { label: "ab"; hint: @tr("Text highlight color"); swatch: root.last-highlight; clicked => { root.remember(); highlight-popup.show(); } }
-            FmtButton { label: "Aa"; hint: @tr("Font size"); clicked => { root.remember(); size-popup.show(); } }
+            FmtButton { label: "Tt"; hint: @tr("Font size"); clicked => { root.remember(); size-popup.show(); } }
             Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
-            FmtButton { label: "•≡"; hint: @tr("Bullet list"); clicked => { root.fire("ul"); } }
+            FmtButton { glyph: true; icon: @image-url("../icons/list.svg"); hint: @tr("Bullet list"); clicked => { root.fire("ul"); } }
             FmtButton { label: "1."; hint: @tr("Numbered list"); clicked => { root.fire("ol"); } }
             Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
-            FmtButton { label: "❝"; hint: @tr("Quote"); clicked => { root.fire("quote"); } }
-            FmtButton { label: "🔗"; hint: @tr("Insert link"); clicked => { root.open-link(); } }
+            FmtButton { glyph: true; icon: @image-url("../icons/quote.svg"); hint: @tr("Quote"); clicked => { root.fire("quote"); } }
+            FmtButton { glyph: true; icon: @image-url("../icons/link.svg"); hint: @tr("Insert link"); clicked => { root.open-link(); } }
             FmtButton { label: "</>"; hint: @tr("Code block"); clicked => { root.remember(); code-popup.show(); } }
-            FmtButton { label: "⋯"; hint: @tr("More formatting options"); clicked => { root.remember(); more-popup.show(); } }
+            FmtButton { glyph: true; icon: @image-url("../icons/more.svg"); hint: @tr("More formatting options"); clicked => { root.remember(); more-popup.show(); } }
         }
     }
 
     color-popup := PopupWindow {
-        x: 139px;
+        x: root.fit(root.x-color, self.width);
         y: -self.height - 4px;
         width: 150px;
         height: 100px;
@@ -315,14 +343,14 @@ export component FormatBar inherits Rectangle {
                     Row {
                         for c[i] in Fixed.font-colours-1: Swatch {
                             tone: c;
-                            hint: @tr("Color {}", i + 1);
+                            hint: root.font-names[i];
                             clicked => { root.last-color = c; root.fire-kept("color:" + Colors.hex(c)); color-popup.close(); }
                         }
                     }
                     Row {
                         for c[i] in Fixed.font-colours-2: Swatch {
                             tone: c;
-                            hint: @tr("Color {}", i + 6);
+                            hint: root.font-names[i + 5];
                             clicked => { root.last-color = c; root.fire-kept("color:" + Colors.hex(c)); color-popup.close(); }
                         }
                     }
@@ -333,7 +361,7 @@ export component FormatBar inherits Rectangle {
     }
 
     highlight-popup := PopupWindow {
-        x: 171px;
+        x: root.fit(root.x-highlight, self.width);
         y: -self.height - 4px;
         width: 150px;
         height: 100px;
@@ -352,14 +380,14 @@ export component FormatBar inherits Rectangle {
                     Row {
                         for c[i] in Fixed.highlight-colours-1: Swatch {
                             tone: c;
-                            hint: @tr("Highlight {}", i + 1);
+                            hint: root.highlight-names[i];
                             clicked => { root.last-highlight = c; root.fire-kept("bg:" + Colors.hex(c)); highlight-popup.close(); }
                         }
                     }
                     Row {
                         for c[i] in Fixed.highlight-colours-2: Swatch {
                             tone: c;
-                            hint: @tr("Highlight {}", i + 5);
+                            hint: root.highlight-names[i + 4];
                             clicked => { root.last-highlight = c; root.fire-kept("bg:" + Colors.hex(c)); highlight-popup.close(); }
                         }
                     }
@@ -370,7 +398,7 @@ export component FormatBar inherits Rectangle {
     }
 
     size-popup := PopupWindow {
-        x: 203px;
+        x: root.fit(root.x-size, self.width);
         y: -self.height - 4px;
         width: 130px;
         height: 118px;
@@ -390,7 +418,7 @@ export component FormatBar inherits Rectangle {
     }
 
     code-popup := PopupWindow {
-        x: 369px;
+        x: root.fit(root.x-code, self.width);
         y: -self.height - 4px;
         width: 170px;
         height: 262px;
@@ -418,7 +446,7 @@ export component FormatBar inherits Rectangle {
     }
 
     more-popup := PopupWindow {
-        x: 301px;
+        x: root.fit(root.x-more, self.width);
         y: -self.height - 4px;
         width: 220px;
         height: 372px;
@@ -452,7 +480,7 @@ export component FormatBar inherits Rectangle {
     }
 
     table-popup := PopupWindow {
-        x: 291px;
+        x: root.fit(root.x-more, self.width);
         y: -self.height - 4px;
         width: 210px;
         height: 142px;
@@ -487,7 +515,7 @@ export component FormatBar inherits Rectangle {
     }
 
     link-popup := PopupWindow {
-        x: 100px;
+        x: root.fit(root.x-link, self.width);
         y: -self.height - 4px;
         width: 330px;
         height: 86px;

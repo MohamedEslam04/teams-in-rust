@@ -27,21 +27,52 @@ export component RecapTab inherits Rectangle {
     in property <string> chat-id;
     in-out property <string> tab;
     property <bool> active: root.tab == "recap";
-    width: min(tab-label.preferred-width, 200px);
+    property <bool> focus-visible: false;
+    width: min(tab-label.preferred-width, 200px) + 16px;
     accessible-role: AccessibleRole.tab;
-    accessible-label: "Recap";
+    accessible-label: @tr("Recap");
     accessible-checked: root.active;
     accessible-action-default => { root.open(); }
     function open() {
         root.tab = "recap";
         RecapsStore.command("recaps-chat", root.chat-id);
     }
+    // The whole padded tab answers the pointer: a fill on hover, a ring for the keyboard.
+    Rectangle {
+        y: 8px;
+        height: parent.height - 16px;
+        border-radius: 4px;
+        background: touch.has-hover && !root.active ? Theme.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
     VerticalLayout {
         alignment: center;
-        tab-label := Text { text: "Recap"; color: root.active ? Theme.fg : Theme.fg-muted; font-size: 14px * Theme.font-scale; font-weight: root.active ? 600 : 400; overflow: elide; accessible-role: none; }
+        padding-left: 8px;
+        padding-right: 8px;
+        tab-label := Text { text: @tr("Recap"); color: root.active || touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: 14px * Theme.font-scale; font-weight: root.active ? 600 : 400; overflow: elide; accessible-role: none; }
         Rectangle { height: 3px; border-radius: 1px; background: root.active ? Theme.accent : transparent; }
     }
-    TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-changed-event(reason) => { root.focus-visible = self.has-focus && reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) && !event.repeat {
+                root.open();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.focus-visible = false; root.open(); } }
+    if root.focus-visible: Rectangle {
+        y: 6px;
+        height: parent.height - 12px;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
 }
 
 export component ChatPaneHeader inherits Rectangle {
@@ -100,7 +131,7 @@ export component ChatPaneHeader inherits Rectangle {
             tooltip: @tr("Back to the chat list");
             clicked => { root.pane-list = true; }
         }
-        if root.thread-root != "": IconButton { icon: @image-url("../icons/back.svg"); y: 14px; clicked => { root.close-thread(); } }
+        if root.thread-root != "": IconButton { icon: @image-url("../icons/back.svg"); y: 14px; tooltip: @tr("Back"); clicked => { root.close-thread(); } }
         if root.header-glyph == "meeting": GlyphAvatar {
             y: 12px;
             size: 36px;
@@ -200,40 +231,78 @@ export component ChatPaneHeader inherits Rectangle {
             : (root.current-person != "" || root.current-id == "48:notes") && root.thread-root == "" ? [{k: "chat", l: @tr("Chat")}, {k: "shared", l: @tr("Shared")}, {k: "storyline", l: @tr("Storyline")}]
             : [{k: "chat", l: @tr("Chat")}, {k: "shared", l: @tr("Shared")}]): tab-item := Rectangle {
             // The Shared (Files) and Storyline tabs replace the conversation, see `FindStore`.
+            // The Recap tab replaces it too: Chat is not the open tab then.
             property <string> key: tab.k == "files" ? "shared" : (tab.k == "posts" ? "chat" : tab.k);
-            property <bool> active: FindStore.chat-tab == self.key || (self.key == "chat" && FindStore.chat-tab != "shared" && FindStore.chat-tab != "storyline");
-            width: min(tab-label.preferred-width, 200px);
+            property <bool> active: FindStore.chat-tab == self.key || (self.key == "chat" && FindStore.chat-tab != "shared" && FindStore.chat-tab != "storyline" && FindStore.chat-tab != "recap");
+            property <bool> focus-visible: false;
+            // 8px of room on each side of the name: the whole tab is the click target.
+            width: min(tab-label.preferred-width, 200px) + 16px;
             accessible-role: AccessibleRole.tab;
             accessible-label: tab.l;
             accessible-checked: self.active;
+            accessible-action-default => { tab-item.pick(); }
+            function pick() {
+                FindStore.chat-tab = tab-item.key;
+                FindStore.command("tab", FindStore.chat-tab);
+            }
             init => {
-                if self.active { root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width); }
+                if self.active { root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px); }
             }
             changed active => {
                 if self.active {
-                    root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width);
+                    root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px);
                 } else if root.tab-owner == tab.k {
                     root.tab-owner = "";
                 }
             }
             changed x => {
-                if self.active { root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width); }
+                if self.active { root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px); }
             }
             changed width => {
-                if self.active { root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width); }
+                if self.active { root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px); }
+            }
+            // The whole padded tab answers the pointer: a fill on hover, a ring for the keyboard.
+            Rectangle {
+                y: 8px;
+                height: parent.height - 16px;
+                border-radius: 4px;
+                background: tab-touch.has-hover && !tab-item.active ? Theme.surface-hover : transparent;
+                animate background { duration: Motion.quick; }
             }
             VerticalLayout {
                 alignment: center;
-                tab-label := Text { text: tab.l; color: tab-item.active ? Theme.fg : Theme.fg-muted; animate color { duration: Motion.quick; } font-size: 14px * Theme.font-scale; font-weight: tab-item.active ? 600 : 400; overflow: elide; }
+                padding-left: 8px;
+                padding-right: 8px;
+                tab-label := Text { text: tab.l; color: tab-item.active || tab-touch.has-hover ? Theme.fg : Theme.fg-muted; animate color { duration: Motion.quick; } font-size: 14px * Theme.font-scale; font-weight: tab-item.active ? 600 : 400; overflow: elide; accessible-role: none; }
                 // Where the underline goes; the bar itself is drawn by the header.
                 tab-line := Rectangle { height: 3px; }
             }
-            TouchArea {
+            tab-keys := FocusScope {
+                width: 0px;
+                height: 0px;
+                focus-on-click: false;
+                focus-changed-event(reason) => { tab-item.focus-visible = self.has-focus && reason == FocusReason.tab-navigation; }
+                key-pressed(event) => {
+                    if (event.text == Key.Space || event.text == Key.Return) && !event.repeat {
+                        tab-item.pick();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            tab-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => {
-                    FindStore.chat-tab = tab-item.key;
-                    FindStore.command("tab", FindStore.chat-tab);
+                    tab-item.focus-visible = false;
+                    tab-item.pick();
                 }
+            }
+            if tab-item.focus-visible: Rectangle {
+                y: 6px;
+                height: parent.height - 12px;
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: Theme.accent;
             }
         }
         // The channel's other tabs (empty for chats), then "+" Add a tab (a chat's

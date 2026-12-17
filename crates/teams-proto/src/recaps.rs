@@ -364,6 +364,93 @@ pub fn transcript_content_url(origin: &str, drive_id: &str, item_id: &str, id: &
     )
 }
 
+/// The id of the newest transcript a [`transcripts_url`] answer lists. One marked
+/// `isVisible: false` (a transcript the organizer deleted) and one without an id are left out.
+pub fn newest_transcript_id(v: &Value) -> Option<String> {
+    values(v)
+        .iter()
+        .filter(|t| t["isVisible"].as_bool() != Some(false))
+        .filter_map(|t| Some((str_of(t, "id")?, str_of(t, "createdDateTime"))))
+        .max_by(|a, b| a.1.cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
+/// `GET <origin>/_api/v2.1/shares/u!<base64url>/driveItem?$select=id,parentReference`: the drive
+/// item behind a recording's link, when the chat message named no drive and item id.
+pub fn share_item_url(origin: &str, web_url: &str) -> String {
+    format!(
+        "{origin}/_api/v2.1/shares/{}/driveItem?$select=id,parentReference",
+        crate::images::graph_share_id(web_url)
+    )
+}
+
+/// The drive id and item id of a [`share_item_url`] answer.
+pub fn drive_item_of(v: &Value) -> Option<(String, String)> {
+    let drive = str_of(&v["parentReference"], "driveId").filter(|d| !d.is_empty())?;
+    let item = str_of(v, "id").filter(|i| !i.is_empty())?;
+    Some((drive, item))
+}
+
+/// The text of one transcript as JSON (`entries` with speaker names and offsets), the format
+/// the Teams web client reads.
+pub fn transcript_json_url(origin: &str, drive_id: &str, item_id: &str, id: &str) -> String {
+    format!(
+        "{}/{id}/streamContent?format=json",
+        transcripts_url(origin, drive_id, item_id)
+    )
+}
+
+/// `hh:mm:ss.fffffff` (or without the fraction) as milliseconds.
+fn offset_ms(s: &str) -> Option<i64> {
+    let s = s.trim();
+    if s.contains('.') {
+        cue_time(s)
+    } else {
+        cue_time(&format!("{s}.0"))
+    }
+}
+
+/// The lines of a transcript as `streamContent` returns it: JSON whose `entries` each have a
+/// `speakerDisplayName`, a `startOffset` (`00:01:09.2500000`) and a `text`; or WebVTT (with a
+/// byte order mark or not). Entries without text are left out, and the entries one speaker says
+/// in a row become one line that starts with the first of them.
+pub fn parse_transcript_content(body: &str) -> Vec<Cue> {
+    let body = body.trim_start_matches('\u{feff}');
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        return parse_vtt(body);
+    };
+    let mut cues: Vec<Cue> = Vec::new();
+    for e in v["entries"].as_array().into_iter().flatten() {
+        let text = e["text"]
+            .as_str()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        let speaker = str_of(e, "speakerDisplayName")
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        match cues.last_mut() {
+            Some(last) if last.speaker == speaker => {
+                last.text.push(' ');
+                last.text.push_str(&text);
+            }
+            _ => cues.push(Cue {
+                start_ms: e["startOffset"]
+                    .as_str()
+                    .and_then(offset_ms)
+                    .unwrap_or_default(),
+                speaker,
+                text,
+            }),
+        }
+    }
+    cues
+}
+
 /// The meeting-notes tab of a meeting chat's tabs (named "Notes"): where to open it.
 pub fn notes_link(tabs: &[ChannelTab]) -> Option<String> {
     tabs.iter()
@@ -663,6 +750,74 @@ impl Client {
             return Err(Error::status("transcript", status, &text));
         }
         Ok(text)
+    }
+
+    /// The transcript of a finished meeting recording a chat announced, with speaker names and
+    /// offsets from the start of the recording. `Ok(None)` when the recording has no transcript.
+    ///
+    /// All on the recording's own SharePoint host, with a token for that host (the same requests
+    /// rusty-teams checked against a live recording, from the Teams web client's token):
+    /// 1. the drive item: the ids the chat message names, else
+    ///    `GET <origin>/_api/v2.1/shares/u!<link>/driveItem` ([`share_item_url`]);
+    /// 2. `GET …/drives/<d>/items/<i>/media/transcripts` ([`transcripts_url`]), the newest visible
+    ///    one; a 404 there is no transcript;
+    /// 3. `GET …/transcripts/<id>/streamContent?format=json` ([`transcript_json_url`]), read by
+    ///    [`parse_transcript_content`].
+    ///
+    /// Only statuses and counts are logged, never an id or a word of the transcript.
+    pub async fn recording_transcript(&self, rec: &ChatRecording) -> Result<Option<Vec<Cue>>> {
+        let web_url = rec.web_url.as_deref().unwrap_or_default();
+        let origin = sharepoint_origin(web_url)
+            .ok_or_else(|| Error::Protocol("the recording is not on SharePoint".into()))?;
+        let aud = Audience::SharePoint(origin.trim_start_matches("https://").to_owned());
+        let named = rec.drive_id.clone().zip(rec.item_id.clone());
+        let (drive, item) = match named {
+            Some(ids) => ids,
+            None => {
+                let url = share_item_url(&origin, web_url);
+                let (status, text) = self.request_as(&aud, Method::GET, &url, None, &[]).await?;
+                tracing::info!(status, "recaps: recording drive item");
+                if !(200..300).contains(&status) {
+                    return Err(Error::status("recording item", status, &text));
+                }
+                let v: Value = serde_json::from_str(&text)?;
+                drive_item_of(&v)
+                    .ok_or_else(|| Error::Protocol("the recording item has no drive id".into()))?
+            }
+        };
+        let list = self
+            .json_as(
+                Endpoint::RecapListTranscripts,
+                &aud,
+                Method::GET,
+                &transcripts_url(&origin, &drive, &item),
+                None,
+            )
+            .await;
+        let list = match list {
+            Ok(v) => v,
+            Err(Error::Status { status: 404, .. }) => {
+                tracing::info!(status = 404, "recaps: recording transcripts");
+                return Ok(None);
+            }
+            Err(e) => return Err(e),
+        };
+        let Some(id) = newest_transcript_id(&list) else {
+            tracing::info!(
+                listed = values(&list).len(),
+                "recaps: no visible transcript"
+            );
+            return Ok(None);
+        };
+        let url = transcript_json_url(&origin, &drive, &item, &id);
+        let (status, text) = self.request_as(&aud, Method::GET, &url, None, &[]).await?;
+        if !(200..300).contains(&status) {
+            tracing::info!(status, "recaps: transcript content");
+            return Err(Error::status("transcript", status, &text));
+        }
+        let cues = parse_transcript_content(&text);
+        tracing::info!(status, lines = cues.len(), "recaps: transcript content");
+        Ok(Some(cues))
     }
 
     /// The text of a file in a drive (a `.vtt` transcript in the `Recordings` folder).
@@ -1029,5 +1184,87 @@ mod tests {
         assert_eq!(recording_access(423, ""), RecordingAccess::Processing);
         assert_eq!(recording_access(500, ""), RecordingAccess::Unknown);
         assert_eq!(recording_access(401, ""), RecordingAccess::Unknown);
+    }
+
+    #[test]
+    fn the_newest_visible_transcript_is_read() {
+        let list = json!({"value": [
+            {"id": "t-old", "createdDateTime": "2026-12-01T10:31:00Z", "isVisible": true},
+            {"id": "t-new", "createdDateTime": "2026-12-01T11:05:00Z"},
+            {"id": "t-hidden", "createdDateTime": "2026-12-01T12:00:00Z", "isVisible": false},
+            {"createdDateTime": "2026-12-01T13:00:00Z"}
+        ]});
+        assert_eq!(newest_transcript_id(&list).as_deref(), Some("t-new"));
+        assert_eq!(newest_transcript_id(&json!({"value": []})), None);
+        assert_eq!(newest_transcript_id(&json!({})), None);
+    }
+
+    #[test]
+    fn a_recording_link_without_ids_is_looked_up_on_its_own_host() {
+        let url = share_item_url(
+            "https://contoso-my.sharepoint.com",
+            "https://contoso-my.sharepoint.com/personal/a/Documents/Recordings/r.mp4",
+        );
+        assert!(
+            url.starts_with("https://contoso-my.sharepoint.com/_api/v2.1/shares/u!"),
+            "{url}"
+        );
+        assert!(
+            url.ends_with("/driveItem?$select=id,parentReference"),
+            "{url}"
+        );
+        assert!(!url.contains("=="), "base64url without padding: {url}");
+        assert_eq!(
+            drive_item_of(&json!({"id": "01ITEM", "parentReference": {"driveId": "b!drive"}})),
+            Some(("b!drive".to_string(), "01ITEM".to_string()))
+        );
+        assert_eq!(drive_item_of(&json!({"id": "01ITEM"})), None);
+        assert_eq!(
+            transcript_json_url("https://contoso-my.sharepoint.com", "b!d", "01I", "t1"),
+            "https://contoso-my.sharepoint.com/_api/v2.1/drives/b!d/items/01I/media/transcripts/t1/streamContent?format=json"
+        );
+    }
+
+    #[test]
+    fn a_json_transcript_becomes_speaker_lines_with_offsets() {
+        // The shape of `streamContent?format=json` (rusty-teams fixture, names invented).
+        let body = r#"{"entries": [
+            {"speakerDisplayName": "Alex Example", "startOffset": "00:00:01.5000000", "endOffset": "00:00:04.0000000", "text": "Welcome everyone."},
+            {"speakerDisplayName": "Alex Example", "startOffset": "00:00:04.2000000", "text": " Let us  start. "},
+            {"speakerDisplayName": "Sam Sample", "startOffset": "00:00:07.5000000", "text": "Sounds good."},
+            {"speakerDisplayName": "Sam Sample", "startOffset": "00:01:10.0000000", "text": "   "},
+            {"startOffset": "01:00:00", "text": "Who is this?"},
+            {"speakerDisplayName": "Alex Example", "startOffset": "01:00:03.0000000", "text": "يلا نبدأ"}
+        ]}"#;
+        let cues = parse_transcript_content(body);
+        let lines: Vec<(i64, &str, &str)> = cues
+            .iter()
+            .map(|c| (c.start_ms, c.speaker.as_str(), c.text.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                (1_500, "Alex Example", "Welcome everyone. Let us start."),
+                (7_500, "Sam Sample", "Sounds good."),
+                (3_600_000, "", "Who is this?"),
+                (3_603_000, "Alex Example", "يلا نبدأ"),
+            ]
+        );
+        assert_eq!(
+            transcript_text(&cues[..2]),
+            "[0:00:01] Alex Example: Welcome everyone. Let us start.\n[0:00:07] Sam Sample: Sounds good."
+        );
+    }
+
+    #[test]
+    fn a_vtt_answer_with_a_byte_order_mark_is_read_too() {
+        let body =
+            "\u{feff}WEBVTT\n\n00:00:02.000 --> 00:00:04.000\n<v Alex Example>Hello there.</v>\n";
+        let cues = parse_transcript_content(body);
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].start_ms, 2_000);
+        assert_eq!(cues[0].speaker, "Alex Example");
+        assert_eq!(cues[0].text, "Hello there.");
+        assert!(parse_transcript_content("{}").is_empty());
     }
 }

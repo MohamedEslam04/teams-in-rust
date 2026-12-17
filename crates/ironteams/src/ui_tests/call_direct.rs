@@ -89,9 +89,10 @@ fn accept_with_video_answers_with_audio_and_says_so() {
     ring(&h, "Sara Example", true);
     assert!(shows(&h.app, "Incoming video call"));
     let video = button(&h.app, "Accept with video");
+    // The note, then the keys that do the same (Ctrl+Shift+A).
     assert_eq!(
         video.accessible_description().unwrap(),
-        "Video isn't available yet: answers with audio"
+        "Video isn't available yet: answers with audio. Ctrl+Shift+A"
     );
     click(&video);
     assert_eq!(h.engine.call_log(), ["accept audio (video asked)"]);

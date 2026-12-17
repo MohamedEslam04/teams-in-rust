@@ -19,6 +19,26 @@ export global DriveLook {
         : kind == "archive" ? Fixed.file-archive
         : Fixed.file-other
     }
+    // The kind of a file from its extension ("DOCX", "pdf"; the file cards of a message have no
+    // other), as `FileKind::of` in `backend/drive/state.rs` reads it.
+    pure public function kind-of-ext(ext: string) -> string {
+        root.kind-of-lower-ext(ext.to-lowercase())
+    }
+    // `kind-of-ext` for an extension in lowercase.
+    pure public function kind-of-lower-ext(e: string) -> string {
+        e == "doc" || e == "docx" || e == "dot" || e == "dotx" || e == "odt" || e == "rtf" ? "word"
+        : e == "xls" || e == "xlsx" || e == "xlsm" || e == "xlsb" || e == "ods" ? "excel"
+        : e == "ppt" || e == "pptx" || e == "pps" || e == "ppsx" || e == "odp" ? "powerpoint"
+        : e == "pdf" ? "pdf"
+        : e == "png" || e == "jpg" || e == "jpeg" || e == "gif" || e == "webp" || e == "bmp" || e == "heic" ? "image"
+        : e == "mp4" || e == "mov" || e == "mkv" || e == "avi" || e == "webm" || e == "m4v" ? "video"
+        : e == "mp3" || e == "wav" || e == "m4a" || e == "ogg" || e == "flac" || e == "aac" ? "audio"
+        : e == "md" ? "markdown"
+        : e == "txt" || e == "log" || e == "csv" ? "text"
+        : e == "json" || e == "xml" || e == "html" || e == "yaml" || e == "yml" || e == "rs" || e == "py" || e == "js" || e == "ts" || e == "sh" ? "code"
+        : e == "zip" || e == "7z" || e == "tar" || e == "gz" || e == "rar" ? "archive"
+        : "other"
+    }
     pure public function tag(kind: string) -> string {
         kind == "word" ? "W"
         : kind == "excel" ? "X"

@@ -226,13 +226,31 @@ impl Hub {
                     .client
                     .json(Endpoint::CsaGetSnapshot, reqwest::Method::GET, CSA_ME, None)
                     .await?;
-                v["chats"]
+                let csa = v["chats"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .find(|c| c["id"].as_str() == Some(thread.as_str()))
-                    .and_then(meeting_from_csa_chat)
-                    .context("This chat has no meeting to join.")
+                    .and_then(meeting_from_csa_chat);
+                // A meeting chat carries what it takes to join. A 1:1 or group chat's call has no
+                // code and no organizer (live 2026-12-16: "neither a code nor a thread context"):
+                // the chat's live state names its running conversation.
+                let meeting = csa
+                    .as_ref()
+                    .is_some_and(|t| matches!(t.join_via(), JoinVia::Code | JoinVia::Info));
+                let live = if meeting {
+                    None
+                } else {
+                    match self.client.conversation_live_call(&thread).await {
+                        Ok(read) => read.call,
+                        Err(err) => {
+                            tracing::debug!(%err, "live call state read failed");
+                            None
+                        }
+                    }
+                };
+                chat_call_target(&thread, csa, live.as_ref())
+                    .context("This chat has no call to join.")
             }
         }
     }

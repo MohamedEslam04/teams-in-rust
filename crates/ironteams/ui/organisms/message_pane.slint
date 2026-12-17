@@ -102,6 +102,38 @@ export component MessagePane inherits Rectangle {
     // The button bar under the list: always this high, so the list's height never depends on which
     // buttons show, and the list ends above it (no button is over a message or a post).
     property <length> bar-height: 44px;
+    // The row the keyboard is on (J and K while the list has the keys, Alt+Shift+M): its id, "" for
+    // none. `kb-index` is where that row is in `messages`, kept by the row itself (the list
+    // reuses rows and older pages shift every index, so the id is the truth).
+    property <string> kb-id: "";
+    property <int> kb-index: -1;
+    // Counted up by Shift+F10 and the Menu key: the focused (or hovered) row opens its menu.
+    property <int> kb-menu-tick: 0;
+    // The message at `i` can be acted on (the keyboard skips the day lines, system lines, deleted
+    // and unsent messages).
+    function actionable(i: int) -> bool {
+        return i >= 0 && i < root.messages.length && !root.messages[i].system && !root.messages[i].deleted && !root.messages[i].pending && !root.messages[i].failed;
+    }
+    // The next actionable message from row `start` in the direction `dir` (1 or -1), looking up to
+    // four rows on; `start` itself when there is none.
+    function kb-step(start: int, dir: int) -> int {
+        return root.actionable(start + dir) ? start + dir
+            : (root.actionable(start + 2 * dir) ? start + 2 * dir
+            : (root.actionable(start + 3 * dir) ? start + 3 * dir
+            : (root.actionable(start + 4 * dir) ? start + 4 * dir : start)));
+    }
+    // Moves the keyboard to row `i` and scrolls it into view.
+    function kb-go(i: int) {
+        if i >= 0 && i < root.messages.length {
+            root.kb-index = i;
+            root.kb-id = root.messages[i].id;
+            msg-list.ensure-row-visible(i, ScrollBehavior.instant);
+        }
+    }
+    // Another chat or thread: the keyboard's place goes with the old list (an older page that
+    // comes in above keeps it, rows are found by id).
+    property <string> kb-chat: root.current-id + "|" + root.thread-root;
+    changed kb-chat => { root.kb-id = ""; root.kb-index = -1; }
     // The Posts tab's list is at its newest post (`ChannelPosts.at-newest`). The list lives in an
     // `if`, so the pane keeps what it reports.
     property <bool> posts-at-newest: true;
@@ -129,6 +161,9 @@ export component MessagePane inherits Rectangle {
     // estimated place (as for the jump to the divider), so it must be a row's height above.
     property <bool> unread-above: root.unread-index >= 0 && root.unread-index < root.messages.length && !root.posts-mode
         && msg-list.content-y + msg-list.content-height * root.unread-index / max(1, root.messages.length) + 48px < 0px;
+    // A chat with no message and nothing still loading: the empty state shows.
+    property <bool> empty-chat: !root.posts-mode && !root.current-is-channel && root.thread-root == "" && root.messages.length == 0
+        && !root.loading-latest && !root.loading-older && !root.unavailable && root.nav-error < 0;
     // Puts row `i` of the list near the top. Its place is estimated; the divider or flashed row
     // there corrects it once it is laid out (`aligning`). The list is no longer pinned to the
     // newest message: the content height changes in the same layouts that move the view, so the
@@ -346,6 +381,12 @@ export component MessagePane inherits Rectangle {
                         root.bottom-id = m.id;
                     }
                 }
+                kb-focus: root.kb-id != "" && m.id == root.kb-id;
+                kb-active: root.kb-id != "";
+                kb-menu-tick: root.kb-menu-tick;
+                // The row that has the keyboard says where it is in the list (`kb-index`).
+                property <int> pos: i;
+                changed pos => { if self.kb-focus { root.kb-index = self.pos; } }
                 can-jump: root.thread-root == "" && !root.select-mode;
                 jump-to-message(id) => { root.jump-to-message(id); }
                 pick-date => { PeopleStore.jump-date-open = true; }
@@ -487,7 +528,30 @@ export component MessagePane inherits Rectangle {
                 if root.window-anchored { root.jump-to-newest(); }
                 return accept;
             }
-            if event.text == Key.Escape { root.focus-tick += 1; return accept; }
+            // J and K move the keyboard from message to message (with none chosen yet, J lands
+            // on the oldest loaded message and K on the newest).
+            if (event.text == "j" || event.text == "J") && !event.modifiers.control && !event.modifiers.alt && !root.posts-mode {
+                root.kb-go(root.kb-id == "" ? root.kb-step(-1, 1) : root.kb-step(root.kb-index, 1));
+                return accept;
+            }
+            if (event.text == "k" || event.text == "K") && !event.modifiers.control && !event.modifiers.alt && !root.posts-mode {
+                root.kb-go(root.kb-id == "" ? root.kb-step(root.messages.length, -1) : root.kb-step(root.kb-index, -1));
+                return accept;
+            }
+            // Shift+F10 and the Menu key open the menu of the message the keyboard is on.
+            if (event.text == Key.F10 && event.modifiers.shift) || event.text == Key.Menu {
+                root.kb-menu-tick += 1;
+                return accept;
+            }
+            if event.text == Key.Escape {
+                if root.kb-id != "" {
+                    root.kb-id = "";
+                    root.kb-index = -1;
+                } else {
+                    root.focus-tick += 1;
+                }
+                return accept;
+            }
             reject
         }
     }
@@ -634,6 +698,9 @@ export component MessagePane inherits Rectangle {
                 }
                 unread-touch := TouchArea {
                     mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("Back to new messages");
+                    accessible-action-default => { root.show-row(root.unread-index); }
                     clicked => { root.show-row(root.unread-index); }
                 }
             }
@@ -653,6 +720,15 @@ export component MessagePane inherits Rectangle {
                 }
                 first-touch := TouchArea {
                     mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("Jump to the first message");
+                    accessible-action-default => {
+                        if root.posts-mode {
+                            ChannelStore.command("jump-first", "");
+                        } else {
+                            PeopleStore.command("jump-first", "");
+                        }
+                    }
                     clicked => {
                         if root.posts-mode {
                             ChannelStore.command("jump-first", "");
@@ -665,9 +741,10 @@ export component MessagePane inherits Rectangle {
             if root.show-newest: Rectangle {
                 width: jump-text.preferred-width + 28px;
                 border-radius: 16px;
-                background: jump-touch.has-hover ? Theme.accent-strong : Theme.accent;
+                // White on `accent` is 3.2:1; `accent-strong` is the fill that reads.
+                background: Theme.accent-strong;
                 border-width: 1px;
-                border-color: Theme.accent-strong;
+                border-color: jump-touch.has-hover ? Theme.accent : Theme.accent-strong;
                 jump-text := Text {
                     text: root.new-count > 0 ? @tr("↓ Jump to newest · {}", root.new-count) : @tr("↓ Jump to newest");
                     color: Theme.on-accent;
@@ -678,6 +755,12 @@ export component MessagePane inherits Rectangle {
                 }
                 jump-touch := TouchArea {
                     mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("Jump to the newest message");
+                    accessible-action-default => {
+                        root.scroll-tick += 1;
+                        root.jump-to-newest();
+                    }
                     clicked => {
                         root.scroll-tick += 1;
                         root.jump-to-newest();
@@ -774,6 +857,32 @@ export component MessagePane inherits Rectangle {
         }
     }
     if PeopleStore.jump-date-open && !root.posts-mode: JumpDateDialog { z: 8; }
+    // A chat with nothing in it yet says so (and what to do), instead of an empty pane.
+    if root.empty-chat: Rectangle {
+        z: 3;
+        y: 0px;
+        height: parent.height - root.bar-height;
+        accessible-role: text;
+        accessible-label: root.current-title != "" ? @tr("Say hello to {}", root.current-title) : @tr("No messages yet");
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            padding-left: 24px;
+            padding-right: 24px;
+            HorizontalLayout {
+                alignment: center;
+                Image { source: @image-url("../icons/chat.svg"); colorize: Theme.border; width: 56px; height: 56px; accessible-role: none; }
+            }
+            Text {
+                text: root.current-title != "" ? @tr("Say hello to {}", root.current-title) : @tr("No messages yet");
+                color: Theme.fg-muted;
+                font-size: 14px * Theme.font-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+        }
+    }
     // Opening a chat or channel that has nothing stored yet: grey bubbles with a
     // highlight passing over them until its newest page arrives.
     if root.loading-latest && root.messages.length == 0 && !root.unavailable && root.thread-root == "": SkeletonMessages {

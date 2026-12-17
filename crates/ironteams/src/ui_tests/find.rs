@@ -271,7 +271,7 @@ fn the_find_bar_step_buttons_point_up_and_down() {
     let icon_of = |tooltip: &str| {
         let line = bar
             .lines()
-            .find(|l| l.contains(&format!("tooltip: \"{tooltip}\"")))
+            .find(|l| l.contains(&format!("tooltip: @tr(\"{tooltip}\")")))
             .unwrap_or_else(|| panic!("no button with the tooltip {tooltip}"));
         let from = line.find("icons/").expect("an icon") + "icons/".len();
         let end = line[from..].find(".svg").expect("an svg") + from;

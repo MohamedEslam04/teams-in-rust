@@ -486,6 +486,11 @@ pub struct GeneralPrefs {
     /// Messages show a card for the links in them (title, description, picture).
     #[serde(deserialize_with = "lenient")]
     pub link_previews: bool,
+    /// "When I jump to a chat with something new" (the Catch up chip and keys, a click on a
+    /// notification or message card): off opens the chat, as before; on only marks it in the
+    /// chat list, so nothing is read and no Seen is sent until the user opens it.
+    #[serde(deserialize_with = "lenient")]
+    pub jump_in_list: bool,
     /// A mouse wheel notch scrolls the conversation lists by the notch times this
     /// ([`WHEEL_SPEED_MIN`] to [`WHEEL_SPEED_MAX`]).
     #[serde(deserialize_with = "de_wheel_speed")]
@@ -548,6 +553,7 @@ impl Default for GeneralPrefs {
             focus_duration: FocusDuration::default(),
             keyword_alerts: Vec::new(),
             link_previews: true,
+            jump_in_list: false,
             wheel_speed: WHEEL_SPEED_DEFAULT,
             quick_reactions: default_quick_reactions(),
             start_page: StartPage::default(),
@@ -1077,6 +1083,17 @@ mod tests {
     }
 
     #[test]
+    fn jumping_to_a_chat_opens_it_unless_chosen_otherwise_and_old_files_still_load() {
+        assert!(!GeneralPrefs::default().jump_in_list);
+        let old: GeneralPrefs = serde_json::from_str(r#"{"banner_photo":true}"#).unwrap();
+        assert!(!old.jump_in_list);
+        let on: GeneralPrefs = serde_json::from_str(r#"{"jump_in_list":true}"#).unwrap();
+        assert!(on.jump_in_list);
+        let bad: GeneralPrefs = serde_json::from_str(r#"{"jump_in_list":"yes"}"#).unwrap();
+        assert!(!bad.jump_in_list);
+    }
+
+    #[test]
     fn notification_style_defaults_to_cards_and_a_bad_value_resets_it() {
         assert_eq!(
             GeneralPrefs::default().notification_style,
@@ -1168,6 +1185,7 @@ mod tests {
             focus_duration: FocusDuration::Tomorrow,
             keyword_alerts: vec!["deploy".into(), "نشر".into()],
             link_previews: false,
+            jump_in_list: true,
             wheel_speed: 4.0,
             quick_reactions: vec!["fire".into(), "like".into()],
             start_page: StartPage::Last,

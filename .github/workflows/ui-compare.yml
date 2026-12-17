@@ -94,10 +94,19 @@ jobs:
           save-if: false
       # The head is drawn even when the base has nothing to compare: it proves the pictures can be
       # drawn.
+      # As the CI jobs: the GUI crate's test build is one rustc of about 12 GB. Unfenced it
+      # starved the runner, which stopped answering ("lost communication") after 52 minutes; in a
+      # memory cgroup it goes to the swap above and finishes.
+      - name: Memory fence
+        run: |
+          echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null
+          sudo mkdir /sys/fs/cgroup/ui-compare
+          echo 13G | sudo tee /sys/fs/cgroup/ui-compare/memory.max >/dev/null
       - name: Draw the pictures (head)
         env:
           IRONTEAMS_SHOTS_DIR: ${{ github.workspace }}/shots-head
         run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ui-compare/cgroup.procs >/dev/null
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
@@ -160,11 +169,21 @@ jobs:
         with:
           shared-key: check
           save-if: false
+      # As the CI jobs: the GUI crate's test build is one rustc of about 12 GB. Unfenced it
+      # starved the runner, which stopped answering ("lost communication") after 52 minutes; in a
+      # memory cgroup it goes to the swap above and finishes.
+      - name: Memory fence
+        if: steps.base.outputs.present == 'true'
+        run: |
+          echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null
+          sudo mkdir /sys/fs/cgroup/ui-compare
+          echo 13G | sudo tee /sys/fs/cgroup/ui-compare/memory.max >/dev/null
       - name: Draw the pictures (base)
         if: steps.base.outputs.present == 'true'
         env:
           IRONTEAMS_SHOTS_DIR: ${{ github.workspace }}/shots-base
         run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ui-compare/cgroup.procs >/dev/null
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png

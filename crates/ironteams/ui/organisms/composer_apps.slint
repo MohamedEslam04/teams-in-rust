@@ -44,7 +44,7 @@ export global ComposerApps {
     in property <string> command-key;
     in property <string> command-title;
     in property <string> app-name;
-    in property <string> placeholder: "Search";
+    in property <string> placeholder: @tr("Search");
     in property <bool> loading;
     in property <bool> searching;
     in property <string> status;
@@ -65,7 +65,7 @@ export component ComposerAppsButton inherits IconButton {
     // Pressed: the composer it is in becomes the message box in use first (`ComposeStore`).
     callback used();
     icon: @image-url("../icons/plus.svg");
-    tooltip: "Actions and apps";
+    tooltip: @tr("Actions and apps");
     clicked => {
         root.used();
         ComposerApps.open = true;
@@ -164,11 +164,11 @@ export component ComposerAppsOverlay inherits Rectangle {
                     height: 32px;
                     spacing: 8px;
                     if ComposerApps.command-key != "": Button { variant: ButtonVariant.kit;
-                        label: "Back";
+                        label: @tr("Back");
                         clicked => { ComposerApps.command("back", ""); }
                     }
                     Text {
-                        text: ComposerApps.command-key == "" ? "Apps for this chat" : ComposerApps.app-name + " · " + ComposerApps.command-title;
+                        text: ComposerApps.command-key == "" ? @tr("Apps for this chat") : ComposerApps.app-name + " · " + ComposerApps.command-title;
                         color: Theme.fg;
                         font-size: 15px * Theme.font-scale;
                         font-weight: 700;
@@ -179,7 +179,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                     IconButton {
                         icon: @image-url("../icons/close.svg");
                         size: 28px;
-                        tooltip: "Close apps";
+                        tooltip: @tr("Close apps");
                         clicked => {
                             ComposerApps.open = false;
                             ComposerApps.command("close", "");
@@ -191,7 +191,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                 if ComposerApps.command-key == "" && ComposerApps.form-title == "" && ComposerApps.preview-title == "": VerticalLayout {
                     spacing: 4px;
                     vertical-stretch: 1;
-                    if ComposerApps.loading: Text { text: "Looking for the apps in this chat…"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+                    if ComposerApps.loading: Text { text: @tr("Looking for the apps in this chat…"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
                     if !ComposerApps.loading && ComposerApps.status != "": Text { text: ComposerApps.status; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
                     Flickable {
                         vertical-stretch: 1;
@@ -199,7 +199,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                         cmds := VerticalLayout {
                             alignment: start;
                             if root.meetings: Text {
-                                text: "Meetings";
+                                text: @tr("Meetings");
                                 color: Theme.fg-muted;
                                 font-size: 11px * Theme.font-scale;
                                 font-weight: 600;
@@ -207,7 +207,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                                 vertical-alignment: bottom;
                             }
                             if root.meetings && !AccountStore.personal: CaRow {
-                                title: "Schedule a meeting";
+                                title: @tr("Schedule a meeting");
                                 detail: "A Teams meeting with the people in this chat";
                                 clicked => {
                                     ComposerApps.open = false;
@@ -216,8 +216,8 @@ export component ComposerAppsOverlay inherits Rectangle {
                                 }
                             }
                             if root.meetings: CaRow {
-                                title: "Meet now";
-                                detail: "Start a meeting right away and get its link";
+                                title: @tr("Meet now");
+                                detail: @tr("Start a meeting right away and get its link");
                                 clicked => {
                                     ComposerApps.open = false;
                                     ComposerApps.command("close", "");
@@ -236,7 +236,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                                 if !c.header: CaRow {
                                     title: c.title;
                                     detail: c.description;
-                                    hint: c.action ? "Opens a form" : "Search";
+                                    hint: c.action ? @tr("Opens a form") : @tr("Search");
                                     clicked => {
                                         ComposerApps.query = "";
                                         ComposerApps.command(c.action ? "action" : "search", c.key);
@@ -261,7 +261,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                         }
                     }
                     Button { variant: ButtonVariant.kit;
-                        label: "Cancel form";
+                        label: @tr("Cancel form");
                         clicked => { ComposerApps.command("dismiss", ""); }
                     }
                 }
@@ -270,21 +270,21 @@ export component ComposerAppsOverlay inherits Rectangle {
                 if ComposerApps.preview-title != "" && ComposerApps.form-title == "": VerticalLayout {
                     spacing: 8px;
                     vertical-stretch: 1;
-                    Text { text: "Preview of your message"; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                    Text { text: @tr("Preview of your message"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
                     Text { text: ComposerApps.preview-title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: start;
                         Button { variant: ButtonVariant.kit;
-                            label: "Send preview";
+                            label: @tr("Send preview");
                             clicked => { ComposerApps.command("preview-send", ""); }
                         }
                         Button { variant: ButtonVariant.kit;
-                            label: "Edit preview";
+                            label: @tr("Edit preview");
                             clicked => { ComposerApps.command("preview-edit", ""); }
                         }
                         Button { variant: ButtonVariant.kit;
-                            label: "Discard preview";
+                            label: @tr("Discard preview");
                             clicked => { ComposerApps.command("dismiss", ""); }
                         }
                     }
@@ -297,12 +297,12 @@ export component ComposerAppsOverlay inherits Rectangle {
                     vertical-stretch: 1;
                     SearchBox {
                         placeholder: ComposerApps.placeholder;
-                        label: "Search text";
+                        label: @tr("Search text");
                         text <=> ComposerApps.query;
                         edited(q) => { ComposerApps.command("query", q); }
                         init => { self.focus-input(); }
                     }
-                    if ComposerApps.searching: Text { text: "Searching…"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+                    if ComposerApps.searching: Text { text: @tr("Searching…"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
                     if !ComposerApps.searching && ComposerApps.status != "": Text { text: ComposerApps.status; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
                     Flickable {
                         vertical-stretch: 1;
@@ -329,7 +329,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                     spacing: 2px;
                     vertical-stretch: 0;
                     Rectangle { height: 1px; background: Theme.border; }
-                    Text { text: "In your message: " + ComposerApps.cards.length; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                    Text { text: @tr("In your message: {}", ComposerApps.cards.length); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
                     for card[i] in ComposerApps.cards: HorizontalLayout {
                         height: 30px;
                         spacing: 8px;
@@ -337,7 +337,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                         IconButton {
                             icon: @image-url("../icons/close.svg");
                             size: 24px;
-                            tooltip: "Remove " + card.title;
+                            tooltip: @tr("Remove {}", card.title);
                             clicked => { ComposerApps.command("remove", "" + i); }
                         }
                     }

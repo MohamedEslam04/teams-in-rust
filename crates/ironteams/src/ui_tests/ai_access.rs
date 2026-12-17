@@ -553,8 +553,14 @@ fn ai_access_in_the_list_menu_opens_the_row_and_sets_its_level() {
     click(&menu_item(&h.app, "AI access…"));
     assert_eq!(*log.borrow(), [format!("open {STANDUP}")]);
     assert_eq!(
+        ElementHandle::find_by_element_type_name(&h.app, "MenuBackRow")
+            .map(|e| label(&e))
+            .collect::<Vec<_>>(),
+        ["AI access"]
+    );
+    assert_eq!(
         menu_labels(&h.app),
-        ["‹ AI access", "Blocked", "Can read", "Can read and draft"]
+        ["Blocked", "Can read", "Can read and draft"]
     );
     // The backend answers "open" with the row's level; the rows show it.
     enable(&h.app, STANDUP, "read");
@@ -575,7 +581,11 @@ fn the_back_row_of_the_ai_view_returns_to_the_list_menu() {
     h.app.global::<AiAccessStore>().set_available(true);
     right_click_row(&h.app, "Morning Standup");
     click(&menu_item(&h.app, "AI access…"));
-    click(&menu_item(&h.app, "‹ AI access"));
+    click(
+        &ElementHandle::find_by_element_type_name(&h.app, "MenuBackRow")
+            .next()
+            .expect("the back row"),
+    );
     assert!(menu_labels(&h.app).contains(&"Mark as unread".to_string()));
 }
 

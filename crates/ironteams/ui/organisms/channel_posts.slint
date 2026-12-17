@@ -17,6 +17,9 @@ import { DriveStore } from "../stores/drive_store.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Motion, Spinner, WheelGlide } from "../tokens/motion.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { MenuFrame, MenuFrameVariant, MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { PageEmpty } from "../molecules/page_empty.slint";
 
 // Someone who replied to a post: the summary shows their photo and names the first two.
 export struct Replier {
@@ -181,10 +184,10 @@ export component AnnouncementBar inherits Rectangle {
             border-color: ChannelStore.announcement ? Theme.accent : Theme.border;
             background: ChannelStore.announcement ? Theme.accent-soft : transparent;
             accessible-role: checkbox;
-            accessible-label: "Announcement";
+            accessible-label: @tr("Announcement");
             accessible-checkable: true;
             accessible-checked: ChannelStore.announcement;
-            ann-label := Text { x: 14px; text: "Announcement"; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+            ann-label := Text { x: 14px; text: @tr("Announcement"); color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.announcement = !ChannelStore.announcement; } }
         }
         if ChannelStore.announcement: Rectangle {
@@ -204,9 +207,9 @@ export component AnnouncementBar inherits Rectangle {
                 single-line: true;
                 vertical-alignment: center;
                 accessible-role: text-input;
-                accessible-label: "Headline";
+                accessible-label: @tr("Headline");
             }
-            if ChannelStore.headline == "": Text { x: 10px; text: "Type a headline"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            if ChannelStore.headline == "": Text { x: 10px; text: @tr("Type a headline"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
         }
         if ChannelStore.announcement: HorizontalLayout {
             spacing: 6px;
@@ -215,11 +218,13 @@ export component AnnouncementBar inherits Rectangle {
                 height: 22px;
                 y: 11px;
                 border-radius: 11px;
-                border-width: ChannelStore.theme == t ? 2px : 0px;
-                border-color: Theme.fg-strong;
+                // The picked colour is ringed in the text colour (readable on light and dark
+                // themes); the others keep a thin outline so a pale one still shows.
+                border-width: ChannelStore.theme == t ? 2px : 1px;
+                border-color: ChannelStore.theme == t ? Theme.fg : Theme.border;
                 background: t == "blue" ? Fixed.banner-blue : (t == "green" ? Fixed.banner-green : (t == "yellow" ? Fixed.banner-yellow : (t == "red" ? Theme.presence-busy : Fixed.banner-gray)));
                 accessible-role: checkbox;
-                accessible-label: "Banner color " + t;
+                accessible-label: @tr("Banner color {}", t);
                 accessible-checkable: true;
                 accessible-checked: ChannelStore.theme == t;
                 TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.theme = t; } }
@@ -631,16 +636,12 @@ export component ChannelPosts inherits Rectangle {
                 padding-left: 16px;
                 padding-right: 16px;
                 spacing: 8px;
-                Rectangle {
-                    width: post-label.preferred-width + 32px;
-                    height: 30px;
-                    y: 7px;
-                    border-radius: 4px;
-                    background: post-touch.has-hover ? Theme.accent : Theme.accent-strong;
-                    accessible-role: button;
-                    accessible-label: "Post in channel";
-                    post-label := Text { x: 16px; text: "Post in channel"; color: Theme.on-accent; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                    post-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.compose-open = !ChannelStore.compose-open; } }
+                Button {
+                    variant: ButtonVariant.dialog;
+                    label: @tr("Post in channel");
+                    primary: true;
+                    y: 6px;
+                    clicked => { ChannelStore.compose-open = !ChannelStore.compose-open; }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 // The author filter: its label is the filter, and with one on, the chip is
@@ -685,7 +686,7 @@ export component ChannelPosts inherits Rectangle {
                 }
                 IconButton {
                     icon: @image-url("../icons/more.svg");
-                    tooltip: "Posts options";
+                    tooltip: @tr("Posts options");
                     y: 6px;
                     clicked => { order-menu.show(); }
                 }
@@ -909,13 +910,11 @@ export component ChannelPosts inherits Rectangle {
                 discard-send(id) => { root.discard-send(id); }
             }
         }
-        if ChannelStore.posts.length == 0 && ChannelStore.author-filter == "": Text {
-            text: "No posts yet. Start the conversation with Post in channel.";
-            color: Theme.fg-subtle;
-            font-size: 13px * Theme.font-scale;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        if ChannelStore.posts.length == 0 && ChannelStore.author-filter == "": PageEmpty {
             vertical-stretch: 1;
+            icon: @image-url("../icons/chat.svg");
+            title: @tr("No posts yet");
+            help: @tr("Start the conversation with Post in channel.");
         }
         // The filter hides every post loaded: an older page may hold the person's posts (the list
         // only asks for one while it has a card to scroll).
@@ -1074,29 +1073,23 @@ export component ChannelPosts inherits Rectangle {
         x: root.posts-w - 264px;
         y: 44px;
         width: 248px;
-        height: 44px;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: 6px;
-            border-width: 1px;
-            border-color: Theme.border;
-            VerticalLayout {
-                padding: 4px;
-                Rectangle {
-                    height: 32px;
-                    border-radius: 4px;
-                    background: order-touch.has-hover ? Theme.surface-hover : transparent;
-                    accessible-role: button;
-                    accessible-label: "See new posts at top";
-                    accessible-checkable: true;
-                    accessible-checked: ChannelStore.newest-top;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        Text { text: "See new posts at top"; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
-                        if ChannelStore.newest-top: Text { text: "✓"; color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+        height: 32px + 10px;
+        close-policy: close-on-click-outside;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { order-menu.close(); return accept; }
+                reject
+            }
+            MenuFrame { variant: MenuFrameVariant.parity;
+                VerticalLayout {
+                    padding: 4px;
+                    MenuItem {
+                        variant: MenuItemVariant.list;
+                        label: @tr("See new posts at top");
+                        checked: ChannelStore.newest-top;
+                        clicked => { order-menu.close(); ChannelStore.command("order", ChannelStore.newest-top ? "bottom" : "top"); }
                     }
-                    order-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.command("order", ChannelStore.newest-top ? "bottom" : "top"); } }
                 }
             }
         }

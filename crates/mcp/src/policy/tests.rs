@@ -1032,6 +1032,7 @@ fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
         ("search_messages", gate(Chat, Read)),
         ("read_attachment", gate(Chat, Attachments)),
         ("transcribe_voice", gate(Chat, Attachments)),
+        ("read_meeting_transcript", gate(Chat, Read)),
         ("watch_conversation", gate(Chat, Read)),
         ("find_people", gate(Directory, Read)),
         ("get_presence", gate(Directory, Read)),
