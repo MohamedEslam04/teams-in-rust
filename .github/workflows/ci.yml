@@ -258,8 +258,9 @@ jobs:
       # use instead of being generated once, so this number jumps when one gains such a binding.
       - name: Generated UI code size
         run: |
-          f=$(find target/debug/build -path '*ironteams*' -name app.rs -printf '%s %p\n' | sort -n | tail -1 | cut -d' ' -f2)
-          echo "generated UI code: $(numfmt --to=iec < <(wc -c < "$f"))B, $(wc -l < "$f") lines, $(grep -c 'struct Inner' "$f") sub-components"
+          # The app.rs of this build: the newest one (target/ is cached, older builds leave theirs).
+          f=$(find target/debug/build -path '*ironteams*' -name app.rs -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          echo "generated UI code: $(wc -c < "$f") bytes ($(numfmt --to=iec < <(wc -c < "$f"))B), $(wc -l < "$f") lines, $(grep -c 'struct Inner' "$f") sub-components"
       - name: Run the tests
         timeout-minutes: 15
         run: |

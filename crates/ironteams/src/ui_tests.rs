@@ -104,6 +104,7 @@ mod shortcuts;
 mod snippets;
 mod splash;
 mod split_view;
+mod style_shots;
 mod teams;
 mod theme_shots;
 mod themes;

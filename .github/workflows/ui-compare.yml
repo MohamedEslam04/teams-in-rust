@@ -1,7 +1,9 @@
 # Screenshot comparison for changes to the look of the app. Draws the screens of
-# src/ui_tests/theme_shots.rs and src/ui_tests/settings_shots.rs (dark and light) at the pull
-# request's base commit and at the pull request (merged into the base), and compares them pixel for
-# pixel (scripts/ci/compare-shots.sh). A difference fails the run unless the pull request has the
+# src/ui_tests/theme_shots.rs, src/ui_tests/settings_shots.rs and src/ui_tests/style_shots.rs
+# (dark and light; style_shots also in English and Arabic: the rail, the chat list, the message
+# rows, the message box, a dialog, the call and Settings) at the pull request's base commit and at
+# the pull request (merged into the base), and compares them pixel for pixel
+# (scripts/ci/compare-shots.sh). A difference fails the run unless the pull request has the
 # `visual-change` label (adding the label runs it again); the differing pictures, side by side
 # (base, differing pixels, head), are the `ui-diff` artifact.
 #
@@ -9,7 +11,8 @@
 # 14 minutes; one after the other they made the run 17-24 minutes), and a third job compares them.
 #
 # Each picture set is drawn by a test process of its own: Slint's mocked clock is process-wide, and
-# the two tests would move each other's animations.
+# the picture tests would move each other's animations (style_shots is two tests, light and dark,
+# so each fits the 10-minute limit).
 #
 # Fonts are pinned: SLINT_FONT_PATH names the DejaVu files of the runner's fonts-dejavu-core, so the
 # pictures do not depend on what fontconfig answers on the runner image.
@@ -19,6 +22,8 @@
 #
 # Until the base commit has theme_shots.rs (this workflow's own first pull request) there is
 # nothing to compare: the pictures of the head are drawn and uploaded, and the comparison is skipped.
+# A picture only one side has counts as a difference: the pull request that adds style_shots.rs
+# (the base has none of its pictures) needs the `visual-change` label.
 name: UI compare
 
 on:
@@ -28,9 +33,13 @@ on:
     types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - 'crates/ironteams/ui/**'
+      - 'crates/ironteams/src/ui/**'
+      - 'crates/ironteams/src/ui_tests/style_shots.rs'
       - 'crates/appearance/**'
       - 'crates/ironteams/src/backend/settings/**'
       - 'crates/ironteams/src/ui/settings/**'
+      - 'crates/ironteams/ui/literal-baseline.txt'
+      - 'crates/ironteams/ui/token-clean.txt'
       - 'scripts/check-ui-layers.sh'
       - '.github/workflows/ui-compare.yml'
   # By hand on a branch: compares it with the tip of dev.
@@ -101,6 +110,8 @@ jobs:
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_light_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_dark_to_png
       - uses: actions/upload-artifact@v7
         with:
           name: ui-shots-head
@@ -176,6 +187,8 @@ jobs:
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_light_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_dark_to_png
       - uses: actions/upload-artifact@v7
         if: steps.base.outputs.present == 'true'
         with:
