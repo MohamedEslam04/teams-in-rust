@@ -325,7 +325,8 @@ jobs:
           - os: ${{ inputs.skip-macos == true && 'macos-latest' || 'none' }}
           - os: ${{ inputs.skip-macos == true && 'macos-15-intel' || 'none' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    # A cold macOS arm64 run passed 120 minutes in its last build step.
+    timeout-minutes: 180
     steps:
       # Fixtures and include_str! files must keep LF line endings on Windows.
       - run: git config --global core.autocrlf false

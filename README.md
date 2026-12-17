@@ -138,13 +138,14 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     still running closes the older one and opens the new one, so an update installed by hand (as on
     Windows) takes effect; during a call the older one stays and says a newer version is waiting.
     Not yet confirmed live.
-  - calls (0.2.27): a screen share shows in a 1:1 call the other person placed; an outgoing call
-    keeps ringing until the other person has really joined, and a call that is declined or answered
-    on another device says so; a dropped call is joined again by itself, and waiting in the lobby no
-    longer ends it; 1:1 calls with Teams free accounts; calls also work on networks that allow only
-    HTTPS or need a proxy. Not yet confirmed live.
-  - call video and camera (0.2.27): your video and share recover faster after lost packets and follow
-    the size and speed the other side asks for; the camera picture keeps its shape; a camera that is
+  - calls (0.2.27; on macOS from 0.2.28): an outgoing call keeps ringing until the other
+    person has really joined, and a call that is declined or answered on another device says so; a
+    dropped call is joined again by itself, and waiting in the lobby no longer ends it; 1:1 calls with Teams free accounts; calls also work on networks that allow only
+    HTTPS or need a proxy. Not yet confirmed live. Known problem: a screen share does not show in a
+    1:1 call that the other person placed from the Teams desktop app; it shows when you place the
+    call.
+  - call video and camera (0.2.27; on macOS from 0.2.28): your video and share recover
+    faster after lost packets and follow the size and speed the other side asks for; the camera picture keeps its shape; a camera that is
     in use, not allowed or unplugged says so; no camera picture is sent while the call is on hold;
     closing a window you share stops the share with a notice. Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
@@ -885,4 +886,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 505b6f36 ("chore(release): version 0.2.27", 2026-12-16)
+Docs synced to commit 5fff5454 ("chore(release): version 0.2.28", 2026-12-16)
