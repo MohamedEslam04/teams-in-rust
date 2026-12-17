@@ -26,13 +26,15 @@ use tracing_subscriber::prelude::*;
 /// (`teams_proto::http`, see `reqlog`), which is a warning. The other crates log at info (store,
 /// OneDrive, calendar, devices and the rest). The WebRTC stack's packet handlers
 /// warn about every duplicate SRTP packet and stray STUN reply a relayed call has (20 000 lines
-/// in one evening, none of them actionable), so those two targets only log errors. The same goes
-/// for the DTLS handshake's notes on extensions it does not use and on a missing server name,
+/// in one evening), so [`HandlerWarnings`] lets only a few of each kind through: they are the
+/// only place a packet that fails to decrypt or parse shows (a native caller's share that never
+/// arrived, 12-09 to 12-16, could have been one). The ICE agent's selector only logs errors,
+/// and so do the DTLS handshake's notes on extensions it does not use and on a missing server name,
 /// SCTP's refusal of a first packet it has no server config for, and symphonia's "skipped N
 /// bytes of junk" when it probes a sound file: warnings the app can do nothing about.
 const DEFAULT_FILTER: &str = "ironteams=info,ironteams::ongoing_call::capture=warn,calling=info,teams_proto=info,\
 store=info,onedrive=info,calendar=info,devices=info,voice=info,mcp=info,appearance=info,stt=info,tray=info,webhost=info,session=info,apps=info,preview=info,render=info,diag=info,\
-rtc::peer_connection::handler=error,rtc_ice::agent::agent_selector=error,rtc_dtls=error,rtc_sctp::endpoint=error,symphonia_core::formats::probe=error,warn";
+rtc::peer_connection::handler=warn,rtc_ice::agent::agent_selector=error,rtc_dtls=error,rtc_sctp::endpoint=error,symphonia_core::formats::probe=error,warn";
 const FILE_NAME: &str = "ironteams.log";
 /// 10 files of up to 10 MiB, 100 MiB at most: `ironteams.log` and the gzipped `ironteams.log.1.gz`
 /// ... `.9.gz`, the oldest deleted.
@@ -349,10 +351,106 @@ pub fn init(logs_dir: Option<&Path>) {
     let to_console = console.then(|| tracing_subscriber::fmt::layer().with_writer(io::stdout));
     let _ = tracing_subscriber::registry()
         .with(EnvFilter::new(directives))
+        .with(HandlerWarnings::default())
         .with(to_file)
         .with(to_console)
         .try_init();
     install_panic_hook();
+}
+
+/// The WebRTC packet handlers' target: one warning per packet they drop.
+const HANDLER_TARGET: &str = "rtc::peer_connection::handler";
+/// How many of one kind of handler warning go to the log before the rest are thinned out.
+const HANDLER_FIRST: u32 = 3;
+/// After those, one of the kind at most this often.
+const HANDLER_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+/// At most this many kinds are told apart; the rest share one.
+const HANDLER_KINDS: usize = 256;
+
+/// Thins out the WebRTC packet handlers' warnings: the first [`HANDLER_FIRST`] of each kind, then
+/// one per [`HANDLER_EVERY`]. A kind is the message with its numbers taken out, the SSRC kept
+/// (`srtp ssrc=19635 index=…: duplicated`), so a stream that fails on its own still shows.
+#[derive(Default)]
+struct HandlerWarnings {
+    kinds: Mutex<std::collections::HashMap<String, (u32, Instant)>>,
+}
+
+impl HandlerWarnings {
+    /// Whether a warning with this text goes to the log at `now`.
+    fn admit(&self, message: &str, now: Instant) -> bool {
+        let mut kinds = self.kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kind = handler_warning_kind(message);
+        if !kinds.contains_key(&kind) && kinds.len() >= HANDLER_KINDS {
+            kind = String::from("other");
+        }
+        let seen = kinds.entry(kind).or_insert((0, now));
+        seen.0 += 1;
+        if seen.0 <= HANDLER_FIRST {
+            seen.1 = now;
+            return true;
+        }
+        if now.saturating_duration_since(seen.1) >= HANDLER_EVERY {
+            seen.1 = now;
+            return true;
+        }
+        false
+    }
+}
+
+/// The kind of a handler warning: its text without digits, but with the SSRC it names.
+fn handler_warning_kind(message: &str) -> String {
+    let ssrc: String = message
+        .split("ssrc=")
+        .nth(1)
+        .map(|rest| rest.chars().take_while(char::is_ascii_digit).collect())
+        .unwrap_or_default();
+    let text: String = message.chars().filter(|c| !c.is_ascii_digit()).collect();
+    format!("{text}|{ssrc}")
+}
+
+/// The `message` of an event and, for a `log` record (webrtc-rs logs through `log`, which
+/// `tracing-log` turns into events of target `log`), the `log.target` it came from.
+#[derive(Default)]
+struct MessageText {
+    message: String,
+    log_target: String,
+}
+
+impl tracing::field::Visit for MessageText {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        match field.name() {
+            "message" => self.message = format!("{value:?}"),
+            "log.target" => self.log_target = format!("{value:?}"),
+            _ => {}
+        }
+    }
+
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        match field.name() {
+            "message" => self.message = value.to_owned(),
+            "log.target" => self.log_target = value.to_owned(),
+            _ => {}
+        }
+    }
+}
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for HandlerWarnings {
+    fn event_enabled(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) -> bool {
+        let target = event.metadata().target();
+        if target != HANDLER_TARGET && target != "log" {
+            return true;
+        }
+        let mut text = MessageText::default();
+        event.record(&mut text);
+        if target == "log" && text.log_target != HANDLER_TARGET {
+            return true;
+        }
+        self.admit(&text.message, Instant::now())
+    }
 }
 
 /// When the process started, for the uptime in [`log_exit`].
@@ -479,9 +577,10 @@ mod tests {
     }
 
     #[test]
-    fn default_filter_parses_and_keeps_the_packet_handlers_to_errors() {
+    fn default_filter_parses_and_keeps_the_noisy_targets_to_errors() {
         assert!(EnvFilter::try_new(DEFAULT_FILTER).is_ok());
-        assert!(DEFAULT_FILTER.contains("rtc::peer_connection::handler=error"));
+        // The packet handlers warn, thinned out by `HandlerWarnings`.
+        assert!(DEFAULT_FILTER.contains("rtc::peer_connection::handler=warn"));
         assert!(DEFAULT_FILTER.contains("rtc_ice::agent::agent_selector=error"));
         for target in [
             "rtc_dtls=error",
@@ -490,6 +589,43 @@ mod tests {
         ] {
             assert!(DEFAULT_FILTER.contains(target), "{target}");
         }
+    }
+
+    #[test]
+    fn handler_warnings_show_the_first_of_each_kind_then_one_a_minute() {
+        let w = HandlerWarnings::default();
+        let t = Instant::now();
+        let dup = |index: u32| {
+            format!("SrtpHandler.handle_read got error: srtp ssrc=1000 index={index}: duplicated")
+        };
+        let shown = (0..100).filter(|i| w.admit(&dup(*i), t)).count();
+        assert_eq!(shown, HANDLER_FIRST as usize, "a flood of one kind is cut");
+        assert!(
+            w.admit(&dup(7), t + HANDLER_EVERY),
+            "and shows again a minute later"
+        );
+        assert!(!w.admit(&dup(8), t + HANDLER_EVERY));
+        // Another SSRC, or another reason, is another kind.
+        assert!(w.admit(
+            "SrtpHandler.handle_read got error: srtp ssrc=19635 index=4: duplicated",
+            t
+        ));
+        assert!(w.admit(
+            "SrtpHandler.handle_read got error: srtp ssrc=1000 index=9: failed to verify auth tag",
+            t
+        ));
+    }
+
+    #[test]
+    fn a_handler_warning_kind_drops_the_numbers_but_keeps_the_ssrc() {
+        assert_eq!(
+            handler_warning_kind("srtp ssrc=19635 index=58156: duplicated"),
+            "srtp ssrc= index=: duplicated|19635"
+        );
+        assert_eq!(
+            handler_warning_kind("IceHandler.handle_read got error: unhandled STUN packet"),
+            "IceHandler.handle_read got error: unhandled STUN packet|"
+        );
     }
 
     #[test]

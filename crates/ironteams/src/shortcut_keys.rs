@@ -57,6 +57,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
 /// Chords that other parts of the app keep for themselves (the text boxes, the composer's
 /// formatting, the voice recorder, dictation, the call keys, Find in Settings). A rebind cannot take them.
 /// Ctrl+Shift+1 to 9 (the app bar) are refused in [`check`].
+///
+/// Ctrl+Shift+S, Ctrl+Shift+A and Ctrl+Shift+D answer an incoming call while its toast shows
+/// (audio, video, decline; `app_keys.slint`, as Teams does). Outside a ring Ctrl+Shift+S is
+/// dictation and the other two do nothing; they are reserved so no action can be moved onto them and then be taken over by a ringing call.
 const RESERVED: &[&str] = &[
     "Ctrl+A",
     "Ctrl+C",
@@ -85,6 +89,8 @@ const RESERVED: &[&str] = &[
     "Ctrl+Shift+K",
     "Ctrl+Shift+H",
     "Ctrl+Shift+B",
+    "Ctrl+Shift+A",
+    "Ctrl+Shift+D",
 ];
 
 /// Keys that are not one character, by the name they have in a chord's text.
@@ -756,6 +762,9 @@ mod tests {
             "Ctrl+Shift+M",
             "Ctrl+Shift+1",
             "Ctrl+Shift+9",
+            // The incoming call's answer keys (with Ctrl+Shift+S above).
+            "Ctrl+Shift+A",
+            "Ctrl+Shift+D",
         ] {
             assert_eq!(
                 b.rebind("search", chord(reserved)),

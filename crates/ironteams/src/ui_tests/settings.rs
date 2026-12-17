@@ -1764,6 +1764,42 @@ fn a_find_result_scrolls_its_setting_into_view() {
 }
 
 #[test]
+fn a_find_result_above_the_scrolled_page_comes_back_into_view() {
+    // The page is already open and scrolled down to a lower setting: the next result's row sits
+    // above the window, at a negative place.
+    let ui = window(Home::new("find-scroll-up"));
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 500.));
+    open_page(app, "appearance");
+    for (query, result, shown) in [
+        (
+            "message style",
+            "Result: Message style in Appearance",
+            "Message style: Bubbles",
+        ),
+        (
+            "font size",
+            "Result: Font size in Appearance",
+            "Larger font",
+        ),
+    ] {
+        control(app, "Find in Settings").set_accessible_value(query);
+        press(app, result);
+        for _ in 0..4 {
+            testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+        }
+        let row = ElementHandle::find_by_accessible_label(app, shown)
+            .next()
+            .unwrap_or_else(|| panic!("{shown:?} is in view"));
+        let (y, h) = (row.absolute_position().y, row.size().height);
+        assert!(
+            y >= 0. && y + h <= 500.,
+            "{shown:?} is in view: y={y} h={h}"
+        );
+    }
+}
+
+#[test]
 fn theme_choice_changes_the_theme_global_live() {
     let ui = window(Home::new("theme"));
     let app = &ui.app;
@@ -1848,7 +1884,7 @@ fn a_mention_colour_change_asks_for_a_redraw() {
         "the loaded messages are drawn again with the new mention colour"
     );
     assert!(rx.try_recv().is_err());
-    press(app, "Message density: Compact");
+    press(app, "Message style: Flat");
     assert!(
         rx.try_recv().is_err(),
         "the mention colour did not change: nothing to draw again"
@@ -1932,8 +1968,6 @@ fn the_appearance_page_sets_the_message_style_and_keeps_it() {
     press(app, "Message style: Compact");
     let saved = Local::load(&dir).appearance;
     assert_eq!(saved.message_style, appearance::MessageStyle::Compact);
-    // The density choice is a separate setting and stays as it was.
-    assert_eq!(saved.density, appearance::Density::Comfy);
     assert!(ui.log.borrow().is_empty());
 
     let again = window(Home(ui.home.0.clone()));
@@ -1982,6 +2016,50 @@ fn the_appearance_page_switches_photos_times_and_reactions_and_keeps_them() {
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
 
+/// The Find box of Settings has a clear button while it holds text.
+#[test]
+fn the_find_box_in_settings_has_a_clear_button() {
+    let ui = window(Home::new("find-clear"));
+    let app = &ui.app;
+    open_page(app, "general");
+    assert!(find_label(app, "Clear search").is_empty());
+    control(app, "Find in Settings").set_accessible_value("sound");
+    assert_eq!(store(app).get_query(), "sound");
+    press(app, "Clear search");
+    assert_eq!(store(app).get_query(), "");
+    assert!(find_label(app, "Clear search").is_empty());
+}
+
+/// "Message density" did nothing, so the row and its search entry are gone. A file saved by an
+/// older version may still hold the choice: it is read without a problem and then ignored.
+#[test]
+fn the_message_density_setting_is_gone_and_an_old_saved_value_is_ignored() {
+    let home = Home::new("density-gone");
+    let dir = home.paths().config_dir;
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("appearance.json"),
+        r#"{"density":"compact","message_style":"flat"}"#,
+    )
+    .unwrap();
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "appearance");
+    tall_window(app);
+    for label in ["Message density: Comfy", "Message density: Compact"] {
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(app, label).count(),
+            0,
+            "{label:?} is not on the page"
+        );
+    }
+    // The rest of the page still loads from the same file.
+    assert!(checked(app, "Message style: Flat"));
+    assert!(crate::backend::settings::find("message density").is_empty());
+    assert!(crate::backend::settings::find("comfy").is_empty());
+    assert!(ui.log.borrow().is_empty());
+}
+
 #[test]
 fn local_preferences_round_trip_through_the_temp_home() {
     let home = Home::new("roundtrip");
@@ -1991,8 +2069,7 @@ fn local_preferences_round_trip_through_the_temp_home() {
     open_page(app, "appearance");
     // The page is taller than the window: its last sections are below it.
     tall_window(app);
-    press(app, "Message density: Compact");
-    assert!(app.global::<Theme>().get_compact());
+    press(app, "Message style: Flat");
     open_page(app, "files");
     press(app, "Open files in: Desktop app");
     open_page(app, "general");
@@ -2002,7 +2079,10 @@ fn local_preferences_round_trip_through_the_temp_home() {
     press(app, "Microphone: Default microphone (default)");
 
     let saved = Local::load(&dir);
-    assert_eq!(saved.appearance.density, appearance::Density::Compact);
+    assert_eq!(
+        saved.appearance.message_style,
+        appearance::MessageStyle::Flat
+    );
     assert_eq!(
         saved.files.open_office_in,
         crate::backend::settings::OpenFilesIn::Desktop
@@ -2019,9 +2099,8 @@ fn local_preferences_round_trip_through_the_temp_home() {
 
     // A new window over the same home starts with the saved choices.
     let again = window(Home(ui.home.0.clone()));
-    assert_eq!(store(&again.app).get_density(), "compact");
+    assert_eq!(store(&again.app).get_message_style(), "flat");
     assert_eq!(store(&again.app).get_time_format(), "h24");
-    assert!(again.app.global::<Theme>().get_compact());
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
 

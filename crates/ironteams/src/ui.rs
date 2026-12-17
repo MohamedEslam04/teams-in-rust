@@ -502,6 +502,7 @@ fn msg(m: MsgData) -> Msg {
         show_header: m.show_header,
         edited: m.edited,
         deleted: m.deleted,
+        undoable: m.undoable,
         system: m.system,
         subject: m.subject.into(),
         subject_rtl,
@@ -1456,6 +1457,15 @@ impl UiHandle {
             if compose {
                 w.set_focus_tick(w.get_focus_tick() + 1);
             }
+        });
+    }
+
+    /// Brings the window to the front and marks the chat in the chat list without opening it (a
+    /// notification was clicked with "Only show it in the list"): nothing is read, no Seen is sent.
+    pub fn reveal_chat(&self, id: String) {
+        self.run(move |w| {
+            crate::tray_wiring::show_and_raise(&w);
+            w.invoke_reveal_chat(id.into());
         });
     }
 

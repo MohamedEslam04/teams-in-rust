@@ -4,6 +4,8 @@
 // for the crash reports notice (src/ui/crash_notice.rs) with "Turn off" and "Privacy settings".
 // A saved file's notice (`banner-action` "Open", `banner` the file name) is green and says
 // "Saved <name>" with its Open button and a Show in folder one.
+// Every button is as wide as its label, and a long notice wraps to up to three lines before it is
+// cut. In Arabic the close button sits at the start (left) side.
 import { IconButton } from "../atoms/widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
@@ -36,15 +38,20 @@ export component NoticeBanner inherits Rectangle {
         : root.banner == "Couldn't convert this file. Save the original instead." ? @tr("Couldn't convert this file. Save the original instead.")
         : root.banner;
     property <length> folder-width: max(100px, folder-measure.preferred-width + 16px);
+    property <length> browser-width: max(100px, browser-measure.preferred-width + 16px);
+    property <length> chrome-width: max(80px, chrome-measure.preferred-width + 16px);
+    property <length> turn-off-width: max(80px, turn-off-measure.preferred-width + 16px);
+    property <length> privacy-width: max(100px, privacy-measure.preferred-width + 16px);
     property <string> shown-banner: root.crash-notice ? @tr("IronTeams now sends short crash reports. They hold no message text, no names and no account identifiers, and name only the kind of account.")
         : root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.")
         : root.saved ? @tr("Saved {}", root.banner) : root.shown-text;
     property <string> shown-action: root.saved ? @tr("Open") : root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
     // The room the action, the buttons and the close button take next to the text.
-    property <length> extras-width: 60px + (root.crash-notice ? 220px : root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px + (root.saved ? root.folder-width + 8px : 0px) : 0px);
-    // A notice too long for one line wraps to two (then elides) instead of being cut after a few
-    // words in a narrow window.
+    property <length> extras-width: 60px + (root.crash-notice ? root.turn-off-width + root.privacy-width + 16px : root.browser-help ? root.browser-width + root.chrome-width + 16px : root.banner-action != "" ? root.action-width + 10px + (root.saved ? root.folder-width + 8px : 0px) : 0px);
+    // A notice too long for one line wraps to up to three (then elides) instead of being cut after
+    // a few words in a narrow window.
     property <bool> two-lines: text-measure.preferred-width + root.extras-width > root.area-width - 40px;
+    property <int> lines: !root.two-lines ? 1 : max(2, min(3, Math.ceil(text-measure.preferred-width / max(40px, root.area-width - 40px - root.extras-width))));
     x: (root.area-width - self.width) / 2;
     // It slides down into place and fades in (250 ms) when it appears.
     property <bool> shown: Theme.reduced-motion;
@@ -57,15 +64,19 @@ export component NoticeBanner inherits Rectangle {
         triggered => { root.shown = true; }
     }
     width: min(root.area-width - 40px, text-measure.preferred-width + root.extras-width);
-    height: root.two-lines ? 52px : 36px;
+    height: root.lines == 1 ? 36px : text-measure.preferred-height * root.lines + 20px;
     border-radius: 6px;
     background: root.saved ? Theme.success-soft : root.banner-info || root.crash-notice ? Theme.info-soft : Theme.danger-soft;
     border-width: 1px;
     border-color: root.saved ? Theme.success : root.banner-info || root.crash-notice ? Theme.accent : Theme.danger;
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 6px;
+        padding-left: Theme.rtl ? 6px : 14px;
+        padding-right: Theme.rtl ? 14px : 6px;
         spacing: 8px;
+        if Theme.rtl: VerticalLayout {
+            alignment: center;
+            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; tooltip: @tr("Close the notice"); clicked => { root.dismiss-banner(); } }
+        }
         banner-text := Text {
             text: root.shown-banner;
             color: Theme.fg-strong;
@@ -74,6 +85,7 @@ export component NoticeBanner inherits Rectangle {
             horizontal-alignment: Theme.start-align;
             horizontal-stretch: 1;
             wrap: root.two-lines ? TextWrap.word-wrap : TextWrap.no-wrap;
+            accessible-role: text;
             overflow: elide;
         }
         if root.banner-action != "" && !root.crash-notice: Rectangle {
@@ -93,7 +105,7 @@ export component NoticeBanner inherits Rectangle {
             TouchArea { mouse-cursor: pointer; clicked => { root.show-folder-clicked(); } }
         }
         if root.browser-help: Rectangle {
-            width: 120px;
+            width: root.browser-width;
             accessible-role: button;
             accessible-label: @tr("Choose browser…");
             accessible-action-default => { root.choose-browser(); }
@@ -101,7 +113,7 @@ export component NoticeBanner inherits Rectangle {
             TouchArea { mouse-cursor: pointer; clicked => { root.choose-browser(); } }
         }
         if root.browser-help: Rectangle {
-            width: 90px;
+            width: root.chrome-width;
             accessible-role: button;
             accessible-label: @tr("Get Chrome");
             accessible-action-default => { root.get-browser(); }
@@ -109,7 +121,7 @@ export component NoticeBanner inherits Rectangle {
             TouchArea { mouse-cursor: pointer; clicked => { root.get-browser(); } }
         }
         if root.crash-notice: Rectangle {
-            width: 80px;
+            width: root.turn-off-width;
             accessible-role: button;
             accessible-label: @tr("Turn off crash reports");
             accessible-action-default => { root.crash-turn-off(); }
@@ -117,22 +129,27 @@ export component NoticeBanner inherits Rectangle {
             TouchArea { mouse-cursor: pointer; clicked => { root.crash-turn-off(); } }
         }
         if root.crash-notice: Rectangle {
-            width: 120px;
+            width: root.privacy-width;
             accessible-role: button;
             accessible-label: @tr("Privacy settings");
             accessible-action-default => { root.crash-privacy(); }
             Text { text: @tr("Privacy settings"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
             TouchArea { mouse-cursor: pointer; clicked => { root.crash-privacy(); } }
         }
-        VerticalLayout {
+        if !Theme.rtl: VerticalLayout {
             alignment: center;
-            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; tooltip: root.crash-notice ? @tr("Close the notice") : ""; clicked => { root.dismiss-banner(); } }
+            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; tooltip: @tr("Close the notice"); clicked => { root.dismiss-banner(); } }
         }
     }
     // Measures the text on one line; never drawn.
     text-measure := Text { text: root.shown-banner; font-size: 12px * Theme.font-scale; visible: false; }
     // Measures the Show in folder label; never drawn.
     folder-measure := Text { text: @tr("Show in folder"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    // Measure the buttons' labels; never drawn.
+    browser-measure := Text { text: @tr("Choose browser…"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    chrome-measure := Text { text: @tr("Get Chrome"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    turn-off-measure := Text { text: @tr("Turn off"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    privacy-measure := Text { text: @tr("Privacy settings"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
     // Measures the action's label; never drawn.
     action-measure := Text { text: root.shown-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
 }

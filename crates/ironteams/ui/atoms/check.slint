@@ -11,6 +11,7 @@ import { Theme } from "../tokens/theme.slint";
 import { Motion, PopIn } from "../tokens/motion.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { Icon } from "widgets.slint";
+import { FocusRing, FocusTarget } from "focus_ring.slint";
 
 export enum CheckBoxVariant {
     // An 18px square with a check mark (Loop task lists).
@@ -82,12 +83,15 @@ export component Check inherits Rectangle {
     callback toggled(bool);
     property <bool> toolbar: root.variant == CheckVariant.toolbar;
     property <length> text-x: root.toolbar ? 24px : 28px;
-    height: root.toolbar ? 26px : (root.hint == "" ? 30px : 46px);
+    // 26px (toolbar), 30px or 46px with a hint, taller when the text is scaled up.
+    height: max(root.toolbar ? 26px : (root.hint == "" ? 30px : 46px), col.preferred-height + 8px);
     preferred-width: root.toolbar ? lbl.preferred-width + 30px : col.preferred-width + 28px;
     min-width: root.toolbar ? 0px : col.min-width + 28px;
     accessible-role: checkbox;
     accessible-label: root.label;
+    accessible-checkable: true;
     accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
     accessible-action-default => { root.flip(); }
     function flip() {
         if root.enabled {
@@ -97,12 +101,14 @@ export component Check inherits Rectangle {
     }
     Rectangle {
         x: 0px;
-        y: root.toolbar ? 5px : 6px;
+        y: (root.height - self.height) / 2 - (root.hint == "" || root.toolbar ? 0px : 8px);
         width: root.toolbar ? 16px : 18px;
         height: self.width;
+        opacity: root.enabled ? 1.0 : 0.4;
         border-radius: 3px;
         border-width: 1px;
-        border-color: root.checked ? (root.toolbar ? root.tone : root.c.accent) : root.c.border;
+        // The empty box's edge is `fg-muted`: `border` is below the 3:1 a control's edge needs.
+        border-color: root.checked ? (root.toolbar ? root.tone : root.c.accent) : root.c.fg-muted;
         background: root.checked ? (root.toolbar ? root.tone : root.c.accent-strong) : transparent;
         animate background, border-color { duration: Motion.fast; }
         if root.checked && !root.toolbar: PopIn {
@@ -128,7 +134,12 @@ export component Check inherits Rectangle {
         }
         if !root.toolbar && root.hint != "": Text { text: root.hint; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; }
     }
-    TouchArea { mouse-cursor: pointer; clicked => { root.flip(); } }
+    TouchArea { mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default; clicked => { root.flip(); } }
+    keys := FocusTarget {
+        enabled: root.enabled;
+        activate => { root.flip(); }
+    }
+    if keys.ring: FocusRing { c: root.c; radius: 4px; }
 }
 
 export enum SwitchVariant {
@@ -243,7 +254,9 @@ export component Switch inherits Rectangle {
         height: root.settings ? 20px : 18px;
         border-radius: self.height / 2;
         border-width: root.settings ? (root.checked ? 0px : 1px) : 1px;
-        border-color: root.settings ? root.c.fg-muted : (root.checked ? root.c.accent-strong : root.c.border);
+        // The empty track's edge is `fg-muted`: `border` is below the 3:1 a control's edge needs.
+        border-color: root.settings ? root.c.fg-muted : (root.checked ? root.c.accent-strong : root.c.fg-muted);
+        opacity: root.settings || root.enabled ? 1.0 : 0.4;
         background: root.settings ? (root.checked ? (root.enabled ? root.c.accent-strong : root.c.fg-subtle) : transparent)
             : (root.checked ? root.c.accent-strong : root.c.surface-hover);
         // The track fills as the knob slides across (150 ms, decelerating).
@@ -257,8 +270,13 @@ export component Switch inherits Rectangle {
             background: root.settings && !root.checked ? root.c.fg-muted : root.c.on-accent;
             animate x { duration: Motion.fast; easing: ease-out-quart; }
         }
+        if keys.ring: FocusRing { c: root.c; radius: self.height / 2 + 3px; }
     }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.flip(); } }
+    keys := FocusTarget {
+        enabled: root.enabled;
+        activate => { root.flip(); }
+    }
 }
 
 // The track and knob of a settings switch, alone: no label, no click target, nothing for a

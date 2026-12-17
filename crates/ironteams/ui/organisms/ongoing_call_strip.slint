@@ -6,6 +6,7 @@ import { Avatar } from "../atoms/avatar.slint";
 import { CallStore } from "../stores/call_store.slint";
 import { OngoingCallStore } from "../stores/ongoing_call_store.slint";
 import { MeetingJoinButton } from "web_parity.slint";
+import { MenuFrame } from "../atoms/menu.slint";
 import { Theme } from "../tokens/theme.slint";
 
 export component OngoingCallStrip inherits Rectangle {
@@ -98,11 +99,16 @@ export component OngoingCallStrip inherits Rectangle {
                 width: 260px;
                 height: (root.count + 1) * 32px + (OngoingCallStore.more > 0 ? 28px : 0px) + 12px;
                 close-policy: close-on-click-outside;
-                Rectangle {
-                    background: Theme.surface;
-                    border-radius: 6px;
-                    border-width: 1px;
-                    border-color: Theme.border;
+                // Esc closes it, like the other popup menus.
+                FocusScope {
+                    focus-on-click: false;
+                    init => { self.focus(); }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape { names-popup.close(); return accept; }
+                        reject
+                    }
+                }
+                MenuFrame {
                     VerticalLayout {
                         padding: 6px;
                         spacing: 0px;
@@ -113,6 +119,7 @@ export component OngoingCallStrip inherits Rectangle {
                             font-size: 12px * Theme.font-scale;
                             font-weight: 600;
                             vertical-alignment: center;
+                            horizontal-alignment: Theme.start-align;
                         }
                         for p in OngoingCallStore.people: HorizontalLayout {
                             height: 32px;
@@ -130,6 +137,7 @@ export component OngoingCallStrip inherits Rectangle {
                                 color: Theme.fg;
                                 font-size: 13px * Theme.font-scale;
                                 vertical-alignment: center;
+                                horizontal-alignment: Theme.start-align;
                                 overflow: elide;
                             }
                         }

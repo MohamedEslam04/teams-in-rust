@@ -1,0 +1,28 @@
+// The link under the pointer in a message's words, for showing a link's address before the click
+// and for a right click on one link.
+//
+// API (one instance per window; Slint globals are per window):
+//
+// - `hovered-url` (string, "" for none): the link the pointer is on now, in any message text of
+//   this window (`MessageText`). It changes as the pointer moves onto a link, from one link to
+//   another, onto plain text or off the text. Meant for a browser-style status pill with the full
+//   address. The app's own links come as they are written: `kelma-person:<mri>` for a mention,
+//   `kelma-media:`, `kelma-file:`, `kelma-loop:` for the app's cards.
+// - `context-url` (string, "" for none): the link under the pointer when the right button last
+//   went down over a message text, "" when that press was on plain text. A right click outside any
+//   message text does not change it: the menu that reads it clears it when it closes
+//   (`clear-context()`), so it never offers the link of an older right click.
+// - `clear-context()`: sets `context-url` to "".
+//
+// Set by `MessageText` (`atoms/message_text.slint`) from the `link-hovered` and
+// `link-right-clicked` callbacks of the patched `StyledText`
+// (`third_party/i-slint-core-1.19.0-patched/PATCHES.md`). Nothing reads them yet: the status pill
+// and the link-only menu read them in their own change.
+export global LinkStore {
+    in-out property <string> hovered-url;
+    in-out property <string> context-url;
+
+    public function clear-context() {
+        root.context-url = "";
+    }
+}

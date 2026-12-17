@@ -1,0 +1,69 @@
+// The one tooltip of a window (UI audit 2026-12-17, section 1.A). Controls do not draw their own:
+// a control that has a tip writes it here while the pointer (or the keyboard focus) is on it, and
+// the window's single `TipLayer` (atoms/tooltip.slint, mounted once in app.slint) draws it over
+// everything. Nothing is drawn per control, so a tip costs a control no Slint copy.
+//
+// Most controls never call this directly: they put a `TipSource` (atoms/tooltip.slint) inside
+// themselves. Call it yourself only for an anchor that is not an element (a row Rust lays out):
+//
+//     token = TipStore.enter(text, shortcut, beside, at-once, x, y, w, h);   // window coordinates
+//     TipStore.beat(token);    // every 250 ms while still on it (a rebuilt control never leaves)
+//     TipStore.leave(token);   // the pointer and the focus went
+//     TipStore.dismiss();      // a press, a scroll, a key: hide now
+//
+// Each `enter` returns a new token, so a control the pointer just left cannot hide the tip of the
+// control it moved onto.
+export global TipStore {
+    // What the tip says, and an optional shortcut drawn after it in a quieter colour ("Reply  R").
+    out property <string> text;
+    out property <string> shortcut;
+    // false: below the anchor, centred (above when there is no room). true: beside it, on the
+    // end side (right in a left-to-right language, left in Arabic), for the app bar.
+    out property <bool> beside;
+    // The anchor, in window coordinates.
+    out property <length> ax;
+    out property <length> ay;
+    out property <length> aw;
+    out property <length> ah;
+    // A control wants its tip: the pointer or the keyboard focus is on it.
+    out property <bool> wanted;
+    // The tip is drawn: after the hover delay (the layer's timer sets it), at once for the
+    // keyboard, or at once when another tip closed a moment ago (`warm`).
+    in-out property <bool> shown;
+    // A tip closed less than 300 ms ago: the next one shows without the delay.
+    in-out property <bool> warm;
+    // Ticks from the control that owns the tip; the layer hides the tip when they stop.
+    out property <int> beats;
+    property <int> serial;
+
+    public function enter(text: string, shortcut: string, beside: bool, at-once: bool, x: length, y: length, w: length, h: length) -> int {
+        root.serial += 1;
+        root.text = text;
+        root.shortcut = shortcut;
+        root.beside = beside;
+        root.ax = x;
+        root.ay = y;
+        root.aw = w;
+        root.ah = h;
+        root.wanted = text != "";
+        root.shown = root.wanted && (at-once || root.warm || root.shown);
+        return root.serial;
+    }
+    public function leave(token: int) {
+        if token == root.serial && root.wanted {
+            root.wanted = false;
+            root.warm = root.shown;
+            root.shown = false;
+        }
+    }
+    public function beat(token: int) {
+        if token == root.serial {
+            root.beats += 1;
+        }
+    }
+    public function dismiss() {
+        root.wanted = false;
+        root.shown = false;
+        root.warm = false;
+    }
+}

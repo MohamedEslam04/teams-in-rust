@@ -91,7 +91,7 @@ fn compact_has_a_smaller_photo_than_flat() {
     style(&app, "flat");
     assert_eq!(profile_buttons(&app)[0].size().width, 32.);
     style(&app, "compact");
-    assert_eq!(profile_buttons(&app)[0].size().width, 24.);
+    assert_eq!(profile_buttons(&app)[0].size().width, 20.);
 }
 
 fn like() -> crate::ReactionItem {

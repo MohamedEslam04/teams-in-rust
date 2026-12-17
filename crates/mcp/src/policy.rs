@@ -578,6 +578,9 @@ pub const TOOL_GATES: &[ToolGate] = &[
     // Transcribes a voice message of a chat message with the engine of Settings when no transcript
     // is stored: the same gate as opening it (`Gateway::attachments_conversation`).
     row("transcribe_voice", ResourceKind::Chat, Need::Attachments),
+    // Teams' transcript of a meeting recording announced in a chat, meeting chat or channel: the
+    // conversation's own level, as `read_chat` (the recording notice is one of its messages).
+    row("read_meeting_transcript", ResourceKind::Chat, Need::Read),
     // Follows a chat, meeting chat or channel (a channel thread is its channel): every new message
     // there is pushed to the session. Every poll is checked again (`Gateway::watch_check`).
     row("watch_conversation", ResourceKind::Chat, Need::Read),

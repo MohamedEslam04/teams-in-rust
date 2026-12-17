@@ -180,9 +180,12 @@ fn page_lists_teams_with_counts_and_filters_sorts_and_searches() {
     assert!(sent(&log, "filter owned"));
     tap(&h.app, "All");
     assert_eq!(team_rows(&h.app), ["Alpha", "Zebra"]);
-    tap(&h.app, "Sort: Z to A");
+    // One "Sort" button opens the choices.
+    tap(&h.app, "Sort: A to Z");
+    tap(&h.app, "Z to A");
     assert_eq!(team_rows(&h.app), ["Zebra", "Alpha"]);
-    tap(&h.app, "Sort: Most people");
+    tap(&h.app, "Sort: Z to A");
+    tap(&h.app, "Most people");
     assert_eq!(team_rows(&h.app), ["Alpha", "Zebra"]);
     tap(&h.app, "Hidden");
     assert_eq!(team_rows(&h.app), ["Zebra"], "a team with a hidden channel");
@@ -222,7 +225,7 @@ fn tabs_load_their_data_and_analytics_counts_the_list() {
     assert!(has(&h.app, "Private and shared channels: 1"));
     tap(&h.app, "Pending invites");
     assert_eq!(ts(&h.app).get_tab(), "invites");
-    assert!(has(&h.app, "You have no pending join requests."));
+    assert!(has(&h.app, "No pending invites"));
     tap(&h.app, "Discover");
     assert!(sent(&log, "discover "), "Discover loads suggestions");
     tap(&h.app, "Communities");
@@ -281,7 +284,7 @@ fn pending_invites_asks_for_the_requests_to_our_teams_and_answers_them() {
     let (h, log) = engine_page();
     tap(&h.app, "Pending invites");
     assert_eq!(last(&log), "requests ");
-    assert!(has(&h.app, "You have no pending join requests."));
+    assert!(has(&h.app, "No pending invites"));
     let request = |mri: &str, name: &str| TRequest {
         group: "g-t1".into(),
         team: "Zebra".into(),
@@ -293,7 +296,7 @@ fn pending_invites_asks_for_the_requests_to_our_teams_and_answers_them() {
         "Dana",
     )])));
     assert!(has(&h.app, "Dana wants to join Zebra"));
-    assert!(!has(&h.app, "You have no pending join requests."));
+    assert!(!has(&h.app, "No pending invites"));
     tap(&h.app, "Accept");
     assert_eq!(last(&log), "request-answer g-t1|8:orgid:u1|accept");
     ts(&h.app).set_owner_requests(ModelRc::new(VecModel::from(vec![request(
@@ -360,7 +363,7 @@ fn channel_menu_shows_hides_and_pins() {
     assert!(has(&h.app, "Leave channel") && has(&h.app, "Add members"));
     tap(&h.app, "Leave channel");
     assert_eq!(ts(&h.app).get_dialog(), "confirm");
-    tap(&h.app, "Yes");
+    tap(&h.app, "Leave");
     assert_eq!(last(&log), "leave-channel c3");
     channel_menu(&h, "Roadmap");
     assert!(!has(&h.app, "Leave channel"));
@@ -406,7 +409,7 @@ fn team_menu_goes_to_the_team_hides_it_and_leaving_asks_first() {
     tap(&h.app, "Leave the team");
     assert_eq!(ts(&h.app).get_dialog(), "confirm");
     assert!(!log.borrow().iter().any(|c| c.starts_with("leave-team")));
-    tap(&h.app, "Yes");
+    tap(&h.app, "Leave");
     assert_eq!(last(&log), "leave-team t2");
     assert_eq!(ts(&h.app).get_dialog(), "");
 
@@ -565,12 +568,12 @@ fn delete_and_archive_ask_first_and_deleted_channels_can_be_restored() {
         "Delete Roadmap? You can restore it for 21 days."
     ));
     assert!(!log.borrow().iter().any(|c| c.starts_with("channel-delete")));
-    tap(&h.app, "Yes");
+    tap(&h.app, "Delete");
     assert_eq!(last(&log), "channel-delete t1|c2");
 
     channel_menu(&h, "Roadmap");
     tap(&h.app, "Archive channel");
-    tap(&h.app, "Yes");
+    tap(&h.app, "Archive");
     assert_eq!(last(&log), "channel-archive c2|1");
 
     tap(&h.app, "More options for Zebra");
@@ -595,7 +598,7 @@ fn an_archived_channel_offers_restore_from_the_archive() {
     h.engine.manage_set_entries(e);
     channel_menu(&h, "Roadmap");
     tap(&h.app, "Restore from the archive");
-    tap(&h.app, "Yes");
+    tap(&h.app, "Restore");
     assert_eq!(last(&log), "channel-archive c2|0");
 }
 
@@ -702,7 +705,7 @@ fn tags_dialog_creates_selects_adds_removes_and_deletes() {
     assert_eq!(last(&log), "tag-add 8:orgid:d");
     tap(&h.app, "Delete");
     assert_eq!(ts(&h.app).get_dialog(), "confirm");
-    tap(&h.app, "Yes");
+    tap(&h.app, "Delete");
     assert_eq!(last(&log), "tag-delete tag-1");
 }
 
@@ -799,11 +802,11 @@ fn archiving_and_deleting_a_team_are_owner_only_and_ask_first() {
     tap(&h.app, "More options for Zebra");
     tap(&h.app, "Archive team");
     assert!(has(&h.app, "Archive Zebra?"));
-    tap(&h.app, "Yes");
+    tap(&h.app, "Archive");
     assert_eq!(last(&log), "team-archive t1|1");
     tap(&h.app, "More options for Zebra");
     tap(&h.app, "Delete the team");
-    tap(&h.app, "Yes");
+    tap(&h.app, "Delete");
     assert_eq!(last(&log), "team-delete t1");
 }
 
@@ -959,4 +962,72 @@ fn the_ai_bulk_confirmation_and_the_explainer_show_over_the_teams_page() {
         ["team-channels-confirm ", "explainer-confirm "]
     );
     assert!(ts(&h.app).get_open(), "the Teams page stays open");
+}
+
+fn esc(app: &AppWindow) {
+    key(app, Key::Escape, true);
+    key(app, Key::Escape, false);
+}
+
+/// A confirm names what it does, takes the keyboard on its own (no click first), closes on Esc
+/// and answers on Enter.
+#[test]
+fn a_confirm_names_the_action_and_esc_and_enter_answer_it_from_the_keyboard() {
+    let (h, log) = engine_page();
+    let open = |text: &str, command: &str, arg: &str| {
+        ts(&h.app).set_confirm_text(text.into());
+        ts(&h.app).set_confirm_command(command.into());
+        ts(&h.app).set_confirm_arg(arg.into());
+        ts(&h.app).set_dialog("confirm".into());
+    };
+    open(
+        "Delete Roadmap? You can restore it for 21 days.",
+        "channel-delete",
+        "t1|c2",
+    );
+    // The title and the button say what happens, not "Are you sure?" and "Yes".
+    assert!(has(&h.app, "Delete channel") && has(&h.app, "Delete"));
+    assert!(!has(&h.app, "Yes") && !has(&h.app, "Are you sure?"));
+    // Esc cancels: nothing was sent.
+    esc(&h.app);
+    assert_eq!(ts(&h.app).get_dialog(), "");
+    assert!(!log.borrow().iter().any(|c| c.starts_with("channel-delete")));
+
+    // Enter is the main button.
+    open("Leave Alpha?", "leave-team", "t2");
+    assert!(has(&h.app, "Leave team") && has(&h.app, "Leave"));
+    key(&h.app, Key::Return, true);
+    key(&h.app, Key::Return, false);
+    assert_eq!(last(&log), "leave-team t2");
+    assert_eq!(ts(&h.app).get_dialog(), "");
+
+    // Restoring an archived team is not drawn as a danger.
+    open("Restore Zebra?", "team-archive", "t1\u{1f}0");
+    assert!(has(&h.app, "Restore team") && has(&h.app, "Restore"));
+}
+
+/// A dialog with a text box has the keyboard in it as it opens: typing needs no click, and Esc
+/// from the box closes the dialog.
+#[test]
+fn a_dialog_with_a_text_box_takes_typing_at_once_and_esc_closes_it() {
+    let (h, log) = engine_page();
+    ts(&h.app).set_dialog("join".into());
+    assert!(has(&h.app, "Team code"));
+    type_text(&h.app, "abc1234");
+    tap(&h.app, "Join team");
+    assert_eq!(last(&log), "join-code abc1234");
+    esc(&h.app);
+    assert_eq!(ts(&h.app).get_dialog(), "");
+    assert_eq!(last(&log), "dialog-close ");
+}
+
+/// A dialog that has no text box (Done is its only button) takes the keyboard too.
+#[test]
+fn a_dialog_without_a_text_box_closes_on_esc_with_no_click() {
+    let (h, log) = engine_page();
+    ts(&h.app).set_dialog("notify".into());
+    assert!(has(&h.app, "Done"));
+    esc(&h.app);
+    assert_eq!(ts(&h.app).get_dialog(), "");
+    assert_eq!(last(&log), "dialog-close ");
 }

@@ -206,6 +206,20 @@ was `CalCard`; both look the same now) is the card a menu sits on; `MenuColumn` 
   `atoms/range_slider.slint`: `RangeSlider` (0 to 100; the call's speaker volume).
 - `atoms/widgets.slint`: `Icon`, `IconButton`, `SectionHeader`, `ReactionChip`,
   `AddReactionChip`. `atoms/reaction_hover.slint`: the `ReactionHover` global.
+- `atoms/tooltip.slint`: the app's one tooltip. A control puts a `TipSource` inside itself
+  (`text`, `shortcut`, `hovered`, `focused`, `pressed`, `beside`); the window's single `TipLayer`
+  (mounted once in `app.slint`) draws it from `TipStore` (`stores/tip_store.slint`). Never draw a
+  tooltip of your own. `IconButton.tooltip`, `Button.tip` and `InfoTip` use it.
+- `atoms/focus_ring.slint`: `FocusTarget` (a Tab stop: `ring` when Tab put the focus there,
+  `activate` on Space or Enter, never focused by a click) and `FocusRing` (the 2px accent ring
+  3px outside its parent). `IconButton`, `Pill`, `Check`, `Switch`, every `Button` and
+  `ReactionChip` use them. Element ids the tests use: `FocusRing::ring`, `TipLayer::card`.
+
+Disabled controls (`enabled: false` on `IconButton`, `Pill`, `Check`, `Switch`, `Button`,
+`Field`) draw at 0.4 opacity (or a variant's own grey look), lose the hover look and the pointer
+cursor, ignore clicks and keys and tell screen readers; a tooltip still shows, so it can say
+why. `Field.error` draws the edge in the danger colour and the message under the box. Heights
+grow with the text size (`max(token, text + padding)`).
 - `atoms/heading.slint`: `Heading` (`.title` was Recaps' `Heading`, `.section` the App store's
   shelf title, `.group` the shortcut list's `Heading`, `.caption` the video effects' `Heading` and
   the call's More panel `SectionTitle`).

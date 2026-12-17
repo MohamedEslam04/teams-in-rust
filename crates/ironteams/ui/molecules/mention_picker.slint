@@ -32,38 +32,61 @@ export component MentionPicker inherits Rectangle {
     border-width: 1px;
     border-color: root.c.border;
     accessible-role: list;
-    accessible-label: "Mention";
-    VerticalLayout {
-        padding: 4px;
-        for p[i] in root.items: Rectangle {
-            height: 40px;
-            border-radius: 4px;
-            background: i == root.index || row.has-hover ? root.c.surface-hover : transparent;
-            accessible-role: list-item;
-            accessible-label: p.name;
-            HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 10px;
-                Avatar { c: root.c; initials: p.initials; tone: p.color; img: p.avatar; has-img: p.has-avatar; size: 28px; y: 6px; }
-                VerticalLayout {
-                    alignment: center;
-                    Text { text: p.name; color: root.c.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-                    if p.subtitle != "": Text { text: p.subtitle; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
-                }
-            }
-            row := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+    accessible-label: @tr("Mention");
+    // The keyboard's row stays in view when there are more than the eight shown.
+    changed index => {
+        let top = root.index * 40px;
+        if top < -lst.viewport-y {
+            lst.viewport-y = -top;
+        } else if top + 40px > -lst.viewport-y + lst.height {
+            lst.viewport-y = -(top + 40px - lst.height);
         }
-        if root.loading: Rectangle {
-            height: 32px;
-            accessible-role: text;
-            accessible-label: searching.text;
-            searching := Text {
-                x: 12px;
-                text: root.items.length == 0 ? @tr("Searching for people…") : @tr("Searching for more…");
-                color: root.c.fg-subtle;
-                font-size: 12px * Theme.font-scale;
-                vertical-alignment: center;
+    }
+    lst := Flickable {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        viewport-height: col.preferred-height;
+        col := VerticalLayout {
+            width: lst.width;
+            for p[i] in root.items: Rectangle {
+                height: 40px;
+                border-radius: 4px;
+                // The row the keyboard is on is washed in the accent with a bar at its start; the
+                // pointer's row only gets the lighter hover fill, so the two never look alike.
+                background: i == root.index ? root.c.accent-wash : (row.has-hover ? root.c.surface-hover : transparent);
+                accessible-role: list-item;
+                accessible-label: p.name;
+                if i == root.index: Rectangle {
+                    x: 0px;
+                    width: 3px;
+                    background: root.c.accent;
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 10px;
+                    Avatar { c: root.c; initials: p.initials; tone: p.color; img: p.avatar; has-img: p.has-avatar; size: 28px; y: 6px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: p.name; color: root.c.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
+                        if p.subtitle != "": Text { text: p.subtitle; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+                    }
+                }
+                row := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+            }
+            if root.loading: Rectangle {
+                height: 32px;
+                accessible-role: text;
+                accessible-label: searching.text;
+                searching := Text {
+                    x: 12px;
+                    text: root.items.length == 0 ? @tr("Searching for people…") : @tr("Searching for more…");
+                    color: root.c.fg-subtle;
+                    font-size: 12px * Theme.font-scale;
+                    vertical-alignment: center;
+                }
             }
         }
     }

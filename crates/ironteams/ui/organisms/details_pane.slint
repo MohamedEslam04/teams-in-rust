@@ -17,23 +17,23 @@ export component DetailsPane inherits Rectangle {
     border-width: 1px;
     border-color: Theme.border;
     accessible-role: groupbox;
-    accessible-label: "In this chat";
+    accessible-label: @tr("In this chat");
     VerticalLayout {
         Rectangle {
             height: 52px;
             HorizontalLayout {
                 padding-left: 16px;
                 padding-right: 8px;
-                Text { text: "In this chat"; color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                Text { text: @tr("In this chat"); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
                 Rectangle { horizontal-stretch: 1; }
-                IconButton { icon: @image-url("../icons/close.svg"); tooltip: "Close details"; y: 10px; clicked => { FindStore.details-open = false; FindStore.command("details", "close"); } }
+                IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close details"); y: 10px; clicked => { FindStore.details-open = false; FindStore.command("details", "close"); } }
             }
         }
         HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
             height: 20px;
-            Text { text: root.title; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; }
+            Text { text: root.title; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
         }
         // Teams' "In this chat" entries: find, the pinned messages (or how to pin), and the
         // composer's Loop components and apps.
@@ -48,12 +48,13 @@ export component DetailsPane inherits Rectangle {
                     FindStore.command("find-open", "");
                 }
             }
-            Text { height: 24px; text: @tr("Pinned messages"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; vertical-alignment: bottom; }
+            Text { height: 24px; text: @tr("Pinned messages"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; vertical-alignment: bottom; horizontal-alignment: Theme.start-align; }
             if PeopleStore.pinned.length == 0: Text {
                 text: @tr("Nothing is pinned. To pin a message, open its … menu and choose Pin for everyone.");
                 color: Theme.fg-subtle;
                 font-size: 12px * Theme.font-scale;
                 wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
                 accessible-role: text;
                 accessible-label: self.text;
             }
@@ -72,14 +73,14 @@ export component DetailsPane inherits Rectangle {
             padding-left: 16px;
             padding-right: 16px;
             height: 40px;
-            Text { text: "Shared"; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+            Text { text: @tr("Shared"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
             Rectangle { horizontal-stretch: 1; }
             Rectangle {
                 width: see-text.preferred-width + 8px;
                 horizontal-stretch: 0;
                 accessible-role: button;
-                accessible-label: "See all";
-                see-text := Text { text: "See all"; color: Theme.accent; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center; }
+                accessible-label: @tr("See all");
+                see-text := Text { text: @tr("See all"); color: Theme.accent; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center; }
                 TouchArea { mouse-cursor: pointer; clicked => { FindStore.chat-tab = "shared"; FindStore.command("tab", "shared"); } }
             }
         }
@@ -91,7 +92,7 @@ export component DetailsPane inherits Rectangle {
         if FindStore.recent.length == 0: HorizontalLayout {
             padding-left: 16px;
             height: 32px;
-            Text { text: FindStore.shared-loading ? "Loading…" : "Nothing has been shared here yet"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+            Text { text: FindStore.shared-loading ? @tr("Loading…") : @tr("Nothing has been shared here yet"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
         }
         Rectangle { vertical-stretch: 1; }
     }

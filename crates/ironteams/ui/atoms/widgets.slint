@@ -2,6 +2,8 @@ import { Theme } from "../tokens/theme.slint";
 import { ReactionItem, Tokens } from "../tokens/types.slint";
 import { Motion } from "../tokens/motion.slint";
 import { ReactionHover } from "reaction_hover.slint";
+import { TipSource } from "tooltip.slint";
+import { FocusRing, FocusTarget } from "focus_ring.slint";
 
 export component Icon inherits Image {
     in property <Tokens> c: Theme.content;
@@ -12,41 +14,68 @@ export component Icon inherits Image {
     image-fit: contain;
 }
 
+// An icon-only button. `tooltip` names it for screen readers and is shown as the app's tooltip
+// (atoms/tooltip.slint) after a moment of hover, or at once when Tab reaches it. Tab focuses it
+// (with the focus ring); Space or Enter clicks it. `enabled: false` dims it, ignores clicks and
+// says so to screen readers, but still shows the tooltip (it can say why).
 export component IconButton inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <image> icon;
     in property <string> tooltip;
+    // A key hint shown after the tooltip ("Ctrl+Shift+R"); the tooltip text stays the name.
+    in property <string> shortcut;
     in property <length> size: 32px;
     in property <color> tint: root.c.fg-muted;
     in property <bool> active: false;
+    in property <bool> enabled: true;
     callback clicked();
+    property <bool> hot: touch.has-hover && root.enabled;
     width: size;
     height: size;
     accessible-role: button;
     accessible-label: root.tooltip;
-    accessible-action-default => { root.clicked(); }
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.press(); }
+    function press() {
+        if root.enabled {
+            root.clicked();
+        }
+    }
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole button into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
         border-radius: 4px;
-        background: touch.has-hover || root.active ? root.c.surface-hover : transparent;
+        background: root.hot || root.active ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
     Icon {
         c: root.c;
         source: root.icon;
-        tint: touch.has-hover || root.active ? root.c.accent : root.tint;
+        tint: root.hot || root.active ? root.c.accent : root.tint;
         animate tint { duration: Motion.quick; }
+        opacity: root.enabled ? 1.0 : 0.4;
         // A press nudges the glyph in.
-        transform-scale: touch.pressed ? 0.88 : 1.0;
+        transform-scale: touch.pressed && root.enabled ? 0.88 : 1.0;
         animate transform-scale { duration: Motion.quick; }
         width: root.size * 0.6;
         height: root.size * 0.6;
     }
     touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.press(); }
     }
+    keys := FocusTarget {
+        enabled: root.enabled;
+        activate => { root.press(); }
+    }
+    TipSource {
+        text: root.tooltip;
+        shortcut: root.shortcut;
+        hovered: touch.has-hover;
+        focused: keys.ring;
+        pressed: touch.pressed;
+    }
+    if keys.ring: FocusRing { c: root.c; }
 }
 
 // A collapsible section of the chat list (Quick views, Favorites, Groups…), drawn as Teams does:
@@ -116,42 +145,58 @@ export component SectionHeader inherits Rectangle {
     }
 }
 
+// A reaction under a message: the emoji and, once more than one person reacted, the count.
+// Yours has a thicker accent edge and a bold count, so it is not told by colour alone.
 export component ReactionChip inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <ReactionItem> r;
     callback clicked();
     height: 24px;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: r.mine ? root.c.accent : root.c.border;
-    // Mine: a dark region keeps the opaque dark accent fill; a light one gets the accent as a light
-    // tint (`accent-subtle` is a dark navy there), under the normal text.
-    background: r.mine ? (root.c.dark ? root.c.accent-subtle : root.c.accent-tint) : root.c.surface;
-    animate background { duration: Motion.quick; }
+    accessible-role: button;
+    accessible-label: root.r.name + ": " + root.r.names;
+    accessible-checkable: true;
+    accessible-checked: root.r.mine;
+    accessible-action-default => { root.clicked(); }
     // A reaction pops in (fade and grow, 150 ms).
     property <bool> shown: Theme.reduced-motion;
-    opacity: root.shown ? 1.0 : 0.0;
-    transform-scale: root.shown ? 1.0 : 0.8;
-    animate opacity { duration: Motion.fast; easing: ease-out; }
-    animate transform-scale { duration: Motion.fast; easing: ease-out; }
     init => { if Motion.scrolling { root.shown = true; } }
     Timer {
         interval: 16ms;
         running: !root.shown;
         triggered => { root.shown = true; }
     }
-    accessible-role: button;
-    accessible-label: root.r.name + ": " + root.r.names;
-    accessible-action-default => { root.clicked(); }
     // Which hover card this chip opened (see `ReactionHover`).
     property <int> token;
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 4px;
-        Text { text: root.r.emoji; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
-        // As in Teams, the count only shows once more than one person reacted.
-        if root.r.count > 1: count := Text { text: root.r.count; color: root.c.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+    // The look, the pop-in and the press are on this child, not the root: a root with an opacity,
+    // a scale or an animated colour makes Slint copy the whole chip into every message instead of
+    // sharing one (ui/README.md, "Shared components").
+    body := Rectangle {
+        border-radius: 12px;
+        border-width: root.r.mine ? 2px : 1px;
+        border-color: root.r.mine ? root.c.accent : (touch.has-hover ? root.c.fg-subtle : root.c.border);
+        // Mine: a dark region keeps the opaque dark accent fill; a light one gets the accent as a
+        // translucent tint, under the normal text.
+        background: root.r.mine ? (root.c.dark ? root.c.accent-subtle : root.c.accent-tint)
+            : touch.has-hover ? root.c.surface-hover : root.c.surface;
+        animate background, border-color { duration: Motion.quick; }
+        opacity: root.shown ? 1.0 : 0.0;
+        transform-scale: !root.shown ? 0.8 : touch.pressed ? Motion.press : 1.0;
+        animate opacity { duration: Motion.fast; easing: ease-out; }
+        animate transform-scale { duration: Motion.fast; easing: ease-out; }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 4px;
+            Text { text: root.r.emoji; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            // As in Teams, the count only shows once more than one person reacted.
+            if root.r.count > 1: count := Text {
+                text: root.r.count;
+                color: root.c.fg;
+                font-size: 12px * Theme.font-scale;
+                font-weight: root.r.mine ? 700 : 400;
+                vertical-alignment: center;
+            }
+        }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -170,6 +215,8 @@ export component ReactionChip inherits Rectangle {
         running: touch.has-hover;
         triggered => { ReactionHover.beat(root.token); }
     }
+    keys := FocusTarget { activate => { root.clicked(); } }
+    if keys.ring: FocusRing { c: root.c; radius: 14px; }
 }
 
 // The chip after the reactions: a smiley with a plus, in the chips' pill shape, that opens the
