@@ -605,6 +605,8 @@ fn reset(app: &AppWindow) {
     app.global::<CalForm>().set_open(false);
     app.global::<DriveStore>().set_dialog("".into());
     app.global::<AppsStore>().set_form_title("".into());
+    // Another chat and back: the message list forgets where the keyboard was.
+    app.set_current_id("".into());
     app.set_menu_open(false);
     app.set_select_mode(false);
     app.set_picker_open(false);
@@ -981,10 +983,11 @@ fn scenes() -> Vec<Scene> {
         scene("main-chat-format-bar", true, |s| {
             open_chat(s.app);
             warm_settle(s);
-            ElementHandle::find_by_accessible_label(s.app, "Show formatting options")
+            ElementHandle::find_by_element_type_name(s.app, "FormatToggle")
                 .next()
                 .expect("the formatting toggle")
                 .mock_single_click(PointerEventButton::Left);
+            warm_settle(s);
         }),
         // ---- Main shell: other pages ----
         scene("main-teams", true, |s| open_teams(s.app)),

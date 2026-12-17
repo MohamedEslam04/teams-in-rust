@@ -2623,6 +2623,134 @@ msgstr "↑ رسائل جديدة · {}"
 msgid "Jump to first message"
 msgstr "الانتقال إلى الرسالة الأولى"
 
+# Message list, composer and formatting bar (UI audit wave 4).
+
+msgid "Actions and apps"
+msgstr "الإجراءات والتطبيقات"
+
+msgid "Apps for this chat"
+msgstr "التطبيقات الخاصة بهذه الدردشة"
+
+msgid "Aqua"
+msgstr "أزرق مائي"
+
+msgid "Back to new messages"
+msgstr "العودة إلى الرسائل الجديدة"
+
+msgid "Cancel form"
+msgstr "إلغاء النموذج"
+
+msgid "Close apps"
+msgstr "إغلاق التطبيقات"
+
+msgid "Copied"
+msgstr "تم النسخ"
+
+msgid "Delete unsent message"
+msgstr "حذف الرسالة غير المرسلة"
+
+msgid "Discard preview"
+msgstr "تجاهل المعاينة"
+
+msgid "Edit preview"
+msgstr "تعديل المعاينة"
+
+msgid "Emoji"
+msgstr "رموز تعبيرية"
+
+msgid "Gold"
+msgstr "ذهبي"
+
+msgid "Gray"
+msgstr "رمادي"
+
+msgid "In your message: {}"
+msgstr "في رسالتك: {}"
+
+msgid "Jump to the first message"
+msgstr "الانتقال إلى الرسالة الأولى"
+
+msgid "Jump to the newest message"
+msgstr "الانتقال إلى أحدث رسالة"
+
+msgid "Lilac"
+msgstr "ليلكي"
+
+msgid "Lime"
+msgstr "ليموني"
+
+msgid "Looking for the apps in this chat…"
+msgstr "جارٍ البحث عن التطبيقات في هذه الدردشة…"
+
+msgid "Magenta"
+msgstr "ماجنتا"
+
+msgid "Mention"
+msgstr "إشارة"
+
+msgid "Mint"
+msgstr "نعناعي"
+
+msgid "No messages yet"
+msgstr "لا توجد رسائل بعد"
+
+msgid "No reactions found"
+msgstr "لم يتم العثور على تفاعلات"
+
+msgid "Opens a form"
+msgstr "يفتح نموذجًا"
+
+msgid "Peach"
+msgstr "خوخي"
+
+msgid "Preview of your message"
+msgstr "معاينة رسالتك"
+
+msgid "React with {}"
+msgstr "التفاعل بـ {}"
+
+msgid "Red"
+msgstr "أحمر"
+
+msgid "Retry sending"
+msgstr "إعادة محاولة الإرسال"
+
+msgid "Rose"
+msgstr "وردي"
+
+msgid "Say hello to {}"
+msgstr "قل مرحبًا لـ {}"
+
+msgid "Searching for more…"
+msgstr "جارٍ البحث عن المزيد…"
+
+msgid "Searching for people…"
+msgstr "جارٍ البحث عن أشخاص…"
+
+msgid "Search reactions"
+msgstr "البحث في التفاعلات"
+
+msgid "Search text"
+msgstr "نص البحث"
+
+msgid "Send preview"
+msgstr "إرسال المعاينة"
+
+msgid "Sky"
+msgstr "أزرق سماوي"
+
+msgid "Start a meeting right away and get its link"
+msgstr "ابدأ اجتماعًا فورًا واحصل على رابطه"
+
+msgid "Undo delete"
+msgstr "التراجع عن الحذف"
+
+msgid "White"
+msgstr "أبيض"
+
+msgid "Yellow"
+msgstr "أصفر"
+
 msgid "Jump to a date"
 msgstr "الانتقال إلى تاريخ"
 

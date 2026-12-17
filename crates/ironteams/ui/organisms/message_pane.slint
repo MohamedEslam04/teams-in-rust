@@ -871,7 +871,10 @@ export component MessagePane inherits Rectangle {
             spacing: 12px;
             padding-left: 24px;
             padding-right: 24px;
-            Image { source: @image-url("../icons/chat.svg"); colorize: Theme.border; width: 56px; height: 56px; accessible-role: none; }
+            HorizontalLayout {
+                alignment: center;
+                Image { source: @image-url("../icons/chat.svg"); colorize: Theme.border; width: 56px; height: 56px; accessible-role: none; }
+            }
             Text {
                 text: root.current-title != "" ? @tr("Say hello to {}", root.current-title) : @tr("No messages yet");
                 color: Theme.fg-muted;

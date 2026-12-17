@@ -532,6 +532,8 @@ export component MessageRow inherits TouchArea {
                     // "Mentions me" in Flat and Compact: a bar down the line's start edge (the
                     // bubbles have their border).
                     if root.flat && root.m.mentions-me && !root.post-style: mention-bar := Rectangle {
+                        x: 0px;
+                        y: 0px;
                         width: 3px;
                         background: Theme.accent;
                     }
