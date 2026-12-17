@@ -910,4 +910,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit dded477a ("chore(release): version 0.3.0", 2026-12-17)
+Docs synced to commit f5272658 ("Merge pull request #352: what you do in IronTeams reaches Teams", 2026-12-17)
