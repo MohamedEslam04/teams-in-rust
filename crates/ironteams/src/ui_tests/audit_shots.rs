@@ -167,7 +167,7 @@ fn chats() -> Vec<ChatRow> {
 }
 
 fn messages() -> Vec<Msg> {
-    let mention = r#"<p>Hi <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Mohamed Eslam</span>, can you review the cache PR today?</p>"#;
+    let mention = r#"<p>Hi <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Karim Nabil</span>, can you review the cache PR today?</p>"#;
     let long_link = "<p>The plan: <a href=\"https://contoso.sharepoint.com/sites/engineering/Shared%20Documents/Infrastructure/Migration/2026-Q4/rollback-plan-and-on-call-handover-final-v7.docx\">https://contoso.sharepoint.com/sites/engineering/Shared%20Documents/Infrastructure/Migration/2026-Q4/rollback-plan-and-on-call-handover-final-v7.docx</a></p>";
     let mut v = vec![
         Msg {
@@ -388,7 +388,7 @@ fn meeting_people() -> Vec<CallPerson> {
         CallPerson {
             me: true,
             role: "organizer".into(),
-            ..call_person("Mohamed Eslam")
+            ..call_person("Karim Nabil")
         },
         CallPerson {
             speaking: true,
@@ -428,7 +428,7 @@ fn meeting(app: &AppWindow) {
     let s = app.global::<CallStore>();
     s.set_kind("meeting".into());
     s.set_title(LONG_MEETING.into());
-    s.set_my_name("Mohamed Eslam".into());
+    s.set_my_name("Karim Nabil".into());
     s.set_my_initials("ME".into());
     s.set_timer("1:12:34".into());
     s.set_chat_id("c5".into());
@@ -477,7 +477,7 @@ fn direct_call(app: &AppWindow) {
     let s = app.global::<CallStore>();
     s.set_kind("direct".into());
     s.set_title(LONG_NAME.into());
-    s.set_my_name("Mohamed Eslam".into());
+    s.set_my_name("Karim Nabil".into());
     s.set_my_initials("ME".into());
     s.set_timer("04:12".into());
     s.set_chat_id("c2".into());
@@ -487,7 +487,7 @@ fn direct_call(app: &AppWindow) {
     let people = vec![
         CallPerson {
             me: true,
-            ..call_person("Mohamed Eslam")
+            ..call_person("Karim Nabil")
         },
         CallPerson {
             speaking: true,
