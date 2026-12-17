@@ -7890,3 +7890,80 @@ msgstr "متوقفة في هذا التشغيل بسبب IRONTEAMS_DESKTOP_CALL=
 
 msgid "Not available while IronTeams runs as a Wayland window."
 msgstr "غير متاحة أثناء تشغيل IronTeams كنافذة Wayland."
+
+# Wave 6a: dialogs, calendar and the incoming call.
+
+msgid "Archive"
+msgstr "أرشفة"
+
+msgid "Archive team"
+msgstr "أرشفة الفريق"
+
+msgid "Delete tag"
+msgstr "حذف العلامة"
+
+msgid "Delete team"
+msgstr "حذف الفريق"
+
+msgid "Delete the team"
+msgstr "حذف الفريق"
+
+msgid "Delete {}? Its group stays in the recycle bin for 30 days."
+msgstr "هل تريد حذف {}؟ تبقى مجموعته في سلة المحذوفات لمدة 30 يومًا."
+
+msgid "Get link to team"
+msgstr "الحصول على رابط الفريق"
+
+msgid "Go to {}"
+msgstr "الانتقال إلى {}"
+
+msgid "Hide team"
+msgstr "إخفاء الفريق"
+
+msgid "Join options"
+msgstr "خيارات الانضمام"
+
+msgid "Leave team"
+msgstr "مغادرة الفريق"
+
+msgid "Leave the team"
+msgstr "مغادرة الفريق"
+
+msgid "Let AI read all channels…"
+msgstr "السماح للذكاء الاصطناعي بقراءة كل القنوات…"
+
+msgid "Manage team"
+msgstr "إدارة الفريق"
+
+msgid "Manage team tags"
+msgstr "إدارة علامات الفريق"
+
+msgid "New channel"
+msgstr "قناة جديدة"
+
+msgid "No saved views yet"
+msgstr "لا توجد طرق عرض محفوظة بعد"
+
+msgid "Nothing scheduled"
+msgstr "لا شيء مجدول"
+
+msgid "Restore channel"
+msgstr "استعادة القناة"
+
+msgid "Restore team"
+msgstr "استعادة الفريق"
+
+msgid "Restore team from the archive"
+msgstr "استعادة الفريق من الأرشيف"
+
+msgid "Save the current view to bring it back later."
+msgstr "احفظ طريقة العرض الحالية لتعود إليها لاحقًا."
+
+msgid "Show team"
+msgstr "إظهار الفريق"
+
+msgid "There are no events in the days you are looking at."
+msgstr "لا توجد أحداث في الأيام التي تتصفحها."
+
+msgid "There are no events in the days you are looking at. Double-click a time to add one."
+msgstr "لا توجد أحداث في الأيام التي تتصفحها. انقر نقرًا مزدوجًا على وقت لإضافة حدث."
