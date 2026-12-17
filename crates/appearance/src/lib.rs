@@ -7,15 +7,19 @@
 //!   larger text), each in its own file next to `appearance.json`.
 //! - [`ShortcutPrefs`]: the keyboard shortcuts the user rebound, in `shortcuts.json`.
 //! - [`resolve`]: pure functions that combine the two into what the UI should draw.
-//! - The theme engine, not wired into the UI yet: [`themes`] (built-in and custom themes, derived
-//!   tokens, contrast report, `themes.json`), [`tokens`] (the token set), [`oklch`] (colour
-//!   maths) and [`share`] (the theme share line). [`resolve::resolve_look`] picks the theme.
+//! - The theme engine: [`themes`] (built-in and custom themes, derived tokens, contrast report,
+//!   `themes.json`), [`tokens`] (the token set), [`oklch`] (colour maths) and [`share`] (the theme
+//!   share line). [`resolve::resolve_look`] picks the theme; the app pushes it to the UI's `Theme`
+//!   global.
+//! - [`metrics`] (the sizes of the UI by role) and [`shell`] (the app rail's edge and width, the
+//!   top bar's height): the numbers the UI's `Metrics` and `Shell` globals are set to.
 
 pub mod accessibility;
 pub mod deferred;
 pub mod formats;
 pub mod general;
 pub mod language;
+pub mod metrics;
 pub mod oklch;
 pub mod portal;
 pub mod prefs;
@@ -23,6 +27,7 @@ pub mod rail;
 pub mod renderer;
 pub mod resolve;
 pub mod share;
+pub mod shell;
 pub mod shortcuts;
 pub mod snippets;
 mod store;
@@ -37,6 +42,7 @@ pub use general::{
     DateFormat, GeneralPrefs, Language, NotificationStyle, TimeFormat, available_languages,
     effective_language, resolve_language, system_language,
 };
+pub use metrics::Metrics;
 pub use portal::{PortalChange, PortalError, PortalScheme, PortalSettings, PortalStream};
 pub use prefs::{
     AppearancePrefs, Density, FONT_SCALE_MAX, FONT_SCALE_MIN, MessageStyle, Rgb, Theme,
@@ -47,6 +53,7 @@ pub use resolve::{
     Fallback, Resolved, ResolvedLook, ResolvedTheme, resolve, resolve_accent, resolve_font_scale,
     resolve_look, resolve_theme,
 };
+pub use shell::{Edge, ShellSpec};
 pub use shortcuts::ShortcutPrefs;
 pub use snippets::{Snippet, SnippetPrefs};
 pub use store::{Error, config_dir};
