@@ -354,12 +354,21 @@ export component AppWindow inherits Window {
     in-out property <bool> menu-open: false;
     in-out property <length> menu-x;
     in-out property <length> menu-y;
-    // Where the open message menu is (its size comes from the menu), and how tall the profile
-    // menu's panel is: what `pointer-pressed` counts as inside them.
+    // Where the open message menu and its submenu are (the menu places itself at `menu-x`,
+    // `menu-y`), and how tall the profile menu's panel is: what `pointer-pressed` counts as inside
+    // them.
     property <length> menu-w;
     property <length> menu-h;
-    property <length> menu-left: max(8px, min(root.menu-x, root.width - root.menu-w - 8px));
-    property <length> menu-top: max(8px, min(root.menu-y, root.height - root.menu-h - 8px));
+    property <length> menu-left;
+    property <length> menu-top;
+    // A right click on one link of a message opens the link menu: its address, site and words.
+    // Nothing sets them yet: which link is under the pointer needs a link hover in Slint's text.
+    in-out property <string> menu-link-url;
+    in-out property <string> menu-link-host;
+    in-out property <string> menu-link-text;
+    // The menu was opened from the keyboard (Shift+F10, the Menu key): its first row has the focus
+    // ring. Whoever opens the menu sets it each time.
+    in-out property <bool> menu-keyboard;
     property <length> profile-h;
     property <length> profile-left;
     // The same for the "…" menu's panel and a clicked profile card (window coordinates).
@@ -1363,12 +1372,18 @@ export component AppWindow inherits Window {
         forward-preview-text <=> root.forward-preview-text;
         mark-unread(a0) => { root.mark-unread(a0); }
         menu-h <=> root.menu-h;
-        menu-left: root.menu-left;
+        menu-left <=> root.menu-left;
         menu-msg: root.menu-msg;
         menu-open <=> root.menu-open;
         menu-preview: root.menu-preview;
-        menu-top: root.menu-top;
+        menu-top <=> root.menu-top;
         menu-w <=> root.menu-w;
+        menu-x: root.menu-x;
+        menu-y: root.menu-y;
+        menu-link-url: root.menu-link-url;
+        menu-link-host: root.menu-link-host;
+        menu-link-text: root.menu-link-text;
+        menu-keyboard: root.menu-keyboard;
         open-url(a0) => { root.open-url(a0); }
         pin(a0) => { root.pin(a0); }
         posts-mode: root.posts-mode;
