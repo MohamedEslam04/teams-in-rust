@@ -144,6 +144,8 @@ export { QuickViewsStore, ChatTipStore } from "organisms/chat_list_extras.slint"
 export { StorylineStore } from "pages/storyline.slint";
 export { CallReaction, CallAbsent } from "stores/call_store.slint";
 export { OngoingCallStore, OngoingPerson } from "stores/ongoing_call_store.slint";
+export { TipStore } from "stores/tip_store.slint";
+import { TipLayer } from "atoms/tooltip.slint";
 import { ChannelMeetButton, MeetingJoinButton, ParityNotice, WebParityStore } from "organisms/web_parity.slint";
 import { AppTopBar } from "organisms/app_top_bar.slint";
 import { AppRail } from "organisms/app_rail.slint";
@@ -229,6 +231,9 @@ export component AppWindow inherits Window {
         TopBarStore.command("visit", root.view + "\u{1f}" + root.current-id);
         // A chat opened (from anywhere) takes the window in one-pane mode.
         root.pane-list = false;
+        // And the chat the list only marked is no longer waiting.
+        ListStore.cursor-id = "";
+        ListStore.reveal-id = "";
     }
     // Opens a page of the left rail the way a click on it does (also Back and Forward, and the
     // search box's commands).
@@ -441,14 +446,64 @@ export component AppWindow inherits Window {
     // Alt+Down / Alt+Up (1 / -1), Alt+Shift+Down / Alt+Shift+Up (2 / -2, wrapping around the list)
     // and the chip (0) open an unread chat, or say there is none.
     function catch-up(step: int) {
-        if ShortcutApi.catch-up-target(root.current-id, step, root.chats-favorites, ListStore.sections, root.chats-main, root.chats-channels) != "" {
-            root.view = "chat";
-            FindStore.quick-open = false;
-            root.select-chat(ShortcutApi.catch-up-target(root.current-id, step, root.chats-favorites, ListStore.sections, root.chats-main, root.chats-channels));
-        } else {
+        // With "Only show it in the list" the target is only marked: the chat stays closed. Going
+        // on (the chip again, or a key) moves the mark to the next chat from the marked one.
+        let marked = SettingsStore.jump-in-list && ListStore.cursor-id != "";
+        let from = marked ? ListStore.cursor-id : root.current-id;
+        let to = ShortcutApi.catch-up-target(from, marked && step == 0 ? 2 : step, root.chats-favorites, ListStore.sections, root.chats-main, root.chats-channels);
+        if to != "" {
+            if SettingsStore.jump-in-list {
+                root.reveal-chat(to);
+            } else {
+                root.view = "chat";
+                FindStore.quick-open = false;
+                root.select-chat(to);
+            }
+        } else if !marked {
             ShortcutApi.notify(@tr("You're all caught up"));
         }
     }
+    // "When I jump to a chat with something new: Only show it in the list": brings the chat into
+    // view in the chat list and marks it (`ListStore.cursor-id`); nothing is opened, so nothing
+    // is read and no Seen is sent. Enter or a click opens it, Escape lets it go. A notification
+    // or card click calls this too (Rust: `UiHandle::reveal_chat`).
+    public function reveal-chat(id: string) {
+        root.leave-settings();
+        root.view = "chat";
+        root.pane-list = true;
+        FindStore.quick-open = false;
+        ListStore.cursor-id = id;
+        ListStore.reveal-id = id;
+        root.reveal-toggled = "";
+        root.reveal-open(id);
+    }
+    // The section already toggled for this mark: the list has not answered yet when `reveal-open`
+    // runs again, and a second toggle would close it.
+    property <string> reveal-toggled;
+    // Opens what hides the chat: its closed section, or the filter (the rows come back from Rust
+    // and `reveal-open` runs again as the lists change).
+    function reveal-open(id: string) {
+        let place = ShortcutApi.reveal-place(id, root.chats-favorites, ListStore.sections, root.chats-main, root.chats-channels,
+            [ListStore.favorites-open, ListStore.chats-open, ListStore.meetings-open, ListStore.meetings-all, ListStore.muted-open, ListStore.muted-all, ListStore.channels-open && !ListStore.combined]);
+        if place.length > 0 {
+            if place[0] == "favorites" { ListStore.favorites-open = true; }
+            if place[0] == "chats" { ListStore.chats-open = true; }
+            if place[0] == "meetings" { ListStore.meetings-open = true; }
+            if place[0] == "meetings-all" { ListStore.meetings-open = true; ListStore.meetings-all = true; }
+            if place[0] == "muted" { ListStore.muted-open = true; }
+            if place[0] == "muted-all" { ListStore.muted-open = true; ListStore.muted-all = true; }
+            if place[0] == "channels" { ListStore.channels-open = true; }
+            if place[0] == "section" && place.length > 1 && root.reveal-toggled != place[1] {
+                root.reveal-toggled = place[1];
+                ListStore.command("section-toggle", place[1]);
+            }
+            if place[0] == "filter" && root.filter != "all" { root.filter = "all"; root.set-filter("all"); }
+        }
+    }
+    property <string> reveal-pending: ListStore.reveal-id;
+    changed chats-main => { if root.reveal-pending != "" { root.reveal-open(root.reveal-pending); } }
+    changed chats-favorites => { if root.reveal-pending != "" { root.reveal-open(root.reveal-pending); } }
+    changed chats-channels => { if root.reveal-pending != "" { root.reveal-open(root.reveal-pending); } }
     // The composer's "Mark as important"; main.rs reads it when the message is sent.
     in-out property <bool> important: false;
     // "Set delivery options" › Urgent (the send button's menu); read the same way.
@@ -658,8 +713,9 @@ export component AppWindow inherits Window {
             root.palette-done();
         }
         if cmd == "mark-all-read" { root.mark-all-read(); root.palette-done(); }
-        if cmd == "next-unread-wrap" { root.leave-settings(); root.catch-up(2); root.palette-done(); }
-        if cmd == "previous-unread-wrap" { root.leave-settings(); root.catch-up(-2); root.palette-done(); }
+        // With "Only show it in the list" the keys stay with the marked chat's list.
+        if cmd == "next-unread-wrap" { root.leave-settings(); root.catch-up(2); if SettingsStore.jump-in-list { PaletteStore.restore-tick += 1; } else { root.palette-done(); } }
+        if cmd == "previous-unread-wrap" { root.leave-settings(); root.catch-up(-2); if SettingsStore.jump-in-list { PaletteStore.restore-tick += 1; } else { root.palette-done(); } }
         if cmd == "settings" { SettingsStore.show(arg); }
         if cmd == "toggle-theme" { SettingsStore.command("theme", SettingsStore.theme-shown == "dark" ? "light" : "dark"); root.palette-done(); }
         // AI access (the entries are hidden while the build has none).
@@ -1839,4 +1895,6 @@ export component AppWindow inherits Window {
     // Message cards (a new message while this window is the active one), above the call window and
     // the stage; an incoming-call toast keeps the corner and the cards sit above it.
     if root.login-state == "ready" && MessageToastStore.toasts.length > 0: MessageToasts { z: 95; x: root.width - self.width - 20px; y: root.height - self.height - 20px - (DirectCallStore.incoming-open && DirectCallStore.incoming-shown ? 240px : 0px); }
+    // The window's one tooltip (atoms/tooltip.slint), over everything; it takes no input.
+    TipLayer { z: 1000; width: root.width; height: root.height; }
 }

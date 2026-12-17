@@ -1459,6 +1459,15 @@ impl UiHandle {
         });
     }
 
+    /// Brings the window to the front and marks the chat in the chat list without opening it (a
+    /// notification was clicked with "Only show it in the list"): nothing is read, no Seen is sent.
+    pub fn reveal_chat(&self, id: String) {
+        self.run(move |w| {
+            crate::tray_wiring::show_and_raise(&w);
+            w.invoke_reveal_chat(id.into());
+        });
+    }
+
     /// Count shown on the "Jump to newest" button.
     pub fn new_count(&self, n: usize) {
         self.run(move |w| w.set_new_count(n as i32));

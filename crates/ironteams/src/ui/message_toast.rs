@@ -52,6 +52,12 @@ pub fn install(w: &AppWindow, tx: tokio::sync::mpsc::UnboundedSender<Cmd>) {
     let weak = w.as_weak();
     s.on_open(move |conversation| {
         if let Some(w) = weak.upgrade() {
+            // "Only show it in the list": the chat is marked in the list and stays closed, so no
+            // read is sent (Settings > Chats > "When I jump to a chat with something new").
+            if w.global::<crate::SettingsStore>().get_jump_in_list() {
+                w.invoke_reveal_chat(conversation);
+                return;
+            }
             w.invoke_navigate("chat".into());
         }
         let _ = tx.send(Cmd::SelectChat(conversation.into()));

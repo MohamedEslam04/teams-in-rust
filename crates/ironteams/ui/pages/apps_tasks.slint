@@ -25,7 +25,7 @@ component TaskRowView inherits Rectangle {
         CheckBox { variant: CheckBoxVariant.round;
             y: 17px;
             checked: root.t.done;
-            label: root.t.done ? "Mark " + root.t.title + " as not completed" : "Complete " + root.t.title;
+            label: root.t.done ? @tr("Mark {} as not completed", root.t.title) : @tr("Complete {}", root.t.title);
             toggled => { TasksStore.command("task-toggle", root.t.id); }
         }
         VerticalLayout {
@@ -36,8 +36,8 @@ component TaskRowView inherits Rectangle {
             Text { text: root.t.subtitle + (root.t.subtitle != "" && root.t.meta != "" ? " · " : "") + root.t.meta; color: root.t.subtitle.ends-with("(overdue)") ? Theme.danger-text : Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
         }
         Badge { variant: BadgeVariant.status; y: 16px; text: root.t.badge; tone: root.t.tone; }
-        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/edit.svg"); tooltip: "Edit " + root.t.title; clicked => { TasksStore.command("task-edit", root.t.id); } }
-        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/trash.svg"); tooltip: "Delete " + root.t.title; clicked => { TasksStore.command("task-delete", root.t.id); } }
+        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/edit.svg"); tooltip: @tr("Edit {}", root.t.title); clicked => { TasksStore.command("task-edit", root.t.id); } }
+        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/trash.svg"); tooltip: @tr("Delete {}", root.t.title); clicked => { TasksStore.command("task-delete", root.t.id); } }
     }
 }
 
@@ -73,7 +73,7 @@ export component TasksView inherits Rectangle {
                     padding: 12px;
                     spacing: 2px;
                     alignment: start;
-                    Text { text: "Tasks"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; height: 36px; vertical-alignment: center; }
+                    Text { text: @tr("Tasks"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; height: 36px; vertical-alignment: center; }
                     for n in TasksStore.nav: VerticalLayout {
                         if n.header: KitNavHeader { label: n.title; }
                         if !n.header: KitNavRow {
@@ -93,10 +93,10 @@ export component TasksView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 8px;
                     Text { text: TasksStore.title; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "New task"; primary: true; enabled: TasksStore.can-add; clicked => { TasksStore.command("task-new", ""); } }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "List"; active: TasksStore.mode == "list"; clicked => { TasksStore.command("tasks-mode", "list"); } }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "Board"; active: TasksStore.mode == "board"; enabled: TasksStore.can-board; clicked => { TasksStore.command("tasks-mode", "board"); } }
-                    IconButton { y: 12px; icon: @image-url("../icons/sync.svg"); tooltip: "Refresh tasks"; clicked => { TasksStore.command("tasks-refresh", ""); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("New task"); primary: true; enabled: TasksStore.can-add; clicked => { TasksStore.command("task-new", ""); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("List"); active: TasksStore.mode == "list"; clicked => { TasksStore.command("tasks-mode", "list"); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("Board"); active: TasksStore.mode == "board"; enabled: TasksStore.can-board; clicked => { TasksStore.command("tasks-mode", "board"); } }
+                    IconButton { y: 12px; icon: @image-url("../icons/sync.svg"); tooltip: @tr("Refresh tasks"); clicked => { TasksStore.command("tasks-refresh", ""); } }
                 }
             }
             if TasksStore.summary != "": Rectangle {
@@ -113,12 +113,12 @@ export component TasksView inherits Rectangle {
                         background: Theme.surface-hover;
                         accessible-role: progress-indicator;
                         accessible-value: Math.round(TasksStore.progress * 100) + "%";
-                        accessible-label: "Completed";
+                        accessible-label: @tr("Completed");
                         Rectangle { width: parent.width * TasksStore.progress; border-radius: 3px; background: Theme.success; }
                     }
                 }
             }
-            if TasksStore.loading: KitNote { text: "Loading tasks…"; busy: true; }
+            if TasksStore.loading: KitNote { text: @tr("Loading tasks…"); busy: true; }
             if TasksStore.status != "": KitNote { text: TasksStore.status; }
             if TasksStore.mode == "list": ScrollView {
                 vertical-stretch: 1;

@@ -1,9 +1,11 @@
 //! Compact plain text for the model: one line per chat, message, person or event, with the ids
 //! the other tools take. Times are UTC.
 
-use crate::gateway::{VoiceText, images_of};
+use crate::gateway::{MeetingTranscript, VoiceText, images_of};
+use std::collections::HashSet;
 use teams_proto::cards::split_voice;
 use teams_proto::images::ImageHost;
+use teams_proto::meeting_events::{MeetingEvent, RecordingState, parse_meeting_event};
 use teams_proto::model::{Conversation, ConversationKind, Message};
 
 /// The longest message body a tool returns, in characters.
@@ -95,10 +97,7 @@ pub fn chat_line(c: &Conversation, self_mri: &str) -> String {
             } else {
                 m.sender_name.as_str()
             };
-            format!(
-                "{who}: {}",
-                clip(&plain(&m.content).replace('\n', " "), 120)
-            )
+            format!("{who}: {}", clip(&body_text(m).replace('\n', " "), 120))
         })
         .unwrap_or_default();
     format!(
@@ -227,7 +226,7 @@ pub fn message_line(
         m.id,
         m.sender_mri,
         flags,
-        clip(&plain(&m.content), MAX_BODY)
+        body_text(m)
     );
     if !m.reactions.is_empty() {
         let r: Vec<String> = m
@@ -242,6 +241,143 @@ pub fn message_line(
         out.push_str(&a);
     }
     out
+}
+
+/// What a message says, as the tools print it: a meeting recording or transcript notice in plain
+/// words ([`meeting_notice`]), else the text of its HTML, cut to [`MAX_BODY`].
+pub fn body_text(m: &Message) -> String {
+    meeting_notice(m).unwrap_or_else(|| clip(&plain(&m.content), MAX_BODY))
+}
+
+/// A meeting recording (`RichText/Media_CallRecording`) or transcript
+/// (`RichText/Media_CallTranscript`) message in plain words, instead of the "Play" link or the
+/// JSON Teams sends. `None` for other messages. Read by `teams_proto::meeting_events`, as the
+/// app's chat view draws them.
+pub fn meeting_notice(m: &Message) -> Option<String> {
+    match parse_meeting_event(&m.message_type, &m.content)? {
+        MeetingEvent::Recording(r) => Some(match r.state {
+            RecordingState::Ready => {
+                let mut s = "Meeting recording ready".to_string();
+                let title = one_line(&r.title, 200);
+                if !title.is_empty() {
+                    s.push_str(&format!(": {title}"));
+                }
+                if let Some(ms) = r.duration_ms {
+                    s.push_str(&format!(" ({})", clock(ms)));
+                }
+                s.push('.');
+                if r.transcript {
+                    s.push_str(" It has a transcript: read_meeting_transcript reads it.");
+                }
+                if let Some(url) = r.url {
+                    s.push_str(&format!(" Recording: {url}"));
+                }
+                s
+            }
+            RecordingState::InProgress => {
+                "Meeting recording started, or Teams is still saving it.".to_string()
+            }
+            RecordingState::Failed => "Meeting recording failed.".to_string(),
+        }),
+        MeetingEvent::Transcript { .. } => Some(
+            "Meeting transcription started. When Teams has saved the transcript (a few minutes after the meeting ends), read_meeting_transcript reads it."
+                .to_string(),
+        ),
+        MeetingEvent::Call(_) => None,
+    }
+}
+
+/// The meeting notices of `messages` that a later message of the same recording or transcript
+/// says again: Teams sends one message per state of a recording (started, saving, ready), and
+/// `read_chat` shows only the last one it has, as the app's chat view does.
+pub fn superseded_notices(messages: &[Message]) -> HashSet<String> {
+    let mut last: std::collections::HashMap<String, (&str, i64)> = Default::default();
+    let mut notices: Vec<(&Message, String)> = Vec::new();
+    for m in messages {
+        let key = match parse_meeting_event(&m.message_type, &m.content) {
+            Some(MeetingEvent::Recording(r)) => format!("recording {}", r.key()),
+            Some(MeetingEvent::Transcript { call_id }) => format!("transcript {call_id}"),
+            _ => continue,
+        };
+        let newer = last.get(&key).is_none_or(|(_, at)| m.compose_ms >= *at);
+        if newer {
+            last.insert(key.clone(), (m.id.as_str(), m.compose_ms));
+        }
+        notices.push((m, key));
+    }
+    notices
+        .into_iter()
+        .filter(|(m, key)| last.get(key).is_some_and(|(id, _)| *id != m.id))
+        .map(|(m, _)| m.id.clone())
+        .collect()
+}
+
+/// `1:03:12` (or `19:02` under an hour).
+fn clock(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// The most characters of a meeting transcript one `read_meeting_transcript` call returns.
+pub const MAX_MEETING_TRANSCRIPT: usize = 40_000;
+
+/// A meeting transcript as `read_meeting_transcript` returns it: a header line, then from line
+/// `from_line` (1 is the first) one line per speaker turn, `[0:01:05] Name: text`, until
+/// [`MAX_MEETING_TRANSCRIPT`] characters; then where the next call starts when something is left.
+pub fn meeting_transcript_text(t: &MeetingTranscript, from_line: usize) -> String {
+    let mut head = "Meeting transcript made by Teams (may contain errors)".to_string();
+    let title = one_line(&t.title, 200);
+    if !title.is_empty() {
+        head.push_str(&format!(": {title}"));
+    }
+    head.push_str(&format!(
+        ". Recording message {}, posted {}",
+        t.message_id,
+        iso_minute(t.posted_ms)
+    ));
+    if let Some(start) = t.started_ms {
+        head.push_str(&format!(", recording started {}", iso_minute(start)));
+    }
+    if let Some(ms) = t.duration_ms {
+        head.push_str(&format!(", length {}", clock(ms)));
+    }
+    head.push_str(&format!(
+        ". {} lines. Times are from the start of the recording.",
+        t.cues.len()
+    ));
+    let from = from_line.max(1);
+    let mut out = vec![head];
+    let mut used = 0;
+    let mut next = None;
+    for (i, c) in t.cues.iter().enumerate().skip(from - 1) {
+        let s = c.start_ms.max(0) / 1000;
+        let at = format!("{}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60);
+        let text = one_line(&c.text, MAX_MEETING_TRANSCRIPT);
+        let line = match one_line(&c.speaker, 120) {
+            who if who.is_empty() => format!("[{at}] {text}"),
+            who => format!("[{at}] {who}: {text}"),
+        };
+        if used > 0 && used + line.len() > MAX_MEETING_TRANSCRIPT {
+            next = Some(i + 1);
+            break;
+        }
+        used += line.len() + 1;
+        out.push(line);
+    }
+    if from > t.cues.len() && !t.cues.is_empty() {
+        out.push(format!(
+            "(no line {from}: the transcript has {} lines)",
+            t.cues.len()
+        ));
+    }
+    if let Some(n) = next {
+        out.push(format!("(more lines: from_line={n})"));
+    }
+    out.join("\n")
 }
 
 /// The longest voice transcript a tool returns, in characters (about 40 minutes of speech).

@@ -250,8 +250,12 @@ fn local_offset_ms(ms: i64) -> i64 {
         .unwrap_or(0)
 }
 
-/// The plain text of a message without its voice messages, which [`line`] shows as tags.
+/// The plain text of a message without its voice messages, which [`line`] shows as tags. A
+/// meeting recording or transcript message reads as its notice.
 fn body_text(m: &Message) -> String {
+    if let Some(notice) = super::text::meeting_notice(m) {
+        return notice;
+    }
     let body = split_voice(&m.content).map_or_else(|| m.content.clone(), |(rest, _)| rest);
     plain(&body)
 }

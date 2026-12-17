@@ -13,7 +13,13 @@
 //! packet is logged once (INFO, target `calling::media::inbound_probe`): SSRC, payload type,
 //! sequence number, whether a line declared it and the header extensions (the `sdes:mid` value
 //! names the line it was meant for). One no line declared is logged at WARN: that stream is
-//! dropped. At most [`MAX_REPORTED`] SSRCs are logged per session.
+//! dropped. At most [`MAX_REPORTED`] SSRCs are logged per session. Such a stream is logged again
+//! at most every [`super::wire_log::REPEAT_EVERY`] (INFO, with its packet count and payload size)
+//! while it keeps coming.
+//!
+//! The probe also logs the RTCP the other side sends and our video source requests as they reach
+//! the wire end of the chain ([`super::wire_log::RtcpLog`]): a peer-to-peer share that never
+//! arrives (2026-12-09 to 12-16) can then be told apart as "not sent" or "sent and dropped".
 //!
 //! The probe also reads the round-trip time off the other side's receiver reports (RFC 3550
 //! §6.4.1: now - LSR - DLSR, against the NTP time of our sender report, which webrtc-rs stamps
@@ -33,6 +39,7 @@ use rtc::sansio::Protocol;
 use rtc::shared::error::Error;
 
 use super::stats::RoundTrip;
+use super::wire_log::{RtcpLog, Throttle};
 
 /// At most this many SSRCs are reported per session (a media server can use many).
 pub const MAX_REPORTED: usize = 64;
@@ -66,6 +73,11 @@ impl FirstSeen {
 
     pub fn unbind(&mut self, ssrc: u32) {
         self.bound.remove(&ssrc);
+    }
+
+    /// Whether a line declared `ssrc` (webrtc-rs bound it to a track).
+    pub fn is_bound(&self, ssrc: u32) -> bool {
+        self.bound.contains(&ssrc)
     }
 
     /// The report for `header`'s SSRC the first time it arrives, while fewer than
@@ -129,6 +141,10 @@ pub fn round_trip_ms(now: u32, lsr: u32, dlsr: u32) -> Option<u32> {
 #[derive(Default)]
 pub struct InboundProbe {
     seen: FirstSeen,
+    /// The RTP of SSRCs no line declared, logged again while it keeps coming.
+    undeclared: Throttle<u32>,
+    /// The RTCP both ways, for the log.
+    rtcp: RtcpLog,
     read: VecDeque<TaggedPacket>,
     write: VecDeque<TaggedPacket>,
     rtt: Option<RoundTrip>,
@@ -176,24 +192,39 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for InboundProbe {
 
     fn handle_read(&mut self, msg: TaggedPacket) -> Result<(), Self::Error> {
         self.reports(&msg.message.packet);
-        if let Packet::Rtp(p) = &msg.message.packet
-            && let Some(first) = self.seen.packet(&p.header)
-        {
-            if first.bound {
-                tracing::info!(
+        if let Packet::Rtcp(packets) = &msg.message.packet {
+            self.rtcp.read(packets, msg.now);
+        }
+        if let Packet::Rtp(p) = &msg.message.packet {
+            let first = self.seen.packet(&p.header);
+            match &first {
+                Some(first) if first.bound => tracing::info!(
                     ssrc = first.ssrc,
                     pt = first.payload_type,
                     seq = first.sequence,
                     extensions = %first.extensions,
                     "first RTP packet of a declared stream"
-                );
-            } else {
-                tracing::warn!(
+                ),
+                Some(first) => tracing::warn!(
                     ssrc = first.ssrc,
                     pt = first.payload_type,
                     seq = first.sequence,
+                    len = p.payload.len(),
                     extensions = %first.extensions,
                     "RTP packets from an SSRC no media line declared: dropped"
+                ),
+                None => {}
+            }
+            if !self.seen.is_bound(p.header.ssrc)
+                && let Some(count) = self.undeclared.hit(p.header.ssrc, msg.now)
+                && first.is_none()
+            {
+                tracing::info!(
+                    ssrc = p.header.ssrc,
+                    pt = p.header.payload_type,
+                    len = p.payload.len(),
+                    count,
+                    "RTP from an SSRC no media line declared: still coming, dropped"
                 );
             }
         }
@@ -206,6 +237,9 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for InboundProbe {
     }
 
     fn handle_write(&mut self, msg: TaggedPacket) -> Result<(), Self::Error> {
+        if let Packet::Rtcp(packets) = &msg.message.packet {
+            self.rtcp.write(packets, msg.now);
+        }
         self.write.push_back(msg);
         Ok(())
     }

@@ -38,7 +38,6 @@ use calling::incoming::{AnswerAs, NoOffer};
 use calling::invitation::{CallEvent, EndReason, NgcPush, classify};
 use calling::media::{MediaOptions, MediaSession};
 use calling::ngc_trouter::CallPush;
-use calling::signaling::bodies::reject_request;
 use calling::signaling::echo::ECHO_BOT_MRI;
 use calling::signaling::video::video_modalities;
 use calling::signaling::{CallSession, NgcClient};
@@ -863,20 +862,6 @@ fn manager() -> anyhow::Result<Arc<CallManager>> {
     call::manager().context("calling is not ready yet")
 }
 
-/// Declines an invitation: on its own `reject`/`rejection` link, else on the leg `attach` hands
-/// back (as `ironteams-cli call listen --decline` does). UNVERIFIED live.
-async fn decline_invitation(
-    ngc: &NgcClient,
-    s: &CallSession,
-    inv: &CallInvitation,
-) -> calling::Result<()> {
-    if reject_request(&inv.links).is_some() {
-        return ngc.reject(s, &inv.links).await;
-    }
-    let links = ngc.attach(s, inv).await?;
-    ngc.reject(s, &links).await
-}
-
 /// Applies the callee's media answer to our placed call's media.
 async fn take_answer(media: &MediaSession, answer: &SdpBlob) -> anyhow::Result<()> {
     media.set_answer(&answer.decode()?).await?;
@@ -1439,7 +1424,7 @@ impl Engine {
                 let ngc = m.ngc().await?;
                 let surl = m.surl().context("the calling connection is down")?;
                 let s = CallSession::for_invitation(&surl, &e.me, &e.my_name, &inv);
-                decline_invitation(&ngc, &s, &inv).await?;
+                ngc.decline(&s, &inv).await?;
                 anyhow::Ok(())
             }
             .await;

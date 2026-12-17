@@ -359,8 +359,27 @@ export component SNavItem inherits Rectangle {
     accessible-label: root.label;
     accessible-checked: root.active;
     accessible-action-default => { root.clicked(); }
+    // A Tab put the focus here: the ring shows (a click does not show it).
+    property <bool> focus-visible: false;
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-changed-event(reason) => {
+            root.focus-visible = self.has-focus && reason == FocusReason.tab-navigation;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) && !event.repeat {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    // The bar is on the start side: the left, or the right in a right to left language.
     Rectangle {
-        x: 0;
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        y: (parent.height - self.height) / 2;
         width: 3px;
         height: 18px;
         border-radius: 2px;
@@ -372,7 +391,19 @@ export component SNavItem inherits Rectangle {
         Icon { c: root.c; source: root.icon; tint: root.active ? root.c.accent : root.c.fg-muted; width: 18px; height: 18px; y: (parent.height - 18px) / 2; }
         nl := Text { horizontal-alignment: Theme.start-align; text: root.label; color: root.active ? root.c.fg : root.c.fg-muted; font-size: Theme.font-body; font-weight: root.active ? 600 : 400; vertical-alignment: center; overflow: elide; }
     }
-    nt := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    nt := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            keys.focus();
+            root.focus-visible = false;
+            root.clicked();
+        }
+    }
+    if root.focus-visible: Rectangle {
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: root.c.accent;
+    }
 }
 
 // The size of a theme tile: the 160x104 drawing and the name under it. The gallery places the
@@ -541,6 +572,8 @@ export component ThemeSelect inherits VerticalLayout {
     in property <bool> with-same: false;
     callback picked(string);
     property <bool> open: false;
+    // A Tab put the focus on the button: the ring shows (a click does not show it).
+    property <bool> focus-visible: false;
     spacing: 4px;
     alignment: start;
     HorizontalLayout {
@@ -557,6 +590,26 @@ export component ThemeSelect inherits VerticalLayout {
             accessible-expandable: true;
             accessible-expanded: root.open;
             accessible-action-default => { root.open = !root.open; }
+            // Space, Enter or Down opens the list, Esc closes it.
+            keys := FocusScope {
+                width: 0px;
+                height: 0px;
+                focus-on-click: false;
+                focus-changed-event(reason) => {
+                    root.focus-visible = self.has-focus && reason == FocusReason.tab-navigation;
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Escape && root.open {
+                        root.open = false;
+                        return accept;
+                    }
+                    if (event.text == Key.Space || event.text == Key.Return || event.text == Key.DownArrow) && !event.repeat {
+                        root.open = event.text == Key.DownArrow ? true : !root.open;
+                        return accept;
+                    }
+                    reject
+                }
+            }
             // The chosen theme's name: only the matching entry is drawn.
             Rectangle {
                 x: Theme.rtl ? 30px : 10px;
@@ -591,7 +644,19 @@ export component ThemeSelect inherits VerticalLayout {
                 width: 14px;
                 height: 14px;
             }
-            head := TouchArea { mouse-cursor: pointer; clicked => { root.open = !root.open; } }
+            head := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    keys.focus();
+                    root.focus-visible = false;
+                    root.open = !root.open;
+                }
+            }
+            if root.focus-visible: Rectangle {
+                border-radius: 4px;
+                border-width: 2px;
+                border-color: root.c.accent;
+            }
         }
     }
     if root.open: VerticalLayout {
@@ -625,6 +690,8 @@ export component FontSelect inherits VerticalLayout {
     in property <string> none-label: @tr("Default");
     callback picked(string);
     property <bool> open: false;
+    // A Tab put the focus on the button: the ring shows (a click does not show it).
+    property <bool> focus-visible: false;
     property <length> item-height: 30px * max(1, Theme.font-scale);
     spacing: 4px;
     alignment: start;
@@ -643,6 +710,26 @@ export component FontSelect inherits VerticalLayout {
             accessible-expandable: true;
             accessible-expanded: root.open;
             accessible-action-default => { root.open = !root.open; }
+            // Space, Enter or Down opens the list, Esc closes it.
+            keys := FocusScope {
+                width: 0px;
+                height: 0px;
+                focus-on-click: false;
+                focus-changed-event(reason) => {
+                    root.focus-visible = self.has-focus && reason == FocusReason.tab-navigation;
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Escape && root.open {
+                        root.open = false;
+                        return accept;
+                    }
+                    if (event.text == Key.Space || event.text == Key.Return || event.text == Key.DownArrow) && !event.repeat {
+                        root.open = event.text == Key.DownArrow ? true : !root.open;
+                        return accept;
+                    }
+                    reject
+                }
+            }
             Text {
                 x: Theme.rtl ? 30px : 10px;
                 width: parent.width - 40px;
@@ -662,7 +749,19 @@ export component FontSelect inherits VerticalLayout {
                 width: 14px;
                 height: 14px;
             }
-            head := TouchArea { mouse-cursor: pointer; clicked => { root.open = !root.open; } }
+            head := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    keys.focus();
+                    root.focus-visible = false;
+                    root.open = !root.open;
+                }
+            }
+            if root.focus-visible: Rectangle {
+                border-radius: 4px;
+                border-width: 2px;
+                border-color: root.c.accent;
+            }
         }
     }
     if root.open: Flickable {

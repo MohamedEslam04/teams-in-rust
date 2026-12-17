@@ -77,6 +77,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "chats",
+        "Chat list rows",
+        "chat list compact comfortable dense small one line height customize view",
+    ),
+    (
+        "chats",
+        "When I jump to a chat with something new",
+        "catch up unread jump notification toast click list marked seen read receipt",
+    ),
+    (
+        "chats",
         "Show time stamps",
         "chat list time timestamp customize view",
     ),
@@ -190,7 +200,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("notifications", "Meeting started", "notification"),
     ("appearance", "Theme", "dark light mode system colour color"),
     ("appearance", "Accent colour", "color"),
-    ("appearance", "Message density", "compact comfy"),
     (
         "appearance",
         "Message style",

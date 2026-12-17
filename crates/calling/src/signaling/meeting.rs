@@ -10,6 +10,7 @@
 
 use super::bodies::MeetingInfo;
 use serde_json::{Value, json};
+use teams_proto::live_call::LiveCall;
 use url::Url;
 
 const MEETING_HOSTS: [&str; 3] = [
@@ -37,7 +38,67 @@ pub struct MeetingTarget {
     pub join_url: Option<String>,
 }
 
+/// The way a [`MeetingTarget`] is joined, best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinVia {
+    /// By its code (works across tenants).
+    Code,
+    /// By thread + `meetingInfo`.
+    Info,
+    /// By the running conversation's URL.
+    ConversationUrl,
+    /// By the chat alone: a call going on in a 1:1 or group chat has no code and no organizer.
+    Chat,
+    /// Nothing to join by.
+    Nothing,
+}
+
 impl MeetingTarget {
+    /// How to join: by code, else by thread + context, else by the running conversation's URL,
+    /// else by the chat's thread alone.
+    pub fn join_via(&self) -> JoinVia {
+        if self.meeting_data().is_some() {
+            JoinVia::Code
+        } else if self.meeting_info().is_some() {
+            JoinVia::Info
+        } else if self.conversation_url.is_some() {
+            JoinVia::ConversationUrl
+        } else if self.thread_id.is_some() {
+            JoinVia::Chat
+        } else {
+            JoinVia::Nothing
+        }
+    }
+
+    /// Fills what this target lacks from the conversation's live call state (the chat service's
+    /// `awareness_conversationLiveState`), when that says the call goes on. What is already known
+    /// stays.
+    pub fn merge_live(&mut self, live: &LiveCall) {
+        if !live.active {
+            return;
+        }
+        if self.conversation_url.is_none() {
+            self.conversation_url = live.conversation_url.clone();
+        }
+        if (self.message_id.is_empty() || self.message_id == "0")
+            && let Some(m) = &live.message_id
+        {
+            self.message_id = m.clone();
+        }
+        if self.tenant_id.is_none() {
+            self.tenant_id = live.tenant_id.clone();
+        }
+        if self.organizer_id.is_none() {
+            self.organizer_id = live.organizer_id.clone();
+        }
+        if self.meeting_code.is_none() {
+            self.meeting_code = live.meeting_code.clone();
+            if self.passcode.is_none() {
+                self.passcode = live.passcode.clone();
+            }
+        }
+    }
+
     /// `meetingData` for a join by code, when a code is known.
     pub fn meeting_data(&self) -> Option<Value> {
         let code = self.meeting_code.as_ref()?;
@@ -92,6 +153,32 @@ pub fn meeting_from_csa_chat(chat: &Value) -> Option<MeetingTarget> {
         passcode: link.as_ref().and_then(|l| l.passcode.clone()),
         join_url: link.and_then(|l| l.join_url),
     })
+}
+
+/// The target to join the call going on in chat `thread`: its CSA entry (`csa`), completed from the
+/// chat's live call state (`live`). A 1:1 or group chat has no meeting information, so its target
+/// is the thread plus whatever the live state says (the running conversation's URL). `None` when
+/// neither the entry nor an active live state says the chat has a call.
+pub fn chat_call_target(
+    thread: &str,
+    csa: Option<MeetingTarget>,
+    live: Option<&LiveCall>,
+) -> Option<MeetingTarget> {
+    let live = live.filter(|l| l.active);
+    if csa.is_none() && live.is_none() {
+        return None;
+    }
+    let mut target = csa.unwrap_or_else(|| MeetingTarget {
+        message_id: "0".into(),
+        ..Default::default()
+    });
+    if target.thread_id.is_none() {
+        target.thread_id = Some(thread.to_owned());
+    }
+    if let Some(live) = live {
+        target.merge_live(live);
+    }
+    Some(target)
 }
 
 /// Reads a meeting join link: the short `https://teams.live.com/meet/<code>?p=<passcode>` (also on

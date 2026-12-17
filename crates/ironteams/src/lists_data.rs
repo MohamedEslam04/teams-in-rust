@@ -127,6 +127,8 @@ pub struct ListOptions {
     pub previews: bool,
     pub times: bool,
     pub combined: bool,
+    /// One line per row, a small avatar (Settings > Chats > "Chat list rows").
+    pub compact: bool,
 }
 
 impl Default for ListOptions {
@@ -135,6 +137,7 @@ impl Default for ListOptions {
             previews: true,
             times: true,
             combined: false,
+            compact: false,
         }
     }
 }

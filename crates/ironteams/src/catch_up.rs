@@ -180,6 +180,48 @@ pub fn drawn(
     ids
 }
 
+/// What has to open before the chat `id` shows in the chat list, for "Only show it in the list":
+/// `[]` when it already shows; `["favorites"]`, `["chats"]`, `["meetings"]`, `["meetings-all"]`,
+/// `["muted"]`, `["muted-all"]` or `["channels"]` for the part (and, with "-all", the rest of it)
+/// that is closed; `["section", id]` for a collapsed section of mine; `["filter"]` when no row of
+/// the list as drawn holds it (the filter hides it, or it is not listed).
+pub fn reveal_place(
+    id: &str,
+    favorites: &[ChatRow],
+    sections: &[SectionRow],
+    main: &[ChatRow],
+    channels: &[ChatRow],
+    open: &[bool],
+) -> Vec<String> {
+    if drawn(favorites, sections, main, channels, open)
+        .iter()
+        .any(|d| d == id)
+    {
+        return Vec::new();
+    }
+    let word = |w: &str| vec![w.to_string()];
+    if favorites.iter().any(|c| c.id == id) {
+        return word("favorites");
+    }
+    if let Some(s) = sections.iter().find(|s| s.items.iter().any(|c| c.id == id)) {
+        return vec!["section".to_string(), s.id.to_string()];
+    }
+    if let Some(i) = main.iter().position(|c| c.id == id) {
+        let first = |section: &str| main.iter().position(|c| c.section == section).unwrap_or(0);
+        return match main[i].section.as_str() {
+            "meetings" if i >= first("meetings") + SECTION_FIRST => word("meetings-all"),
+            "meetings" => word("meetings"),
+            "muted" if i >= first("muted") + SECTION_FIRST => word("muted-all"),
+            "muted" => word("muted"),
+            _ => word("chats"),
+        };
+    }
+    if channels.iter().any(|c| c.id == id) {
+        return word("channels");
+    }
+    word("filter")
+}
+
 /// The channels of the teams list the arrow keys go through, in drawn order, with the title
 /// opening one takes ("Team › Channel"): the channels of the open teams (a hidden team only while
 /// the hidden teams are shown), their hidden channels while those are shown.
@@ -250,6 +292,23 @@ pub fn attach(window: &AppWindow) {
             .map(|i| ids[i].clone())
             .unwrap_or_default()
             .into()
+    });
+    api.on_reveal_place(|id, fav, sections, main, chans, open| {
+        let all = |m: &ModelRc<ChatRow>| m.iter().collect::<Vec<_>>();
+        let place = reveal_place(
+            &id,
+            &all(&fav),
+            &sections.iter().collect::<Vec<_>>(),
+            &all(&main),
+            &all(&chans),
+            &open.iter().collect::<Vec<_>>(),
+        );
+        ModelRc::new(VecModel::from(
+            place
+                .into_iter()
+                .map(slint::SharedString::from)
+                .collect::<Vec<_>>(),
+        ))
     });
     api.on_teams_step(|current, n, teams| {
         let rows = team_channels(&teams.iter().collect::<Vec<_>>());
@@ -427,6 +486,43 @@ mod tests {
         }];
         let open = [false, true, false, false, false, false, false];
         assert_eq!(drawn(&fav, &closed, &main, &chans, &open), ["c1", "c2"]);
+    }
+
+    #[test]
+    fn a_chat_in_a_closed_part_says_what_to_open_and_a_hidden_one_says_filter() {
+        let fav = [chat("f1", "favorites")];
+        let sec = |expanded| SectionRow {
+            id: "s".into(),
+            expanded,
+            items: ModelRc::new(VecModel::from(vec![chat("s1", "s")])),
+            ..Default::default()
+        };
+        let mut main = vec![chat("c1", "chats")];
+        main.extend((1..=7).map(|i| chat(&format!("m{i}"), "meetings")));
+        main.extend((1..=2).map(|i| chat(&format!("u{i}"), "muted")));
+        let chans = [chat("ch1", "channels")];
+        let place = |id: &str, sections: &[SectionRow], open: &[bool]| {
+            reveal_place(id, &fav, sections, &main, &chans, open)
+        };
+        let all_open = [true, true, true, true, true, true, true];
+        // Already drawn: nothing to open.
+        assert!(place("c1", &[sec(true)], &all_open).is_empty());
+        assert!(place("m7", &[sec(true)], &all_open).is_empty());
+        // Each closed part names itself.
+        let none = [false; 7];
+        assert_eq!(place("f1", &[sec(true)], &none), ["favorites"]);
+        assert_eq!(place("c1", &[sec(true)], &none), ["chats"]);
+        assert_eq!(place("ch1", &[sec(true)], &none), ["channels"]);
+        assert_eq!(place("s1", &[sec(false)], &all_open), ["section", "s"]);
+        // Meetings and Muted: the first five need the part open, the rest "See all" too.
+        assert_eq!(place("m2", &[], &none), ["meetings"]);
+        assert_eq!(
+            place("m6", &[], &[true, true, true, false, true, true, true]),
+            ["meetings-all"]
+        );
+        assert_eq!(place("u1", &[], &none), ["muted"]);
+        // Not in any list as drawn (a filter hides it): the filter has to go.
+        assert_eq!(place("gone", &[sec(true)], &all_open), ["filter"]);
     }
 
     #[test]
