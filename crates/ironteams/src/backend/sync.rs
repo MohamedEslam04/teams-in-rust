@@ -257,7 +257,10 @@ impl Engine {
         // (work only: a personal account has no chat aggregator).
         if !personal {
             let e = self.clone();
-            tokio::spawn(async move { e.lists_refresh().await });
+            tokio::spawn(async move {
+                e.lists_refresh().await;
+                e.lists_settle().await;
+            });
         }
         // If a conversation is open, refresh its newest page.
         let cur = self.view.lock().unwrap().current.clone();
