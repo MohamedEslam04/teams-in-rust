@@ -246,7 +246,7 @@ export component MenuHeading inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <string> text;
     height: 28px * max(1, Theme.font-scale);
-    accessible-role: text;
+    accessible-role: AccessibleRole.text;
     accessible-label: root.text;
     HorizontalLayout {
         padding-left: 10px;

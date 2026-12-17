@@ -59,7 +59,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("edit", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("edit", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.rows.edit: MenuSeparator { c: root.c; }
     // Respond.
@@ -69,7 +68,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("reply", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("reply", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Forward"); icon: @image-url("../icons/forward.svg"); keys: "F";
@@ -79,7 +77,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("forward", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("forward", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Share to Outlook"); icon: @image-url("../icons/envelope.svg");
@@ -87,7 +84,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("outlook", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("outlook", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuSeparator { c: root.c; }
     // Copy.
@@ -97,7 +93,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("copy-text", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("copy-text", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Copy message link"); icon: @image-url("../icons/link.svg");
@@ -105,7 +100,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("copy-link", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("copy-link", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.rows.voice: MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Save voice message"); icon: @image-url("../icons/download.svg");
@@ -115,7 +109,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("voice", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("voice", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuSeparator { c: root.c; }
     // Keep track.
@@ -127,7 +120,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("save", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("save", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.rows.pin: MenuItem {
         c: root.c; variant: MenuItemVariant.message; keys: "P";
@@ -137,7 +129,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("pin", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("pin", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.rows.unread: MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Mark as unread"); icon: @image-url("../icons/unread.svg"); keys: "U";
@@ -145,7 +136,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("unread", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("unread", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Remind me"); icon: @image-url("../icons/clock.svg"); chevron: true;
@@ -154,7 +144,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("remind", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("remind", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.rows.follow: MenuItem {
         c: root.c; variant: MenuItemVariant.message;
@@ -164,7 +153,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("follow", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("follow", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuSeparator { c: root.c; }
     // Read.
@@ -175,7 +163,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("translate", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("translate", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Immersive Reader"); icon: @image-url("../icons/library.svg");
@@ -183,7 +170,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("reader", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("reader", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.rows.read-by: MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Read by"); icon: @image-url("../icons/seen.svg");
@@ -191,7 +177,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("read-by", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("read-by", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuSeparator { c: root.c; }
     // More: a task from the message (To Do, through the Tasks app).
@@ -202,7 +187,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("more", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("more", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     // Delete (mine) or Report (someone else's), alone at the bottom.
     if root.rows.delete || root.rows.report: MenuSeparator { c: root.c; }
@@ -212,7 +196,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("delete", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("delete", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.rows.report: MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Report this message"); icon: @image-url("../icons/info.svg");
@@ -220,7 +203,6 @@ component MessageRows inherits VerticalLayout {
         clicked => { root.pick("report", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("report", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
 }
 
@@ -244,7 +226,6 @@ component LinkRows inherits VerticalLayout {
         clicked => { root.pick("open-link", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("open-link", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Copy link address"); icon: @image-url("../icons/link.svg");
@@ -252,7 +233,6 @@ component LinkRows inherits VerticalLayout {
         clicked => { root.pick("copy-address", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("copy-address", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     if root.has-text: MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Copy link text"); icon: @image-url("../icons/copy.svg");
@@ -260,7 +240,6 @@ component LinkRows inherits VerticalLayout {
         clicked => { root.pick("copy-link-text", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("copy-link-text", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Share link"); icon: @image-url("../icons/share.svg");
@@ -268,7 +247,6 @@ component LinkRows inherits VerticalLayout {
         clicked => { root.pick("share-link", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("share-link", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuSeparator { c: root.c; }
     MenuItem {
@@ -278,7 +256,6 @@ component LinkRows inherits VerticalLayout {
         clicked => { root.pick("message", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("message", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
 }
 
@@ -300,7 +277,6 @@ component EntryRows inherits VerticalLayout {
         clicked => { root.pick(i); }
         changed hovered => { if self.hovered { root.hover(root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     for v[i] in root.voices: MenuItem {
         c: root.c; variant: MenuItemVariant.message; indent: true; label: @tr("Voice message {}", i + 1);
@@ -308,7 +284,6 @@ component EntryRows inherits VerticalLayout {
         clicked => { root.pick(i); }
         changed hovered => { if self.hovered { root.hover(root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-        init => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
 }
 
@@ -320,7 +295,7 @@ component ScrollThumb inherits Rectangle {
     in property <length> content;
     in property <length> offset;
     width: 3px;
-    height: max(24px, root.view * root.view / max(1px, root.content));
+    height: max(24px, root.view * (root.view / max(1px, root.content)));
     y: 1px + (root.view - root.height) * (-root.offset / max(1px, root.content - root.view));
     border-radius: 1.5px;
     background: root.c.fg-subtle;
