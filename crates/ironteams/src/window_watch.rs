@@ -142,9 +142,26 @@ fn has_focus(w: &AppWindow) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether the window is minimized: the window system's answer (`asked`) when it has one, else
+/// what Slint remembers (`cached`). Slint's flag only changes on a resize, and on X11 a window
+/// manager's minimize comes with no event at all, so on KDE the flag stayed false and the
+/// desktop call window never opened. Wayland has no answer: a client cannot know.
+pub fn minimized(asked: Option<bool>, cached: bool) -> bool {
+    asked.unwrap_or(cached)
+}
+
+fn is_minimized(w: &AppWindow) -> bool {
+    use slint::winit_030::WinitWindowAccessor;
+    let asked = w
+        .window()
+        .with_winit_window(|ww| ww.is_minimized())
+        .flatten();
+    minimized(asked, w.window().is_minimized())
+}
+
 /// Reads the window and tells the engine.
 pub fn update(w: &AppWindow) {
-    let m = mode(w.window().is_visible(), w.window().is_minimized());
+    let m = mode(w.window().is_visible(), is_minimized(w));
     apply(w, m, has_focus(w));
 }
 
@@ -176,6 +193,7 @@ fn apply(w: &AppWindow, m: Mode, focused: bool) {
     if before == Some(m) {
         return;
     }
+    tracing::info!(from = ?before, to = ?m, "main window mode");
     // The timer is only (re)started or stopped when it has to be: never from inside its own tick.
     let (old, want) = (before.and_then(poll_every), poll_every(m));
     if old != want {
@@ -206,6 +224,20 @@ mod tests {
     fn a_shown_window_is_visible_unless_minimized() {
         assert_eq!(mode(true, false), Mode::Visible);
         assert_eq!(mode(true, true), Mode::Minimized);
+    }
+
+    #[test]
+    fn the_window_system_answer_wins_over_the_remembered_flag() {
+        // X11: the window manager minimized the window and nobody told Slint.
+        assert!(minimized(Some(true), false));
+        assert!(!minimized(Some(false), true));
+    }
+
+    #[test]
+    fn without_an_answer_the_remembered_flag_counts() {
+        // Wayland: a client cannot know.
+        assert!(minimized(None, true));
+        assert!(!minimized(None, false));
     }
 
     #[test]
