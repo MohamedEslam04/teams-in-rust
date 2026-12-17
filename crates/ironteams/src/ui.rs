@@ -502,6 +502,7 @@ fn msg(m: MsgData) -> Msg {
         show_header: m.show_header,
         edited: m.edited,
         deleted: m.deleted,
+        undoable: m.undoable,
         system: m.system,
         subject: m.subject.into(),
         subject_rtl,

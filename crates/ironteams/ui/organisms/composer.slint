@@ -349,7 +349,9 @@ export component Composer inherits Rectangle {
             border-radius: 6px;
             background: Theme.surface;
             border-width: 1px;
-            border-color: Theme.border;
+            // The focus is the box's own border: a bar along the bottom edge stuck out of its
+            // rounded corners.
+            border-color: composer-input.focused ? Theme.accent : Theme.border;
             VerticalLayout {
                 if root.reply-preview != "": ReplyBar {
                     author: root.reply-author;
@@ -569,7 +571,10 @@ export component Composer inherits Rectangle {
                         width: parent.width - 28px;
                         horizontal-alignment: Theme.start-align;
                         text: root.thread-box ? @tr("Reply") : (root.current-is-channel && root.thread-root == "" ? @tr("Start a post") : @tr("Type a message"));
-                        color: Theme.fg-subtle;
+                        // The same size as what is typed (it grows with the text size setting), and
+                        // the muted text colour: the subtle one is 4.2:1 on this surface.
+                        font-size: 14px * Theme.font-scale;
+                        color: Theme.fg-muted;
                     }
                 }
                 ComposerToolbar {
@@ -590,11 +595,6 @@ export component Composer inherits Rectangle {
                     show-send-options => { root.used(); send-popup.show(); }
                     dictate => { root.dictate(); }
                 }
-            }
-            Rectangle {
-                y: parent.height - 2px;
-                height: 2px;
-                background: composer-input.focused ? Theme.accent : transparent;
             }
             // While a voice message is recorded or listened back, its bar takes the box, under the
             // message it replies to.

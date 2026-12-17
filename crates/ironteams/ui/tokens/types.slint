@@ -172,6 +172,7 @@ export struct Msg {
     show-header: bool,     // first message of a run from the same sender
     edited: bool,
     deleted: bool,
+    undoable: bool,        // deleted by me in this session: the row offers Undo
     system: bool,          // member added, call ended, ...
     subject: string,
     subject-rtl: bool,     // the subject runs right to left (a post's title is aligned by it)
