@@ -327,6 +327,7 @@ Files:
 - `[activity.rs:activity_cmd]` network: client.mark_all_activity_read(newest item) on MarkAllRead (error propagated); the position sent is kept in `State.sent_read` and the next refresh warns once when the read-back is still older
 - `[activity.rs:activity_refresh]` network: one feed page and the read position; when `State::count_due` says so also `client.activity_newer_than` (up to 6 pages of 200)
 - `[lists.rs:Engine::lists_settle]` network: `Client::write_folders` per move left from before, holding `State.folder_turn`; takes the store's lock before the lists' lock
+- `[lists.rs:Engine::lists_read]` a chat that left the account's Favorites since the last read loses its local star (`keep_star`); a star the account never had stays
 - `[dictation/cloud.rs:Engine::dictation_upload]` network: one `POST https://<host>/v1/speech-to-text` per ElevenLabs dictation (16 kHz PCM, `Cloud::transcribe`), and `GET /v1/models` once when no host was saved; `stt_save_host` writes `elevenlabs_host` into `general.json` when it found or changed it; the audio stays in memory
 
 ## Verification

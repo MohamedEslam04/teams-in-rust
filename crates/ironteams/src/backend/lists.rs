@@ -791,7 +791,7 @@ fn why(err: &teams_proto::error::Error) -> String {
     }
 }
 
-/// Sets the star (the local Favorites flag) of a chat that was settled with the account.
+/// Sets the star (the local Favorites flag) of a chat to what the account has.
 fn keep_star(store: &store::Store, conv: &str, on: bool) {
     if let Err(err) = store.set_favorite(conv, on) {
         tracing::warn!(%err, "saving a chat's star failed");
@@ -1056,9 +1056,31 @@ impl Engine {
         });
     }
 
-    /// The sections as a read of them gave: shown, and the moves from before can be settled.
+    /// The sections as a read of them gave: shown, and the moves from before can be settled. A
+    /// chat that left the account's Favorites since the last read (on the phone, say) loses its
+    /// star here too; a star the account never had stays.
     fn lists_read(&self, f: &Folders) {
+        self.lists_load();
+        let left: Vec<String> = match f.favorites() {
+            Some(fav) => {
+                let st = self.lists.lock().unwrap();
+                let now: HashSet<&str> = fav
+                    .items
+                    .iter()
+                    .map(|i| i.conversation_id.as_str())
+                    .collect();
+                let gone = |c: &&String| !now.contains(c.as_str());
+                st.server_favs.iter().filter(gone).cloned().collect()
+            }
+            None => vec![],
+        };
         self.lists_apply_folders(f);
+        if !left.is_empty() {
+            let store = self.store.lock().unwrap();
+            for conv in &left {
+                keep_star(&store, conv, false);
+            }
+        }
         self.lists.lock().unwrap().settle_due = true;
     }
 
@@ -3276,6 +3298,22 @@ mod tests {
         assert_eq!(placed(&e, "taken-out"), Placement::Section("s1".into()));
         assert_eq!(placed(&e, "nowhere"), Placement::Default);
         assert!(e.star_of("starred") && !e.star_of("unstarred"));
+    }
+
+    #[test]
+    fn a_chat_taken_out_of_favorites_on_the_phone_leaves_them_here() {
+        let window = test_window();
+        let e = engine_with_moves(&window, &[], &[("c1", FAVORITES), ("own", "")]);
+        let teams = FakeTeams::with(&[("c1", "fav")]);
+        read_and_settle(&e, &teams);
+        e.set_star("own", true).unwrap();
+        assert_eq!(placed(&e, "c1"), Placement::Favorites);
+        teams.placed.lock().unwrap().remove("c1");
+        read_and_settle(&e, &teams);
+        assert_eq!(placed(&e, "c1"), Placement::Default);
+        assert!(!e.star_of("c1"));
+        assert!(e.star_of("own"), "a star Teams never had is kept");
+        assert!(teams.written().is_empty());
     }
 
     #[test]
