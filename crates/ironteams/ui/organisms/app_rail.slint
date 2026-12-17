@@ -32,8 +32,11 @@ export component AppRail inherits Rectangle {
             height: shown ? 60px : 0px;
             visible: shown;
             // Named here, so the entry keeps its name when the label under the icon is gone.
-            accessible-role: button;
+            // A list item of the bar (not a button: the call screens have buttons of the same
+            // names), selected while its app is the open one.
+            accessible-role: list-item;
             accessible-label: RailItems.label(item.key);
+            accessible-item-selected: ri.current;
             accessible-description: ri.current ? @tr("Current") : "";
             accessible-action-default => { root.navigate(item.key); }
             // The hover fill: a rounded square behind the icon and its name, as the open app has

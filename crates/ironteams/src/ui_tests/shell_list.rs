@@ -85,14 +85,14 @@ fn on_rail(app: &AppWindow, name: &str) -> ElementHandle {
 }
 
 #[test]
-fn the_app_bar_entries_are_buttons_and_none_is_open_while_settings_is() {
+fn the_app_bar_entries_are_list_items_and_none_is_open_while_settings_is() {
     let h = Harness::new();
     settle();
     let chat = on_rail(&h.app, "Chat");
     assert_eq!(
         chat.accessible_role(),
-        Some(AccessibleRole::Button),
-        "a screen reader finds the entries as buttons"
+        Some(AccessibleRole::ListItem),
+        "a screen reader finds the entries as items of a list, not as text"
     );
     assert_eq!(chat.accessible_description().as_deref(), Some("Current"));
     h.app.global::<SettingsStore>().set_open(true);
@@ -109,6 +109,7 @@ fn the_app_bar_entries_are_buttons_and_none_is_open_while_settings_is() {
 #[test]
 fn a_chat_row_names_its_star_and_keeps_it_off_the_preview() {
     let h = Harness::new();
+    h.runner()(Cmd::SetFilter("all".into()));
     let ahmed = h
         .chats()
         .into_iter()
@@ -152,6 +153,7 @@ fn a_chat_row_names_its_star_and_keeps_it_off_the_preview() {
 #[test]
 fn a_filter_that_matches_nothing_says_so_and_clears_from_the_list() {
     let h = Harness::new();
+    h.app.set_synced(true);
     h.runner()(Cmd::SetFilter("meetings".into()));
     h.app.set_filter("meetings".into());
     settle();

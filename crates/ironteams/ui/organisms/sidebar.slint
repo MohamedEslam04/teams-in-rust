@@ -164,9 +164,15 @@ component MoreRow inherits Rectangle {
 component MoreFilters inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     in property <string> filter;
+    // The Channels filter is in the menu (the list is too narrow for its chip).
+    in property <bool> with-channels: false;
+    // A narrow list keeps the chip short: "More" turns accent while a filter is on, and the menu
+    // checks which one.
+    in property <bool> compact: false;
     // The filter that was picked; the owner turns it on, or off when it already is.
     callback pick(string);
-    property <string> name: root.filter == "meetings" ? @tr("Meeting chats")
+    property <string> name: root.filter == "channels" && root.with-channels ? @tr("Channels")
+        : root.filter == "meetings" ? @tr("Meeting chats")
         : root.filter == "drafts" ? @tr("Drafts")
         : root.filter == "communities" ? @tr("Communities")
         : "";
@@ -174,7 +180,7 @@ component MoreFilters inherits Rectangle {
     height: 26px;
     chip := Pill {
         c: root.c;
-        label: root.name != "" ? root.name : @tr("More");
+        label: root.name != "" && !root.compact ? root.name : @tr("More");
         a11y-label: root.name != "" ? @tr("More filters: {}", root.name) : @tr("More filters");
         active: root.name != "";
         clicked => { menu.show(); }
@@ -192,6 +198,7 @@ component MoreFilters inherits Rectangle {
             border-color: Theme.content.border;
             items := VerticalLayout {
                 padding: 4px;
+                if root.with-channels: MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Channels"); checked: root.filter == "channels"; clicked => { menu.close(); root.pick("channels"); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Meeting chats"); checked: root.filter == "meetings"; clicked => { menu.close(); root.pick("meetings"); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Drafts"); checked: root.filter == "drafts"; clicked => { menu.close(); root.pick("drafts"); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Communities"); checked: root.filter == "communities"; clicked => { menu.close(); root.pick("communities"); } }
@@ -650,6 +657,8 @@ export component Sidebar inherits Rectangle {
         list-keys.focus();
         root.list-key(ListStore.keys-step);
     }
+    // The list has no room for four filter chips in one row.
+    property <bool> narrow: root.width < 300px;
     // Picks a filter, or clears it when it is the one already on.
     function toggle-filter(name: string) {
         root.filter = root.filter == name ? "all" : name;
@@ -723,10 +732,10 @@ export component Sidebar inherits Rectangle {
             spacing: 6px;
             alignment: start;
             Pill { c: root.c; label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.toggle-filter("unread"); } }
-            // Teams free has no channels: no chip for them.
-            if !AccountStore.personal: Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.toggle-filter("channels"); } }
+            // Teams free has no channels: no chip for them. A narrow list moves them into More.
+            if !AccountStore.personal && !root.narrow: Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.toggle-filter("channels"); } }
             Pill { c: root.c; label: @tr("Chats"); active: root.filter == "chats"; clicked => { root.toggle-filter("chats"); } }
-            MoreFilters { c: root.c; filter: root.filter; pick(name) => { root.toggle-filter(name); } }
+            MoreFilters { c: root.c; filter: root.filter; with-channels: !AccountStore.personal && root.narrow; compact: root.narrow; pick(name) => { root.toggle-filter(name); } }
         }
         Rectangle { height: 1px; background: root.c.border; }
         if root.view == "chat" && root.away-visible: HorizontalLayout {
