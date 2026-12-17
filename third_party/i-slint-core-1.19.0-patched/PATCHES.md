@@ -33,6 +33,10 @@ A method is added to the `StyledText` value as well: `link_text(url)` gives the 
 to `url` is written on, for the link menu's "Copy link text" (a `StyledText` is otherwise opaque to
 the app). `crates/ironteams/src/ui/links.rs` calls it.
 
+`StyledText::from_markdown` also widens each link to all of its words (`widen_links`): the parser
+gives the address to the first style that ends inside the link, so only the bold word of
+`[the **rollback** plan](…)` could be clicked or hovered.
+
 `i-slint-core` (`items/text.rs`) fires them; `i-slint-compiler` (`builtin_elements.rs`) declares
 them, so `.slint` files can bind them. The Rust code generator binds a native callback by its field
 name, so the field names (`link_hovered`, `link_right_clicked`) and the `.slint` names must match.
@@ -113,6 +117,15 @@ tests it through the testing backend.
 ```diff
 --- a/styled_text.rs
 +++ b/styled_text.rs
+@@ from_markdown @@
+-        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<
++        let (mut paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<
+@@
+         if errors.is_empty() {
++            for paragraph in paragraphs.iter_mut() {
++                widen_links(paragraph);
++            }
+@@ and, after `impl StyledText`, the function `widen_links` (see the file) @@
 @@ -64,6 +64,14 @@
              Err(StyledTextFromMarkdownError::new(errors))
          }

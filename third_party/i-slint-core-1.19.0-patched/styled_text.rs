@@ -53,11 +53,14 @@ impl StyledText {
 
     /// Parses markdown into styled text.
     pub fn from_markdown(markdown: &str) -> Result<Self, StyledTextFromMarkdownError> {
-        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<
+        let (mut paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<
             &[i_slint_common::styled_text::StyledTextParagraph],
         >(markdown, &[]);
 
         if errors.is_empty() {
+            for paragraph in paragraphs.iter_mut() {
+                widen_links(paragraph);
+            }
             Ok(Self { paragraphs: paragraphs.as_slice().into() })
         } else {
             Err(StyledTextFromMarkdownError::new(errors))
@@ -70,6 +73,24 @@ impl StyledText {
             let (range, _) = paragraph.links.iter().find(|(_, link)| link == url)?;
             paragraph.text.get(range.clone())
         })
+    }
+}
+
+/// IronTeams patch (PATCHES.md): makes every word of a link clickable. The parser gives the address
+/// to the first style that ends after the link starts, so in `[the **rollback** plan](…)` only
+/// "rollback" was a link. The link's own span covers all of its words.
+#[cfg(feature = "std")]
+fn widen_links(paragraph: &mut i_slint_common::styled_text::StyledTextParagraph) {
+    let i_slint_common::styled_text::StyledTextParagraph { formatting, links, .. } = paragraph;
+    for (range, _) in links.iter_mut() {
+        let whole = formatting.iter().find(|span| {
+            matches!(span.style, i_slint_common::styled_text::Style::Link)
+                && span.range.start <= range.start
+                && range.end <= span.range.end
+        });
+        if let Some(span) = whole {
+            *range = span.range.clone();
+        }
     }
 }
 
