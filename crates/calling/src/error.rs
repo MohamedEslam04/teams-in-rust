@@ -26,7 +26,13 @@ impl Error {
     /// The service answered that the call or conversation is not there (any more): a request to
     /// leave it that gets this has nothing left to do.
     pub fn is_call_gone(&self) -> bool {
-        matches!(self, Error::Status { status: 404 | 410, .. })
+        matches!(
+            self,
+            Error::Status {
+                status: 404 | 410,
+                ..
+            }
+        )
     }
 }
 
