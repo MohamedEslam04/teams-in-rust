@@ -65,6 +65,7 @@ mod list_stability;
 mod lists;
 mod media;
 mod meeting_cards;
+mod message_menu;
 mod message_style;
 mod message_toast;
 mod message_ui;
@@ -515,40 +516,42 @@ fn menu_for_others_message() {
         [
             "Reply with quote",
             "Forward",
+            "Share to Outlook",
             "Copy text",
             "Copy message link",
             "Save this message",
             "Pin for everyone",
             "Mark as unread",
             "Remind me",
-            "Immersive Reader",
-            "Share to Outlook",
             "Translation",
-            "Report this message",
+            "Immersive Reader",
             "More actions",
+            "Report this message",
         ]
     );
 }
 
+/// Edit first, Delete alone at the bottom; Save is offered on my own messages too, as in Teams.
 #[test]
-fn menu_for_own_message_has_edit_and_delete_but_no_save() {
+fn menu_for_own_message_has_edit_first_and_delete_last() {
     let app = app_with_messages(vec![msg("m1", "mine", true)]);
     open_menu(&app, &rows(&app)[0]);
     assert_eq!(
         menu_labels(&app),
         [
+            "Edit",
             "Reply with quote",
             "Forward",
+            "Share to Outlook",
             "Copy text",
             "Copy message link",
+            "Save this message",
             "Pin for everyone",
             "Mark as unread",
             "Remind me",
-            "Immersive Reader",
-            "Share to Outlook",
             "Translation",
+            "Immersive Reader",
             "More actions",
-            "Edit",
             "Delete",
         ]
     );
