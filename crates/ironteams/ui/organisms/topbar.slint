@@ -92,20 +92,24 @@ component NavButton inherits Rectangle {
     }
 }
 
+// Back and Forward are one arrow turned both ways (one icon family). A right-to-left language
+// swaps their places and directions, as a browser does.
 export component NavButtons inherits Rectangle {
     width: 60px;
     NavButton {
-        x: 0px;
-        y: 10px;
+        x: Theme.rtl ? 32px : 0px;
+        y: (parent.height - self.height) / 2;
         icon: @image-url("../icons/back.svg");
+        turn: Theme.rtl ? 180deg : 0deg;
         label: @tr("Go back");
         enabled: TopBarStore.can-back;
         clicked => { TopBarStore.command("back", ""); }
     }
     NavButton {
-        x: 32px;
-        y: 10px;
-        icon: @image-url("../icons/chevron-right.svg");
+        x: Theme.rtl ? 0px : 32px;
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("../icons/back.svg");
+        turn: Theme.rtl ? 0deg : 180deg;
         label: @tr("Go forward");
         enabled: TopBarStore.can-forward;
         clicked => { TopBarStore.command("forward", ""); }
