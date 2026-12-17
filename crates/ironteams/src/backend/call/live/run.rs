@@ -844,6 +844,11 @@ impl Call {
             };
             match tokio::time::timeout(wait, leave).await {
                 Ok(Ok(())) => {}
+                // The server had already ended the call (the meeting was over, or it dropped
+                // us): there is nothing left to leave, and the teardown below is the same.
+                Ok(Err(e)) if e.is_call_gone() => {
+                    tracing::info!(%e, lost, "leave: the call had already ended");
+                }
                 Ok(Err(e)) => tracing::warn!(%e, lost, "leave failed"),
                 Err(_) => tracing::warn!(lost, "leave timed out"),
             }
