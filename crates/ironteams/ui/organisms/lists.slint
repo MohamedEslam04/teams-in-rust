@@ -41,6 +41,8 @@ export global ListStore {
     in property <bool> show-previews: true;
     in property <bool> show-times: true;
     in property <bool> combined: false;
+    // "Chat list rows: Compact" (Settings > Chats): one line per row, a small avatar.
+    in property <bool> compact: false;
     // Collapsed state of the fixed sections, shared so "Collapse all sections" (Alt+Q) reaches them.
     in-out property <bool> favorites-open: true;
     in-out property <bool> chats-open: true;
@@ -94,6 +96,13 @@ export global ListStore {
     // The arrow keys (sidebar.slint `list-key`): the chat or channel they selected while "Use
     // Enter or Spacebar to show content" is on ("" for none; opening a chat clears it).
     in-out property <string> cursor-id;
+    // "When I jump to a chat with something new: Only show it in the list": the chat to bring
+    // into view (`cursor-id` marks it). Its row reports where it is (`reveal-y`, `reveal-h`,
+    // `reveal-tick`) and the list scrolls until it shows, then clears this.
+    in-out property <string> reveal-id;
+    in-out property <length> reveal-y;
+    in-out property <length> reveal-h;
+    in-out property <int> reveal-tick;
     // The window's key scope hands an arrow key to the list: the list takes the keyboard and
     // makes the move `keys-step` (1 down, -1 up, 2 the end, -2 the start).
     in-out property <int> keys-tick;

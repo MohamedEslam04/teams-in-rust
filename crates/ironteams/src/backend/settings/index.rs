@@ -77,6 +77,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "chats",
+        "Chat list rows",
+        "chat list compact comfortable dense small one line height customize view",
+    ),
+    (
+        "chats",
+        "When I jump to a chat with something new",
+        "catch up unread jump notification toast click open only show in list seen read receipt",
+    ),
+    (
+        "chats",
         "Show time stamps",
         "chat list time timestamp customize view",
     ),

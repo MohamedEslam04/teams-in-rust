@@ -4,7 +4,7 @@
 use super::*;
 use crate::ChatRow;
 
-fn unread_row(id: &str, title: &str, mention: bool) -> ChatRow {
+pub(super) fn unread_row(id: &str, title: &str, mention: bool) -> ChatRow {
     ChatRow {
         unread: true,
         mention,
@@ -13,7 +13,7 @@ fn unread_row(id: &str, title: &str, mention: bool) -> ChatRow {
 }
 
 /// Sara (read), Omar (unread), Lina (unread, mentions me), Hadi (unread); Sara is open.
-fn app_with_unread() -> (AppWindow, Log) {
+pub(super) fn app_with_unread() -> (AppWindow, Log) {
     let app = app_with_messages(vec![]);
     app.set_current_id("c1".into());
     app.set_chats_main(ModelRc::new(VecModel::from(vec![
@@ -30,7 +30,7 @@ fn app_with_unread() -> (AppWindow, Log) {
     (app, log)
 }
 
-fn alt(app: &AppWindow, k: Key) {
+pub(super) fn alt(app: &AppWindow, k: Key) {
     key(app, Key::Alt, true);
     key(app, k, true);
     key(app, k, false);
@@ -127,7 +127,7 @@ fn the_away_card_is_dismissed_for_the_session() {
     assert!(find_label(&app, "While you were away").is_empty());
 }
 
-fn tap(app: &AppWindow, k: impl Into<SharedString>) {
+pub(super) fn tap(app: &AppWindow, k: impl Into<SharedString>) {
     let k = k.into();
     key(app, k.clone(), true);
     key(app, k, false);

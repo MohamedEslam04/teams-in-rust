@@ -500,6 +500,7 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
         gp.keyword_alerts.iter().map(|k| s(k.as_str())).collect(),
     ));
     g.set_link_previews(gp.link_previews);
+    g.set_jump_in_list(gp.jump_in_list);
     g.set_wheel_speed(appearance::general::clamp_wheel_speed(gp.wheel_speed));
     g.set_quick_reactions(emoji_model(crate::reactions::quick_items(
         &gp.quick_reactions,

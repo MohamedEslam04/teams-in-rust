@@ -61,6 +61,7 @@ impl UiHandle {
             s.set_show_previews(o.previews);
             s.set_show_times(o.times);
             s.set_combined(o.combined);
+            s.set_compact(o.compact);
         });
     }
 
