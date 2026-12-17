@@ -1862,7 +1862,10 @@ fn a_right_click_on_a_picture_of_a_post_or_a_reply_opens_that_pictures_menu() {
         store.upsert_message(&m).unwrap();
     }
     let h = Harness::with_store(store);
+    // Side by side: the thread panel does not cover the post.
+    h.app.window().set_size(LogicalSize::new(1600., 900.));
     h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    let _log = wire(&h);
     settle();
     // Right clicks every picture on screen; the addresses whose menu opened.
     let opened = || {
@@ -1883,7 +1886,10 @@ fn a_right_click_on_a_picture_of_a_post_or_a_reply_opens_that_pictures_menu() {
     };
     assert_eq!(opened(), [POST]);
 
-    h.runner()(Cmd::Channels(ChannelCmd::Thread("1000".into())));
+    cs(&h.app).invoke_open_thread("1000".into(), false);
+    settle();
+    // The panel is made when the tree is next read, then slides in.
+    assert_eq!(rows_in(&thread_panel(&h.app).expect("the thread panel")), 2);
     settle();
     let urls = opened();
     assert!(urls.iter().any(|u| u == REPLY), "{urls:?}");
