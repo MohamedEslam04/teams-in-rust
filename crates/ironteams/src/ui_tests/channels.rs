@@ -1678,13 +1678,7 @@ fn a_filter_that_hides_every_loaded_post_says_so_and_offers_older_posts() {
     assert!(post_ids(&h.app).is_empty());
     assert!(!find_label(&h.app, "No posts by you yet").is_empty());
     assert!(!find_label(&h.app, "Load older posts").is_empty());
-    assert!(
-        find_label(
-            &h.app,
-            "No posts yet. Start the conversation with Post in channel."
-        )
-        .is_empty()
-    );
+    assert!(find_label(&h.app, "No posts yet").is_empty());
     h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("".into())));
     assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
     assert!(find_label(&h.app, "Load older posts").is_empty());
