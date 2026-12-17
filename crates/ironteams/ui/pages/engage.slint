@@ -3,6 +3,7 @@
 // to `backend/engage.rs` as commands and show at once (a post as "Posting…"), taken back with a
 // notice when Engage refuses. The Storyline tab reuses `EngagePostCard` without `writable`, so its
 // Like and Reply stay disabled (storyline posts are BLOCKED, plan T2.9).
+import { PageEmpty } from "../molecules/page_empty.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { IconButton } from "../atoms/widgets.slint";
@@ -283,12 +284,11 @@ export component EngageView inherits Rectangle {
                         Button { variant: ButtonVariant.dialog; label: @tr("Try again"); clicked => { EngageStore.command("refresh", ""); } }
                     }
                 }
-                if !EngageStore.loading && EngageStore.error == "" && EngageStore.posts.length == 0: Text {
-                    text: @tr("No posts yet.");
-                    color: Theme.fg-subtle;
-                    font-size: 13px * EngageType.scale;
-                    accessible-role: text;
-                    accessible-label: @tr("No posts yet");
+                if !EngageStore.loading && EngageStore.error == "" && EngageStore.posts.length == 0: PageEmpty {
+                    height: 200px;
+                    icon: @image-url("../icons/chat.svg");
+                    title: @tr("No posts yet");
+                    help: @tr("Posts in this community show up here.");
                 }
                 for p in EngageStore.posts: EngagePostCard { p: p; writable: true; }
                 if EngageStore.loading && EngageStore.posts.length > 0: HorizontalLayout {
