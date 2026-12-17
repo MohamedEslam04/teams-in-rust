@@ -627,6 +627,10 @@ fn reset(app: &AppWindow) {
     app.global::<CallsPageStore>().set_filter("all".into());
     app.set_activity_filter("all".into());
     app.set_menu_open(false);
+    app.set_menu_keyboard(false);
+    app.set_menu_link_url("".into());
+    app.set_menu_link_host("".into());
+    app.set_menu_link_text("".into());
     app.set_select_mode(false);
     app.set_picker_open(false);
     app.global::<PeopleStore>().set_pinned(ModelRc::default());
@@ -645,6 +649,13 @@ fn reset(app: &AppWindow) {
 }
 
 type Setup = Box<dyn Fn(&S)>;
+
+/// Row `i` of the open message menu, top to bottom (the same in English and Arabic).
+fn message_menu_row(app: &AppWindow, i: usize) -> ElementHandle {
+    let mut v: Vec<_> = ElementHandle::find_by_element_type_name(app, "MenuItem").collect();
+    v.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    v.swap_remove(i)
+}
 
 /// A scene: its file name, whether it is drawn again in Arabic, and how it is set up.
 struct Scene {
@@ -936,6 +947,40 @@ fn scenes() -> Vec<Scene> {
         scene("main-message-menu", true, |s| {
             open_chat(s.app);
             s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_x(s.w as f32 * 0.45);
+            s.app.set_menu_y(s.h as f32 * 0.35);
+            s.app.set_menu_open(true);
+        }),
+        // Opened from the keyboard, with "Remind me ›" open beside it.
+        scene("main-message-menu-submenu", true, |s| {
+            open_chat(s.app);
+            s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_x(s.w as f32 * 0.3);
+            s.app.set_menu_y(s.h as f32 * 0.1);
+            s.app.set_menu_keyboard(true);
+            s.app.set_menu_open(true);
+            warm_settle(s);
+            message_menu_row(s.app, 8).mock_single_click(PointerEventButton::Left);
+        }),
+        // At the bottom right corner: the menu and its submenu flip to the left and up.
+        scene("main-message-menu-edge", true, |s| {
+            open_chat(s.app);
+            s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_x(s.w as f32 - 12.);
+            s.app.set_menu_y(s.h as f32 - 12.);
+            s.app.set_menu_open(true);
+            warm_settle(s);
+            message_menu_row(s.app, 8).mock_single_click(PointerEventButton::Left);
+        }),
+        // A right click on one link: that link's menu.
+        scene("main-message-menu-link", true, |s| {
+            open_chat(s.app);
+            s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_link_url(
+                "https://contoso.sharepoint.com/sites/engineering/rollback-plan.docx".into(),
+            );
+            s.app.set_menu_link_host("contoso.sharepoint.com".into());
+            s.app.set_menu_link_text("the rollback plan".into());
             s.app.set_menu_x(s.w as f32 * 0.45);
             s.app.set_menu_y(s.h as f32 * 0.35);
             s.app.set_menu_open(true);

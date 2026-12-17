@@ -3179,6 +3179,18 @@ msgstr "نسخ ارتباط الرسالة"
 msgid "Copy text"
 msgstr "نسخ النص"
 
+msgid "Copy link address"
+msgstr "نسخ عنوان الارتباط"
+
+msgid "Copy link text"
+msgstr "نسخ نص الارتباط"
+
+msgid "Share link"
+msgstr "مشاركة الارتباط"
+
+msgid "Message actions"
+msgstr "إجراءات الرسالة"
+
 msgid "Copy code"
 msgstr "نسخ التعليمات البرمجية"
 

@@ -184,8 +184,14 @@ in one circle, `gap` apart, as Teams does; the chat list, the open chat's header
 (chat header `MenuItem`), `parity` (`PMenuItem`), `message` (message menu `MenuItem`),
 `calendar` (`CalMenuItem`), `kit` (`KitMenuRow`), `drive` (OneDrive `MenuRow`), `list` (chat
 list `MenuRow`). The row carries the accessible name; its texts are hidden from screen readers.
-`MenuFrame` (`.parity` was `PMenuCard`, `.card` was `CalCard`) is the card a menu sits on;
-`MenuColumn` (was `KitMenuFrame`) also lays the rows out and fits their height.
+All variants share one look (padding, text size, check and chevron icons, hover fill, 0.4 when
+disabled, mirrored when `Theme.rtl`); a variant picks the parts a row shows and its height, which
+grows with the text size. `keys` shows a shortcut at the end; `active` draws the keyboard ring
+(the menu moves it with the arrow keys); `open` keeps the fill while the row's submenu shows;
+`hovered` tells the menu the pointer is on the row. `MenuSeparator` is the line between groups,
+`MenuHeading` a muted line at the top of a menu. `MenuFrame` (`.parity` was `PMenuCard`, `.card`
+was `CalCard`; both look the same now) is the card a menu sits on; `MenuColumn` (was
+`KitMenuFrame`) also lays the rows out and fits their height.
 
 ### Other atoms
 
