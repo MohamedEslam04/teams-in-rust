@@ -6,6 +6,13 @@ use super::*;
 use crate::{MediaStore, ReaderItem, RemindStore, Theme, VoiceItem};
 use std::time::Duration;
 
+/// A window whose menus open without their grow-in animation, so they can be measured at once.
+fn still_window(msgs: Vec<Msg>) -> AppWindow {
+    let app = app_with_messages(msgs);
+    app.global::<Theme>().set_reduced_motion(true);
+    app
+}
+
 fn tick(ms: u64) {
     testing::mock_elapsed_time(Duration::from_millis(ms));
 }
@@ -220,7 +227,7 @@ fn links_pictures_and_files_are_not_rows_of_the_message_menu() {
 
 #[test]
 fn a_submenu_opens_beside_its_row_and_the_menu_keeps_its_height() {
-    let app = app_with_messages(vec![msg("m1", "theirs", false)]);
+    let app = still_window(vec![msg("m1", "theirs", false)]);
     let log = remind_log(&app);
     open_menu(&app, &rows(&app)[0]);
     let before = panel(&app, "main");
@@ -266,7 +273,7 @@ fn a_submenu_opens_beside_its_row_and_the_menu_keeps_its_height() {
 
 #[test]
 fn a_press_on_the_submenu_counts_as_inside_the_menu() {
-    let app = app_with_messages(vec![msg("m1", "theirs", false)]);
+    let app = still_window(vec![msg("m1", "theirs", false)]);
     open_menu(&app, &rows(&app)[0]);
     click(&menu_item(&app, "Remind me"));
     tick(16);
@@ -430,7 +437,7 @@ fn opened_from_the_keyboard_the_first_row_has_the_ring() {
 
 #[test]
 fn it_opens_right_and_down_from_the_pointer_and_flips_at_the_edges() {
-    let app = app_with_messages(vec![msg("m1", "theirs", false)]);
+    let app = still_window(vec![msg("m1", "theirs", false)]);
     open_at(&app, msg("m1", "theirs", false), 100., 100.);
     let (l, t, r, _) = panel(&app, "main");
     assert!(
@@ -475,7 +482,7 @@ fn a_short_window_scrolls_the_menu_and_end_reaches_the_last_row() {
         url: "https://x.invalid/v1".into(),
         ..Default::default()
     }]));
-    let app = app_with_messages(vec![m.clone()]);
+    let app = still_window(vec![m.clone()]);
     app.set_current_is_channel(true);
     app.window().set_size(LogicalSize::new(1000., 560.));
     open_at(&app, m, 400., 300.);
@@ -516,7 +523,7 @@ fn a_short_window_scrolls_the_menu_and_end_reaches_the_last_row() {
 
 #[test]
 fn in_arabic_it_opens_to_the_left_and_its_rows_are_mirrored() {
-    let app = app_with_messages(vec![msg("m1", "theirs", false)]);
+    let app = still_window(vec![msg("m1", "theirs", false)]);
     app.global::<Theme>().set_rtl(true);
     open_at(&app, msg("m1", "theirs", false), 700., 100.);
     let (l, _, r, _) = panel(&app, "main");

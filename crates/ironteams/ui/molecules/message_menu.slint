@@ -661,6 +661,22 @@ export component MessageMenu inherits Rectangle {
         }
     }
 
+    // Opened again (somewhere else, for a link, from the keyboard) without being closed in
+    // between: it starts afresh, no submenu open and the ring where a new menu has it.
+    function reset() {
+        root.k1 = "";
+        root.k2 = "";
+        root.fl = 0;
+        root.a0 = root.keyboard-opened ? 0 : -1;
+        root.a1 = -1;
+        root.a2 = -1;
+        main-flick.viewport-y = 0px;
+    }
+    changed at-x => { root.reset(); }
+    changed at-y => { root.reset(); }
+    changed link-url => { root.reset(); }
+    changed keyboard-opened => { root.reset(); }
+
     // The pointer rests on a row for 200 ms: its submenu opens, or the submenus beside its list
     // close.
     property <int> hover-l;
