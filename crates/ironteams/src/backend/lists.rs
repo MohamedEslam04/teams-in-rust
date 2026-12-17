@@ -3348,7 +3348,8 @@ mod tests {
     fn a_failed_write_is_retried_on_the_next_read() {
         let window = test_window();
         let e = engine_with_moves(&window, &[], &[("c1", "s1"), ("c2", "s2")]);
-        let teams = FakeTeams::default();
+        // Both sections have a chat: one with none is not in the list to show the move in.
+        let teams = FakeTeams::with(&[("a", "s1"), ("b", "s2")]);
         teams
             .refuse
             .store(true, std::sync::atomic::Ordering::Relaxed);
