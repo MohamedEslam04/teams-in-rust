@@ -45,9 +45,9 @@ export component ComposerToolbar inherits HorizontalLayout {
     spacing: 2px;
     alignment: end;
     FormatToggle { on: root.format-open; clicked => { root.used(); root.format-open = !root.format-open; } }
-    IconButton { icon: @image-url("../icons/emoji.svg"); clicked => { root.emoji-query = ""; root.show-emoji(); } }
+    IconButton { icon: @image-url("../icons/emoji.svg"); tooltip: @tr("Emoji"); clicked => { root.emoji-query = ""; root.show-emoji(); } }
     if root.full: IconButton { icon: @image-url("../icons/attach.svg"); tooltip: @tr("Attach file"); clicked => { root.show-attach(); } }
-    if root.full: IconButton { icon: @image-url("../icons/more.svg"); clicked => { root.show-more(); } }
+    if root.full: IconButton { icon: @image-url("../icons/more.svg"); tooltip: @tr("More options"); clicked => { root.show-more(); } }
     if !root.narrow-bar && root.full: IconButton {
         icon: @image-url("../icons/gif.svg");
         tooltip: @tr("GIF");
