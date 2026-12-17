@@ -85,9 +85,12 @@ pub(super) fn parse(html: &str, props_json: &str) -> Parsed {
             title: render::loop_title(u),
         })
         .collect();
+    // A mention of a person is a link to their profile card (after `urls`: it is no web link).
+    let people = crate::markdown::mention_people(&props);
+    crate::markdown::link_mentions(&mut rich, &people);
     let mut body = render_blocks(&rich);
     // Headings, tables and colors (the plan's 5.4): the richer model draws the body.
-    crate::markdown::upgrade_rich(&mut body, &html);
+    crate::markdown::upgrade_rich_people(&mut body, &html, &people);
     Parsed {
         props,
         voices,
@@ -222,6 +225,21 @@ mod tests {
         let p = lookup(&mut memo, &r, &mut parses);
         assert_eq!(parses, 2);
         assert_eq!(p.props["r"][0]["key"], "like");
+    }
+
+    #[test]
+    fn a_mention_of_a_person_links_to_their_card_and_is_no_web_link() {
+        let p = parse(
+            r#"<p><span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Sara</span> and the <span itemscope itemtype="http://schema.skype.com/Mention" itemid="1">General</span> channel</p>"#,
+            r#"{"m":[{"itemid":0,"mri":"8:orgid:00000000-0000-0000-0000-000000000001","mentionType":"person"},{"itemid":1,"mri":"19:abc@thread.tacv2","mentionType":"channel"}]}"#,
+        );
+        let md = &p.body.markdown;
+        assert!(
+            md.contains("](kelma-person:8:orgid:00000000-0000-0000-0000-000000000001)"),
+            "{md}"
+        );
+        assert_eq!(md.matches("](").count(), 1, "a channel has no card: {md}");
+        assert!(p.urls.is_empty(), "{:?}", p.urls);
     }
 
     #[test]

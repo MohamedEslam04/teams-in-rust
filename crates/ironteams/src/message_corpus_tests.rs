@@ -153,7 +153,8 @@ const TYPED: &[(&str, Option<&str>)] = &[
     ("**ملاحظة:**النص", Some("ملاحظة:النص")),
     (
         "**bold** *it* ~~gone~~ ++u++ `code` [link](https://x.example)",
-        Some("bold it gone u code link"),
+        // A link whose words are not its address shows its host after it (`markdown::link_note`).
+        Some("bold it gone u code link (x.example)"),
     ),
     ("``a`b`` and `` `x` ``", Some("a`b and `x`")),
     ("# Title\nbody", Some("Title\nbody")),

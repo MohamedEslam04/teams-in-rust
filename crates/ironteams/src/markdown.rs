@@ -2,7 +2,9 @@
 //! and pulls out the parts the bubble draws separately (reply quote, images).
 
 use render::{Block, Dir, RichBlock, RichDoc, RichList, RichTable, RichText, Span};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
+use teams_proto::mentions::MentionKind;
 
 /// A run of a message body: text drawn as `StyledText`, a code block drawn as a box of its own, or
 /// pictures placed between the text.
@@ -143,10 +145,11 @@ fn link_target(url: &str) -> String {
 }
 
 /// Links a bubble opens: the web, mail, phone numbers and SIP addresses (`tel:` and `sip:`, which
-/// `backend::open_url` copies and opens as a chat), and the app's own `kelma-media:` play link
+/// `backend::open_url` copies and opens as a chat), the app's own `kelma-media:` play link
 /// (`teams_proto::cards` writes it for a voice message or a video, and playing it only fetches
-/// from Teams' media servers). Any other scheme a message carries (`javascript:`, `file:`, the
-/// app's `kelma-file:`) stays text.
+/// from Teams' media servers) and the `kelma-person:` link of a mention ([`link_mentions`]), which
+/// opens the person's profile card. Any other scheme a message carries (`javascript:`, `file:`,
+/// the app's `kelma-file:`) stays text.
 fn openable(url: &str) -> bool {
     let url = url.trim_start().to_ascii_lowercase();
     [
@@ -156,9 +159,239 @@ fn openable(url: &str) -> bool {
         "tel:",
         "sip:",
         "kelma-media:",
+        PERSON_LINK,
     ]
     .iter()
     .any(|scheme| url.starts_with(scheme))
+}
+
+/// The scheme of a mention's link: `kelma-person:<mri>` opens the person's profile card
+/// (`atoms/message_text.slint`, `backend::open_url`).
+pub const PERSON_LINK: &str = "kelma-person:";
+
+/// Who each mention of a message is: its `itemid` and the person's MRI.
+pub type MentionPeople = HashMap<String, String>;
+
+/// The people a message mentions, from its stored properties (`props["m"]`,
+/// `backend/mentions.rs`). A channel, a tag, everyone or a bot has no profile card: left out.
+pub fn mention_people(props: &serde_json::Value) -> MentionPeople {
+    let Some(m) = props.get("m") else {
+        return MentionPeople::new();
+    };
+    teams_proto::mentions::parse_mentions(Some(&serde_json::json!({ "mentions": m })))
+        .into_iter()
+        .filter(|x| x.kind == MentionKind::Person && x.mri.starts_with("8:"))
+        .map(|x| (x.item_id.to_string(), x.mri))
+        .collect()
+}
+
+/// Makes every mention of a person a `kelma-person:<mri>` link, so a click opens their profile
+/// card, as in Teams. The `itemid` of a mention is looked up in `people`; an older `<at>` mention
+/// carries the MRI itself. A mention already inside a link keeps that link.
+pub fn link_mentions(rt: &mut RichText, people: &MentionPeople) {
+    for b in &mut rt.blocks {
+        match b {
+            Block::Paragraph { spans, .. } => link_people(spans, people),
+            Block::List { items, .. } => items.iter_mut().for_each(|i| link_people(i, people)),
+            Block::Table(t) => link_table(t, people),
+            _ => {}
+        }
+    }
+}
+
+/// [`link_mentions`] for the richer model [`upgrade_rich_people`] draws.
+fn link_mentions_doc(doc: &mut RichDoc, people: &MentionPeople) {
+    fn list(l: &mut RichList, people: &MentionPeople) {
+        for item in &mut l.items {
+            link_people(&mut item.spans, people);
+            item.children.iter_mut().for_each(|c| list(c, people));
+        }
+    }
+    for b in &mut doc.blocks {
+        match b {
+            RichBlock::Paragraph(spans) | RichBlock::Quote(spans) => link_people(spans, people),
+            RichBlock::Heading { spans, .. } => link_people(spans, people),
+            RichBlock::List(l) => list(l, people),
+            RichBlock::Table(t) => link_table(t, people),
+            _ => {}
+        }
+    }
+}
+
+fn link_table(t: &mut RichTable, people: &MentionPeople) {
+    for cell in t.rows.iter_mut().flatten() {
+        link_people(&mut cell.spans, people);
+    }
+}
+
+fn link_people(spans: &mut [Span], people: &MentionPeople) {
+    for s in spans.iter_mut().filter(|s| s.link.is_none()) {
+        let mri = s.mention.as_deref().and_then(|id| {
+            people
+                .get(id)
+                .map(String::as_str)
+                .or_else(|| id.starts_with("8:").then_some(id))
+        });
+        if let Some(mri) = mri {
+            s.link = Some(format!("{PERSON_LINK}{mri}"));
+        }
+    }
+}
+
+/// What a message shows after a link whose words are not its address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LinkNote {
+    /// Where the link goes: the host of a web link, the address of a mail or SIP link, the
+    /// number of a phone link. Shown muted, in brackets.
+    Address(String),
+    /// The words look like another address than the real one (`https://bank.com` that goes to
+    /// `evil.example`): the real host, shown as a warning.
+    LookAlike(String),
+}
+
+/// The note after a link with the words `text` that goes to `url`: none when the words are the
+/// address (a bare URL, with or without its scheme, `www.` or a last `/`), for a Teams link (it
+/// opens in IronTeams) and for the app's own links (a mention, a voice message).
+fn link_note(text: &str, url: &str) -> Option<LinkNote> {
+    let (text, url) = (text.trim(), url.trim());
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        if crate::teams_link::parse(url).is_some() {
+            return None;
+        }
+        let host = web_host(url)?;
+        if bare_address(text) == bare_address(url) {
+            return None;
+        }
+        return match host_in_words(text) {
+            Some(shown) if related_hosts(&shown, &host) => None,
+            Some(_) => Some(LinkNote::LookAlike(host)),
+            None => Some(LinkNote::Address(host)),
+        };
+    }
+    if lower.starts_with("mailto:") {
+        let address = url["mailto:".len()..].split('?').next().unwrap_or("");
+        if address.is_empty() {
+            return None;
+        }
+        return address_note(text, address);
+    }
+    if let Some(number) = crate::teams_link::tel_number(url) {
+        let digits = |s: &str| -> String { s.chars().filter(char::is_ascii_digit).collect() };
+        return (digits(text) != digits(&number)).then_some(LinkNote::Address(number));
+    }
+    if let Some(address) = crate::teams_link::sip_address(url) {
+        return address_note(text, &address);
+    }
+    None
+}
+
+/// The note of a mail or SIP link: none when the words are the address, a warning when they are
+/// another address.
+fn address_note(text: &str, address: &str) -> Option<LinkNote> {
+    let lower = text.to_lowercase();
+    let words = ["mailto:", "sip:"]
+        .iter()
+        .find_map(|p| lower.strip_prefix(*p))
+        .unwrap_or(&lower);
+    if words.eq_ignore_ascii_case(address) {
+        None
+    } else if words.contains('@') && !words.chars().any(char::is_whitespace) {
+        Some(LinkNote::LookAlike(address.to_owned()))
+    } else {
+        Some(LinkNote::Address(address.to_owned()))
+    }
+}
+
+/// The host of a web address, lowercase, without `www.`; an international name in its ASCII
+/// form (`xn--`), so a look-alike letter from another alphabet shows.
+fn web_host(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    Some(host.strip_prefix("www.").unwrap_or(host).to_owned())
+}
+
+/// An address as people write it: lowercase, without the scheme, `www.` or a last `/`.
+fn bare_address(s: &str) -> String {
+    let lower = s.trim().to_lowercase();
+    let rest = ["https://", "http://"]
+        .iter()
+        .find_map(|p| lower.strip_prefix(*p))
+        .unwrap_or(&lower);
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    rest.trim_end_matches('/').to_owned()
+}
+
+/// The endings of a name that people read as a web address. Endings that are also file
+/// extensions (`.md`, `.rs`, `.py`, `.ai`) are left out, so a link named after a file is no
+/// look-alike.
+const ADDRESS_ENDINGS: [&str; 22] = [
+    "com", "net", "org", "gov", "edu", "io", "co", "app", "dev", "info", "biz", "me", "us", "uk",
+    "eu", "eg", "sa", "ae", "de", "fr", "ca", "au",
+];
+
+/// The host the words of a link name, when they look like a web address: a URL, `www.` or a name
+/// with a usual ending (`bank.com`). `None` for words.
+fn host_in_words(text: &str) -> Option<String> {
+    let t = text.trim().trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    if t.is_empty() || t.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let lower = t.to_lowercase();
+    let schemed = lower.starts_with("http://") || lower.starts_with("https://");
+    let host = web_host(&if schemed {
+        lower.clone()
+    } else {
+        format!("https://{lower}")
+    })?;
+    let ending = host.rsplit('.').next().unwrap_or("");
+    let named = schemed
+        || lower.starts_with("www.")
+        || (host.contains('.') && ADDRESS_ENDINGS.contains(&ending));
+    named.then_some(host)
+}
+
+/// The same host, or one inside the other (`contoso.com` and `docs.contoso.com`).
+fn related_hosts(a: &str, b: &str) -> bool {
+    a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}"))
+}
+
+/// For each span, the note to write after it when it is the last span of a link: a link with
+/// bold or coloured parts is several spans with the same address, and its words are all of
+/// theirs.
+fn link_notes(spans: &[Span]) -> Vec<Option<LinkNote>> {
+    fn link_of(s: &Span) -> Option<&str> {
+        s.link.as_deref().filter(|u| openable(u))
+    }
+    let mut notes = vec![None; spans.len()];
+    let mut words = String::new();
+    for (i, s) in spans.iter().enumerate() {
+        let Some(url) = link_of(s) else {
+            words.clear();
+            continue;
+        };
+        words.push_str(&s.text);
+        let next = spans[i + 1..].iter().find(|n| !n.text.is_empty());
+        if next.and_then(link_of) != Some(url) {
+            notes[i] = link_note(&words, url);
+            words.clear();
+        }
+    }
+    notes
+}
+
+/// A note as Markdown, after a space: in brackets, in the note colour (the warning colour for a
+/// look-alike) when the theme set one.
+fn note_md(note: &LinkNote, tints: Tints) -> String {
+    let (words, color) = match note {
+        LinkNote::Address(a) => (format!("({a})"), tints.note),
+        LinkNote::LookAlike(host) => (format!("(\u{26a0} {host})"), tints.warn),
+    };
+    let words = escape(&words);
+    match color {
+        Some(c) => format!(" <font color=\"#{c:06x}\">{words}</font>"),
+        None => format!(" {words}"),
+    }
 }
 
 /// `text` as an inline code span: fenced with one backtick more than its longest run of them,
@@ -225,7 +458,43 @@ fn edges(text: &str) -> (&str, &str, &str) {
 
 /// `0xrrggbb` of the mention colour (`Theme.mention`), or [`NO_COLOR`] until the look is applied.
 static MENTION_COLOR: AtomicU32 = AtomicU32::new(NO_COLOR);
+/// `0xrrggbb` of the note after a link (`fg-muted`) and of the warning for a look-alike link.
+static NOTE_COLOR: AtomicU32 = AtomicU32::new(NO_COLOR);
+static WARN_COLOR: AtomicU32 = AtomicU32::new(NO_COLOR);
 const NO_COLOR: u32 = u32::MAX;
+
+/// The colours of the look that a message's Markdown has baked in.
+#[derive(Debug, Clone, Copy, Default)]
+struct Tints {
+    mention: Option<u32>,
+    note: Option<u32>,
+    warn: Option<u32>,
+}
+
+impl Tints {
+    fn now() -> Self {
+        let get = |a: &AtomicU32| Some(a.load(Ordering::Relaxed)).filter(|c| *c != NO_COLOR);
+        Tints {
+            mention: get(&MENTION_COLOR),
+            note: get(&NOTE_COLOR),
+            warn: get(&WARN_COLOR),
+        }
+    }
+}
+
+/// Sets the colours of the note after a link whose words are not its address (the theme's
+/// `fg-muted`) and of the warning when the words look like another address.
+pub fn set_link_note_colors(note: u32, warn: u32) {
+    NOTE_COLOR.store(note & 0xff_ffff, Ordering::Relaxed);
+    WARN_COLOR.store(warn & 0xff_ffff, Ordering::Relaxed);
+}
+
+/// A number that changes with every colour the Markdown bakes in, for the version of a parsed row
+/// (`backend/render.rs`): a new look parses the rows again.
+pub fn look_version() -> u64 {
+    let get = |a: &AtomicU32| u64::from(a.load(Ordering::Relaxed));
+    get(&MENTION_COLOR) ^ get(&NOTE_COLOR).rotate_left(21) ^ get(&WARN_COLOR).rotate_left(42)
+}
 
 /// Sets the colour mentions are drawn in (the theme's `mention`). `StyledText` has no
 /// background, so a mention is bold text in this colour.
@@ -233,20 +502,29 @@ pub fn set_mention_color(rgb: u32) {
     MENTION_COLOR.store(rgb & 0xff_ffff, Ordering::Relaxed);
 }
 
-/// The colour mentions are drawn in, `None` before [`set_mention_color`].
-pub fn mention_color() -> Option<u32> {
-    let c = MENTION_COLOR.load(Ordering::Relaxed);
-    (c != NO_COLOR).then_some(c)
-}
-
 fn spans_md(spans: &[Span]) -> String {
-    spans_md_in(spans, mention_color())
+    spans_md_with(spans, Tints::now())
 }
 
 /// `spans` as Markdown, mentions in the `mention` colour (`0xrrggbb`) when there is one.
+#[cfg(test)]
 fn spans_md_in(spans: &[Span], mention: Option<u32>) -> String {
+    spans_md_with(
+        spans,
+        Tints {
+            mention,
+            ..Tints::default()
+        },
+    )
+}
+
+/// `spans` as Markdown in the colours `tints`. A link whose words are not its address is
+/// followed by where it goes ([`link_note`]).
+fn spans_md_with(spans: &[Span], tints: Tints) -> String {
+    let mention = tints.mention;
+    let notes = link_notes(spans);
     let mut out = String::new();
-    for s in spans {
+    for (k, s) in spans.iter().enumerate() {
         if s.text.is_empty() {
             continue;
         }
@@ -328,6 +606,10 @@ fn spans_md_in(spans: &[Span], mention: Option<u32>) -> String {
             }
             out.push_str(&t);
             out.push_str(&line[line.len() - trail..]);
+        }
+        if let Some(note) = &notes[k] {
+            let md = note_md(note, tints);
+            out.push_str(if out.ends_with(' ') { &md[1..] } else { &md });
         }
     }
     out
@@ -841,17 +1123,29 @@ fn table_seg(table: &RichTable, dir: Dir) -> Option<TableSeg> {
 /// Replaces the markdown of a message that has headings, tables, colors or underline with one
 /// built from the richer [`RichDoc`] (a heading becomes a bold line, a table a segment of its own,
 /// a color a `<font>` span). `r.markdown` is left alone for a plain message.
+#[cfg(test)]
 pub fn upgrade_rich(r: &mut Rendered, html: &str) {
-    upgrade_rich_as(r, html, true);
+    upgrade_rich_people(r, html, &MentionPeople::new());
+}
+
+/// [`upgrade_rich`], with the mentions of `people` as links to their profile card
+/// ([`link_mentions`]).
+pub fn upgrade_rich_people(r: &mut Rendered, html: &str, people: &MentionPeople) {
+    upgrade(r, html, true, people);
 }
 
 /// [`upgrade_rich`]; `linkify` false leaves a bare address as text, as Teams draws it (the
 /// composer's preview shows only the links the message really has).
 pub fn upgrade_rich_as(r: &mut Rendered, html: &str, linkify: bool) {
+    upgrade(r, html, linkify, &MentionPeople::new());
+}
+
+fn upgrade(r: &mut Rendered, html: &str, linkify: bool, people: &MentionPeople) {
     let mut doc = render::parse_rich_html(html);
     if !needs_rich(&doc) {
         return;
     }
+    link_mentions_doc(&mut doc, people);
     if linkify {
         render::linkify_doc(&mut doc);
     }
@@ -1102,10 +1396,15 @@ mod tests {
     #[test]
     fn styles_become_markdown() {
         let x = r("<p>Hello <b>bold</b> and <i>it</i> <a href=\"https://x.com/a b\">link</a></p>");
-        assert_eq!(
-            x.markdown,
-            "Hello **bold** and *it* [link](https://x.com/a%20b)"
+        // The link's words are not its address: its host follows, in the note colour of the look,
+        // which is process-wide (other tests may set it).
+        assert!(
+            x.markdown
+                .starts_with("Hello **bold** and *it* [link](https://x.com/a%20b) "),
+            "{}",
+            x.markdown
         );
+        assert!(x.markdown.ends_with("\\(x.com\\)") || x.markdown.ends_with("\\(x.com\\)</font>"));
         assert_eq!(x.plain, "Hello bold and it link");
         assert!(!x.rtl);
     }
@@ -1554,13 +1853,13 @@ mod tests {
         ));
         let t = the_table(&x);
         let md: Vec<&str> = t.rows[0].iter().map(|c| c.md.as_str()).collect();
-        assert_eq!(
-            md,
-            [
-                "one\\\ntwo",
-                "**bold** [link](https://x.example/a)",
-                "\\- not a list"
-            ]
+        assert_eq!([md[0], md[2]], ["one\\\ntwo", "\\- not a list"]);
+        // The link's host follows it (`link_note`).
+        assert!(
+            md[1].starts_with("**bold** [link](https://x.example/a) ")
+                && md[1].contains("\\(x.example\\)"),
+            "{}",
+            md[1]
         );
         assert!(!md[0].contains("font"), "a white cell is not white words");
         assert_eq!(t.rows[0][0].text, "one two");
@@ -2008,5 +2307,245 @@ mod tests {
         assert_eq!(reaction_emoji("like"), "👍");
         assert_eq!(reaction_emoji("1f525_fire"), "🔥");
         assert_eq!(reaction_emoji("weird"), "weird");
+    }
+
+    /// The spans of a message of one paragraph.
+    fn spans_of(html: &str) -> Vec<Span> {
+        let mut rt = render::parse_teams_html(html);
+        let Some(Block::Paragraph { spans, .. }) = rt.blocks.pop() else {
+            panic!("a paragraph: {html}")
+        };
+        spans
+    }
+
+    const TINTS: Tints = Tints {
+        mention: None,
+        note: Some(0x8a8a8a),
+        warn: Some(0xff8a8d),
+    };
+
+    /// A paragraph's Markdown in [`TINTS`], checked to be Markdown `StyledText` takes.
+    fn md_of(html: &str) -> String {
+        let md = spans_md_with(&spans_of(html), TINTS);
+        parses(&md);
+        md
+    }
+
+    fn address(a: &str) -> Option<LinkNote> {
+        Some(LinkNote::Address(a.into()))
+    }
+
+    fn look_alike(a: &str) -> Option<LinkNote> {
+        Some(LinkNote::LookAlike(a.into()))
+    }
+
+    #[test]
+    fn a_link_whose_words_are_not_its_address_shows_its_host_muted_after_it() {
+        let md = md_of(
+            r#"<p>Read <a href="https://contoso.sharepoint.com/sites/x/plan.docx">the plan</a> today</p>"#,
+        );
+        assert_eq!(
+            md,
+            "Read [the plan](https://contoso.sharepoint.com/sites/x/plan.docx) \
+             <font color=\"#8a8a8a\">\\(contoso.sharepoint.com\\)</font> today"
+        );
+    }
+
+    #[test]
+    fn a_bare_address_or_the_same_address_written_shorter_shows_nothing() {
+        for (words, url) in [
+            ("https://example.com/a", "https://example.com/a"),
+            ("example.com/a/", "https://www.example.com/a"),
+            ("HTTPS://Example.com", "https://example.com/"),
+            ("example.com", "https://example.com/deep/path"),
+            ("contoso.com", "https://docs.contoso.com/a"),
+        ] {
+            assert_eq!(link_note(words, url), None, "{words} -> {url}");
+        }
+        let md = md_of(r#"<p>see <a href="https://a.example/x">https://a.example/x</a></p>"#);
+        assert_eq!(md, "see [https://a.example/x](https://a.example/x)");
+    }
+
+    #[test]
+    fn words_that_look_like_another_address_warn_with_the_real_host() {
+        assert_eq!(
+            link_note("https://bank.com", "https://evil.example/login"),
+            look_alike("evil.example")
+        );
+        assert_eq!(
+            link_note("bank.com", "https://bank.com.evil.example/"),
+            look_alike("bank.com.evil.example")
+        );
+        assert_eq!(
+            link_note("www.paypal.com", "http://paypal.com@evil.example/"),
+            look_alike("evil.example"),
+            "the part before @ is no host"
+        );
+        // A name in another alphabet shows in its ASCII form.
+        assert_eq!(
+            link_note("apple.com", "https://\u{0430}pple.com/"),
+            look_alike("xn--pple-43d.com")
+        );
+        let md = md_of(r#"<p><a href="https://evil.example/login">https://bank.com</a></p>"#);
+        assert_eq!(
+            md,
+            "[https://bank.com](https://evil.example/login) \
+             <font color=\"#ff8a8d\">\\(\u{26a0} evil.example\\)</font>"
+        );
+    }
+
+    #[test]
+    fn a_link_named_after_a_file_is_no_look_alike() {
+        for name in ["report.docx", "main.rs", "setup.py", "notes.md", "logo.ai"] {
+            assert_eq!(
+                link_note(name, "https://github.com/x/y/blob/main/f"),
+                address("github.com"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn teams_links_and_the_apps_own_links_have_no_note() {
+        for (words, url) in [
+            (
+                "the chat",
+                "https://teams.microsoft.com/l/chat/19%3Aabc%40thread.v2/0",
+            ),
+            (
+                "Sara",
+                "kelma-person:8:orgid:00000000-0000-0000-0000-000000000001",
+            ),
+            ("\u{25b6} Play", "kelma-media:https://x.example/y"),
+            ("click", "javascript:alert(1)"),
+        ] {
+            assert_eq!(link_note(words, url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn mail_phone_and_sip_links_show_the_address_when_the_words_are_not_it() {
+        assert_eq!(link_note("ann@example.com", "mailto:ann@example.com"), None);
+        assert_eq!(
+            link_note("mailto:Ann@Example.com", "mailto:ann@example.com"),
+            None
+        );
+        assert_eq!(
+            link_note("Mail Ann", "mailto:ann@example.com?subject=hi"),
+            address("ann@example.com")
+        );
+        assert_eq!(
+            link_note("boss@bank.com", "mailto:ann@evil.example"),
+            look_alike("ann@evil.example")
+        );
+        assert_eq!(link_note("+20 100 123 4567", "tel:+201001234567"), None);
+        assert_eq!(
+            link_note("Call me", "tel:+20-100-123-4567"),
+            address("+201001234567")
+        );
+        assert_eq!(link_note("sip:ann@x.example", "sip:ann@x.example"), None);
+        assert_eq!(
+            link_note("Ann", "sip:ann@x.example"),
+            address("ann@x.example")
+        );
+    }
+
+    #[test]
+    fn a_link_in_several_styled_parts_gets_one_note_after_its_last_part() {
+        let md = md_of(r#"<p><a href="https://example.com/x"><b>the</b> plan</a> and more</p>"#);
+        assert_eq!(md.matches("example.com\\)").count(), 1, "{md}");
+        let (last_part, note) = (md.find("plan](").unwrap(), md.find("\\(example").unwrap());
+        assert!(last_part < note, "{md}");
+        assert!(md.ends_with("</font> and more"), "{md}");
+    }
+
+    #[test]
+    fn without_the_looks_colours_the_note_is_plain_words() {
+        let md = spans_md_with(
+            &spans_of(r#"<p><a href="https://x.example/a">docs</a></p>"#),
+            Tints::default(),
+        );
+        assert_eq!(md, "[docs](https://x.example/a) \\(x.example\\)");
+        parses(&md);
+    }
+
+    #[test]
+    fn a_new_note_colour_is_a_new_look_version() {
+        // The colours are process-wide: only the change is checked.
+        let before = look_version();
+        let (note, warn) = (
+            NOTE_COLOR.load(Ordering::Relaxed),
+            WARN_COLOR.load(Ordering::Relaxed),
+        );
+        set_link_note_colors(note.wrapping_add(1), warn);
+        let after = look_version();
+        NOTE_COLOR.store(note, Ordering::Relaxed);
+        WARN_COLOR.store(warn, Ordering::Relaxed);
+        assert_ne!(after, before);
+    }
+
+    #[test]
+    fn a_mention_of_a_person_is_a_link_to_their_card() {
+        let mut rt = render::parse_teams_html(concat!(
+            r#"<p><span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Sara</span>, "#,
+            r#"<at id="8:orgid:00000000-0000-0000-0000-000000000002">Omar</at> and "#,
+            r#"<span itemscope itemtype="http://schema.skype.com/Mention" itemid="1">Leads</span></p>"#
+        ));
+        let people = MentionPeople::from([(
+            "0".to_string(),
+            "8:orgid:00000000-0000-0000-0000-000000000001".to_string(),
+        )]);
+        link_mentions(&mut rt, &people);
+        let Some(Block::Paragraph { spans, .. }) = rt.blocks.first() else {
+            panic!("a paragraph")
+        };
+        let md = spans_md_with(spans, Tints::default());
+        parses(&md);
+        assert!(
+            md.starts_with(
+                "[**Sara**](kelma-person:8:orgid:00000000-0000-0000-0000-000000000001), \
+                 [**Omar**](kelma-person:8:orgid:00000000-0000-0000-0000-000000000002) and "
+            ),
+            "{md}"
+        );
+        assert!(md.ends_with(" and **Leads**"), "a tag has no card: {md}");
+    }
+
+    #[test]
+    fn a_mention_in_a_heading_is_a_link_too() {
+        let mut x = r("<h2>For x</h2>");
+        let people = MentionPeople::from([(
+            "0".to_string(),
+            "8:orgid:00000000-0000-0000-0000-000000000001".to_string(),
+        )]);
+        upgrade_rich_people(
+            &mut x,
+            r#"<h2>For <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Sara</span></h2>"#,
+            &people,
+        );
+        assert!(
+            x.markdown
+                .contains("](kelma-person:8:orgid:00000000-0000-0000-0000-000000000001)"),
+            "{}",
+            x.markdown
+        );
+    }
+
+    #[test]
+    fn only_people_have_a_card() {
+        let props = serde_json::json!({ "m": [
+            {"itemid": 0, "mri": "8:orgid:00000000-0000-0000-0000-000000000001", "mentionType": "person"},
+            {"itemid": 1, "mri": "19:abc@thread.tacv2", "mentionType": "channel"},
+            {"itemid": 2, "mri": "tag:t1", "mentionType": "tag"},
+            {"itemid": 3, "mri": "28:bot-id", "mentionType": "person"}
+        ]});
+        assert_eq!(
+            mention_people(&props),
+            MentionPeople::from([(
+                "0".to_string(),
+                "8:orgid:00000000-0000-0000-0000-000000000001".to_string()
+            )])
+        );
+        assert!(mention_people(&serde_json::json!({})).is_empty());
     }
 }

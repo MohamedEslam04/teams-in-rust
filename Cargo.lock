@@ -3778,6 +3778,7 @@ dependencies = [
  "tracing-subscriber",
  "transcribe",
  "tray",
+ "url",
  "velopack",
  "voice",
  "webhost",
