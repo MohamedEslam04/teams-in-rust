@@ -112,7 +112,6 @@ pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
     t.set_nav(ui_tokens(&lk.nav));
     t.set_call(ui_tokens(&lk.call));
     t.set_font_scale(lk.font_scale);
-    t.set_compact(lk.compact);
     t.set_high_contrast(lk.high_contrast);
     t.set_reduced_motion(lk.reduced_motion);
     t.set_h24(lk.h24);
@@ -431,10 +430,6 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     let l = &c.local;
     let a = &l.appearance;
     g.set_accent(s(a.accent.map(Rgb::to_hex).unwrap_or_default()));
-    g.set_density(s(match a.density {
-        Density::Comfy => "comfy",
-        Density::Compact => "compact",
-    }));
     g.set_font_scale(a.font_scale);
     g.set_message_style(s(a.message_style.slug()));
     g.set_show_avatars(a.show_avatars);

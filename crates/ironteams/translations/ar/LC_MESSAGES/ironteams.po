@@ -3693,12 +3693,6 @@ msgstr "لون التمييز: {}"
 msgid "Layout"
 msgstr "التخطيط"
 
-msgid "Message density"
-msgstr "كثافة الرسائل"
-
-msgid "Comfy"
-msgstr "مريحة"
-
 msgid "Compact"
 msgstr "مضغوطة"
 
@@ -7959,3 +7953,387 @@ msgstr "لا توجد مسودات"
 
 msgid "No chats"
 msgstr "لا توجد دردشات"
+
+msgid "No teams to show"
+msgstr "لا توجد فرق لعرضها"
+
+msgid "Search for a public team by name, or join one with a code."
+msgstr "ابحث عن فريق عام بالاسم، أو انضم إلى فريق برمز."
+
+msgid "No pending invites"
+msgstr "لا توجد دعوات معلّقة"
+
+msgid "Requests to join your teams, and the ones you sent, show up here."
+msgstr "طلبات الانضمام إلى فرقك والطلبات التي أرسلتها تظهر هنا."
+
+msgid "The communities you join show up here."
+msgstr "المجتمعات التي تنضم إليها تظهر هنا."
+
+msgid "You are not in any team yet"
+msgstr "لست في أي فريق بعد"
+
+msgid "Find a public team, or join one with a code."
+msgstr "ابحث عن فريق عام، أو انضم إلى فريق برمز."
+
+msgid "No teams match"
+msgstr "لا توجد فرق مطابقة"
+
+msgid "No team fits this filter or search."
+msgstr "لا يوجد فريق يطابق هذا التصفية أو البحث."
+
+msgid "Announcement"
+msgstr "إعلان"
+
+msgid "Headline"
+msgstr "العنوان الرئيسي"
+
+msgid "Type a headline"
+msgstr "اكتب عنوانًا رئيسيًا"
+
+msgid "Banner color {}"
+msgstr "لون اللافتة {}"
+
+msgid "Post in channel"
+msgstr "النشر في القناة"
+
+msgid "Posts options"
+msgstr "خيارات المنشورات"
+
+msgid "No posts yet"
+msgstr "لا توجد منشورات بعد"
+
+msgid "Start the conversation with Post in channel."
+msgstr "ابدأ المحادثة بالنشر في القناة."
+
+msgid "See new posts at top"
+msgstr "عرض المنشورات الجديدة في الأعلى"
+
+msgid "Open chat"
+msgstr "فتح المحادثة"
+
+msgid "Mentions, replies and reactions to your messages show up here."
+msgstr "الإشارات والردود والتفاعلات مع رسائلك تظهر هنا."
+
+msgid "Nothing in your activity fits this filter or search."
+msgstr "لا يوجد في نشاطك ما يطابق هذه التصفية أو البحث."
+
+msgid "Mark {} as not completed"
+msgstr "وضع علامة غير مكتملة على {}"
+
+msgid "Complete {}"
+msgstr "إكمال {}"
+
+msgid "Edit {}"
+msgstr "تعديل {}"
+
+msgid "Delete {}"
+msgstr "حذف {}"
+
+msgid "Tasks"
+msgstr "المهام"
+
+msgid "New task"
+msgstr "مهمة جديدة"
+
+msgid "List"
+msgstr "قائمة"
+
+msgid "Board"
+msgstr "لوحة"
+
+msgid "Refresh tasks"
+msgstr "تحديث المهام"
+
+msgid "Completed"
+msgstr "مكتملة"
+
+msgid "Loading tasks…"
+msgstr "جارٍ تحميل المهام…"
+
+msgid "IronTeams has no screen for this app. Its tabs open in IronTeams's web window; Open in Teams on the web uses your browser."
+msgstr "ليس في IronTeams شاشة لهذا التطبيق. تُفتح علاماته في نافذة الويب الخاصة بـ IronTeams؛ أما «فتح في Teams على الويب» فيستخدم المتصفح."
+
+msgid "Open in Teams on the web"
+msgstr "فتح في Teams على الويب"
+
+msgid "Posting is not available yet"
+msgstr "النشر غير متاح بعد"
+
+msgid "Posting…"
+msgstr "جارٍ النشر…"
+
+msgid "replied · {}"
+msgstr "ردّ · {}"
+
+msgid "1 like"
+msgstr "إعجاب واحد"
+
+msgid "{} likes"
+msgstr "{} إعجابات"
+
+msgid "1 attachment"
+msgstr "مرفق واحد"
+
+msgid "{} attachments"
+msgstr "{} مرفقات"
+
+msgid "Write a reply"
+msgstr "اكتب ردًا"
+
+msgid "Close community"
+msgstr "إغلاق المجتمع"
+
+msgid "Post"
+msgstr "نشر"
+
+msgid "Notice: {}"
+msgstr "تنبيه: {}"
+
+msgid "Posts in this community show up here."
+msgstr "منشورات هذا المجتمع تظهر هنا."
+
+msgid "Older posts"
+msgstr "منشورات أقدم"
+
+msgid "Clear {}"
+msgstr "مسح {}"
+
+msgid "Back to chat"
+msgstr "العودة إلى المحادثة"
+
+msgid "Search messages, files, people and chats"
+msgstr "ابحث في الرسائل والملفات والأشخاص والمحادثات"
+
+msgid "Group chats"
+msgstr "المحادثات الجماعية"
+
+msgid "In"
+msgstr "في"
+
+msgid "Person"
+msgstr "الشخص"
+
+msgid "Any time"
+msgstr "أي وقت"
+
+msgid "Past 24 hours"
+msgstr "آخر 24 ساعة"
+
+msgid "Past week"
+msgstr "آخر أسبوع"
+
+msgid "Past month"
+msgstr "آخر شهر"
+
+msgid "Show more messages"
+msgstr "عرض المزيد من الرسائل"
+
+msgid "Show more results"
+msgstr "عرض المزيد من النتائج"
+
+msgid "We couldn't find any results"
+msgstr "لم نعثر على أي نتائج"
+
+msgid "Check your spelling or try different keywords."
+msgstr "تحقق من الإملاء أو جرّب كلمات أخرى."
+
+msgid "Type a word or phrase and press Enter"
+msgstr "اكتب كلمة أو عبارة ثم اضغط Enter"
+
+msgid "Popular posts from your teams in the last 7 days, ranked by reactions and replies. Built from the channel messages IronTeams has stored, not from Teams' Discover feed."
+msgstr "أبرز منشورات فرقك في آخر 7 أيام، مرتبة حسب التفاعلات والردود. مبنية من رسائل القنوات التي خزّنها IronTeams، وليست من «اكتشاف» في Teams."
+
+msgid "Unfollow"
+msgstr "إلغاء المتابعة"
+
+msgid "Unsave"
+msgstr "إلغاء الحفظ"
+
+msgid "No one has mentioned you yet"
+msgstr "لم يشر إليك أحد بعد"
+
+msgid "No saved messages"
+msgstr "لا توجد رسائل محفوظة"
+
+msgid "No channel posts from the last 7 days"
+msgstr "لا توجد منشورات قنوات من آخر 7 أيام"
+
+msgid "You are not following any threads"
+msgstr "أنت لا تتابع أي سلسلة"
+
+msgid "No missed calls"
+msgstr "لا توجد مكالمات فائتة"
+
+msgid "No incoming calls"
+msgstr "لا توجد مكالمات واردة"
+
+msgid "No outgoing calls"
+msgstr "لا توجد مكالمات صادرة"
+
+msgid "No calls yet"
+msgstr "لا توجد مكالمات بعد"
+
+msgid "Calls you make and answer show up here."
+msgstr "المكالمات التي تجريها وتردّ عليها تظهر هنا."
+
+msgid "Show all calls"
+msgstr "عرض كل المكالمات"
+
+msgid "Voicemail left for you shows up here."
+msgstr "الرسائل الصوتية المتروكة لك تظهر هنا."
+
+msgid "Recap: {}"
+msgstr "ملخص: {}"
+
+msgid "Meeting Recaps"
+msgstr "ملخصات الاجتماعات"
+
+msgid "Refresh meetings"
+msgstr "تحديث الاجتماعات"
+
+msgid "Search for meetings"
+msgstr "البحث عن اجتماعات"
+
+msgid "Loading your meetings…"
+msgstr "جارٍ تحميل اجتماعاتك…"
+
+msgid "Plays in an IronTeams window, with the transcript beside the video."
+msgstr "يُشغَّل في نافذة IronTeams، والنص المكتوب بجانب الفيديو."
+
+msgid "Shared files"
+msgstr "الملفات المشتركة"
+
+msgid "Notes"
+msgstr "الملاحظات"
+
+msgid "Transcript"
+msgstr "النص المكتوب"
+
+msgid "Open meeting notes"
+msgstr "فتح ملاحظات الاجتماع"
+
+msgid "Open transcript"
+msgstr "فتح النص المكتوب"
+
+msgid "Transcript text"
+msgstr "نص التفريغ"
+
+msgid "Back to Meeting Recaps"
+msgstr "العودة إلى ملخصات الاجتماعات"
+
+msgid "Meeting {}"
+msgstr "اجتماع {}"
+
+msgid "Watch"
+msgstr "مشاهدة"
+
+msgid "Reading the meeting chat…"
+msgstr "جارٍ قراءة محادثة الاجتماع…"
+
+msgid "Meeting recap"
+msgstr "ملخص الاجتماع"
+
+msgid "Loading the recap…"
+msgstr "جارٍ تحميل الملخص…"
+
+msgid "NOTEBOOKS"
+msgstr "دفاتر الملاحظات"
+
+msgid "SECTIONS"
+msgstr "الأقسام"
+
+msgid "PAGES"
+msgstr "الصفحات"
+
+msgid "New page"
+msgstr "صفحة جديدة"
+
+msgid "Open in OneNote on the web"
+msgstr "فتح في OneNote على الويب"
+
+msgid "New page adds a page with a title and a first line. Edit a page's content in OneNote."
+msgstr "«صفحة جديدة» تضيف صفحة بعنوان وسطر أول. عدّل محتوى الصفحة في OneNote."
+
+msgid "SITES"
+msgstr "المواقع"
+
+msgid "LISTS"
+msgstr "القوائم"
+
+msgid "New item"
+msgstr "عنصر جديد"
+
+msgid "item"
+msgstr "عنصر"
+
+msgid "New item and Edit fill in the first columns. Delete items in Lists on the web."
+msgstr "«عنصر جديد» و«تعديل» تملآن الأعمدة الأولى. احذف العناصر من Lists على الويب."
+
+msgid "Close shortcuts"
+msgstr "إغلاق الاختصارات"
+
+msgid "Close the thread, popup or reply"
+msgstr "إغلاق السلسلة أو النافذة المنبثقة أو الرد"
+
+msgid "Navigation"
+msgstr "التنقل"
+
+msgid "Back, forward"
+msgstr "رجوع، تقدّم"
+
+msgid "Open the nth app of the app bar"
+msgstr "فتح التطبيق رقم n من شريط التطبيقات"
+
+msgid "Record a voice message (Esc deletes it, Enter sends it)"
+msgstr "تسجيل رسالة صوتية (Esc يحذفها وEnter يرسلها)"
+
+msgid "Mark the next message as important"
+msgstr "وضع علامة «مهمة» على الرسالة التالية"
+
+msgid "Edit your last message"
+msgstr "تعديل آخر رسالة لك"
+
+msgid "In a message menu: reply, forward, save, pin, mark unread"
+msgstr "في قائمة الرسالة: ردّ، إعادة توجيه، حفظ، تثبيت، وضع علامة غير مقروءة"
+
+msgid "During a call"
+msgstr "أثناء المكالمة"
+
+msgid "Mute or unmute"
+msgstr "كتم الصوت أو إلغاء الكتم"
+
+msgid "Turn the camera on or off"
+msgstr "تشغيل الكاميرا أو إيقافها"
+
+msgid "Raise or lower your hand"
+msgstr "رفع اليد أو خفضها"
+
+msgid "Start or stop sharing your screen"
+msgstr "بدء مشاركة الشاشة أو إيقافها"
+
+msgid "Leave the call"
+msgstr "مغادرة المكالمة"
+
+msgid "Leave full screen"
+msgstr "الخروج من ملء الشاشة"
+
+msgid "Formatting"
+msgstr "التنسيق"
+
+msgid "Bold, italic, underline"
+msgstr "غامق، مائل، تسطير"
+
+msgid "Heading 1, 2, 3"
+msgstr "عنوان 1، 2، 3"
+
+msgid "Numbered list, bullet list"
+msgstr "قائمة مرقمة، قائمة نقطية"
+
+msgid "Undo, redo"
+msgstr "تراجع، إعادة"
+
+msgid "Choose Save this message in a message's \"…\" menu."
+msgstr "اختر «حفظ هذه الرسالة» من قائمة «…» الخاصة بالرسالة."
+
+msgid "Follow a channel post from its \"…\" menu."
+msgstr "تابع منشور قناة من قائمة «…» الخاصة به."
