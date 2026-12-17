@@ -985,6 +985,21 @@ fn scenes() -> Vec<Scene> {
             s.app.set_menu_y(s.h as f32 * 0.35);
             s.app.set_menu_open(true);
         }),
+        // The pointer on a link: its address in the corner.
+        scene("main-link-address", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let mut texts: Vec<_> =
+                ElementHandle::find_by_element_type_name(s.app, "MessageText").collect();
+            texts.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+            // The message before the newest is a long link.
+            let t = &texts[texts.len() - 2];
+            let (p, z) = (t.absolute_position(), t.size());
+            s.app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(p.x + z.width / 2., p.y + z.height / 2.),
+            });
+            assert_ne!(s.app.global::<crate::LinkStore>().get_hovered_url(), "");
+        }),
         // The message list and the composer for the keyboard and screen readers (message surface
         // fixes): the keyboard's ring and hover bar, the menu opened by its key, a deleted
         // message with Undo, an empty chat, a mention in Flat, a code block, the reaction picker

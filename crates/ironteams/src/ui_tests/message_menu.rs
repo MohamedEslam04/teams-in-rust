@@ -593,7 +593,7 @@ fn in_arabic_it_opens_to_the_left_and_its_rows_are_mirrored() {
 // ---- the link menu ------------------------------------------------------------------------
 
 /// A right click on one link: its site as the heading, that link's actions only, then the
-/// message's actions in a submenu. (Nothing sets `menu-link-url` yet; this is its design.)
+/// message's actions in a submenu. (`link_hover.rs` opens it with a real right click.)
 #[test]
 fn the_link_menu_offers_that_links_actions_and_the_message_actions_beside_it() {
     let mut m = msg("m1", "read the docs and the plan", false);
@@ -621,7 +621,6 @@ fn the_link_menu_offers_that_links_actions_and_the_message_actions_beside_it() {
             "Open link",
             "Copy link address",
             "Copy link text",
-            "Share link",
             "—",
             "Message actions",
         ]

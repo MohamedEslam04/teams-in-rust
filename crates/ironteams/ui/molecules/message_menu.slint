@@ -241,13 +241,6 @@ component LinkRows inherits VerticalLayout {
         changed hovered => { if self.hovered { root.hover("copy-link-text", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
-    MenuItem {
-        c: root.c; variant: MenuItemVariant.message; label: @tr("Share link"); icon: @image-url("../icons/share.svg");
-        active: root.ring && root.active-key == "share-link";
-        clicked => { root.pick("share-link", root.y + self.y); }
-        changed hovered => { if self.hovered { root.hover("share-link", root.y + self.y); } }
-        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-    }
     MenuSeparator { c: root.c; }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Message actions"); icon: @image-url("../icons/more.svg"); chevron: true;
@@ -343,7 +336,6 @@ export component MessageMenu inherits Rectangle {
     callback open-link(string);
     callback copy-link-url(string);
     callback copy-link-text(string);
-    callback share-link(string);
     callback save-voice(VoiceItem);
     callback immersive-reader();
     callback share-outlook();
@@ -411,7 +403,7 @@ export component MessageMenu inherits Rectangle {
     property <int> i-report: root.i-delete + (root.rows.delete ? 1 : 0);
     property <int> msg-count: root.i-report + (root.rows.report ? 1 : 0);
     property <bool> link-has-text: root.link-text != "" && root.link-text != root.link-url;
-    property <int> link-count: root.link-has-text ? 5 : 4;
+    property <int> link-count: root.link-has-text ? 4 : 3;
 
     pure function msg-key-at(i: int) -> string {
         if root.rows.edit && i == root.i-edit { return "edit"; }
@@ -439,7 +431,6 @@ export component MessageMenu inherits Rectangle {
         if i == 0 { return "open-link"; }
         if i == 1 { return "copy-address"; }
         if root.link-has-text && i == 2 { return "copy-link-text"; }
-        if i == root.link-count - 2 { return "share-link"; }
         if i == root.link-count - 1 { return "message"; }
         return "";
     }
@@ -565,7 +556,6 @@ export component MessageMenu inherits Rectangle {
         else if key == "open-link" { root.open-link(root.link-url); }
         else if key == "copy-address" { root.copy-link-url(root.link-url); }
         else if key == "copy-link-text" { root.copy-link-text(root.link-text); }
-        else if key == "share-link" { root.share-link(root.link-url); }
     }
 
     function set-active(l: int, i: int) {

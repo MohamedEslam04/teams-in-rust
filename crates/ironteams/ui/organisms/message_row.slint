@@ -18,6 +18,7 @@ import { DeliveryMark } from "../molecules/delivery_mark.slint";
 import { FadeImage, Motion, PopIn } from "../tokens/motion.slint";
 import { ImageItem, PostBlock, ReaderItem } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { LinkStore } from "../stores/link_store.slint";
 import { MsgSelect } from "../stores/msg_select_store.slint";
 import { MessageText } from "../atoms/message_text.slint";
 import { CheckBox } from "../atoms/check.slint";
@@ -171,15 +172,14 @@ component PostBlocks inherits Rectangle {
     VerticalLayout {
         for b[i] in root.blocks: VerticalLayout {
             padding-top: i == 0 ? 0px : (b.kind == "heading" ? 14px : (b.kind == "item" && root.blocks[i - 1].kind == "item" ? 4px : 8px));
-            if b.kind == "text" || b.kind == "heading": StyledText {
+            if b.kind == "text" || b.kind == "heading": MessageText {
                 text: b.body;
                 min-width: 0px;
                 default-color: Theme.fg;
                 default-font-size: (b.kind != "heading" ? 14px : (b.level <= 1 ? 18px : (b.level == 2 ? 16px : 15px))) * Theme.font-scale;
                 link-color: Theme.accent;
-                selectable: true;
                 horizontal-alignment: b.rtl ? right : left;
-                link-clicked(url) => { root.open-url(url); }
+                open-link(url) => { root.open-url(url); }
             }
             if b.kind == "item": HorizontalLayout {
                 padding-left: b.rtl ? 0px : 6px + b.depth * 20px;
@@ -194,16 +194,15 @@ component PostBlocks inherits Rectangle {
                     horizontal-alignment: right;
                     accessible-role: none;
                 }
-                StyledText {
+                MessageText {
                     text: b.body;
                     min-width: 0px;
                     horizontal-stretch: 1;
                     default-color: Theme.fg;
                     default-font-size: 14px * Theme.font-scale;
                     link-color: Theme.accent;
-                    selectable: true;
                     horizontal-alignment: b.rtl ? right : left;
-                    link-clicked(url) => { root.open-url(url); }
+                    open-link(url) => { root.open-url(url); }
                 }
                 if b.rtl: Text {
                     text: b.marker;
@@ -367,16 +366,19 @@ export component MessageRow inherits TouchArea {
     function can-menu() -> bool {
         return !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && !root.select-mode;
     }
-    // Right click opens the same menu as the "…" button, where the pointer is.
+    // Right click opens the same menu as the "…" button, where the pointer is; on a link of the
+    // words, that link's menu (`LinkStore`).
     function open-menu-here() {
         if root.can-menu() {
+            LinkStore.menu-for(true, false);
             root.menu(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
         }
     }
     // The same menu from the keyboard or a screen reader: next to the row's start edge, just
-    // below the sender's line.
+    // below the sender's line. Its first row has the focus.
     function open-menu-at-row() {
         if root.can-menu() {
+            LinkStore.menu-for(false, true);
             root.menu(root.absolute-position.x + (Theme.rtl ? root.width - 60px : 60px), root.absolute-position.y + min(root.height - 4px, 44px));
         }
     }
@@ -940,7 +942,10 @@ export component MessageRow inherits TouchArea {
                                 IconButton {
                                     icon: @image-url("../icons/more.svg"); tooltip: @tr("More actions");
                                     size: 30px;
-                                    clicked => { root.menu(bar.absolute-position.x + bar.width - 240px, bar.absolute-position.y + bar.height + 4px); }
+                                    clicked => {
+                                        LinkStore.menu-for(false, false);
+                                        root.menu(bar.absolute-position.x + bar.width - 240px, bar.absolute-position.y + bar.height + 4px);
+                                    }
                                 }
                             }
                         }

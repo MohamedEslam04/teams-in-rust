@@ -225,7 +225,11 @@ grow with the text size (`max(token, text + padding)`).
   the call's More panel `SectionTitle`).
 - `atoms/message_text.slint`: `MessageText`, the words of a chat message (a `StyledText` the mouse
   selects); inside a selection across messages (`MsgSelect`, `stores/msg_select_store.slint`) it
-  is selected whole, and a link does not open when a drag ends on it.
+  is selected whole, and a link does not open when a drag ends on it. Use it for every text of a
+  message (posts, tables and cards too): it reports the link under the pointer to `LinkStore`
+  (`stores/link_store.slint`), which the link menu and the address pill read.
+- `atoms/link_pill.slint`: `LinkPill`, the full address of the link under the pointer, in the
+  window's bottom start corner. Mounted once in `app.slint`.
 
 ## The Settings kit
 

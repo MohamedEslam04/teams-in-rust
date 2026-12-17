@@ -1,28 +1,53 @@
-// The link under the pointer in a message's words, for showing a link's address before the click
-// and for a right click on one link.
+// The link under the pointer in a message's words: its address shows before the click (`LinkPill`)
+// and a right click on it opens that link's menu (`MessageMenu`).
 //
 // API (one instance per window; Slint globals are per window):
 //
 // - `hovered-url` (string, "" for none): the link the pointer is on now, in any message text of
 //   this window (`MessageText`). It changes as the pointer moves onto a link, from one link to
-//   another, onto plain text or off the text. Meant for a browser-style status pill with the full
-//   address. The app's own links come as they are written: `kelma-person:<mri>` for a mention,
-//   `kelma-media:`, `kelma-file:`, `kelma-loop:` for the app's cards.
-// - `context-url` (string, "" for none): the link under the pointer when the right button last
-//   went down over a message text, "" when that press was on plain text. A right click outside any
-//   message text does not change it: the menu that reads it clears it when it closes
-//   (`clear-context()`), so it never offers the link of an older right click.
-// - `clear-context()`: sets `context-url` to "".
+//   another, onto plain text or off the text. The app's own links come as they are written:
+//   `kelma-person:<mri>` for a mention, `kelma-media:`, `kelma-file:`, `kelma-loop:` for the app's
+//   cards; `address` leaves them out. A text that is removed under the pointer never reports
+//   leaving: it ticks `beats` while it has the link, and the pill clears it when the ticks stop.
+// - `context-url` (string, "" for none) and `context-text`: the link under the pointer when the
+//   right button last went down over a message text, and its words; "" when that press was on
+//   plain text. A press outside any message text does not change them, so the window clears them
+//   on every press, before the text sees it (`clear-context()` in app.slint `pointer-pressed`):
+//   the menu, which opens when the button goes up, never offers the link of an older right click.
+// - `menu-for(on-link, keyboard)`: a message row opens its menu: for the link of the right click
+//   when `on-link` and there is one, for the message otherwise. It sets `menu-url`, `menu-host`,
+//   `menu-text` and `menu-keyboard` (the window's `menu-link-*` and `menu-keyboard`).
+// - `address(url)`, `host(url)` and `words(text, url)` are answered by Rust (`src/ui/links.rs`).
 //
 // Set by `MessageText` (`atoms/message_text.slint`) from the `link-hovered` and
 // `link-right-clicked` callbacks of the patched `StyledText`
-// (`third_party/i-slint-core-1.19.0-patched/PATCHES.md`). Nothing reads them yet: the status pill
-// and the link-only menu read them in their own change.
+// (`third_party/i-slint-core-1.19.0-patched/PATCHES.md`).
 export global LinkStore {
     in-out property <string> hovered-url;
+    in-out property <int> beats;
     in-out property <string> context-url;
+    in-out property <string> context-text;
+    in-out property <string> menu-url;
+    in-out property <string> menu-host;
+    in-out property <string> menu-text;
+    in-out property <bool> menu-keyboard;
+
+    // The address to show for a link: the link itself, "" for the app's own ones.
+    pure callback address(string) -> string;
+    // The site of a web link, "" for any other.
+    pure callback host(string) -> string;
+    // The words of a link of this text.
+    pure callback words(styled-text, string) -> string;
 
     public function clear-context() {
         root.context-url = "";
+        root.context-text = "";
+    }
+
+    public function menu-for(on-link: bool, keyboard: bool) {
+        root.menu-url = on-link ? root.address(root.context-url) : "";
+        root.menu-host = root.host(root.menu-url);
+        root.menu-text = root.menu-url != "" ? root.context-text : "";
+        root.menu-keyboard = keyboard;
     }
 }
