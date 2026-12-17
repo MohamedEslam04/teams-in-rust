@@ -164,10 +164,22 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     crate::ui::popout::popout_apply_look(&lk);
     crate::ui::share_window::apply_look(&lk);
     crate::ui::desktop_call::apply_look(&lk);
-    let before = c.last_look.as_ref().map(|l| l.content.mention);
-    if before != Some(lk.content.mention) {
-        // Rows drawn from now on show mentions in this colour (`markdown::spans_md`).
-        crate::markdown::set_mention_color(lk.content.mention >> 8);
+    // The colours a message's Markdown bakes in: mentions, the note after a link and the warning
+    // for a link whose words look like another address (`markdown::spans_md`).
+    let baked = |l: &Look| {
+        let t = &l.content;
+        (
+            t.mention,
+            t.fg_muted,
+            if t.dark { t.danger_text } else { t.danger },
+        )
+    };
+    let before = c.last_look.as_ref().map(baked);
+    if before != Some(baked(&lk)) {
+        // Rows drawn from now on show them in these colours.
+        let (mention, note, warn) = baked(&lk);
+        crate::markdown::set_mention_color(mention >> 8);
+        crate::markdown::set_link_note_colors(note >> 8, warn >> 8);
         // The rows already drawn have the old one baked in; the engine's message memo includes
         // the mention colour (`backend/render.rs`), so a redraw builds them again. The first look
         // is set before anything is drawn.

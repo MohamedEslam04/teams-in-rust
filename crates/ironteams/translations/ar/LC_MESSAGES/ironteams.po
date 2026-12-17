@@ -2168,6 +2168,31 @@ msgstr "فتح في {}"
 msgid "Open link"
 msgstr "فتح الارتباط"
 
+# Link, file and picture cards in a message (UI audit 2026-12-17, wave 3).
+msgid "Open link {}"
+msgstr "فتح الارتباط {}"
+
+msgid "Save image"
+msgstr "حفظ الصورة"
+
+msgid "This image could not be loaded."
+msgstr "تعذر تحميل هذه الصورة."
+
+msgid "Picture {} of {}"
+msgstr "الصورة {} من {}"
+
+msgid "Previous image"
+msgstr "الصورة السابقة"
+
+msgid "Next image"
+msgstr "الصورة التالية"
+
+msgid "Card"
+msgstr "بطاقة"
+
+msgid "Announcement {}"
+msgstr "إعلان {}"
+
 msgid "Open {} in Loop"
 msgstr "فتح {} في Loop"
 

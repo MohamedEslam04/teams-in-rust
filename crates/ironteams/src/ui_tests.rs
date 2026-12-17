@@ -62,6 +62,7 @@ mod inline_scale;
 mod jump_in_list;
 mod language;
 mod later;
+mod link_hover;
 mod list_parity;
 mod list_stability;
 mod lists;

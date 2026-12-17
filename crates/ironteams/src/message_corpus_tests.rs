@@ -149,11 +149,13 @@ const TYPED: &[(&str, Option<&str>)] = &[
     // Slint's own placeholder character is never handed to it.
     ("x\u{e541}y", Some("x\u{fffd}y")),
     // Formatting is drawn, its markers are not shown.
-    ("![alt](https://x.example/a.png)", Some("!alt")),
+    // Sent as a link named "alt": its host follows it (`markdown::link_note`).
+    ("![alt](https://x.example/a.png)", Some("!alt (x.example)")),
     ("**ملاحظة:**النص", Some("ملاحظة:النص")),
     (
         "**bold** *it* ~~gone~~ ++u++ `code` [link](https://x.example)",
-        Some("bold it gone u code link"),
+        // A link whose words are not its address shows its host after it (`markdown::link_note`).
+        Some("bold it gone u code link (x.example)"),
     ),
     ("``a`b`` and `` `x` ``", Some("a`b and `x`")),
     ("# Title\nbody", Some("Title\nbody")),
