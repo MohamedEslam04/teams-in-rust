@@ -352,6 +352,7 @@ pub(crate) fn of(m: &MsgData) -> u64 {
         show_header,
         edited,
         deleted,
+        undoable,
         system,
         subject,
         quotes,
@@ -447,7 +448,7 @@ pub(crate) fn of(m: &MsgData) -> u64 {
         importance,
     )
         .hash(h);
-    (translate, translate_from, pinned, urls, joins, acked_by).hash(h);
+    (translate, translate_from, pinned, urls, joins, acked_by, undoable).hash(h);
     float(h, *grid_w);
     float(h, *grid_h);
     pixels(h, avatar);
@@ -503,6 +504,7 @@ pub(crate) fn sample_row(id: &str, text: &str) -> MsgData {
         show_header: true,
         edited: false,
         deleted: false,
+        undoable: false,
         system: false,
         subject: String::new(),
         quotes: vec![],
@@ -575,6 +577,10 @@ mod tests {
         let mut pending = sample();
         pending.pending = true;
         assert_ne!(of(&pending), base);
+        // A deleted row that can be undone is drawn with its Undo link.
+        let mut undoable = sample();
+        undoable.undoable = true;
+        assert_ne!(of(&undoable), base);
         let mut reacted = sample();
         reacted.reactions.push(ReactData {
             key: "like".into(),

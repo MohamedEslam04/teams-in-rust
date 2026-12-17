@@ -56,6 +56,9 @@ pub enum MediaCmd {
     },
     Translate(String),
     ShowOriginal(String),
+    /// The "Undo" link on my own deleted message (its id): the engine brings it back
+    /// (`backend::undo`).
+    UndeleteMessage(String),
     /// The file card's "…" menu: `download`, `copy`, `share` or `web`, and the file's address.
     FileCard {
         action: String,
@@ -123,6 +126,7 @@ impl MediaCmd {
             }
             "translate" => MediaCmd::Translate(arg.to_string()),
             "original" => MediaCmd::ShowOriginal(arg.to_string()),
+            "undelete" if !arg.is_empty() => MediaCmd::UndeleteMessage(arg.to_string()),
             "file" => {
                 let (action, url) = arg.split_once('\u{1f}')?;
                 MediaCmd::FileCard {
@@ -436,6 +440,7 @@ impl Engine {
             }
             MediaCmd::Translate(id) => self.translate_msg(id).await,
             MediaCmd::ShowOriginal(id) => self.translate_hide(&id),
+            MediaCmd::UndeleteMessage(id) => self.undelete_kept(&id).await,
             MediaCmd::FileCard { action, url } => self.file_card_action(&action, &url).await?,
             MediaCmd::CopyLink(url) => {
                 arboard::Clipboard::new()?.set_text(url)?;
@@ -1183,6 +1188,11 @@ mod tests {
             MediaCmd::parse("original", "7"),
             Some(MediaCmd::ShowOriginal("7".into()))
         );
+        assert_eq!(
+            MediaCmd::parse("undelete", "7"),
+            Some(MediaCmd::UndeleteMessage("7".into()))
+        );
+        assert_eq!(MediaCmd::parse("undelete", ""), None);
         assert_eq!(
             MediaCmd::parse("file", "download\u{1f}https://a.sharepoint.com/x.docx"),
             Some(MediaCmd::FileCard {

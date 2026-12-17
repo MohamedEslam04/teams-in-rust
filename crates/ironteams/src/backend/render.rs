@@ -1551,6 +1551,7 @@ impl Engine {
                 show_header,
                 edited: r.edited_ms.is_some(),
                 deleted: r.deleted,
+                undoable: r.deleted && mine && self.can_undelete(&r.id),
                 plain: system.clone().unwrap_or(parsed.plain),
                 system: system.is_some(),
                 subject: props

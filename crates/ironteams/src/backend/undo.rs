@@ -6,6 +6,7 @@
 //! again, on the service too (`Client::set_hidden(false)`, which also clears the history time).
 
 use super::Engine;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::MessageRow;
@@ -13,6 +14,10 @@ use store::MessageRow;
 /// How long an offered undo is accepted. The notice itself goes after 5 s (`UiHandle::undo_toast`);
 /// the rest is for a click that lands as it goes.
 const ACCEPT_FOR: Duration = Duration::from_secs(8);
+
+/// How many of my deleted messages stay restorable from their row ("Undo" under "This message has
+/// been deleted") for the session.
+const KEEP: usize = 50;
 
 /// What Undo puts back.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +33,10 @@ pub(super) enum Undo {
 pub(super) struct State {
     last: u64,
     offered: Option<(u64, Instant, Undo)>,
+    /// My messages deleted in this session, oldest first, each with the conversation the delete
+    /// addressed and the row as it was. The notice's Undo goes after seconds; the deleted row's
+    /// own Undo link stays for the session.
+    kept: VecDeque<(String, MessageRow)>,
 }
 
 impl State {
@@ -36,6 +45,34 @@ impl State {
         self.last += 1;
         self.offered = Some((self.last, now, undo));
         self.last
+    }
+
+    /// Keeps `row`, deleted in `conv`, for the row's Undo link (the oldest past `KEEP` go).
+    pub(super) fn keep(&mut self, conv: String, row: MessageRow) {
+        self.kept.retain(|(_, r)| r.id != row.id);
+        self.kept.push_back((conv, row));
+        while self.kept.len() > KEEP {
+            self.kept.pop_front();
+        }
+    }
+
+    /// The row deleted as `id` still can be brought back.
+    pub(super) fn is_kept(&self, id: &str) -> bool {
+        self.kept.iter().any(|(_, r)| r.id == id)
+    }
+
+    /// The conversation and the row kept for `id`, left kept (it goes when the service accepted
+    /// the undo, `forget`).
+    pub(super) fn kept(&self, id: &str) -> Option<(String, MessageRow)> {
+        self.kept.iter().find(|(_, r)| r.id == id).cloned()
+    }
+
+    /// `id` is back (or gone for good): no Undo link, and no notice button either.
+    pub(super) fn forget(&mut self, id: &str) {
+        self.kept.retain(|(_, r)| r.id != id);
+        if matches!(&self.offered, Some((_, _, Undo::Delete { row, .. })) if row.id == id) {
+            self.offered = None;
+        }
     }
 
     /// The undo behind `token`, once: `None` when it was replaced, taken or is too old.
@@ -56,6 +93,35 @@ impl State {
 }
 
 impl Engine {
+    /// My deleted message `id` has an Undo link (deleted in this session, `State::keep`).
+    pub(super) fn can_undelete(&self, id: &str) -> bool {
+        self.undo.lock().unwrap().is_kept(id)
+    }
+
+    /// The Undo link on a deleted message of mine: asks the service to bring it back, puts the
+    /// kept row back here and draws it again. When the service refuses, the message stays kept so
+    /// the link can be tried once more.
+    pub(super) async fn undelete_kept(self: &Arc<Self>, id: &str) {
+        let kept = self.undo.lock().unwrap().kept(id);
+        let Some((conv, row)) = kept else {
+            tracing::debug!("undo: that message is not kept any more");
+            return;
+        };
+        if let Err(err) = self.client.undelete_message(&conv, &row.id).await {
+            tracing::warn!(%err, "undoing a message delete failed");
+            self.ui
+                .banner("Couldn't bring the message back. Try again later.".into());
+            return;
+        }
+        let stored = self.store.lock().unwrap().upsert_message(&row);
+        if let Err(err) = stored {
+            tracing::warn!(%err, "undo: the message could not be stored again");
+        }
+        self.undo.lock().unwrap().forget(id);
+        self.mark(|d| d.messages = true);
+        tracing::info!("undo: message restored from its row");
+    }
+
     /// Shows the notice `text` with an Undo button for `undo`.
     pub(super) fn offer_undo(&self, undo: Undo, text: &str) {
         let token = self.undo.lock().unwrap().offer(undo, Instant::now());
@@ -78,6 +144,7 @@ impl Engine {
                     return Ok(());
                 }
                 self.store.lock().unwrap().upsert_message(&row)?;
+                self.undo.lock().unwrap().forget(&row.id);
                 self.mark(|d| d.messages = true);
                 tracing::info!("undo: message restored");
             }
@@ -96,6 +163,90 @@ mod tests {
 
     fn hide(conv: &str) -> Undo {
         Undo::Hide { conv: conv.into() }
+    }
+
+    fn row(id: &str) -> MessageRow {
+        MessageRow {
+            id: id.into(),
+            conversation_id: "c1".into(),
+            parent_id: None,
+            sender_mri: "8:me".into(),
+            sender_name: "Me".into(),
+            compose_ms: 1,
+            edited_ms: None,
+            deleted: false,
+            message_type: "RichText/Html".into(),
+            content_html: "<p>hello</p>".into(),
+            client_message_id: None,
+            reactions_json: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_deleted_message_stays_restorable_past_the_notice() {
+        let t0 = Instant::now();
+        let mut s = State::default();
+        s.keep("c1".into(), row("m1"));
+        let n = s.offer(
+            Undo::Delete {
+                conv: "c1".into(),
+                row: Box::new(row("m1")),
+            },
+            t0,
+        );
+        // The notice's button is dead after a while, the row's link is not.
+        assert_eq!(s.take(n, t0 + ACCEPT_FOR + Duration::from_secs(1)), None);
+        assert!(s.is_kept("m1"));
+        assert_eq!(s.kept("m1").map(|(c, r)| (c, r.id)), Some(("c1".into(), "m1".into())));
+        assert!(!s.is_kept("m2"), "only what was deleted");
+    }
+
+    #[test]
+    fn forgetting_a_message_takes_away_its_link_and_its_notice() {
+        let t0 = Instant::now();
+        let mut s = State::default();
+        s.keep("c1".into(), row("m1"));
+        let n = s.offer(
+            Undo::Delete {
+                conv: "c1".into(),
+                row: Box::new(row("m1")),
+            },
+            t0,
+        );
+        s.forget("m1");
+        assert!(!s.is_kept("m1"));
+        assert_eq!(s.take(n, t0), None, "restored from the row: the notice has nothing left");
+    }
+
+    #[test]
+    fn forgetting_one_message_leaves_another_notice_alone() {
+        let t0 = Instant::now();
+        let mut s = State::default();
+        s.keep("c1".into(), row("m1"));
+        s.keep("c1".into(), row("m2"));
+        let n = s.offer(
+            Undo::Delete {
+                conv: "c1".into(),
+                row: Box::new(row("m2")),
+            },
+            t0,
+        );
+        s.forget("m1");
+        assert!(s.is_kept("m2"));
+        assert!(s.take(n, t0).is_some());
+    }
+
+    #[test]
+    fn only_the_newest_deleted_messages_are_kept() {
+        let mut s = State::default();
+        for i in 0..KEEP + 5 {
+            s.keep("c1".into(), row(&format!("m{i}")));
+        }
+        assert!(!s.is_kept("m0"), "the oldest went");
+        assert!(s.is_kept(&format!("m{}", KEEP + 4)));
+        s.keep("c1".into(), row("m10"));
+        s.keep("c1".into(), row("m10"));
+        assert_eq!(s.kept.iter().filter(|(_, r)| r.id == "m10").count(), 1);
     }
 
     #[test]

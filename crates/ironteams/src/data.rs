@@ -282,6 +282,8 @@ pub struct MsgData {
     pub show_header: bool,
     pub edited: bool,
     pub deleted: bool,
+    /// Deleted by me in this session: the row offers Undo (`backend::undo`).
+    pub undoable: bool,
     pub system: bool,
     pub subject: String,
     /// The messages this one quotes, one card each.
