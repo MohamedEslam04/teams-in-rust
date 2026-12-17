@@ -44,7 +44,7 @@ fn the_peek_joins_chats_and_opens_the_full_view() {
     click(&button(&app, "Chat"));
     click(&button(&app, "Open"));
     // The Join menu offers the same join and a copy of the link.
-    click(&button(&app, "▾"));
+    click(&button(&app, "Join options"));
     click(&button(&app, "Copy join link"));
     assert_eq!(
         log_of(&log),
@@ -58,7 +58,7 @@ fn the_peek_offers_only_what_you_may_do() {
     let e = invitation("notResponded");
     let app = app(View::WorkWeek, std::slice::from_ref(&e));
     show_peek(&app, &e);
-    click(&button(&app, "…"));
+    click(&button(&app, "More actions"));
     assert!(has_button(&app, "Forward") && has_button(&app, "Duplicate"));
     assert!(!has_button(&app, "Edit") && !has_button(&app, "Cancel meeting"));
     assert!(!has_button(&app, "Delete"));
@@ -106,7 +106,7 @@ fn cancel_forward_and_delete_ask_first_and_send_what_was_typed() {
     let log = commands(&app);
     let store = app.global::<CalStore>();
     show_peek(&app, &mine);
-    click(&button(&app, "…"));
+    click(&button(&app, "More actions"));
     click(&button(&app, "Cancel meeting"));
     assert_eq!(store.get_modal(), "prompt");
     assert_eq!(store.get_prompt_kind(), "cancel");
@@ -123,7 +123,7 @@ fn cancel_forward_and_delete_ask_first_and_send_what_was_typed() {
     // Forward asks for people and a message.
     store.set_modal("".into());
     show_peek(&app, &mine);
-    click(&button(&app, "…"));
+    click(&button(&app, "More actions"));
     click(&button(&app, "Forward"));
     assert_eq!(store.get_prompt_kind(), "forward");
     // The people are picked, not typed into a box: with nobody picked nothing is sent and the
@@ -152,7 +152,7 @@ fn deleting_an_appointment_needs_a_confirmation() {
     let app = app(View::WorkWeek, std::slice::from_ref(&appt));
     let log = commands(&app);
     show_peek(&app, &appt);
-    click(&button(&app, "…"));
+    click(&button(&app, "More actions"));
     click(&button(&app, "Delete"));
     assert_eq!(
         app.global::<CalStore>().get_prompt_message(),
@@ -162,7 +162,7 @@ fn deleting_an_appointment_needs_a_confirmation() {
     assert!(log.borrow().is_empty());
     assert_eq!(app.global::<CalStore>().get_modal(), "");
     show_peek(&app, &appt);
-    click(&button(&app, "…"));
+    click(&button(&app, "More actions"));
     click(&button(&app, "Delete"));
     click(&button(&app, "Delete"));
     assert_eq!(log_of(&log), ["delete ||0"]);
@@ -202,6 +202,8 @@ fn proposing_a_new_time_asks_for_the_times_and_whether_to_decline() {
     let log = commands(&app);
     let store = app.global::<CalStore>();
     show_peek(&app, &e);
+    // Proposing a time lives in the "…" menu: the answer row has no room for a fourth button.
+    click(&button(&app, "More actions"));
     click(&button(&app, "Propose new time"));
     assert_eq!(store.get_prompt_kind(), "propose");
 

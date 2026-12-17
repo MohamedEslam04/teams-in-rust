@@ -23,7 +23,7 @@ use crate::{
     CallStore, CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore,
     DriveRow, DriveStore, FlowRow, FlowTemplateRow, FlowsStore, MeetingAppRow, MeetingAppsStore,
     MeetingOptionsStore, MessageToastStore, PaletteStore, PeopleStore, PersonItem, PostItem,
-    SettingsStore, TeamRow, ToastCard, TopBarStore, VideoFxStore,
+    SettingsStore, TeamRow, TeamsStore, ToastCard, TopBarStore, VideoFxStore,
 };
 use serde_json::json;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -344,16 +344,25 @@ fn open_teams(app: &AppWindow) {
 }
 
 fn calendar(app: &AppWindow, view: ::calendar::View) {
+    calendar_with(app, view, true);
+}
+
+/// The calendar page, with the day's events or, for the empty state, with none.
+fn calendar_with(app: &AppWindow, view: ::calendar::View, with_events: bool) {
     let day = ::calendar::Date::new(2026, 11, 18);
     let at = |h: &str| json!({"dateTime": format!("2026-11-18T{h}:00.0000000"), "timeZone": "UTC"});
     let ev = |id: &str, from: &str, to: &str| json!({"id": id, "subject": id, "start": at(from), "end": at(to)});
-    let events = ::calendar::parse_events(&json!({ "value": [
-        ev("Stand-up", "09:00", "09:15"),
-        ev(LONG_MEETING, "10:00", "10:30"),
-        ev("Overlapping review of the quarterly roadmap", "10:00", "11:00"),
-        ev("اجتماع مراجعة خطة الربع القادم مع فريق المنتج", "12:30", "13:30"),
-        ev("Sprint review", "15:00", "16:00"),
-    ]}));
+    let events = if with_events {
+        ::calendar::parse_events(&json!({ "value": [
+            ev("Stand-up", "09:00", "09:15"),
+            ev(LONG_MEETING, "10:00", "10:30"),
+            ev("Overlapping review of the quarterly roadmap", "10:00", "11:00"),
+            ev("اجتماع مراجعة خطة الربع القادم مع فريق المنتج", "12:30", "13:30"),
+            ev("Sprint review", "15:00", "16:00"),
+        ]}))
+    } else {
+        Vec::new()
+    };
     let refs: Vec<&::calendar::Event> = events.iter().collect();
     let data = build(
         &refs,
@@ -602,6 +611,7 @@ fn reset(app: &AppWindow) {
     app.global::<CalStore>().invoke_close_all();
     app.global::<CalForm>().set_open(false);
     app.global::<DriveStore>().set_dialog("".into());
+    app.global::<TeamsStore>().set_dialog("".into());
     app.global::<AppsStore>().set_form_title("".into());
     app.set_menu_open(false);
     app.set_forward_open(false);
@@ -916,8 +926,11 @@ fn scenes() -> Vec<Scene> {
         scene("main-calendar-week", true, |s| {
             calendar(s.app, ::calendar::View::WorkWeek)
         }),
-        scene("main-calendar-month", false, |s| {
+        scene("main-calendar-month", true, |s| {
             calendar(s.app, ::calendar::View::Month)
+        }),
+        scene("main-calendar-empty", true, |s| {
+            calendar_with(s.app, ::calendar::View::WorkWeek, false)
         }),
         scene("main-calls", true, |s| {
             let cp = s.app.global::<CallsPageStore>();
@@ -1191,6 +1204,24 @@ fn scenes() -> Vec<Scene> {
             s.app
                 .global::<ChatHeaderStore>()
                 .set_remove_history("c1".into());
+        }),
+        // Wave 6a: the Teams dialogs name what they do, and read right to left.
+        scene("dlg-teams-confirm", true, |s| {
+            open_teams(s.app);
+            let t = s.app.global::<TeamsStore>();
+            t.set_confirm_text(
+                format!("Delete {LONG_GROUP}? Its group stays in the recycle bin for 30 days.")
+                    .into(),
+            );
+            t.set_confirm_command("team-delete".into());
+            t.set_confirm_arg("t1".into());
+            t.set_dialog("confirm".into());
+        }),
+        scene("dlg-teams-new-channel", true, |s| {
+            open_teams(s.app);
+            let t = s.app.global::<TeamsStore>();
+            t.set_d_team_name(LONG_GROUP.into());
+            t.set_dialog("new-channel".into());
         }),
         scene("dlg-meet-now", true, |s| {
             calendar(s.app, ::calendar::View::Day(1));
