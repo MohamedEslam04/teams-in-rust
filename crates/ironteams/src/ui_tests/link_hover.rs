@@ -439,4 +439,19 @@ fn the_address_goes_when_the_list_scrolls() {
         }
     }
     assert!(pill(&app).is_none(), "and after it");
+
+    // The list is at rest again: a link it scrolled back to has its address.
+    app.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: on_link,
+        delta_x: 0.,
+        delta_y: -400.,
+    });
+    settle();
+    for _ in 0..20 {
+        testing::mock_elapsed_time(Duration::from_millis(50));
+    }
+    assert!(!app.global::<crate::Motion>().get_scrolling());
+    move_to(&app, LogicalPosition::new(2., 2.));
+    move_to(&app, on_link);
+    assert!(pill(&app).is_some(), "once the list stopped");
 }

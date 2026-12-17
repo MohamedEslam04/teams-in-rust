@@ -284,8 +284,7 @@ export component MessagePane inherits Rectangle {
         // The user scrolled (wheel, drag, scrollbar): that is never growth.
         scrolled => {
             self.recheck();
-            Motion.scrolling = true;
-            scroll-idle.restart();
+            root.note-scroll();
         }
         // The pane got taller or shorter (typing indicator, composer, window resize) while at
         // the newest message: stay at it.
@@ -611,8 +610,7 @@ export component MessagePane inherits Rectangle {
             }
             msg-list.content-y = to;
             msg-list.recheck();
-            Motion.scrolling = true;
-            scroll-idle.restart();
+            root.note-scroll();
         }
     }
     // A selection across messages keeps its rows by their place in the list: rows coming in
@@ -644,6 +642,12 @@ export component MessagePane inherits Rectangle {
         triggered => {
             msg-list.newer-asked = false;
         }
+    }
+    // The user scrolls: until `scroll-idle` runs out. `restart` does nothing for a timer that does not
+    // run, so the first scroll starts it.
+    function note-scroll() {
+        Motion.scrolling = true;
+        if scroll-idle.running { scroll-idle.restart(); } else { scroll-idle.running = true; }
     }
     // The user stopped scrolling.
     scroll-idle := Timer {

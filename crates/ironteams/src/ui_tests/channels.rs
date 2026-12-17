@@ -1325,6 +1325,10 @@ fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
     for _ in 0..16 {
         testing::mock_elapsed_time(std::time::Duration::from_millis(50));
     }
+    assert!(
+        !h.app.global::<crate::Motion>().get_scrolling(),
+        "the list is at rest after the wheel"
+    );
     let newest = find_label(&h.app, "↓ Jump to newest");
     assert_eq!(newest.len(), 1, "scrolled away from the newest post");
     assert!(
