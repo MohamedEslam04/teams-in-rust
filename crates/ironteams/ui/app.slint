@@ -471,8 +471,12 @@ export component AppWindow inherits Window {
         FindStore.quick-open = false;
         ListStore.cursor-id = id;
         ListStore.reveal-id = id;
+        root.reveal-toggled = "";
         root.reveal-open(id);
     }
+    // The section already toggled for this mark: the list has not answered yet when `reveal-open`
+    // runs again, and a second toggle would close it.
+    property <string> reveal-toggled;
     // Opens what hides the chat: its closed section, or the filter (the rows come back from Rust
     // and `reveal-open` runs again as the lists change).
     function reveal-open(id: string) {
@@ -486,7 +490,10 @@ export component AppWindow inherits Window {
             if place[0] == "muted" { ListStore.muted-open = true; }
             if place[0] == "muted-all" { ListStore.muted-open = true; ListStore.muted-all = true; }
             if place[0] == "channels" { ListStore.channels-open = true; }
-            if place[0] == "section" && place.length > 1 { ListStore.command("section-toggle", place[1]); }
+            if place[0] == "section" && place.length > 1 && root.reveal-toggled != place[1] {
+                root.reveal-toggled = place[1];
+                ListStore.command("section-toggle", place[1]);
+            }
             if place[0] == "filter" && root.filter != "all" { root.filter = "all"; root.set-filter("all"); }
         }
     }

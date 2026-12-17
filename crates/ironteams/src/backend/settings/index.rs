@@ -83,7 +83,7 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     (
         "chats",
         "When I jump to a chat with something new",
-        "catch up unread jump notification toast click open only show in list seen read receipt",
+        "catch up unread jump notification toast click list marked seen read receipt",
     ),
     (
         "chats",
