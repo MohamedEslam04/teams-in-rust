@@ -528,8 +528,8 @@ export component MessagePane inherits Rectangle {
                 if root.window-anchored { root.jump-to-newest(); }
                 return accept;
             }
-            // J and K move the keyboard from message to message (the first press lands on the
-            // newest one on screen's side: the last for K, the first for J).
+            // J and K move the keyboard from message to message (with none chosen yet, J lands
+            // on the oldest loaded message and K on the newest).
             if (event.text == "j" || event.text == "J") && !event.modifiers.control && !event.modifiers.alt && !root.posts-mode {
                 root.kb-go(root.kb-id == "" ? root.kb-step(-1, 1) : root.kb-step(root.kb-index, 1));
                 return accept;
@@ -539,6 +539,8 @@ export component MessagePane inherits Rectangle {
                 return accept;
             }
             // Shift+F10, the Menu key and Ctrl+. open the menu of the message the keyboard is on.
+            // (The window binds Ctrl+. to the shortcut list first, `AppKeys`, so it only gets here
+            // when the user has moved that chord.)
             if (event.text == Key.F10 && event.modifiers.shift) || event.text == Key.Menu || (event.text == "." && event.modifiers.control) {
                 root.kb-menu-tick += 1;
                 return accept;
