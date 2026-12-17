@@ -42,7 +42,7 @@ export component Field inherits Rectangle {
     property <bool> bare: root.variant == FieldVariant.bare;
     property <bool> settings: root.variant == FieldVariant.settings;
     property <length> inset: root.bare ? 8px : 10px;
-    property <length> text-size: root.settings ? Theme.font-body : 13px * Theme.font-scale;
+    property <length> text-size: root.settings ? Theme.font-body : Theme.text-label;
 
     // `bare`: the box's own height.
     property <length> bare-height: root.multiline ? max(root.field-height, 88px) : root.field-height;
@@ -52,18 +52,18 @@ export component Field inherits Rectangle {
         : 58px;
 
     lay := VerticalLayout {
-        spacing: root.bare ? 0px : 4px;
+        spacing: root.bare ? 0px : Theme.gap-field;
         if !root.bare: Text {
             horizontal-alignment: root.settings ? Theme.start-align : TextHorizontalAlignment.left;
             text: root.label;
             color: root.settings ? root.c.fg : root.c.fg-muted;
-            font-size: root.settings ? Theme.font-body : 12px * Theme.font-scale;
+            font-size: root.settings ? Theme.font-body : Theme.text-small;
             overflow: root.variant == FieldVariant.kit ? TextOverflow.elide : TextOverflow.clip;
         }
         box := Rectangle {
             height: root.bare ? root.bare-height : root.settings ? max(30px, input.preferred-height + 12px) : 32px;
             max-width: root.settings ? 360px : 100000px;
-            border-radius: 4px;
+            border-radius: Theme.radius-input;
             background: root.settings ? root.c.surface : root.c.panel;
             border-width: 1px;
             border-color: input.has-focus ? root.c.accent : root.c.border;

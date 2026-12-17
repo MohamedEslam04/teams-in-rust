@@ -1,4 +1,4 @@
-import { Tokens } from "types.slint";
+import { MetricTokens, Tokens } from "types.slint";
 
 export global Theme {
     // The colours of each region (ui/README.md, "Theme regions"), set at runtime from the
@@ -192,5 +192,146 @@ export global Theme {
     out property <length> font-small: 11px * font-scale;
     out property <length> font-title: 20px * font-scale;
     out property <length> font-heading: 15px * font-scale;
+    // Spike: the metric roles, today's numbers; an alias per role (text ones follow the font scale).
+    in-out property <MetricTokens> metrics: {
+        radius-button: 4px,
+        radius-button-stacked: 6px,
+        radius-focus-ring: 6px,
+        radius-tooltip: 4px,
+        radius-check: 3px,
+        radius-check-round: 9px,
+        radius-knob: 6px,
+        radius-row: 4px,
+        radius-row-large: 6px,
+        radius-menu-item-share: 3px,
+        radius-menu: 6px,
+        radius-menu-card: 8px,
+        radius-dialog: 8px,
+        radius-chip: 13px,
+        radius-badge: 10px,
+        radius-badge-tag: 9px,
+        radius-count-badge: 8px,
+        radius-reaction: 12px,
+        radius-input: 4px,
+        radius-swatch: 4px,
+        radius-slider-rail: 2px,
+        radius-slider-knob: 7px,
+        radius-radio: 8px,
+        radius-radio-dot: 4px,
+        radius-file-icon: 3px,
+        text-button: 13px,
+        text-button-compact: 12px,
+        text-button-call: 11px,
+        text-label: 13px,
+        text-small: 12px,
+        text-hint: 11px,
+        text-micro: 10px,
+        text-chevron: 15px,
+        text-dialog-title: 17px,
+        text-dialog-title-panel: 16px,
+        text-heading-section: 16px,
+        text-heading-title: 14px,
+        text-heading-caption: 12px,
+        text-heading-label: 11px,
+        pad-button-toolbar: 12px,
+        pad-button-compact: 10px,
+        pad-button-call: 7px,
+        pad-button: 14px,
+        pad-chip-toggle: 12px,
+        pad-chip: 10px,
+        pad-dialog: 16px,
+        pad-dialog-title-start: 18px,
+        pad-dialog-title-end: 10px,
+        pad-row: 8px,
+        pad-input: 10px,
+        pad-menu-item-indent: 34px,
+        pad-menu-item-share: 8px,
+        pad-menu-item-wide: 12px,
+        pad-menu-item: 10px,
+        pad-menu: 6px,
+        gap-field: 4px,
+        gap-caption: 2px,
+        gap-swatches: 12px,
+        gap-dialog-header: 10px,
+        gap-row: 8px,
+        gap-row-wide: 10px,
+        gap-header-icon: 6px,
+        gap-reaction: 4px,
+        gap-menu-item-tight: 8px,
+        gap-menu-item: 10px,
+        elev-dialog: 16px,
+        elev-menu-card: 16px,
+        elev-menu: 8px,
+        elev-popup: 12px,
+    };
+    out property <length> radius-button: metrics.radius-button;
+    out property <length> radius-button-stacked: metrics.radius-button-stacked;
+    out property <length> radius-focus-ring: metrics.radius-focus-ring;
+    out property <length> radius-tooltip: metrics.radius-tooltip;
+    out property <length> radius-check: metrics.radius-check;
+    out property <length> radius-check-round: metrics.radius-check-round;
+    out property <length> radius-knob: metrics.radius-knob;
+    out property <length> radius-row: metrics.radius-row;
+    out property <length> radius-row-large: metrics.radius-row-large;
+    out property <length> radius-menu-item-share: metrics.radius-menu-item-share;
+    out property <length> radius-menu: metrics.radius-menu;
+    out property <length> radius-menu-card: metrics.radius-menu-card;
+    out property <length> radius-dialog: metrics.radius-dialog;
+    out property <length> radius-chip: metrics.radius-chip;
+    out property <length> radius-badge: metrics.radius-badge;
+    out property <length> radius-badge-tag: metrics.radius-badge-tag;
+    out property <length> radius-count-badge: metrics.radius-count-badge;
+    out property <length> radius-reaction: metrics.radius-reaction;
+    out property <length> radius-input: metrics.radius-input;
+    out property <length> radius-swatch: metrics.radius-swatch;
+    out property <length> radius-slider-rail: metrics.radius-slider-rail;
+    out property <length> radius-slider-knob: metrics.radius-slider-knob;
+    out property <length> radius-radio: metrics.radius-radio;
+    out property <length> radius-radio-dot: metrics.radius-radio-dot;
+    out property <length> radius-file-icon: metrics.radius-file-icon;
+    out property <length> text-button: metrics.text-button * font-scale;
+    out property <length> text-button-compact: metrics.text-button-compact * font-scale;
+    out property <length> text-button-call: metrics.text-button-call * font-scale;
+    out property <length> text-label: metrics.text-label * font-scale;
+    out property <length> text-small: metrics.text-small * font-scale;
+    out property <length> text-hint: metrics.text-hint * font-scale;
+    out property <length> text-micro: metrics.text-micro * font-scale;
+    out property <length> text-chevron: metrics.text-chevron * font-scale;
+    out property <length> text-dialog-title: metrics.text-dialog-title * font-scale;
+    out property <length> text-dialog-title-panel: metrics.text-dialog-title-panel * font-scale;
+    out property <length> text-heading-section: metrics.text-heading-section * font-scale;
+    out property <length> text-heading-title: metrics.text-heading-title * font-scale;
+    out property <length> text-heading-caption: metrics.text-heading-caption * font-scale;
+    out property <length> text-heading-label: metrics.text-heading-label * font-scale;
+    out property <length> pad-button-toolbar: metrics.pad-button-toolbar;
+    out property <length> pad-button-compact: metrics.pad-button-compact;
+    out property <length> pad-button-call: metrics.pad-button-call;
+    out property <length> pad-button: metrics.pad-button;
+    out property <length> pad-chip-toggle: metrics.pad-chip-toggle;
+    out property <length> pad-chip: metrics.pad-chip;
+    out property <length> pad-dialog: metrics.pad-dialog;
+    out property <length> pad-dialog-title-start: metrics.pad-dialog-title-start;
+    out property <length> pad-dialog-title-end: metrics.pad-dialog-title-end;
+    out property <length> pad-row: metrics.pad-row;
+    out property <length> pad-input: metrics.pad-input;
+    out property <length> pad-menu-item-indent: metrics.pad-menu-item-indent;
+    out property <length> pad-menu-item-share: metrics.pad-menu-item-share;
+    out property <length> pad-menu-item-wide: metrics.pad-menu-item-wide;
+    out property <length> pad-menu-item: metrics.pad-menu-item;
+    out property <length> pad-menu: metrics.pad-menu;
+    out property <length> gap-field: metrics.gap-field;
+    out property <length> gap-caption: metrics.gap-caption;
+    out property <length> gap-swatches: metrics.gap-swatches;
+    out property <length> gap-dialog-header: metrics.gap-dialog-header;
+    out property <length> gap-row: metrics.gap-row;
+    out property <length> gap-row-wide: metrics.gap-row-wide;
+    out property <length> gap-header-icon: metrics.gap-header-icon;
+    out property <length> gap-reaction: metrics.gap-reaction;
+    out property <length> gap-menu-item-tight: metrics.gap-menu-item-tight;
+    out property <length> gap-menu-item: metrics.gap-menu-item;
+    out property <length> elev-dialog: metrics.elev-dialog;
+    out property <length> elev-menu-card: metrics.elev-menu-card;
+    out property <length> elev-menu: metrics.elev-menu;
+    out property <length> elev-popup: metrics.elev-popup;
     out property <TextHorizontalAlignment> start-align: rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
 }

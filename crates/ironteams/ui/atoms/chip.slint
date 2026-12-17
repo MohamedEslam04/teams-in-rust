@@ -22,7 +22,7 @@ export component Pill inherits Rectangle {
     in property <bool> active;
     callback clicked();
     property <bool> toggle: root.variant == PillVariant.toggle;
-    property <length> pad: root.toggle ? 12px : 10px;
+    property <length> pad: root.toggle ? Theme.pad-chip-toggle : Theme.pad-chip;
     // The width the label asks for.
     out property <length> natural-width: lbl.preferred-width + root.pad * 2;
     height: 26px;
@@ -33,7 +33,7 @@ export component Pill inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole pill into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 13px;
+        border-radius: Theme.radius-chip;
         border-width: 1px;
         border-color: root.active ? root.c.accent : root.c.border;
         background: root.active ? root.c.accent-soft : (t.has-hover ? root.c.surface-hover : transparent);
@@ -45,7 +45,7 @@ export component Pill inherits Rectangle {
         lbl := Text {
             text: root.label;
             color: root.c.fg;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-small;
             // Centred: a pill stretched by its layout keeps its label in the middle (a pill at its
             // natural width looks the same either way).
             horizontal-alignment: TextHorizontalAlignment.center;
@@ -71,7 +71,7 @@ export component Badge inherits Rectangle {
     property <color> tag-color: root.tone == "warn" ? root.c.warning : root.tone == "accent" ? root.c.accent : root.c.fg-muted;
     height: root.tag ? 18px : 20px;
     width: lbl.preferred-width + (root.tag ? 12px : 16px);
-    border-radius: root.tag ? 9px : 10px;
+    border-radius: root.tag ? Theme.radius-badge-tag : Theme.radius-badge;
     border-width: root.tag ? 1px : 0px;
     border-color: root.tag-color;
     background: root.tag ? transparent
@@ -80,7 +80,7 @@ export component Badge inherits Rectangle {
         text: root.text;
         color: root.tag ? root.tag-color
             : root.tone == "ok" ? Fixed.badge-ok-fg : (root.tone == "bad" ? Fixed.badge-bad-fg : (root.tone == "warn" ? Fixed.badge-warn-fg : root.c.fg-muted));
-        font-size: (root.tag ? 10px : 11px) * Theme.font-scale;
+        font-size: root.tag ? Theme.text-micro : Theme.text-hint;
         font-weight: root.tag ? 400 : 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -93,7 +93,7 @@ export component CountBadge inherits Rectangle {
     in property <int> count;
     height: 16px;
     width: max(16px, count-text.preferred-width + 8px);
-    border-radius: 8px;
+    border-radius: Theme.radius-count-badge;
     background: root.c.unread-badge;
     // It pops in when it appears (from 0.6, 150 ms), and pops once more when the count goes up.
     property <bool> shown: Theme.reduced-motion;
@@ -124,7 +124,7 @@ export component CountBadge inherits Rectangle {
     count-text := Text {
         text: root.count > 99 ? "99+" : root.count;
         color: root.c.on-badge;
-        font-size: 10px * Theme.font-scale;
+        font-size: Theme.text-micro;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;

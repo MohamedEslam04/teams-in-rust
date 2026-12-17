@@ -95,20 +95,20 @@ export component MenuItem inherits Rectangle {
     // Slint copy the whole row into every menu instead of sharing one (ui/README.md, "Shared
     // components").
     body := Rectangle {
-        border-radius: root.variant == MenuItemVariant.share ? 3px : 4px;
+        border-radius: root.variant == MenuItemVariant.share ? Theme.radius-menu-item-share : Theme.radius-row;
         opacity: root.variant == MenuItemVariant.drive && !root.enabled ? 0.4 : 1.0;
         background: touch.has-hover && (root.enabled || !(root.guarded || root.variant == MenuItemVariant.drive)) ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
         HorizontalLayout {
-            padding-left: root.variant == MenuItemVariant.message && root.indent ? 34px
-                : root.variant == MenuItemVariant.share ? 8px
-                : root.variant == MenuItemVariant.icon || root.variant == MenuItemVariant.kit ? 12px
-                : 10px;
+            padding-left: root.variant == MenuItemVariant.message && root.indent ? Theme.pad-menu-item-indent
+                : root.variant == MenuItemVariant.share ? Theme.pad-menu-item-share
+                : root.variant == MenuItemVariant.icon || root.variant == MenuItemVariant.kit ? Theme.pad-menu-item-wide
+                : Theme.pad-menu-item;
             padding-right: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.icon ? 0px
-                : root.variant == MenuItemVariant.share ? 8px
-                : root.variant == MenuItemVariant.kit ? 12px
-                : 10px;
-            spacing: root.header-like || root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.list ? 8px : 10px;
+                : root.variant == MenuItemVariant.share ? Theme.pad-menu-item-share
+                : root.variant == MenuItemVariant.kit ? Theme.pad-menu-item-wide
+                : Theme.pad-menu-item;
+            spacing: root.header-like || root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.list ? Theme.gap-menu-item-tight : Theme.gap-menu-item;
             if root.has-lead-icon: Icon {
                 c: root.c;
                 source: root.icon;
@@ -128,26 +128,26 @@ export component MenuItem inherits Rectangle {
                         : root.variant == MenuItemVariant.list ? (root.danger ? root.c.danger : (root.dim ? root.c.fg-subtle : root.c.fg))
                         : root.variant == MenuItemVariant.file || root.variant == MenuItemVariant.kit || root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.drive ? (root.danger ? root.c.danger : root.c.fg)
                         : root.c.fg;
-                    font-size: root.variant == MenuItemVariant.icon ? Theme.font-body : 13px * Theme.font-scale;
+                    font-size: root.variant == MenuItemVariant.icon ? Theme.font-body : Theme.text-label;
                     font-weight: root.variant == MenuItemVariant.spell && root.strong ? 700 : 400;
                     horizontal-alignment: root.variant == MenuItemVariant.list ? Theme.start-align : TextHorizontalAlignment.left;
                     vertical-alignment: center;
                     overflow: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.drive ? TextOverflow.clip : TextOverflow.elide;
                     accessible-role: none;
                 }
-                if root.variant == MenuItemVariant.parity && root.note != "": Text { text: root.note; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
+                if root.variant == MenuItemVariant.parity && root.note != "": Text { text: root.note; color: root.c.fg-subtle; font-size: Theme.text-hint; overflow: elide; accessible-role: none; }
             }
-            if (root.variant == MenuItemVariant.header || root.variant == MenuItemVariant.list) && root.checked: Text { text: "✓"; color: root.c.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+            if (root.variant == MenuItemVariant.header || root.variant == MenuItemVariant.list) && root.checked: Text { text: "✓"; color: root.c.accent; font-size: Theme.text-label; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
             if root.variant == MenuItemVariant.parity && root.checked: Icon { c: root.c; source: @image-url("../icons/check.svg"); tint: root.c.accent; width: 14px; height: 14px; y: (parent.height - 14px) / 2; }
             if root.trailing-always: Text {
                 text: root.checked ? "✓" : (root.variant == MenuItemVariant.drive ? "" : root.hint);
                 color: root.checked ? root.c.accent : root.c.fg-subtle;
-                font-size: (root.variant == MenuItemVariant.drive ? 13px : 12px) * Theme.font-scale;
+                font-size: root.variant == MenuItemVariant.drive ? Theme.text-label : Theme.text-small;
                 vertical-alignment: center;
                 accessible-role: none;
             }
-            if root.header-like && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
-            if root.header-like && root.chevron: Text { text: "›"; color: root.c.fg-muted; font-size: 15px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+            if root.header-like && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: Theme.text-hint; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+            if root.header-like && root.chevron: Text { text: "›"; color: root.c.fg-muted; font-size: Theme.text-chevron; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
             if (root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.list) && root.chevron: Icon {
                 c: root.c;
                 source: @image-url("../icons/chevron-right.svg");
@@ -180,11 +180,11 @@ export component MenuFrame inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <MenuFrameVariant> variant: MenuFrameVariant.parity;
     property <bool> card: root.variant == MenuFrameVariant.card;
-    border-radius: root.card ? 8px : 6px;
+    border-radius: root.card ? Theme.radius-menu-card : Theme.radius-menu;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: root.card ? 16px : 8px;
+    drop-shadow-blur: root.card ? Theme.elev-menu-card : Theme.elev-menu;
     drop-shadow-color: root.card ? Fixed.black-a0 : Fixed.black-60;
     // It fades in and grows from 0.97 (150 ms) each time it opens.
     property <bool> shown: Theme.reduced-motion;
@@ -204,11 +204,11 @@ export component MenuColumn inherits Rectangle {
     in property <length> menu-width: 220px;
     width: root.menu-width;
     height: inner.preferred-height + 12px;
-    border-radius: 6px;
+    border-radius: Theme.radius-menu;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: 12px;
+    drop-shadow-blur: Theme.elev-popup;
     drop-shadow-color: Fixed.black-90;
     // It fades in and grows from 0.97 (150 ms) each time it opens.
     property <bool> shown: Theme.reduced-motion;
@@ -222,7 +222,7 @@ export component MenuColumn inherits Rectangle {
     }
     TouchArea { }
     inner := VerticalLayout {
-        padding: 6px;
+        padding: Theme.pad-menu;
         @children
     }
 }

@@ -17,10 +17,10 @@ export component Heading inherits Text {
     in property <Tokens> c: Theme.content;
     in property <HeadingVariant> variant: HeadingVariant.title;
     color: root.variant == HeadingVariant.title || root.variant == HeadingVariant.section ? root.c.fg : root.c.fg-muted;
-    font-size: (root.variant == HeadingVariant.section ? 16px
-        : root.variant == HeadingVariant.title ? 14px
-        : root.variant == HeadingVariant.caption ? 12px
-        : 11px) * Theme.font-scale;
+    font-size: root.variant == HeadingVariant.section ? Theme.text-heading-section
+        : root.variant == HeadingVariant.title ? Theme.text-heading-title
+        : root.variant == HeadingVariant.caption ? Theme.text-heading-caption
+        : Theme.text-heading-label;
     font-weight: root.variant == HeadingVariant.caption ? 600 : 700;
     overflow: root.variant == HeadingVariant.title ? TextOverflow.elide : TextOverflow.clip;
 }

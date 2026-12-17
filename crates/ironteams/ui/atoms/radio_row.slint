@@ -23,21 +23,21 @@ export component RadioRow inherits Rectangle {
     // Slint copy the whole row into every screen instead of sharing one (ui/README.md, "Shared
     // components").
     body := Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-row;
         background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
         opacity: root.enabled ? 1.0 : 0.45;
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            spacing: 10px;
+            padding-left: Theme.pad-row;
+            padding-right: Theme.pad-row;
+            spacing: Theme.gap-row-wide;
             VerticalLayout {
                 width: 16px;
                 alignment: center;
                 Rectangle {
                     width: 16px;
                     height: 16px;
-                    border-radius: 8px;
+                    border-radius: Theme.radius-radio;
                     border-width: 1.5px;
                     border-color: root.selected ? root.c.accent : root.c.fg-muted;
                     animate border-color { duration: Motion.fast; }
@@ -46,7 +46,7 @@ export component RadioRow inherits Rectangle {
                         from-scale: Motion.pop-small;
                         width: 8px;
                         height: 8px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-radio-dot;
                         background: root.c.accent;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
@@ -56,7 +56,7 @@ export component RadioRow inherits Rectangle {
             Text {
                 text: root.label;
                 color: root.c.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-label;
                 overflow: elide;
                 vertical-alignment: center;
                 horizontal-stretch: 1;

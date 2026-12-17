@@ -13,11 +13,11 @@ export component DialogFrame inherits Rectangle {
     in property <length> dialog-width: 480px;
     callback close();
     width: root.dialog-width;
-    border-radius: 8px;
+    border-radius: Theme.radius-dialog;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-dialog;
     drop-shadow-color: Fixed.black-a0;
     // It fades in and grows from 0.97 (150 ms) when it opens.
     property <bool> shown: Theme.reduced-motion;
@@ -33,11 +33,11 @@ export component DialogFrame inherits Rectangle {
     accessible-label: root.title;
     TouchArea { }
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: Theme.pad-dialog;
+        spacing: Theme.gap-dialog-header;
         HorizontalLayout {
             height: 28px;
-            Text { text: root.title; color: root.c.fg; font-size: 17px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            Text { text: root.title; color: root.c.fg; font-size: Theme.text-dialog-title; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
             IconButton { c: root.c; icon: @image-url("../icons/close.svg"); tooltip: "Close"; size: 28px; clicked => { root.close(); } }
         }
         @children
@@ -71,7 +71,7 @@ export component ModalDialog inherits Rectangle {
         y: max(8px, (root.height - self.height) / 2);
         width: min(root.panel-width, root.width - 24px);
         height: min(root.panel-height, root.height - 16px);
-        border-radius: 8px;
+        border-radius: Theme.radius-dialog;
         background: root.c.panel;
         border-width: 1px;
         border-color: root.c.border;
@@ -80,9 +80,9 @@ export component ModalDialog inherits Rectangle {
             Rectangle {
                 height: 48px;
                 HorizontalLayout {
-                    padding-left: 18px;
-                    padding-right: 10px;
-                    Text { text: root.title; color: root.c.fg; font-size: 16px * Theme.font-scale; font-weight: 700; vertical-alignment: center; accessible-role: text; }
+                    padding-left: Theme.pad-dialog-title-start;
+                    padding-right: Theme.pad-dialog-title-end;
+                    Text { text: root.title; color: root.c.fg; font-size: Theme.text-dialog-title-panel; font-weight: 700; vertical-alignment: center; accessible-role: text; }
                     Rectangle { horizontal-stretch: 1; }
                     IconButton { c: root.c; icon: @image-url("../icons/close.svg"); tooltip: "Close"; size: 28px; y: 10px; clicked => { root.close(); } }
                 }
@@ -96,7 +96,7 @@ export component ModalDialog inherits Rectangle {
                     width: parent.width - 36px;
                     text: root.error;
                     color: root.c.fg-strong;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-small;
                     wrap: word-wrap;
                     accessible-role: text;
                     accessible-label: "Error: " + root.error;

@@ -17,18 +17,18 @@ export component SearchBox inherits Rectangle {
     callback accepted(string);
     public function focus-input() { input.focus(); }
     height: 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-input;
     background: root.c.panel;
     border-width: 1px;
     border-color: input.has-focus ? root.c.accent : root.c.border;
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
+        padding-left: Theme.pad-input;
+        padding-right: Theme.pad-input;
+        spacing: Theme.gap-row;
         Icon { c: root.c; source: @image-url("../icons/search.svg"); width: 16px; height: 16px; y: 8px; }
         input := TextInput {
             color: root.c.fg;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-label;
             single-line: true;
             vertical-alignment: center;
             accessible-role: text-input;
@@ -42,7 +42,7 @@ export component SearchBox inherits Rectangle {
         width: root.clip-placeholder ? root.width - 44px : self.preferred-width;
         text: root.placeholder;
         color: root.c.fg-subtle;
-        font-size: 13px * Theme.font-scale;
+        font-size: Theme.text-label;
         vertical-alignment: center;
         overflow: root.clip-placeholder ? TextOverflow.elide : TextOverflow.clip;
     }

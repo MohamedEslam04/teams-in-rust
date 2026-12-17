@@ -63,14 +63,14 @@ component ButtonBody inherits Rectangle {
         : root.variant == ButtonVariant.action ? 88px
         : root.variant == ButtonVariant.call ? 52px
         : 0px;
-    in property <length> pad: root.variant == ButtonVariant.toolbar || root.variant == ButtonVariant.kit || root.variant == ButtonVariant.card ? 12px
-        : root.variant == ButtonVariant.command || root.variant == ButtonVariant.toggle || root.variant == ButtonVariant.subtle || root.variant == ButtonVariant.solid ? 10px
-        : root.variant == ButtonVariant.call ? 7px
-        : 14px;
+    in property <length> pad: root.variant == ButtonVariant.toolbar || root.variant == ButtonVariant.kit || root.variant == ButtonVariant.card ? Theme.pad-button-toolbar
+        : root.variant == ButtonVariant.command || root.variant == ButtonVariant.toggle || root.variant == ButtonVariant.subtle || root.variant == ButtonVariant.solid ? Theme.pad-button-compact
+        : root.variant == ButtonVariant.call ? Theme.pad-button-call
+        : Theme.pad-button;
     in property <length> text-size: root.variant == ButtonVariant.settings ? Theme.font-body
-        : root.variant == ButtonVariant.card || root.variant == ButtonVariant.subtle || root.variant == ButtonVariant.solid ? 12px * Theme.font-scale
-        : root.variant == ButtonVariant.call ? 11px * Theme.font-scale
-        : 13px * Theme.font-scale;
+        : root.variant == ButtonVariant.card || root.variant == ButtonVariant.subtle || root.variant == ButtonVariant.solid ? Theme.text-button-compact
+        : root.variant == ButtonVariant.call ? Theme.text-button-call
+        : Theme.text-button;
     out property <bool> has-hover: touch.has-hover;
     callback clicked();
 
@@ -112,7 +112,7 @@ component ButtonBody inherits Rectangle {
     // or an animated colour makes Slint copy the whole button into every screen instead of
     // sharing one (ui/README.md, "Shared components").
     body := Rectangle {
-        border-radius: root.stacked ? 6px : 4px;
+        border-radius: root.stacked ? Theme.radius-button-stacked : Theme.radius-button;
         opacity: root.enabled ? 1.0
             : root.inline-row ? 0.4
             : root.variant == ButtonVariant.accent-outline || root.variant == ButtonVariant.flat ? 0.5
@@ -231,7 +231,7 @@ component ButtonBody inherits Rectangle {
             y: -3px;
             width: parent.width + 6px;
             height: parent.height + 6px;
-            border-radius: 6px;
+            border-radius: Theme.radius-focus-ring;
             border-width: 2px;
             border-color: root.c.accent;
         }
@@ -241,14 +241,14 @@ component ButtonBody inherits Rectangle {
             z: 100;
             width: tip-text.preferred-width + 16px;
             height: tip-text.preferred-height + 10px;
-            border-radius: 4px;
+            border-radius: Theme.radius-tooltip;
             border-width: 1px;
             border-color: root.c.border;
             background: root.c.surface;
             tip-text := Text {
                 text: root.tip;
                 color: root.c.fg;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-small;
             }
         }
     }

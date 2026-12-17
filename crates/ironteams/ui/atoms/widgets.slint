@@ -28,7 +28,7 @@ export component IconButton inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole button into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-row;
         background: touch.has-hover || root.active ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
@@ -71,14 +71,14 @@ export component SectionHeader inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole header into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-row;
         background: touch.has-hover ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
+        padding-left: Theme.pad-input;
+        padding-right: Theme.pad-input;
+        spacing: Theme.gap-header-icon;
         Icon {
             c: root.c;
             source: root.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
@@ -90,7 +90,7 @@ export component SectionHeader inherits Rectangle {
         Text {
             text: root.label;
             color: touch.has-hover ? root.c.fg : root.c.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-small;
             font-weight: 600;
             vertical-alignment: center;
             overflow: elide;
@@ -121,7 +121,7 @@ export component ReactionChip inherits Rectangle {
     in property <ReactionItem> r;
     callback clicked();
     height: 24px;
-    border-radius: 12px;
+    border-radius: Theme.radius-reaction;
     border-width: 1px;
     border-color: r.mine ? root.c.accent : root.c.border;
     // Mine: a dark region keeps the opaque dark accent fill; a light one gets the accent as a light
@@ -146,12 +146,12 @@ export component ReactionChip inherits Rectangle {
     // Which hover card this chip opened (see `ReactionHover`).
     property <int> token;
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 4px;
-        Text { text: root.r.emoji; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+        padding-left: Theme.pad-row;
+        padding-right: Theme.pad-row;
+        spacing: Theme.gap-reaction;
+        Text { text: root.r.emoji; font-size: Theme.text-label; vertical-alignment: center; }
         // As in Teams, the count only shows once more than one person reacted.
-        if root.r.count > 1: count := Text { text: root.r.count; color: root.c.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+        if root.r.count > 1: count := Text { text: root.r.count; color: root.c.fg; font-size: Theme.text-small; vertical-alignment: center; }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -185,7 +185,7 @@ export component AddReactionChip inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole chip into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 12px;
+        border-radius: Theme.radius-reaction;
         border-width: 1px;
         border-color: root.c.border;
         background: touch.has-hover ? root.c.surface-hover : root.c.surface;
