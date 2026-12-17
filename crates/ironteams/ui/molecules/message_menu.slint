@@ -600,6 +600,7 @@ export component MessageMenu inherits Rectangle {
     // Row `i` of list `l` was chosen: a submenu opens (with the keys in it when `by-keys`), anything
     // else is done.
     function activate(l: int, i: int, by-keys: bool) {
+        hover-timer.running = false;
         if i < 0 { return; }
         if root.kind-of(l) == "voice" {
             root.save-voice(root.voices[i]);
@@ -618,6 +619,7 @@ export component MessageMenu inherits Rectangle {
 
     // A row was clicked: its submenu opens or closes, anything else is done.
     function pick(l: int, key: string, y: length) {
+        hover-timer.running = false;
         if root.is-parent(key) {
             if root.open-of(l + 1) == key { root.close-from(l + 1); } else { root.open-sub(l + 1, key, y); }
             return;
@@ -635,6 +637,7 @@ export component MessageMenu inherits Rectangle {
     // Esc (`esc`) or the back arrow: a submenu with the keys closes; Esc then closes an open
     // submenu, then the menu.
     function back(esc: bool) {
+        hover-timer.running = false;
         if root.fl > 0 {
             root.close-from(root.fl);
             return;
@@ -664,6 +667,7 @@ export component MessageMenu inherits Rectangle {
     // Opened again (somewhere else, for a link, from the keyboard) without being closed in
     // between: it starts afresh, no submenu open and the ring where a new menu has it.
     function reset() {
+        hover-timer.running = false;
         root.k1 = "";
         root.k2 = "";
         root.fl = 0;

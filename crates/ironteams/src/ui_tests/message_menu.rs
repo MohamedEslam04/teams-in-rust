@@ -311,6 +311,28 @@ fn resting_on_a_row_opens_its_submenu_and_another_row_closes_it() {
     );
 }
 
+/// A click or Esc wins over a hover still waiting: a submenu closed with Esc stays closed.
+#[test]
+fn esc_right_after_a_click_keeps_the_submenu_closed() {
+    let app = app_with_messages(vec![msg("m1", "theirs", false)]);
+    open_menu(&app, &rows(&app)[0]);
+    let remind = menu_item(&app, "Remind me");
+    moved_to(&app, &remind);
+    tick(16);
+    click(&remind);
+    tick(16);
+    assert!(menu_labels(&app).contains(&"In 1 hour".to_string()));
+    tap_key(&app, Key::Escape);
+    tick(250);
+    tick(16);
+    assert!(app.get_menu_open());
+    assert!(
+        !menu_labels(&app).contains(&"In 1 hour".to_string()),
+        "{:?}",
+        menu_labels(&app)
+    );
+}
+
 // ---- keyboard ---------------------------------------------------------------------------
 
 #[test]
