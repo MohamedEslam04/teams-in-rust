@@ -10,8 +10,10 @@
 //! (`State::folder_turn`). The wire format is ported from rusty-teams and UNVERIFIED live, see
 //! `docs/protocol.md`, "Chat list sections". Offline (the demo) the same changes stay on this
 //! computer, as do the sections made here before the writes existed (`Local::sections`, sent to
-//! Teams by "Send to Teams" in the settings) and the rest of the local state: where an item
-//! sits when the user moved it before, which chats are hidden and the list options.
+//! Teams by "Send to Teams" in the settings) and the rest of the local state: which chats are
+//! hidden and the list options. Where an item was moved before the writes existed
+//! (`Local::assign`) is settled with the account after a read of its sections
+//! (`Engine::lists_settle`): the account's own place wins, else the move is sent.
 //!
 //! The "Muted" and "Meeting chats" sections are switched on and off in the account
 //! (`teams_proto::chat_sections`): muted chats and meeting chats get a section of their own while
@@ -159,7 +161,9 @@ impl ListsCmd {
 pub(crate) struct Local {
     /// Sections made here: `(id, name)`, in creation order.
     pub sections: Vec<(String, String)>,
-    /// Where an item was moved to: a section id, or `""` for "removed from its section".
+    /// Where an item was moved to on this computer only: a section id, or `""` for "removed from
+    /// its section". Offline, into a section made here, or from before moves were written to
+    /// Teams; the last kind is settled by `Engine::lists_settle`.
     pub assign: HashMap<String, String>,
     /// Whether a section is open, when the user chose.
     pub expanded: HashMap<String, bool>,
@@ -350,6 +354,9 @@ pub(super) struct State {
     /// Counts the changes made to the sections here; a rollback that finds it moved on does not
     /// undo (it would undo the later changes too) and reads the account again instead.
     epoch: u64,
+    /// The sections were read and the moves in `Local::assign` were not settled against that read
+    /// yet (`Engine::lists_settle`).
+    settle_due: bool,
     /// A write failed while others were waiting: the sections are read again once all are done.
     reread: bool,
     /// The "Teams did not save that a section is open or closed" notice was shown in this run.
@@ -384,6 +391,17 @@ struct Change {
 /// What `push_local` did: the local sections sent with what Teams has afterwards, or the ones sent
 /// before it failed with the error.
 type PushResult = Result<(Vec<String>, Folders), (Vec<String>, teams_proto::Error)>;
+
+/// What becomes of a move in `Local::assign` once the account's sections are known.
+#[derive(Debug, PartialEq, Eq)]
+enum Leftover {
+    /// The account's own place counts, or the target is gone.
+    Drop,
+    /// It stays on this computer.
+    Keep,
+    /// The account has the item nowhere: it goes to this folder of the account.
+    Send(String),
+}
 
 /// Start of the id a new section has in the list until Teams gives it a real one.
 const PENDING: &str = "pending-";
@@ -421,6 +439,29 @@ impl State {
         }
         self.server_favs.remove(conv);
         self.local.assign.remove(conv);
+    }
+
+    /// What to do with the move of `conv` to `to` (a value of `Local::assign`).
+    fn leftover(&self, conv: &str, to: &str) -> Leftover {
+        // "Send to Teams" sends the sections made here with their chats.
+        if self.local.sections.iter().any(|(i, _)| i == to) {
+            return Leftover::Keep;
+        }
+        let placed = self.server_favs.contains(conv)
+            || self
+                .server
+                .iter()
+                .any(|s| s.items.iter().any(|i| i == conv));
+        if placed || to.is_empty() {
+            return Leftover::Drop;
+        }
+        if to == FAVORITES {
+            return self.fav_id.clone().map_or(Leftover::Keep, Leftover::Send);
+        }
+        if self.server.iter().any(|s| s.id == to) {
+            return Leftover::Send(to.to_string());
+        }
+        Leftover::Drop
     }
 
     /// Puts an item in a section of the account (`FAVORITES` or a section id).
@@ -742,6 +783,21 @@ where
     }
 }
 
+/// The reason a write to the sections failed, for a banner or the log.
+fn why(err: &teams_proto::error::Error) -> String {
+    match err {
+        teams_proto::error::Error::Status { status, .. } => format!("HTTP {status}"),
+        other => other.to_string(),
+    }
+}
+
+/// Sets the star (the local Favorites flag) of a chat that was settled with the account.
+fn keep_star(store: &store::Store, conv: &str, on: bool) {
+    if let Err(err) = store.set_favorite(conv, on) {
+        tracing::warn!(%err, "saving a chat's star failed");
+    }
+}
+
 impl Engine {
     /// Loads the saved state once, and tells the UI the options.
     fn lists_load(&self) {
@@ -974,7 +1030,7 @@ impl Engine {
                 // Not while a write is on its way: this read may be from before it, and the
                 // write's own answer shows its result.
                 if self.lists.lock().unwrap().folder_writes == 0 {
-                    self.lists_apply_folders(&f);
+                    self.lists_read(&f);
                 }
             }
             Err(err) => tracing::warn!(%err, "reading the chat list sections failed"),
@@ -998,6 +1054,12 @@ impl Engine {
             d.chats = true;
             d.teams = true;
         });
+    }
+
+    /// The sections as a read of them gave: shown, and the moves from before can be settled.
+    fn lists_read(&self, f: &Folders) {
+        self.lists_apply_folders(f);
+        self.lists.lock().unwrap().settle_due = true;
     }
 
     pub(super) fn lists_apply_folders(&self, f: &Folders) {
@@ -1364,10 +1426,7 @@ impl Engine {
                     self.lists.lock().unwrap().last_refresh_ms = 0;
                     self.lists_refresh().await;
                 }
-                Err(match &err {
-                    teams_proto::error::Error::Status { status, .. } => format!("HTTP {status}"),
-                    other => other.to_string(),
-                })
+                Err(why(&err))
             }
         }
     }
@@ -1863,6 +1922,111 @@ impl Engine {
             }
         }
         Ok((done, last))
+    }
+
+    /// Settles the moves made here before moves were written to Teams (`Local::assign`) with the
+    /// account, once after each read of its sections: a chat the account has in a section or in
+    /// Favorites stays there, and a move of a chat it has nowhere is sent. A move Teams refuses
+    /// stays here and is tried again after the next read.
+    pub(super) async fn lists_settle(self: &Arc<Self>) {
+        self.settle_with(|op| {
+            let client = self.client.clone();
+            async move { client.write_folders(&op).await }
+        })
+        .await;
+    }
+
+    /// [`Engine::lists_settle`] with `write` doing one change in Teams.
+    async fn settle_with<F, W>(self: &Arc<Self>, write: F)
+    where
+        F: Fn(FolderOp) -> W,
+        W: Future<Output = teams_proto::error::Result<Folders>>,
+    {
+        if !self.writes_to_teams() {
+            return;
+        }
+        self.lists_load();
+        let (dropped, to_send) = {
+            // The store's lock first, as everywhere both are held: the star changes with the move.
+            let store = self.store.lock().unwrap();
+            let mut st = self.lists.lock().unwrap();
+            // While a change of the user is on its way the list is ahead of the account: later.
+            if st.folder_writes > 0 || !std::mem::take(&mut st.settle_due) {
+                return;
+            }
+            let mut moves: Vec<(String, String)> = st.local.assign.clone().into_iter().collect();
+            moves.sort();
+            let all = moves.len();
+            moves.retain(|(conv, to)| match st.leftover(conv, to) {
+                Leftover::Drop => {
+                    st.local.assign.remove(conv);
+                    keep_star(&store, conv, st.server_favs.contains(conv));
+                    false
+                }
+                Leftover::Keep => false,
+                Leftover::Send(_) => true,
+            });
+            (st.local.assign.len() < all, moves)
+        };
+        if dropped {
+            self.lists_save();
+            self.dirty_lists();
+        }
+        let mut reread = false;
+        for (conv, to) in to_send {
+            let turn = self.lists.lock().unwrap().folder_turn.clone();
+            let _turn = turn.lock_owned().await;
+            let op = {
+                let mut st = self.lists.lock().unwrap();
+                // Moved by the user while this waited: that move is the one that counts.
+                if st.local.assign.get(&conv) != Some(&to) {
+                    continue;
+                }
+                let Leftover::Send(folder_id) = st.leftover(&conv, &to) else {
+                    continue;
+                };
+                st.folder_writes += 1;
+                FolderOp::Place {
+                    conversation_id: conv.clone(),
+                    folder_id,
+                }
+            };
+            let ids = op.short_ids();
+            let wrote = write(op).await;
+            let idle = {
+                let store = self.store.lock().unwrap();
+                let mut st = self.lists.lock().unwrap();
+                st.folder_writes -= 1;
+                let idle = st.folder_writes == 0;
+                if wrote.is_ok() && st.local.assign.get(&conv) == Some(&to) {
+                    st.put_in(&conv, &to);
+                    keep_star(&store, &conv, to == FAVORITES);
+                }
+                if idle {
+                    // The read-back of this write is that read; without one it is made below.
+                    reread = std::mem::take(&mut st.reread) && wrote.is_err();
+                }
+                idle
+            };
+            match wrote {
+                Ok(f) => {
+                    if idle {
+                        self.lists_apply_folders(&f);
+                    }
+                    self.lists_save();
+                    self.dirty_lists();
+                }
+                Err(err) => tracing::warn!(
+                    %ids,
+                    why = %why(&err),
+                    "an earlier move did not reach Teams: kept here until the next read"
+                ),
+            }
+        }
+        if reread {
+            self.lists.lock().unwrap().last_refresh_ms = 0;
+            self.lists_refresh().await;
+        }
     }
 
     /// The star toggled: a move made here would hide the change, so it is dropped.
@@ -2908,6 +3072,322 @@ mod tests {
             o.placement("c-server", false),
             Placement::Section("srv-1".into())
         );
+    }
+
+    /// Teams' side of the section writes: Favorites (`fav`) and the sections `s1` and `s2`, with
+    /// the folder each item is in.
+    #[derive(Default)]
+    struct FakeTeams {
+        placed: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
+        writes: std::sync::Mutex<Vec<(String, String)>>,
+        refuse: std::sync::atomic::AtomicBool,
+    }
+
+    impl FakeTeams {
+        fn with(placed: &[(&str, &str)]) -> FakeTeams {
+            let t = FakeTeams::default();
+            for (conv, folder) in placed {
+                t.place(conv, folder);
+            }
+            t
+        }
+
+        fn place(&self, conv: &str, folder: &str) {
+            self.placed
+                .lock()
+                .unwrap()
+                .insert(conv.into(), folder.into());
+        }
+
+        fn folders(&self) -> Folders {
+            let placed = self.placed.lock().unwrap();
+            let folder = |id: &str, ty: &str| {
+                let items: Vec<Value> = placed
+                    .iter()
+                    .filter(|(_, f)| *f == id)
+                    .map(|(c, _)| json!({"conversationId": c, "threadType": "chat"}))
+                    .collect();
+                json!({"id": id, "name": id, "folderType": ty, "conversationFolderItems": items})
+            };
+            teams_proto::sections::parse_folders(&json!({
+                "folderHierarchyVersion": 1,
+                "conversationFolders": [
+                    folder("fav", "Favorites"),
+                    folder("s1", "UserCreated"),
+                    folder("s2", "UserCreated"),
+                ]
+            }))
+        }
+
+        fn write(&self, op: FolderOp) -> teams_proto::error::Result<Folders> {
+            let FolderOp::Place {
+                conversation_id,
+                folder_id,
+            } = op
+            else {
+                panic!("only moves are sent: {op:?}");
+            };
+            self.writes
+                .lock()
+                .unwrap()
+                .push((conversation_id.clone(), folder_id.clone()));
+            if self.refuse.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(teams_proto::error::Error::status("sections", 500, ""));
+            }
+            self.place(&conversation_id, &folder_id);
+            Ok(self.folders())
+        }
+
+        fn written(&self) -> Vec<(String, String)> {
+            self.writes.lock().unwrap().clone()
+        }
+    }
+
+    /// An engine of an account, with the moves an earlier version left on this computer saved in
+    /// its store, and a star on each chat moved to Favorites.
+    fn engine_with_moves(
+        window: &crate::AppWindow,
+        sections: &[(&str, &str)],
+        moves: &[(&str, &str)],
+    ) -> Arc<Engine> {
+        let st = store::Store::open_in_memory().unwrap();
+        let pairs = |p: &[(&str, &str)]| -> Vec<(String, String)> {
+            p.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect()
+        };
+        for (conv, to) in moves {
+            st.upsert_conversation(&store::ConversationRow {
+                id: (*conv).into(),
+                kind: ConvKind::Group,
+                title: "Chat".into(),
+                team_id: None,
+                team_name: None,
+                last_activity_ms: 1,
+                last_preview: String::new(),
+                unread: false,
+                favorite: false,
+                read_horizon_ms: 0,
+            })
+            .unwrap();
+            st.set_favorite(conv, *to == FAVORITES).unwrap();
+        }
+        let local = Local {
+            sections: pairs(sections),
+            assign: pairs(moves).into_iter().collect(),
+            ..Local::default()
+        };
+        st.set_kv(KV_KEY, &local.to_json().to_string()).unwrap();
+        Engine::new(
+            teams_proto::Client::offline("test").unwrap(),
+            st,
+            session::Config::default(),
+            crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(window)),
+            "8:me".into(),
+            "Me".into(),
+        )
+    }
+
+    fn test_window() -> crate::AppWindow {
+        i_slint_backend_testing::init_no_event_loop();
+        crate::AppWindow::new().unwrap()
+    }
+
+    fn block_on<T>(f: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    /// The moves are settled against `teams`, without a new read of its sections.
+    fn settle(e: &Arc<Engine>, teams: &FakeTeams) {
+        block_on(e.settle_with(|op| std::future::ready(teams.write(op))));
+    }
+
+    /// The sections are read from `teams`, then the moves settled.
+    fn read_and_settle(e: &Arc<Engine>, teams: &FakeTeams) {
+        e.lists_read(&teams.folders());
+        settle(e, teams);
+    }
+
+    /// The moves left on this computer, as the next start reads them.
+    fn saved_moves(e: &Engine) -> Vec<(String, String)> {
+        let t = e.store.lock().unwrap().get_kv(KV_KEY).unwrap().unwrap();
+        let saved = Local::from_json(&serde_json::from_str(&t).unwrap()).assign;
+        assert_eq!(saved, e.lists.lock().unwrap().local.assign, "saved");
+        let mut v: Vec<_> = saved.into_iter().collect();
+        v.sort();
+        v
+    }
+
+    fn placed(e: &Engine, conv: &str) -> Placement {
+        e.lists_overlay().placement(conv, e.star_of(conv))
+    }
+
+    fn pair(a: &str, b: &str) -> (String, String) {
+        (a.into(), b.into())
+    }
+
+    #[test]
+    fn an_old_move_of_a_chat_teams_has_nowhere_is_sent_once() {
+        let window = test_window();
+        let e = engine_with_moves(&window, &[], &[("c1", "s1"), ("c2", FAVORITES)]);
+        let teams = FakeTeams::default();
+        read_and_settle(&e, &teams);
+        assert_eq!(teams.written(), [pair("c1", "s1"), pair("c2", "fav")]);
+        assert!(saved_moves(&e).is_empty());
+        assert_eq!(placed(&e, "c1"), Placement::Section("s1".into()));
+        assert_eq!(placed(&e, "c2"), Placement::Favorites);
+        assert!(!e.star_of("c1") && e.star_of("c2"));
+        assert_eq!(e.lists.lock().unwrap().folder_writes, 0);
+        read_and_settle(&e, &teams);
+        assert_eq!(teams.written().len(), 2, "nothing is left to send");
+    }
+
+    #[test]
+    fn a_chat_teams_already_has_in_a_section_stays_where_teams_has_it() {
+        let window = test_window();
+        let e = engine_with_moves(
+            &window,
+            &[],
+            &[
+                ("same", "s1"),
+                ("other", "s1"),
+                ("unstarred", FAVORITES),
+                ("starred", "s1"),
+                ("taken-out", ""),
+                ("nowhere", ""),
+            ],
+        );
+        let teams = FakeTeams::with(&[
+            ("same", "s1"),
+            ("other", "s2"),
+            ("unstarred", "s2"),
+            ("starred", "fav"),
+            ("taken-out", "s1"),
+        ]);
+        read_and_settle(&e, &teams);
+        assert!(teams.written().is_empty(), "the account is not changed");
+        assert!(saved_moves(&e).is_empty());
+        assert_eq!(placed(&e, "same"), Placement::Section("s1".into()));
+        assert_eq!(placed(&e, "other"), Placement::Section("s2".into()));
+        assert_eq!(placed(&e, "unstarred"), Placement::Section("s2".into()));
+        assert_eq!(placed(&e, "starred"), Placement::Favorites);
+        assert_eq!(placed(&e, "taken-out"), Placement::Section("s1".into()));
+        assert_eq!(placed(&e, "nowhere"), Placement::Default);
+        assert!(e.star_of("starred") && !e.star_of("unstarred"));
+    }
+
+    #[test]
+    fn a_phone_move_is_respected_once_settled() {
+        let window = test_window();
+        let e = engine_with_moves(&window, &[], &[("c1", "s1")]);
+        let teams = FakeTeams::default();
+        read_and_settle(&e, &teams);
+        teams.place("c1", "s2");
+        read_and_settle(&e, &teams);
+        assert_eq!(placed(&e, "c1"), Placement::Section("s2".into()));
+        assert_eq!(teams.written().len(), 1);
+    }
+
+    #[test]
+    fn a_move_to_a_section_made_here_stays_and_one_to_a_lost_section_goes() {
+        let window = test_window();
+        let e = engine_with_moves(
+            &window,
+            &[("local-1", "Ops")],
+            &[("here", "local-1"), ("lost", "gone")],
+        );
+        let teams = FakeTeams::with(&[("here", "s2")]);
+        read_and_settle(&e, &teams);
+        assert!(teams.written().is_empty());
+        assert_eq!(saved_moves(&e), [pair("here", "local-1")]);
+        assert_eq!(placed(&e, "here"), Placement::Section("local-1".into()));
+        assert_eq!(placed(&e, "lost"), Placement::Default);
+    }
+
+    #[test]
+    fn a_failed_write_is_retried_on_the_next_read() {
+        let window = test_window();
+        let e = engine_with_moves(&window, &[], &[("c1", "s1"), ("c2", "s2")]);
+        let teams = FakeTeams::default();
+        teams
+            .refuse
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        read_and_settle(&e, &teams);
+        assert_eq!(teams.written().len(), 2, "each is tried once");
+        assert_eq!(saved_moves(&e), [pair("c1", "s1"), pair("c2", "s2")]);
+        assert_eq!(
+            placed(&e, "c1"),
+            Placement::Section("s1".into()),
+            "still shown where it was"
+        );
+        assert_eq!(e.lists.lock().unwrap().folder_writes, 0);
+        // Not again before the sections are read again.
+        settle(&e, &teams);
+        assert_eq!(teams.written().len(), 2);
+        teams
+            .refuse
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        read_and_settle(&e, &teams);
+        assert_eq!(teams.written().len(), 4);
+        assert!(saved_moves(&e).is_empty());
+    }
+
+    #[test]
+    fn nothing_is_sent_offline_or_before_the_sections_were_read() {
+        let window = test_window();
+        let e = engine_with_moves(&window, &[], &[("c1", "s1"), ("c2", "")]);
+        let teams = FakeTeams::default();
+        // The sections of the last run are known, but not read in this one.
+        settle(&e, &teams);
+        e.offline.store(true, std::sync::atomic::Ordering::Relaxed);
+        read_and_settle(&e, &teams);
+        assert!(teams.written().is_empty());
+        assert_eq!(saved_moves(&e), [pair("c1", "s1"), pair("c2", "")]);
+    }
+
+    #[test]
+    fn a_change_the_user_makes_meanwhile_is_the_one_that_counts() {
+        let window = test_window();
+        let e = engine_with_moves(&window, &[], &[("c1", "s1"), ("c2", "s1")]);
+        let teams = FakeTeams::default();
+        e.lists_read(&teams.folders());
+        // A change is on its way: nothing is settled yet, and it is not forgotten.
+        e.lists.lock().unwrap().folder_writes = 1;
+        settle(&e, &teams);
+        assert!(teams.written().is_empty());
+        e.lists.lock().unwrap().folder_writes = 0;
+        // The user moves c2 while c1 is being written.
+        block_on(e.settle_with(|op| {
+            drop(e.begin_change(|st| st.put_in("c2", "s2")));
+            std::future::ready(teams.write(op))
+        }));
+        assert_eq!(teams.written(), [pair("c1", "s1")], "c2 is the user's");
+        assert!(saved_moves(&e).is_empty());
+        assert_eq!(placed(&e, "c1"), Placement::Section("s1".into()));
+        assert_eq!(placed(&e, "c2"), Placement::Section("s2".into()));
+        assert_eq!(
+            e.lists.lock().unwrap().folder_writes,
+            1,
+            "the user's write is still waiting for its turn"
+        );
+    }
+
+    #[test]
+    fn a_chat_the_user_moves_while_its_old_move_is_written_keeps_the_users_place() {
+        let window = test_window();
+        let e = engine_with_moves(&window, &[], &[("c1", "s1")]);
+        let teams = FakeTeams::default();
+        e.lists_read(&teams.folders());
+        block_on(e.settle_with(|op| {
+            drop(e.begin_change(|st| st.put_in("c1", FAVORITES)));
+            e.set_star("c1", true).unwrap();
+            std::future::ready(teams.write(op))
+        }));
+        assert_eq!(placed(&e, "c1"), Placement::Favorites);
+        assert!(e.star_of("c1"));
+        assert!(saved_moves(&e).is_empty());
     }
 
     #[test]

@@ -61,6 +61,15 @@ Headers: `X-Skypetoken`, `BehaviorOverride: redirectAs404`, `X-Stratus-Caller: s
   title.
 - Posting verified 2026-11-18 in a test channel: a new post with `properties.subject` (stored as `subject`, `rootMessageId` equal to its own id) and a reply in its thread.
 
+### Activity feed read position (`48:notifications`) **UNVERIFIED**
+"Mark all as read" in Activity makes two writes on the feed's conversation (`Client::mark_all_activity_read`):
+- `PUT …/properties?name=consumptionHorizonBookmark` `"0;<nowMs>;0"`, the form rusty-teams sends.
+- `PUT …/properties?name=consumptionhorizon` `"<id>;<ms>;<id>"` of the feed's newest item, the form a chat's read marker uses (above). An empty feed sends no position.
+
+Until 0.3.0 the second write was `"0;<nowMs>;0"` too. In five days of one user's log it was sent 12 times and the position read back (`server_read_ms` in the "activity refresh" line) never moved at any of them, only when another client opened the feed. The first field is the arrival id of the last read item, so a 0 there probably reads as older than the position the service has. That the new form moves it, and that the phone follows, has **not been seen live**. The log shows it: "activity read position write" has the position sent and the outcome, and a read-back that is still older than it logs one warning.
+
+The badge counts the unread items newer than the read position. When one page of the feed (50) does not reach that position, the feed is read again in pages of 200 along `_metadata.backwardLink`, at most 600 items, for the count only (`Client::activity_newer_than`).
+
 ### Message content
 
 | `messagetype` | Rendering |
@@ -785,7 +794,7 @@ Writes (`teams_proto::sections::FolderOp`, `Client::write_folders`). The wire fo
 
 A `412` means the hierarchy version moved: the sections are read again and the write is planned again against them, once. A `400` whose `error.errorCode` (or `error.code`) is `ConversationAlreadyLinkedWithFolder` or `ItemNotFound` already holds what the write wanted and counts as done. After every write the sections are read back and shown (the readback replaces the optimistic list once no other write is waiting). Writes go one at a time, in the order made (`State::folder_turn`). Each write is logged at INFO with the operation, short ids and the HTTP status. A refused write puts the list back and shows `Teams did not take ...: HTTP <status>`.
 
-IronTeams reads the sections, shows a change at once and writes it to Teams (`backend/lists.rs`). Offline (the demo) the changes stay in the store's key/value table under `lists`. Sections made here before sections were written to Teams stay local; the settings' "Send to Teams" creates each in Teams with its chats (a section that Teams already has by that name takes the chats) and drops it here. Moves made here before the writes (`Local.assign`) and the user's own open or closed choice for a section stay until the user moves that chat or opens or closes that section again, then Teams' state is the one shown. Muted channels: Teams' Muted section holds chats only (a channel's notifications are its own setting, "Off" in the channel menu), so channels never enter IronTeams' Muted section.
+IronTeams reads the sections, shows a change at once and writes it to Teams (`backend/lists.rs`). Offline (the demo) the changes stay in the store's key/value table under `lists`. Sections made here before sections were written to Teams stay local; the settings' "Send to Teams" creates each in Teams with its chats (a section that Teams already has by that name takes the chats) and drops it here. Moves made here before the writes (`Local.assign`) are settled after each read of the sections (`Engine::lists_settle`, one write at a time in the same queue): a chat the account has in a section or in Favorites stays where the account has it, a chat it has nowhere is put where the user moved it, and a refused write is tried again after the next read. The user's own open or closed choice for a section stays until the user opens or closes that section again, then Teams' state is the one shown. Muted channels: Teams' Muted section holds chats only (a channel's notifications are its own setting, "Off" in the channel menu), so channels never enter IronTeams' Muted section.
 
 ### Chat list section switches ("Muted" and "Meeting chats")
 | Call | Notes | Live |
