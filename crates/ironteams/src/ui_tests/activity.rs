@@ -223,7 +223,10 @@ fn filter_shortcuts_ctrl_alt_u_and_m() {
 #[test]
 fn search_filters_by_actor_preview_and_topic() {
     let (app, _state, log) = feed();
-    by_id(&app, "ActivityView::search-input")[0].mock_single_click(PointerEventButton::Left);
+    ElementHandle::find_by_accessible_label(&app, "Search activity")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput))
+        .expect("the search box")
+        .mock_single_click(PointerEventButton::Left);
     type_text(&app, "redis");
     assert_eq!(log.borrow().last().unwrap(), "search redis");
     let rows = shown(&app);
@@ -563,6 +566,8 @@ fn button(app: &AppWindow, name: &str) -> ElementHandle {
 #[test]
 fn a_filter_that_matches_nothing_can_be_cleared_from_the_empty_state() {
     let (app, _state, log) = feed();
+    // The first sync is over: an empty list is empty, not still loading.
+    app.set_synced(true);
     key(&app, Key::Shift, true);
     tap(&app, Key::Escape);
     key(&app, Key::Shift, false);
@@ -580,6 +585,7 @@ fn a_filter_that_matches_nothing_can_be_cleared_from_the_empty_state() {
 #[test]
 fn an_empty_feed_says_what_will_show_up() {
     let (app, _state, _log) = feed();
+    app.set_synced(true);
     app.set_activity_items(ModelRc::default());
     assert!(!find_label(&app, "No activity yet").is_empty());
     assert!(

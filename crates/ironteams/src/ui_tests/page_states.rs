@@ -60,8 +60,8 @@ fn an_empty_filter_of_the_call_history_can_go_back_to_all_calls() {
 fn missed_calls_are_not_drawn_in_the_error_colour() {
     // The name of a missed call is text: it takes the text variant of the danger colour.
     let src = include_str!("../../ui/pages/calls_page.slint");
-    assert!(src.contains("root.item.missed ? Theme.danger-text : Theme.fg"));
-    assert!(!src.contains("root.item.missed ? Theme.danger :"));
+    assert!(src.contains("root.item.missed ? Theme.danger-text : Theme.fg;"));
+    assert!(src.contains("root.item.missed ? Theme.danger-text : Theme.fg-subtle;"));
 }
 
 #[test]
@@ -80,6 +80,9 @@ fn a_teams_page_error_can_be_retried_and_dismissed() {
     assert!(find_label(&app, "Error: Could not load your teams.").is_empty());
     // A new message shows again.
     t.set_error("Another problem.".into());
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
     assert!(!find_label(&app, "Error: Another problem.").is_empty());
 }
 
