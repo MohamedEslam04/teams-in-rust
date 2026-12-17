@@ -400,20 +400,20 @@ fn tab_shows_a_focus_ring_on_switch_rows_pills_and_buttons_and_a_click_does_not(
     // Choice pills.
     open_page(app, "appearance");
     tall(app, 1200.);
-    click_middle(app, &one(app, "Message density: Comfy"));
+    click_middle(app, &one(app, "Message style: Bubbles"));
     assert_eq!(rings(app), vec![], "a click on a pill shows no ring");
     press_key(app, Key::Tab);
     let r = rings(app);
     assert_eq!(r.len(), 1, "Tab: one ring ({r:?})");
     assert_eq!(r[0].0, "SChoicePill::focus-ring");
-    assert!(around(r[0].1, rect(&one(app, "Message density: Compact"))));
+    assert!(around(r[0].1, rect(&one(app, "Message style: Flat"))));
     press_key(app, Key::Space);
     assert_eq!(
-        super::settings::store(app).get_density(),
-        "compact",
+        super::settings::store(app).get_message_style(),
+        "flat",
         "Space picks the focused pill"
     );
-    click_middle(app, &one(app, "Message density: Comfy"));
+    click_middle(app, &one(app, "Message style: Bubbles"));
     assert_eq!(rings(app), vec![]);
 
     // A button row's button, and the button before it.

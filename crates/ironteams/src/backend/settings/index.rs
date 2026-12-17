@@ -190,7 +190,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("notifications", "Meeting started", "notification"),
     ("appearance", "Theme", "dark light mode system colour color"),
     ("appearance", "Accent colour", "color"),
-    ("appearance", "Message density", "compact comfy"),
     (
         "appearance",
         "Message style",

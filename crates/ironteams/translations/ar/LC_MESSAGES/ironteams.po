@@ -3693,12 +3693,6 @@ msgstr "لون التمييز: {}"
 msgid "Layout"
 msgstr "التخطيط"
 
-msgid "Message density"
-msgstr "كثافة الرسائل"
-
-msgid "Comfy"
-msgstr "مريحة"
-
 msgid "Compact"
 msgstr "مضغوطة"
 
