@@ -25,9 +25,11 @@ pub mod codec;
 pub mod dtmf;
 pub mod feedback;
 pub mod inbound_probe;
+mod local_addrs;
 pub mod sdp;
 pub mod source_request;
 pub mod stats;
+pub mod wire_log;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
@@ -143,7 +145,8 @@ impl Default for MediaOptions {
     }
 }
 
-/// Every IPv4 interface, and every IPv6 one when the system has an IPv6 route out. On IPv4 only,
+/// Every real IPv4 interface (not Docker's or a VM's bridges, see `local_addrs.rs`), and every IPv6
+/// one when the system has an IPv6 route out. On IPv4 only,
 /// a network that gives IPv6 alone (or a peer reachable over IPv6 alone) had no host candidate
 /// and no use for an IPv6 relay (calls audit 2026-12-16, edge #9). Not bound where there is no
 /// IPv6 route: webrtc-rs would bind the wildcard itself and offer `::` as a candidate.
@@ -451,7 +454,13 @@ impl MediaSession {
             .with_setting_engine(settings)
             .with_interceptor_registry(registry)
             .with_handler(Arc::new(handler))
-            .with_udp_addrs(options.udp_addrs)
+            .with_udp_addrs(
+                options
+                    .udp_addrs
+                    .into_iter()
+                    .map(local_addrs::Bind)
+                    .collect(),
+            )
             .build()
             .await
             .map_err(media_err("build peer connection"))?;
@@ -941,6 +950,16 @@ impl MediaSession {
             }
             keep
         });
+        if wanted.iter().any(|l| !running.contains_key(&l.mid)) {
+            // Both SDPs whole (secrets and addresses left out) for each new request: a native
+            // peer's share never came in a peer-to-peer call (12-09 to 12-16), and the summary
+            // lines leave out the attributes it may hang on.
+            tracing::info!(
+                offer = ?sdp::redacted(offer),
+                answer = ?sdp::redacted(answer),
+                "video asked of a native peer: the negotiation in full"
+            );
+        }
         for line in wanted {
             if running.contains_key(&line.mid) {
                 continue;
@@ -1235,8 +1254,14 @@ impl AudioSender {
         match sent {
             Err(e) => {
                 out.failed += 1;
-                if out.failed.is_power_of_two() {
-                    tracing::warn!(failed = out.failed, "audio not sent: {e}");
+                match send_failure_log(e, out.failed) {
+                    FailureLog::Warn => {
+                        tracing::warn!(failed = out.failed, "audio not sent: {e}");
+                    }
+                    FailureLog::Info => {
+                        tracing::info!(failed = out.failed, "audio not sent: {e}");
+                    }
+                    FailureLog::Silent => {}
                 }
             }
             Ok(()) if out.failed > 0 => {
@@ -1263,7 +1288,7 @@ impl AudioSender {
             match sendable(&formats, accepted) {
                 Some(format) => format,
                 None if formats.is_empty() => {
-                    return Err(Error::Media("audio is not negotiated yet".into()));
+                    return Err(Error::Media(AUDIO_NOT_NEGOTIATED.into()));
                 }
                 None => {
                     return Err(Error::Media(format!(
@@ -1912,10 +1937,76 @@ async fn forward_video(
     }
 }
 
+/// The error of an audio send before the media answer has come (the microphone opens a moment
+/// before it does, on every join).
+const AUDIO_NOT_NEGOTIATED: &str = "audio is not negotiated yet";
+
+/// An audio send takes about this many packets per second.
+const PACKETS_PER_SECOND: u64 = 50;
+
+/// How a failed audio send is logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FailureLog {
+    Warn,
+    Info,
+    Silent,
+}
+
+/// What the `failed`-th send in a row that ended in `e` is logged as. Sends before the media
+/// answer are expected and last well under a second (nothing can leave before ICE connects, and
+/// the join logs "audio sends again" when they work): one INFO line, and a warning only when
+/// they go on for seconds. Any other failure warns on the 1st, 2nd, 4th... in a row.
+fn send_failure_log(e: &Error, failed: u64) -> FailureLog {
+    let waiting = matches!(e, Error::Media(m) if m == AUDIO_NOT_NEGOTIATED);
+    if !waiting {
+        return if failed.is_power_of_two() {
+            FailureLog::Warn
+        } else {
+            FailureLog::Silent
+        };
+    }
+    if failed == 1 {
+        FailureLog::Info
+    } else if failed >= 5 * PACKETS_PER_SECOND && failed.is_power_of_two() {
+        FailureLog::Warn
+    } else {
+        FailureLog::Silent
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::audio::OPUS_SILENCE;
+
+    #[test]
+    fn sends_before_the_media_answer_are_one_info_line_not_a_warning_storm() {
+        let waiting = Error::Media(AUDIO_NOT_NEGOTIATED.into());
+        assert_eq!(send_failure_log(&waiting, 1), FailureLog::Info);
+        for failed in [2, 4, 8, 16, 32, 64, 128] {
+            assert_eq!(send_failure_log(&waiting, failed), FailureLog::Silent);
+        }
+        for failed in [3, 12, 100] {
+            assert_eq!(send_failure_log(&waiting, failed), FailureLog::Silent);
+        }
+    }
+
+    #[test]
+    fn sends_still_not_negotiated_after_seconds_warn_again() {
+        let waiting = Error::Media(AUDIO_NOT_NEGOTIATED.into());
+        assert_eq!(send_failure_log(&waiting, 256), FailureLog::Warn);
+        assert_eq!(send_failure_log(&waiting, 512), FailureLog::Warn);
+        assert_eq!(send_failure_log(&waiting, 300), FailureLog::Silent);
+    }
+
+    #[test]
+    fn any_other_failed_send_warns_on_the_first_second_fourth() {
+        let broken = Error::Media("send audio: closed".into());
+        assert_eq!(send_failure_log(&broken, 1), FailureLog::Warn);
+        assert_eq!(send_failure_log(&broken, 2), FailureLog::Warn);
+        assert_eq!(send_failure_log(&broken, 3), FailureLog::Silent);
+        assert_eq!(send_failure_log(&broken, 4), FailureLog::Warn);
+    }
 
     /// Camera audit #10: our PLIs said they came from SSRC 0.
     #[test]

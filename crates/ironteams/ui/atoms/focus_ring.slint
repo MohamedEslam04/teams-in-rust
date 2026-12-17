@@ -1,0 +1,60 @@
+// The keyboard focus ring of every control, and the focus target that decides when it shows
+// (UI audit 2026-12-17, C1). The look is the one Settings and `Button.settings` already had:
+// a 2 px accent ring, 3 px outside the control, radius 6 px. It shows only when Tab (or
+// Shift+Tab) put the focus there, never after a click.
+//
+// API for other components (keep it this small):
+//
+//   keys := FocusTarget { enabled: root.enabled; activate => { root.clicked(); } }
+//       A zero-size focus stop: Tab reaches it, Space and Enter call `activate`, every other key
+//       goes on to the parents (Esc, shortcuts). It never takes the focus on a click, so a click
+//       on a toolbar button leaves the focus in the text box.
+//       in      enabled    false: Tab skips it
+//       out     ring       Tab put the focus here (draw the ring, show the tip at once)
+//       out     has-focus  (from FocusScope)
+//       callback activate()
+//       function focus()   (from FocusScope; a click that should keep the keys calls it)
+//
+//   if keys.ring: FocusRing { c: root.c; }
+//       Put it as the last child of the element whose edge it follows (a control's root or its
+//       `body` child), never in a layout: it fills its parent and draws outside it.
+//       in  radius   the ring's corner radius (6 px; a pill passes its own)
+//       in  inset    false: 3 px outside the edge; true: 1 px inside (rows that touch their
+//                    neighbours, menu rows)
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+
+export component FocusTarget inherits FocusScope {
+    out property <bool> ring: false;
+    callback activate();
+    width: 0px;
+    height: 0px;
+    focus-on-click: false;
+    focus-changed-event(reason) => {
+        root.ring = self.has-focus && reason == FocusReason.tab-navigation;
+    }
+    key-pressed(event) => {
+        if (event.text == Key.Space || event.text == Key.Return) && !event.repeat {
+            root.activate();
+            return accept;
+        }
+        reject
+    }
+}
+
+export component FocusRing inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <length> radius: 6px;
+    in property <bool> inset: false;
+    property <length> spread: root.inset ? -1px : 3px;
+    accessible-role: none;
+    ring := Rectangle {
+        x: -root.spread;
+        y: -root.spread;
+        width: root.width + root.spread * 2;
+        height: root.height + root.spread * 2;
+        border-radius: root.radius;
+        border-width: 2px;
+        border-color: root.c.accent;
+    }
+}

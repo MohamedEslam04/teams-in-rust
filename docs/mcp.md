@@ -209,6 +209,8 @@ invitation need both keys:
 
 - The recording and transcript notices inside a meeting chat are messages of that chat, so they
   follow the chat's own setting through `read_chat`; the Calendar and people switch is not involved.
+  `read_meeting_transcript` follows the same setting: a meeting chat at Can read gives its
+  transcript, a Blocked one is refused before anything is fetched.
 - A meeting with **no Teams chat**, such as one joined by a `/meet/<code>` link, or an event that is
   not a Teams meeting, stays Blocked: its details are refused and the full event view says "AI
   access: not available for this meeting (no Teams chat)". With Calendar and people on, it is still
@@ -325,7 +327,8 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 | Tool | Needs | What it does |
 |---|---|---|
 | `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title (a 1:1 chat is titled with the other person's name, as in Teams; `1:1 chat` when it is not known), read state and last message, optionally unread only |
-| `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
+| `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms`. A meeting recording or transcript message reads as a notice ("Meeting recording ready: <name> (19:02). It has a transcript: …", "Meeting transcription started. …", "Meeting recording started, or Teams is still saving it.", "Meeting recording failed.") instead of Teams' "Play" link and JSON; a recording's earlier states are left out when its later one is on the same page |
+| `read_meeting_transcript` | Can read | Teams' transcript of a meeting recording announced in the chat (a meeting chat, any chat or a channel): one line per speaker turn, `[0:01:05] Name: text`, times from the start of the recording, with a header naming the recording message, when it started and its length. The newest finished recording, or the one `message_id` names; `from_line` reads the next part of a long one (40,000 characters per call). Read from the recording's SharePoint host on the account's own token (`_api/v2.1/drives/<d>/items/<i>/media/transcripts`, then `streamContent?format=json`). Says so when the chat has no finished recording, Teams is still saving it, the recording has no transcript, the account cannot open it, or it expired. Not verified live yet |
 | `read_attachment` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). A file as a picture, page pictures (PDF, Office documents), rows (sheets, CSV) or text. |
 | `transcribe_voice` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One voice message (`chat_id`, `message_id`, `index`) as text: IronTeams' stored transcript, else transcribed now with the engine chosen in Settings › Speech to text (with ElevenLabs the audio goes to ElevenLabs) and saved for IronTeams too. Says what to set up when no engine is ready. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |

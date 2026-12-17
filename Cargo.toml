@@ -12,6 +12,11 @@ repository = "https://github.com/MohamedEslam04/teams-in-rust"
 # Drop it when an upstream release has the fix (or when webrtc-rs moves past 0.21.1).
 [patch.crates-io]
 rtc-rtcp = { path = "third_party/rtc-rtcp-0.21.1-patched" }
+# Slint's `StyledText` with a `link-hovered` and a `link-right-clicked` callback, so the app knows
+# which link is under the pointer: see third_party/i-slint-core-1.19.0-patched/PATCHES.md. The
+# compiler declares the callbacks, the core fires them. Drop both when Slint has them upstream.
+i-slint-core = { path = "third_party/i-slint-core-1.19.0-patched" }
+i-slint-compiler = { path = "third_party/i-slint-compiler-1.19.0-patched" }
 
 [profile.release]
 lto = "thin"

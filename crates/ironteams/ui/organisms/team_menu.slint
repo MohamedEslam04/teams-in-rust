@@ -10,17 +10,17 @@ export component TeamMenuItems inherits VerticalLayout {
     callback go(string, string);
     // Closes the menu; called after each action.
     callback done();
-    MenuItem { variant: MenuItemVariant.dialog; label: "Go to team"; clicked => { root.go(root.t.id, root.t.name); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: "New channel"; clicked => { TeamsActions.open-dialog("new-channel", root.t.id, ""); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: "Add members"; clicked => { TeamsActions.open-dialog("members", root.t.id, ""); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: "Manage team"; clicked => { TeamsActions.open-dialog("manage-team", root.t.id, ""); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: "Manage team tags"; clicked => { TeamsActions.open-dialog("tags", root.t.id, ""); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: "Deleted channels"; clicked => { TeamsActions.open-dialog("deleted", root.t.id, ""); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: root.t.shown ? "Hide team" : "Show team"; clicked => { TeamsStore.command("team-show", root.t.id + "\u{1f}" + (root.t.shown ? "0" : "1")); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: "Get link to team"; clicked => { TeamsStore.command("team-link", root.t.id); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("Go to team"); clicked => { root.go(root.t.id, root.t.name); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("New channel"); clicked => { TeamsActions.open-dialog("new-channel", root.t.id, ""); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("Add members"); clicked => { TeamsActions.open-dialog("members", root.t.id, ""); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("Manage team"); clicked => { TeamsActions.open-dialog("manage-team", root.t.id, ""); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("Manage team tags"); clicked => { TeamsActions.open-dialog("tags", root.t.id, ""); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("Deleted channels"); clicked => { TeamsActions.open-dialog("deleted", root.t.id, ""); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: root.t.shown ? @tr("Hide team") : @tr("Show team"); clicked => { TeamsStore.command("team-show", root.t.id + "\u{1f}" + (root.t.shown ? "0" : "1")); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("Get link to team"); clicked => { TeamsStore.command("team-link", root.t.id); root.done(); } }
     // AI access (only where the build has it): asks to let the AI read the team's channels.
-    if AiAccessStore.available: MenuItem { variant: MenuItemVariant.dialog; label: "Let AI read all channels…"; clicked => { AiAccessStore.command("team-channels", root.t.id); root.done(); } }
-    MenuItem { variant: MenuItemVariant.dialog; label: "Leave the team"; danger: true; clicked => { TeamsActions.confirm("Leave " + root.t.name + "?", "leave-team", root.t.id); root.done(); } }
-    if root.t.owner: MenuItem { variant: MenuItemVariant.dialog; label: root.t.archived ? "Restore team from the archive" : "Archive team"; clicked => { TeamsActions.confirm((root.t.archived ? "Restore " : "Archive ") + root.t.name + "?", "team-archive", root.t.id + "\u{1f}" + (root.t.archived ? "0" : "1")); root.done(); } }
-    if root.t.owner: MenuItem { variant: MenuItemVariant.dialog; label: "Delete the team"; danger: true; clicked => { TeamsActions.confirm("Delete " + root.t.name + "? Its group stays in the recycle bin for 30 days.", "team-delete", root.t.id); root.done(); } }
+    if AiAccessStore.available: MenuItem { variant: MenuItemVariant.dialog; label: @tr("Let AI read all channels…"); clicked => { AiAccessStore.command("team-channels", root.t.id); root.done(); } }
+    MenuItem { variant: MenuItemVariant.dialog; label: @tr("Leave the team"); danger: true; clicked => { TeamsActions.confirm(@tr("Leave {}?", root.t.name), "leave-team", root.t.id); root.done(); } }
+    if root.t.owner: MenuItem { variant: MenuItemVariant.dialog; label: root.t.archived ? @tr("Restore team from the archive") : @tr("Archive team"); clicked => { TeamsActions.confirm(root.t.archived ? @tr("Restore {}?", root.t.name) : @tr("Archive {}?", root.t.name), "team-archive", root.t.id + "\u{1f}" + (root.t.archived ? "0" : "1")); root.done(); } }
+    if root.t.owner: MenuItem { variant: MenuItemVariant.dialog; label: @tr("Delete the team"); danger: true; clicked => { TeamsActions.confirm(@tr("Delete {}? Its group stays in the recycle bin for 30 days.", root.t.name), "team-delete", root.t.id); root.done(); } }
 }

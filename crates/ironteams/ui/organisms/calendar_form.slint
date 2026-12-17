@@ -322,7 +322,7 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
                 width: parent.width - 14px;
                 Labeled {
                     label: @tr("Title");
-                    Field { variant: FieldVariant.bare; placeholder: @tr("Add a title"); text <=> CalForm.subject; field-height: 34px; }
+                    Field { variant: FieldVariant.bare; autofocus: true; placeholder: @tr("Add a title"); text <=> CalForm.subject; field-height: 34px; }
                     if FormError.at("subject") != "": FieldError { text: FormError.at("subject"); }
                 }
                 if CalForm.channel-mode: Labeled {

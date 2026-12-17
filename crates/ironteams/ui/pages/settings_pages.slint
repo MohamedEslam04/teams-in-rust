@@ -288,6 +288,13 @@ export component ChatsPage inherits SettingsSections {
             checked: ListStore.show-previews;
             toggled(on) => { ListStore.command("option", "previews\u{9}" + (on ? "on" : "off")); }
         }
+        SettingsChoiceRow {
+            label: @tr("Chat list rows");
+            description: @tr("Compact: one line per chat with a small picture, and no preview.");
+            options: [{v: "comfortable", l: @tr("Comfortable")}, {v: "compact", l: @tr("Compact")}];
+            value: ListStore.compact ? "compact" : "comfortable";
+            picked(v) => { ListStore.command("option", "compact\u{9}" + (v == "compact" ? "on" : "off")); }
+        }
         SettingsSwitchRow {
             label: @tr("Show time stamps");
             description: @tr("The time of the last message at the end of each chat.");
@@ -333,6 +340,13 @@ export component ChatsPage inherits SettingsSections {
             options: [{v: "newest", l: @tr("Newest message")}, {v: "last-read", l: @tr("Last read")}];
             value: SettingsStore.open-chat-at;
             picked(v) => { SettingsStore.open-chat-at = v; SettingsStore.command("open-chat-at", v); }
+        }
+        SettingsChoiceRow {
+            label: @tr("When I jump to a chat with something new");
+            description: @tr("Catch up, and a click on a notification or message card. Only show it in the list: the chat is marked in the list and stays closed, so it is not read and no one sees you read it. Press Enter to open it.");
+            options: [{v: "open", l: @tr("Open the chat")}, {v: "list", l: @tr("Only show it in the list")}];
+            value: SettingsStore.jump-in-list ? "list" : "open";
+            picked(v) => { SettingsStore.jump-in-list = v == "list"; SettingsStore.command("jump-in-list", v == "list" ? "1" : "0"); }
         }
     }
     SettingsSection {
@@ -1228,12 +1242,6 @@ export component AppearancePage inherits SettingsSections {
     }
     SettingsSection {
         title: @tr("Layout");
-        SettingsChoiceRow {
-            label: @tr("Message density");
-            options: [{v: "comfy", l: @tr("Comfy")}, {v: "compact", l: @tr("Compact")}];
-            value: SettingsStore.density;
-            picked(v) => { SettingsStore.density = v; SettingsStore.command("density", v); }
-        }
         SettingsChoiceRow {
             label: @tr("Skin tone");
             description: @tr("Used for emoji in reactions and the composer.");

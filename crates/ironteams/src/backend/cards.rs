@@ -181,12 +181,7 @@ impl Engine {
                     });
                 }
                 Action::Open => {
-                    rt.spawn(async move {
-                        if let Err(err) = e.open(conv, None).await {
-                            tracing::warn!(%err, "card: could not open the chat");
-                        }
-                        e.ui.raise(false);
-                    });
+                    rt.spawn(async move { e.open_from_notification(conv).await });
                 }
                 Action::Mute => {
                     rt.spawn(e.handle(Cmd::Lists(ListsCmd::Mute(conv))));
