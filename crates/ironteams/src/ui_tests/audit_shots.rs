@@ -604,6 +604,11 @@ fn reset(app: &AppWindow) {
     app.global::<DriveStore>().set_dialog("".into());
     app.global::<AppsStore>().set_form_title("".into());
     app.set_menu_open(false);
+    app.set_select_mode(false);
+    app.set_picker_open(false);
+    app.global::<PeopleStore>().set_pinned(ModelRc::default());
+    app.global::<SettingsStore>()
+        .set_message_style("bubbles".into());
     app.set_forward_open(false);
     app.set_shortcuts_open(false);
     app.set_banner("".into());
@@ -870,6 +875,116 @@ fn scenes() -> Vec<Scene> {
             s.app.set_menu_x(s.w as f32 * 0.45);
             s.app.set_menu_y(s.h as f32 * 0.35);
             s.app.set_menu_open(true);
+        }),
+        // The message list and the composer for the keyboard and screen readers (message surface
+        // fixes): the keyboard's ring and hover bar, the menu opened by its key, a deleted
+        // message with Undo, an empty chat, a mention in Flat, a code block, the reaction picker
+        // and the pinned banner, the states of a row and the formatting bar.
+        scene("main-chat-keyboard-focus", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            s.app.set_msg_focus_tick(s.app.get_msg_focus_tick() + 1);
+            warm_settle(s);
+            for _ in 0..3 {
+                key(s.app, "j", true);
+                key(s.app, "j", false);
+            }
+        }),
+        scene("main-chat-keyboard-menu", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            s.app.set_msg_focus_tick(s.app.get_msg_focus_tick() + 1);
+            warm_settle(s);
+            for _ in 0..2 {
+                key(s.app, "j", true);
+                key(s.app, "j", false);
+            }
+            key(s.app, Key::Menu, true);
+            key(s.app, Key::Menu, false);
+        }),
+        scene("main-chat-deleted-undo", true, |s| {
+            open_chat(s.app);
+            let mut v = messages();
+            v[3].deleted = true;
+            v[3].undoable = true;
+            s.app.set_messages(model(v));
+        }),
+        scene("main-chat-empty", true, |s| {
+            open_chat(s.app);
+            s.app.set_loading_latest(false);
+            s.app.set_messages(ModelRc::default());
+        }),
+        scene("main-chat-flat-mention", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<SettingsStore>()
+                .set_message_style("flat".into());
+        }),
+        scene("main-chat-compact-mention", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<SettingsStore>()
+                .set_message_style("compact".into());
+        }),
+        scene("main-chat-code-block", true, |s| {
+            open_chat(s.app);
+            let code = (0..40)
+                .map(|i| format!("let line_{i} = compute({i});"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut v = messages();
+            v[0].parts = model(vec![crate::BodyPart {
+                code: code.into(),
+                is_code: true,
+                ..Default::default()
+            }]);
+            s.app.set_messages(model(v));
+        }),
+        scene("main-chat-row-states", true, |s| {
+            open_chat(s.app);
+            let mut v = messages();
+            v[0].importance = "urgent".into();
+            v[1].translate = "failed".into();
+            v[5].failed = true;
+            v[3].receipt = "seen".into();
+            v[3].receipt_names = "Sara Hassan, Ahmed Ali".into();
+            s.app.set_messages(model(v));
+        }),
+        scene("main-chat-select-mode", true, |s| {
+            open_chat(s.app);
+            s.app.set_select_mode(true);
+        }),
+        scene("main-chat-reaction-picker", true, |s| {
+            open_chat(s.app);
+            s.app.set_picker_msg_id("m2".into());
+            s.app.set_picker_x(s.w as f32 * 0.4);
+            s.app.set_picker_y(s.h as f32 * 0.3);
+            s.app.set_picker_open(true);
+        }),
+        scene("main-chat-pinned", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<PeopleStore>()
+                .set_pinned(model(vec![
+                    crate::PinnedItem {
+                        id: "m1".into(),
+                        sender: "Sara Hassan".into(),
+                        preview: "Morning all, the build is green again.".into(),
+                    },
+                    crate::PinnedItem {
+                        id: "m3".into(),
+                        sender: AR_NAME.into(),
+                        preview: "صباح الخير، الملف جاهز للمراجعة".into(),
+                    },
+                ]));
+        }),
+        scene("main-chat-format-bar", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(s.app, "Show formatting options")
+                .next()
+                .expect("the formatting toggle")
+                .mock_single_click(PointerEventButton::Left);
         }),
         // ---- Main shell: other pages ----
         scene("main-teams", true, |s| open_teams(s.app)),
