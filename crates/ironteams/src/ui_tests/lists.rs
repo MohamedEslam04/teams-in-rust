@@ -1081,11 +1081,7 @@ fn manage_notifications_offers_three_levels_and_off_silences_the_channel() {
     assert_eq!(back_rows(&h.app), vec!["Manage notifications"]);
     assert_eq!(
         menu_rows(&h.app),
-        vec![
-            "All activity",
-            "Only show in the feed",
-            "Off"
-        ]
+        vec!["All activity", "Only show in the feed", "Off"]
     );
     assert!(!h.engine.test_silenced(TECH));
     click(&menu_row(&h.app, "Off"));
