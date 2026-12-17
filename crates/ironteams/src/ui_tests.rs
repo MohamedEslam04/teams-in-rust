@@ -48,6 +48,7 @@ mod composer_lines;
 mod composer_send;
 mod desktop_call;
 mod desktop_cards;
+mod dialog_keys;
 mod dictation;
 mod drive;
 mod engage;
