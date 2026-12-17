@@ -260,8 +260,28 @@ component ChatItem inherits Rectangle {
     callback toggle-favorite();
     callback mark-unread();
     callback leave();
-    // One line (the title) when the previews are off, as in Teams' compact list.
-    height: ListStore.show-previews ? 56px : 40px;
+    // "Only show it in the list" brings this row into view: it tells the list where it is until
+    // the list has scrolled to it (`ListStore.reveal-id`). Only the row asked for follows its
+    // position; the others read nothing but the id.
+    property <bool> reveal: ListStore.reveal-id == root.data.id;
+    property <length> reveal-at: root.reveal ? root.absolute-position.y : 0px;
+    function report() {
+        if root.reveal {
+            ListStore.reveal-y = root.absolute-position.y;
+            ListStore.reveal-h = root.height;
+            ListStore.reveal-tick = ListStore.reveal-tick + 1;
+        }
+    }
+    init => { root.report(); }
+    changed reveal => { root.report(); }
+    changed reveal-at => { root.report(); }
+    // The preview line shows when the previews are on and the rows are not compact.
+    property <bool> two-line: ListStore.show-previews && !ListStore.compact;
+    // The size of the avatar: small in a compact row (Settings > Chats > "Chat list rows").
+    property <length> av: ListStore.compact ? 20px : 32px;
+    // One line (the title) when the previews are off, as in Teams' compact list; a compact row is
+    // 32 px.
+    height: ListStore.compact ? 32px : (ListStore.show-previews ? 56px : 40px);
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole row into every list instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
@@ -290,7 +310,7 @@ component ChatItem inherits Rectangle {
             // While the pointer rests on the row, the star and "…" take the end of it, so they
             // never sit over the preview, the time or the unread dot.
             padding-right: t.has-hover ? 62px : 10px;
-            spacing: 10px;
+            spacing: ListStore.compact ? 8px : 10px;
             alignment: stretch;
             // Each kind of row has its own avatar, as in Teams: a person's photo (or initials) with
             // presence, its members' photos for a group chat (a people glyph while they are not
@@ -303,18 +323,19 @@ component ChatItem inherits Rectangle {
                 img: root.data.avatar;
                 has-img: root.data.has-avatar;
                 presence: root.data.presence;
-                size: 32px;
-                y: (parent.height - 32px) / 2;
+                size: root.av;
+                y: (parent.height - root.av) / 2;
             }
             if root.data.group && !root.data.has-avatar && root.data.tiles.length > 0: GroupAvatar {
-                y: (parent.height - 32px) / 2;
-                size: 32px;
+                y: (parent.height - root.av) / 2;
+                size: root.av;
                 tiles: root.data.tiles;
                 accessible-label: @tr("Group chat");
             }
             if root.data.group && !root.data.has-avatar && root.data.tiles.length == 0: GlyphAvatar {
                 c: root.c;
-                y: (parent.height - 32px) / 2;
+                y: (parent.height - root.av) / 2;
+                size: root.av;
                 icon: @image-url("../icons/people.svg");
                 tone: root.c.surface-hover;
                 tint: root.c.fg-muted;
@@ -322,38 +343,40 @@ component ChatItem inherits Rectangle {
             }
             if !root.data.channel && root.data.kind == "meeting": GlyphAvatar {
                 c: root.c;
-                y: (parent.height - 32px) / 2;
+                y: (parent.height - root.av) / 2;
+                size: root.av;
                 icon: @image-url("../icons/calendar.svg");
                 tone: root.c.accent.transparentize(0.8);
                 tint: root.c.accent;
                 accessible-label: @tr("Meeting chat");
             }
             if root.data.channel: Rectangle {
-                width: 32px;
-                height: 32px;
-                y: (parent.height - 32px) / 2;
+                width: root.av;
+                height: root.av;
+                y: (parent.height - root.av) / 2;
                 accessible-role: image;
                 accessible-label: @tr("Channel");
                 // The team's picture, square like in Teams.
                 Avatar {
                     c: root.c;
-                    size: 32px;
-                    corner: 6px;
+                    size: root.av;
+                    corner: ListStore.compact ? 4px : 6px;
                     tone: root.data.color;
                     initials: root.data.initials;
-                    text-size: 12px;
+                    text-size: ListStore.compact ? 9px : 12px;
                     img: root.data.avatar;
                     has-img: root.data.has-avatar;
                     photo-label: @tr("Team picture");
                 }
                 Rectangle {
-                    x: 32px - 13px + 2px;
-                    y: 32px - 13px + 2px;
-                    width: 13px;
-                    height: 13px;
-                    border-radius: 4px;
+                    property <length> badge: ListStore.compact ? 10px : 13px;
+                    x: root.av - self.badge + 2px;
+                    y: root.av - self.badge + 2px;
+                    width: self.badge;
+                    height: self.badge;
+                    border-radius: ListStore.compact ? 3px : 4px;
                     background: root.c.bg;
-                    Icon { c: root.c; source: @image-url("../icons/hash.svg"); width: 9px; height: 9px; tint: root.c.fg-muted; }
+                    Icon { c: root.c; source: @image-url("../icons/hash.svg"); width: ListStore.compact ? 7px : 9px; height: ListStore.compact ? 7px : 9px; tint: root.c.fg-muted; }
                 }
             }
             VerticalLayout {
@@ -401,7 +424,7 @@ component ChatItem inherits Rectangle {
                     if ListStore.show-times: Text { text: root.data.time; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; horizontal-stretch: 0; vertical-alignment: center; }
                     if root.data.muted: Text { text: "🔕"; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; horizontal-stretch: 0; vertical-alignment: center; accessible-role: text; accessible-label: @tr("Muted"); }
                 }
-                if ListStore.show-previews: HorizontalLayout {
+                if root.two-line: HorizontalLayout {
                     spacing: 4px;
                     if root.data.draft: Text { text: @tr("Draft:"); color: Fixed.draft; font-size: 12px * Theme.font-scale; horizontal-stretch: 0; }
                     Text {
@@ -440,9 +463,9 @@ component ChatItem inherits Rectangle {
             // (Inside the row's TouchArea, which would otherwise take the pointer from the photo.)
             if root.data.person != "": photo-hover := PersonHover {
                 x: 12px;
-                y: (parent.height - 32px) / 2;
-                width: 32px;
-                height: 32px;
+                y: (parent.height - root.av) / 2;
+                width: root.av;
+                height: root.av;
                 person: root.data.person;
                 click-opens: false;
                 activated => { root.clicked(); }
@@ -456,7 +479,7 @@ component ChatItem inherits Rectangle {
             if t.has-hover: IconButton {
                 c: root.c;
                 x: parent.width - 30px;
-                y: ListStore.show-previews ? 30px : (parent.height - self.height) / 2;
+                y: root.two-line ? 30px : (parent.height - self.height) / 2;
                 size: 22px;
                 icon: @image-url("../icons/star.svg");
                 tint: root.data.favorite ? Fixed.favorite : root.c.fg-subtle;
@@ -467,7 +490,7 @@ component ChatItem inherits Rectangle {
             if t.has-hover: IconButton {
                 c: root.c;
                 x: parent.width - 54px;
-                y: ListStore.show-previews ? 30px : (parent.height - self.height) / 2;
+                y: root.two-line ? 30px : (parent.height - self.height) / 2;
                 size: 22px;
                 icon: @image-url("../icons/more.svg");
                 tooltip: @tr("More options");
@@ -652,6 +675,26 @@ export component Sidebar inherits Rectangle {
             root.select-chat(ListStore.cursor-id);
         }
     }
+    // "Only show it in the list": the marked row has reported where it is; scroll until it shows.
+    property <int> reveal-tick: ListStore.reveal-tick;
+    changed reveal-tick => {
+        let list-top = lists.absolute-position.y + 4px;
+        let list-bottom = lists.absolute-position.y + lists.height - 4px;
+        let row-top = ListStore.reveal-y;
+        let row-bottom = ListStore.reveal-y + ListStore.reveal-h;
+        let scrolled = chat-scroll.viewport-y;
+        let wanted = row-top < list-top ? scrolled + (list-top - row-top) : (row-bottom > list-bottom ? scrolled - (row-bottom - list-bottom) : scrolled);
+        let lowest = Math.min(0px, chat-scroll.visible-height - chat-scroll.viewport-height);
+        let clamped = Math.max(lowest, Math.min(0px, wanted));
+        if clamped == scrolled {
+            ListStore.reveal-id = "";
+        } else {
+            chat-scroll.viewport-y = clamped;
+        }
+    }
+    // The marked chat takes the keyboard, so Enter opens it and Escape lets it go.
+    property <string> reveal-id: ListStore.reveal-id;
+    changed reveal-id => { if root.reveal-id != "" { list-keys.focus(); } }
     property <int> keys-tick: ListStore.keys-tick;
     changed keys-tick => {
         list-keys.focus();
@@ -767,6 +810,11 @@ export component Sidebar inherits Rectangle {
                     if e.text == Key.UpArrow { root.list-key(-1); return accept; }
                     if e.text == Key.End { root.list-key(2); return accept; }
                     if e.text == Key.Home { root.list-key(-2); return accept; }
+                    if e.text == Key.Escape && ListStore.cursor-id != "" {
+                        ListStore.cursor-id = "";
+                        ListStore.reveal-id = "";
+                        return accept;
+                    }
                     if (e.text == Key.Return || e.text == " ") && ListStore.cursor-id != "" {
                         root.list-open();
                         return accept;
@@ -780,7 +828,7 @@ export component Sidebar inherits Rectangle {
                 width: parent.width;
                 height: root.view == "chat" ? parent.height : 0px;
                 clip: true;
-                ScrollView {
+                chat-scroll := ScrollView {
                     x: 0px;
                     y: 0px;
                     width: lists.width;

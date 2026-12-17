@@ -7954,6 +7954,27 @@ msgstr "لا توجد مسودات"
 msgid "No chats"
 msgstr "لا توجد دردشات"
 
+msgid "Chat list rows"
+msgstr "صفوف قائمة الدردشات"
+
+msgid "Compact: one line per chat with a small picture, and no preview."
+msgstr "مضغوط: سطر واحد لكل دردشة مع صورة صغيرة ومن دون معاينة."
+
+msgid "Comfortable"
+msgstr "مريح"
+
+msgid "When I jump to a chat with something new"
+msgstr "عندما أنتقل إلى دردشة فيها جديد"
+
+msgid "Catch up, and a click on a notification or message card. Only show it in the list: the chat is marked in the list and stays closed, so it is not read and no one sees you read it. Press Enter to open it."
+msgstr "اللحاق بالجديد، والنقر على إشعار أو بطاقة رسالة. «إظهارها في القائمة فقط»: تُوضَع علامة على الدردشة في القائمة وتبقى مغلقة، فلا تُقرأ ولا يرى أحد أنك قرأتها. اضغط Enter لفتحها."
+
+msgid "Open the chat"
+msgstr "فتح الدردشة"
+
+msgid "Only show it in the list"
+msgstr "إظهارها في القائمة فقط"
+
 msgid "No teams to show"
 msgstr "لا توجد فرق لعرضها"
 

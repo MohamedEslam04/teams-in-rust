@@ -1725,3 +1725,125 @@ fn the_meetings_section_has_no_sort_menu() {
     hover(&h.app, &header);
     assert!(find_label(&h.app, "Section options").is_empty());
 }
+
+// ---- compact rows ----------------------------------------------------------------------
+
+/// The widths of the avatars drawn inside the chat rows, and which half of its row each one is in
+/// (`true`: the right half).
+fn row_avatars(app: &AppWindow) -> Vec<(f32, bool)> {
+    let rows: Vec<_> = ElementHandle::find_by_element_type_name(app, "ChatItem").collect();
+    let mut found = Vec::new();
+    for av in ElementHandle::find_by_element_type_name(app, "Avatar") {
+        let (p, s) = (av.absolute_position(), av.size());
+        let inside = rows.iter().find(|r| {
+            let (rp, rs) = (r.absolute_position(), r.size());
+            p.y >= rp.y && p.y < rp.y + rs.height && p.x >= rp.x && p.x < rp.x + rs.width
+        });
+        if let Some(r) = inside {
+            let (rp, rs) = (r.absolute_position(), r.size());
+            found.push((s.width, p.x + s.width / 2. > rp.x + rs.width / 2.));
+        }
+    }
+    found
+}
+
+#[test]
+fn compact_rows_are_one_line_with_a_small_avatar_and_no_preview() {
+    let h = harness();
+    wire(&h);
+    let preview = "Youssef: Fixed in 2.4.1";
+    assert!(!ls(&h.app).get_compact(), "comfortable until chosen");
+    assert!(row_heights(&h.app).iter().all(|&y| y == 56.));
+    assert_eq!(find_label(&h.app, preview).len(), 1);
+    let comfortable = row_avatars(&h.app);
+    assert!(!comfortable.is_empty() && comfortable.iter().all(|a| a.0 == 32.));
+
+    h.runner()(Cmd::Lists(ListsCmd::Option("compact".into(), true)));
+    assert!(ls(&h.app).get_compact());
+    assert!(
+        ls(&h.app).get_show_previews(),
+        "the previews switch is untouched"
+    );
+    let heights = row_heights(&h.app);
+    assert!(
+        !heights.is_empty() && heights.iter().all(|&y| y == 32.),
+        "{heights:?}"
+    );
+    assert!(
+        find_label(&h.app, preview).is_empty(),
+        "no preview line even with previews on"
+    );
+    let compact = row_avatars(&h.app);
+    assert_eq!(compact.len(), comfortable.len());
+    assert!(compact.iter().all(|a| a.0 == 20.), "{compact:?}");
+
+    // Right to left: Slint does not mirror layouts (only the text alignment follows the language),
+    // so the compact row keeps the avatar where the comfortable one has it, at its own size.
+    let side = |rows: Vec<(f32, bool)>| rows.iter().map(|a| a.1).collect::<Vec<_>>();
+    h.app.global::<crate::Theme>().set_rtl(true);
+    let compact_rtl = row_avatars(&h.app);
+    assert!(compact_rtl.iter().all(|a| a.0 == 20.));
+    assert!(row_heights(&h.app).iter().all(|&y| y == 32.));
+    h.runner()(Cmd::Lists(ListsCmd::Option("compact".into(), false)));
+    assert_eq!(
+        side(compact_rtl),
+        side(row_avatars(&h.app)),
+        "the same side as comfortable"
+    );
+    h.app.global::<crate::Theme>().set_rtl(false);
+    assert!(
+        row_heights(&h.app).iter().all(|&y| y == 56.),
+        "and they grow back"
+    );
+}
+
+#[test]
+fn settings_chats_picks_the_row_size_and_the_choice_is_kept_by_the_list_options() {
+    let h = harness();
+    let log = wire(&h);
+    let settings = h.app.global::<crate::SettingsStore>();
+    settings.set_open(true);
+    settings.set_page("chats".into());
+    let picked = |label: &str| settings_control(&h.app, label).accessible_checked() == Some(true);
+    assert!(picked("Chat list rows: Comfortable"));
+    settings_control(&h.app, "Chat list rows: Compact").invoke_accessible_default_action();
+    assert_eq!(*log.borrow(), vec!["option compact | on"]);
+    assert!(ls(&h.app).get_compact());
+    assert!(picked("Chat list rows: Compact"));
+    assert!(row_heights(&h.app).iter().all(|&y| y == 32.));
+    // The engine keeps it with the other list options, and an old file without it reads as off.
+    assert!(h.engine.test_lists().0.opts.compact);
+    settings_control(&h.app, "Chat list rows: Comfortable").invoke_accessible_default_action();
+    assert!(!h.engine.test_lists().0.opts.compact);
+    assert!(!ls(&h.app).get_compact());
+}
+
+#[test]
+fn settings_chats_picks_what_a_jump_to_a_chat_does() {
+    let h = harness();
+    let commands = Log::default();
+    let l = commands.clone();
+    let settings = h.app.global::<crate::SettingsStore>();
+    settings.on_command(move |n, a| l.borrow_mut().push(format!("{n} {a}")));
+    settings.set_open(true);
+    settings.set_page("chats".into());
+    h.app
+        .window()
+        .set_size(slint::LogicalSize::new(1000., 4000.));
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    let on = |label: &str| settings_control(&h.app, label).accessible_checked() == Some(true);
+    let group = "When I jump to a chat with something new";
+    assert!(
+        on(&format!("{group}: Open the chat")),
+        "today's behaviour is the default"
+    );
+    settings_control(&h.app, &format!("{group}: Only show it in the list"))
+        .invoke_accessible_default_action();
+    assert!(settings.get_jump_in_list());
+    assert!(on(&format!("{group}: Only show it in the list")));
+    settings_control(&h.app, &format!("{group}: Open the chat")).invoke_accessible_default_action();
+    assert!(!settings.get_jump_in_list());
+    assert_eq!(*commands.borrow(), vec!["jump-in-list 1", "jump-in-list 0"]);
+}

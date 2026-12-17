@@ -26,6 +26,11 @@ export global ShortcutApi {
     // open: Favorites, Chats, Meetings, all meetings, Muted, all muted, Teams and channels) ->
     // the chat or channel id, or "".
     pure callback list-step(string, int, [ChatRow], [SectionRow], [ChatRow], [ChatRow], [bool]) -> string;
+    // What has to open for the chat list to show a chat (src/catch_up.rs `reveal_place`): the same
+    // arguments as `list-step`, with the chat id first -> [] when it shows, ["favorites"],
+    // ["chats"], ["meetings"], ["meetings-all"], ["muted"], ["muted-all"], ["channels"],
+    // ["section", id] or ["filter"] (no row of the list holds it).
+    pure callback reveal-place(string, [ChatRow], [SectionRow], [ChatRow], [ChatRow], [bool]) -> [string];
     // The same in the teams list (0 = the row itself) -> [channel id, "Team › Channel"], or [].
     pure callback teams-step(string, int, [TeamRow]) -> [string];
     // Shows a transient info notice.

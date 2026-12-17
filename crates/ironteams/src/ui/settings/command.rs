@@ -1188,6 +1188,13 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_local(w, &c);
             saved(w, r);
         }
+        "jump-in-list" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.jump_in_list = bit(arg);
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
         "link-previews" => {
             let mut c = shared.borrow_mut();
             c.local.general.link_previews = bit(arg);

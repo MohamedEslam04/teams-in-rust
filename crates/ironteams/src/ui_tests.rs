@@ -58,6 +58,7 @@ mod format;
 mod format_live;
 mod global_search;
 mod inline_scale;
+mod jump_in_list;
 mod language;
 mod later;
 mod list_parity;
