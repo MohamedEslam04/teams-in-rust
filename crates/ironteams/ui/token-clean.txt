@@ -1,0 +1,4 @@
+# Files and folders (paths under crates/ironteams/ui/, one per line) that must have no literal
+# `Npx` or font weight in border-radius, font-size, font-weight, padding, spacing or drop-shadow
+# (rule 5 of scripts/check-ui-layers.sh). A sweep PR adds the area it cleaned; this file fails the
+# check when a listed file gets a literal back. Blank lines and # comments are ignored.
