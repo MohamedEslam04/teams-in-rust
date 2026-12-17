@@ -126,7 +126,8 @@ component PostHeader inherits Rectangle {
     }
 }
 
-// Several pictures form a grid (plan 9.5); clicking one opens the viewer. A message draws one
+// Several pictures form a grid (plan 9.5); clicking one opens the viewer, a right click its menu
+// (`LinkStore`). A message draws one
 // under its text and one for each run of pictures placed between its lines (`BodyPart.images`).
 // `grid-scale` shrinks a post's grid to fit a card narrower than it.
 component ImageGrid inherits Rectangle {
@@ -158,6 +159,13 @@ component ImageGrid inherits Rectangle {
             accessible-label: @tr("Open image {}", i + 1);
             accessible-action-default => { MediaStore.command("image", root.msg-id + "|" + im.url); }
             clicked => { MediaStore.command("image", root.msg-id + "|" + im.url); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    LinkStore.context-image = im.url;
+                    LinkStore.context-image-loaded = im.loaded;
+                    LinkStore.context-image-msg = root.msg-id;
+                }
+            }
         }
     }
 }
@@ -367,10 +375,10 @@ export component MessageRow inherits TouchArea {
         return !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && !root.select-mode;
     }
     // Right click opens the same menu as the "…" button, where the pointer is; on a link of the
-    // words, that link's menu (`LinkStore`).
+    // words or on a picture, the menu of that link or picture (`LinkStore`).
     function open-menu-here() {
         if root.can-menu() {
-            LinkStore.menu-for(true, false);
+            LinkStore.menu-for(true, false, root.m.id);
             root.menu(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
         }
     }
@@ -378,7 +386,7 @@ export component MessageRow inherits TouchArea {
     // below the sender's line. Its first row has the focus.
     function open-menu-at-row() {
         if root.can-menu() {
-            LinkStore.menu-for(false, true);
+            LinkStore.menu-for(false, true, root.m.id);
             root.menu(root.absolute-position.x + (Theme.rtl ? root.width - 60px : 60px), root.absolute-position.y + min(root.height - 4px, 44px));
         }
     }
@@ -943,7 +951,7 @@ export component MessageRow inherits TouchArea {
                                     icon: @image-url("../icons/more.svg"); tooltip: @tr("More actions");
                                     size: 30px;
                                     clicked => {
-                                        LinkStore.menu-for(false, false);
+                                        LinkStore.menu-for(false, false, root.m.id);
                                         root.menu(bar.absolute-position.x + bar.width - 240px, bar.absolute-position.y + bar.height + 4px);
                                     }
                                 }

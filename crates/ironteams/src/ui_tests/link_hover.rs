@@ -13,7 +13,7 @@ use std::time::Duration;
 
 const PLAN: &str = "https://example.com/plan";
 
-fn settle() {
+pub(super) fn settle() {
     for _ in 0..4 {
         testing::mock_elapsed_time(Duration::from_millis(16));
     }
@@ -158,7 +158,7 @@ fn a_click_on_a_mention_opens_the_persons_card_where_the_click_was() {
 
 /// A right click as the real window delivers it: `main.rs` sees the press before the window does
 /// (`pointer_pressed`) and counts the release (`right_click_released`).
-fn right_click(app: &AppWindow, at: LogicalPosition) {
+pub(super) fn right_click(app: &AppWindow, at: LogicalPosition) {
     let button = PointerEventButton::Right;
     move_to(app, at);
     crate::pointer_pressed(app, at);
@@ -175,7 +175,7 @@ fn right_click(app: &AppWindow, at: LogicalPosition) {
     settle();
 }
 
-fn press_key(app: &AppWindow, k: Key) {
+pub(super) fn press_key(app: &AppWindow, k: Key) {
     key(app, k, true);
     key(app, k, false);
     settle();

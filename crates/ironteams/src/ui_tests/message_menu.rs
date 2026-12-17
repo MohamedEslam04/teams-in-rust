@@ -1,6 +1,7 @@
 //! The message menu: its groups and the lines between them, the shortcuts on the rows, submenus
 //! beside their row (the menu keeps its height), the keyboard inside it, where it opens near the
-//! window's edges, scrolling in a short window, Arabic (mirrored), and the link menu.
+//! window's edges, scrolling in a short window, Arabic (mirrored), the link menu and the picture
+//! menu.
 
 use super::*;
 use crate::{MediaStore, ReaderItem, RemindStore, Theme, VoiceItem};
@@ -651,5 +652,49 @@ fn the_link_menu_offers_that_links_actions_and_the_message_actions_beside_it() {
     tick(16);
     click(&menu_item(&app, "Tomorrow at 9:00"));
     assert_eq!(*log.borrow(), ["remind m1|tomorrow"]);
+    assert!(!app.get_menu_open());
+}
+
+// ---- the picture menu ---------------------------------------------------------------------
+
+/// A right click on one picture: that picture's actions only, with the menu's own keys and
+/// placement. (`picture_menu.rs` opens it with a real right click.)
+#[test]
+fn the_picture_menu_has_the_menus_keys_and_placement() {
+    let app = still_window(vec![msg("m1", "a picture", false)]);
+    let media = media_log(&app);
+    app.set_menu_image_url("https://pics.invalid/a.png".into());
+    app.set_menu_image_loaded(true);
+    open_at(&app, msg("m1", "a picture", false), 1190., 790.);
+    let rows = ["Open", "Copy image", "Download", "Open in browser"];
+    assert_eq!(outline(&app), rows, "no line, no message row");
+    let (l, t, r, b) = panel(&app, "main");
+    assert!(
+        r <= 1190.5 && b <= 790.5 && l >= 7.5 && t >= 7.5,
+        "flipped: {l},{t},{r},{b}"
+    );
+
+    for name in rows {
+        tap_key(&app, Key::DownArrow);
+        assert_eq!(ringed(&app).as_deref(), Some(name));
+    }
+    tap_key(&app, Key::DownArrow);
+    assert_eq!(ringed(&app).as_deref(), Some("Open"), "Down wraps");
+    tap_key(&app, Key::DownArrow);
+    // The message menu's letters do nothing here.
+    tap_key(&app, "r");
+    assert!(app.get_menu_open());
+    tap_key(&app, Key::Return);
+    assert_eq!(
+        *media.borrow(),
+        ["image-do copy\u{1f}m1\u{1f}https://pics.invalid/a.png"]
+    );
+    assert!(!app.get_menu_open());
+
+    app.global::<Theme>().set_rtl(true);
+    open_at(&app, msg("m1", "a picture", false), 700., 100.);
+    let (l, _, r, _) = panel(&app, "main");
+    assert!((r - 700.).abs() < 0.5, "left of the pointer: {l}..{r}");
+    tap_key(&app, Key::Escape);
     assert!(!app.get_menu_open());
 }

@@ -1849,6 +1849,52 @@ fn a_right_click_on_a_link_of_a_post_opens_that_links_menu() {
     }
 }
 
+/// A picture of a post, or of a reply in its thread, opens its own menu on a right click.
+#[test]
+fn a_right_click_on_a_picture_of_a_post_or_a_reply_opens_that_pictures_menu() {
+    const POST: &str = "https://pics.invalid/post.png";
+    const REPLY: &str = "https://pics.invalid/reply.png";
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    for (id, parent, url) in [("1000", None, POST), ("1001", Some("1000"), REPLY)] {
+        let mut m = row(id, parent, SARA, "Sara Hassan", "", json!({}));
+        m.content_html = format!(r#"<p>Look</p><p><img src="{url}" width="120" height="90"></p>"#);
+        store.upsert_message(&m).unwrap();
+    }
+    let h = Harness::with_store(store);
+    // Side by side: the thread panel does not cover the post.
+    h.app.window().set_size(LogicalSize::new(1600., 900.));
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    let _log = wire(&h);
+    settle();
+    // Right clicks every picture on screen; the addresses whose menu opened.
+    let opened = || {
+        let mut urls = Vec::new();
+        for e in find_label(&h.app, "Open image 1") {
+            let (l, t, r, b) = edges(&e);
+            let middle = LogicalPosition::new((l + r) / 2., (t + b) / 2.);
+            super::link_hover::right_click(&h.app, middle);
+            if h.app.get_menu_open() {
+                urls.push(h.app.get_menu_image_url().to_string());
+                // The pictures cannot be fetched here: only Open shows.
+                assert_eq!(menu_labels(&h.app), ["Open"]);
+                h.app.set_menu_open(false);
+                settle();
+            }
+        }
+        urls
+    };
+    assert_eq!(opened(), [POST]);
+
+    cs(&h.app).invoke_open_thread("1000".into(), false);
+    settle();
+    // The panel is made when the tree is next read, then slides in.
+    assert_eq!(rows_in(&thread_panel(&h.app).expect("the thread panel")), 2);
+    settle();
+    let urls = opened();
+    assert!(urls.iter().any(|u| u == REPLY), "{urls:?}");
+}
+
 /// Teams draws a post as a card across the post column, its text the card's full width: a short
 /// post is not a narrow chat bubble, and a chat message keeps its bubble.
 #[test]
