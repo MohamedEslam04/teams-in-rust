@@ -751,7 +751,7 @@ mod tests {
     }
 
     /// A feed row as the service sends it, reduced to what the parser reads.
-    fn row(id: i64) -> Value {
+    fn reply_row(id: i64) -> Value {
         json!({"id": id.to_string(), "properties": {"isread": "false", "activity": {
             "activityType": "reply", "activityTimestamp": "",
         }}})
@@ -760,9 +760,9 @@ mod tests {
     #[test]
     fn the_read_position_names_the_newest_item_like_a_chats_read_does() {
         let mut items = parse_activity(&json!([
-            row(1_795_000_000_100),
-            row(1_795_000_000_300),
-            row(1_795_000_000_200)
+            reply_row(1_795_000_000_100),
+            reply_row(1_795_000_000_300),
+            reply_row(1_795_000_000_200)
         ]));
         // The order of the list does not matter: the arrival id does.
         items.reverse();
@@ -778,7 +778,7 @@ mod tests {
     }
 
     fn feed_page(ids: std::ops::Range<i64>, older: Option<&str>) -> Value {
-        let mut v = json!({"messages": ids.rev().map(row).collect::<Vec<_>>()});
+        let mut v = json!({"messages": ids.rev().map(reply_row).collect::<Vec<_>>()});
         if let Some(o) = older {
             v["_metadata"] = json!({ "backwardLink": o });
         }
