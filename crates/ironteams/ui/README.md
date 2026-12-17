@@ -17,7 +17,7 @@ layer, from the smallest pieces up:
 
 ## Rules
 
-`bash scripts/check-ui-layers.sh` checks rules 1 and 2, and the region colours rule (see Theme regions); CI runs it in the clippy job.
+`bash scripts/check-ui-layers.sh` checks rules 1 and 2, the region colours rule (see Theme regions) and rule 5; CI runs it in the clippy job.
 
 1. **No upward imports.** A file imports only from its own layer or a lower one:
    `tokens`, `stores` ← `atoms` ← `molecules` ← `organisms` ← `pages` ← `app.slint`.
@@ -32,7 +32,32 @@ layer, from the smallest pieces up:
    (`src/ui/*.rs`) and the component and element names the UI tests look for
    (`src/ui_tests/`) are part of the contract: rename them only together with their users.
 
-Not policed: the `px` literals. A length used in many places becomes a token when it earns it.
+Rule 5 is a ratchet on the `px` and weight literals. For now it only reports (see below); it
+becomes a failing check once the open UI branches are in.
+
+5. **Literals are counted, and only go down.** Outside `tokens/` and comments, a literal `Npx`
+   (N above 0) or a font weight number in the value of `border-radius` (radius), `font-size`
+   (text), `font-weight` (weight), `padding`, `padding-*` or `spacing` (pad), or `drop-shadow-blur`
+   or `drop-shadow-offset-*` (elev) is counted per file and kind. A literal inside an expression
+   counts too (`13px * Theme.font-scale`). `0px` and values with no literal (`self.height / 2`,
+   `Metrics.x`) do not.
+   - `literal-baseline.txt` holds one line per file that has literals:
+     `<path> <radius> <text> <weight> <pad> <elev>`, sorted by path. A file not listed has none.
+     A new file starts at zero.
+   - A file with more literals than its line is reported with each literal and its line number. A
+     file with fewer is reported too, until `bash scripts/check-ui-layers.sh --update` rewrites
+     the baseline (commit it), so a cleaned file cannot fill up again. Do not edit the file by hand.
+   - `token-clean.txt` lists the files and folders (paths under `ui/`) that must have no literal
+     at all. A sweep PR adds the area it cleaned. This part fails the check, today and later.
+   - A line that ends in `// px-ok: <reason>` is not counted (icon drawing geometry, for example).
+     The check lists every `px-ok` line with its reason, so a reviewer sees them.
+   - Use a role from `tokens/` (a `Metrics` role once it exists) instead of a literal.
+
+A length used in many places becomes a token when it earns it.
+
+**Planned:** a size limit on the Rust that Slint generates. The "Generated UI code size" step in
+`ci.yml` only prints the size today. A later change will keep the size of the debug `app.rs` in a
+file next to the baseline and fail when a pull request grows it by more than 5%.
 
 ## Shared components
 
