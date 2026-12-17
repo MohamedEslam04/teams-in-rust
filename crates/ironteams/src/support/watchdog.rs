@@ -178,15 +178,24 @@ enum Report {
 struct Watch {
     /// While it is frozen: its last beat before the freeze and when it was last reported (ms).
     frozen: Option<(u64, u64)>,
+    /// The look right after the last sleep (ms): quiet time counts from here at the earliest, so
+    /// a stall of the whole machine (or process) is not reported as a freeze of this side: the
+    /// watchdog's own thread did not run either, and the side's beat comes a look later.
+    floor: u64,
 }
 
 impl Watch {
+    /// The watchdog's look at `now` found that it slept.
+    fn slept(&mut self, now: u64) {
+        self.floor = now;
+    }
+
     /// A look at `now` (ms) at a side whose last beat was at `last` (0: not started yet).
     fn look(&mut self, last: u64, now: u64) -> Option<Report> {
         if last == 0 {
             return None;
         }
-        let quiet = Duration::from_millis(now.saturating_sub(last));
+        let quiet = Duration::from_millis(now.saturating_sub(last.max(self.floor)));
         if quiet <= STALL {
             return self
                 .frozen
@@ -304,11 +313,18 @@ fn monitor() {
         let now = now_ms();
         // The machine slept (suspend) or this thread was starved: both sides missed their beats
         // for the same reason, so this look says nothing; the next one does.
-        let slept = now.saturating_sub(looked) > STALL.as_millis() as u64;
+        let gap = Duration::from_millis(now.saturating_sub(looked));
+        let slept = gap > STALL;
         looked = now;
         if slept {
+            ui.slept(now);
+            runtime.slept(now);
             ui_long.slept(now);
             runtime_long.slept(now);
+            tracing::info!(
+                "watchdog: this thread did not run for {} s (the machine was suspended or out of memory)",
+                gap.as_secs()
+            );
             continue;
         }
         for (side, long) in [(Side::Ui, &mut ui_long), (Side::Runtime, &mut runtime_long)] {
@@ -408,6 +424,33 @@ mod tests {
         for t in 1..100 {
             assert_eq!(w.look(t * S, t * S + 900), None);
         }
+    }
+
+    #[test]
+    fn a_stall_of_the_whole_machine_is_not_a_freeze_of_a_side() {
+        let mut w = Watch::default();
+        let last = 10 * S;
+        // The watchdog thread woke after 80 s, found it had slept, and the side beats a look later.
+        let woke = last + 80 * S;
+        w.slept(woke);
+        assert_eq!(
+            w.look(last, woke + S),
+            None,
+            "the quiet time counts from the wake-up, not from the last beat"
+        );
+        assert_eq!(w.look(woke + S, woke + 2 * S), None);
+    }
+
+    #[test]
+    fn a_side_that_stays_frozen_after_a_stall_is_still_reported() {
+        let mut w = Watch::default();
+        let last = 10 * S;
+        let woke = last + 80 * S;
+        w.slept(woke);
+        assert_eq!(
+            w.look(last, woke + 6 * S),
+            Some(Report::Frozen(Duration::from_secs(6)))
+        );
     }
 
     #[test]

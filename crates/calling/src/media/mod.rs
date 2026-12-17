@@ -1235,8 +1235,14 @@ impl AudioSender {
         match sent {
             Err(e) => {
                 out.failed += 1;
-                if out.failed.is_power_of_two() {
-                    tracing::warn!(failed = out.failed, "audio not sent: {e}");
+                match send_failure_log(e, out.failed) {
+                    FailureLog::Warn => {
+                        tracing::warn!(failed = out.failed, "audio not sent: {e}");
+                    }
+                    FailureLog::Info => {
+                        tracing::info!(failed = out.failed, "audio not sent: {e}");
+                    }
+                    FailureLog::Silent => {}
                 }
             }
             Ok(()) if out.failed > 0 => {
@@ -1263,7 +1269,7 @@ impl AudioSender {
             match sendable(&formats, accepted) {
                 Some(format) => format,
                 None if formats.is_empty() => {
-                    return Err(Error::Media("audio is not negotiated yet".into()));
+                    return Err(Error::Media(AUDIO_NOT_NEGOTIATED.into()));
                 }
                 None => {
                     return Err(Error::Media(format!(
@@ -1912,10 +1918,76 @@ async fn forward_video(
     }
 }
 
+/// The error of an audio send before the media answer has come (the microphone opens a moment
+/// before it does, on every join).
+const AUDIO_NOT_NEGOTIATED: &str = "audio is not negotiated yet";
+
+/// An audio send takes about this many packets per second.
+const PACKETS_PER_SECOND: u64 = 50;
+
+/// How a failed audio send is logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FailureLog {
+    Warn,
+    Info,
+    Silent,
+}
+
+/// What the `failed`-th send in a row that ended in `e` is logged as. Sends before the media
+/// answer are expected and last well under a second (nothing can leave before ICE connects, and
+/// the join logs "audio sends again" when they work): one INFO line, and a warning only when
+/// they go on for seconds. Any other failure warns on the 1st, 2nd, 4th... in a row.
+fn send_failure_log(e: &Error, failed: u64) -> FailureLog {
+    let waiting = matches!(e, Error::Media(m) if m == AUDIO_NOT_NEGOTIATED);
+    if !waiting {
+        return if failed.is_power_of_two() {
+            FailureLog::Warn
+        } else {
+            FailureLog::Silent
+        };
+    }
+    if failed == 1 {
+        FailureLog::Info
+    } else if failed >= 5 * PACKETS_PER_SECOND && failed.is_power_of_two() {
+        FailureLog::Warn
+    } else {
+        FailureLog::Silent
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::audio::OPUS_SILENCE;
+
+    #[test]
+    fn sends_before_the_media_answer_are_one_info_line_not_a_warning_storm() {
+        let waiting = Error::Media(AUDIO_NOT_NEGOTIATED.into());
+        assert_eq!(send_failure_log(&waiting, 1), FailureLog::Info);
+        for failed in [2, 4, 8, 16, 32, 64, 128] {
+            assert_eq!(send_failure_log(&waiting, failed), FailureLog::Silent);
+        }
+        for failed in [3, 12, 100] {
+            assert_eq!(send_failure_log(&waiting, failed), FailureLog::Silent);
+        }
+    }
+
+    #[test]
+    fn sends_still_not_negotiated_after_seconds_warn_again() {
+        let waiting = Error::Media(AUDIO_NOT_NEGOTIATED.into());
+        assert_eq!(send_failure_log(&waiting, 256), FailureLog::Warn);
+        assert_eq!(send_failure_log(&waiting, 512), FailureLog::Warn);
+        assert_eq!(send_failure_log(&waiting, 300), FailureLog::Silent);
+    }
+
+    #[test]
+    fn any_other_failed_send_warns_on_the_first_second_fourth() {
+        let broken = Error::Media("send audio: closed".into());
+        assert_eq!(send_failure_log(&broken, 1), FailureLog::Warn);
+        assert_eq!(send_failure_log(&broken, 2), FailureLog::Warn);
+        assert_eq!(send_failure_log(&broken, 3), FailureLog::Silent);
+        assert_eq!(send_failure_log(&broken, 4), FailureLog::Warn);
+    }
 
     /// Camera audit #10: our PLIs said they came from SSRC 0.
     #[test]
