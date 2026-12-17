@@ -141,6 +141,7 @@ fn shift_f10_and_the_menu_key_open_the_menu_of_the_focused_message() {
     press_with(&app, &[Key::Shift], Key::F10);
     assert!(app.get_menu_open());
     assert_eq!(app.get_menu_msg().id, "m2");
+    assert!(app.get_menu_keyboard(), "its first row has the focus");
     app.set_menu_open(false);
     // The open menu took the keys; the message list gets them back (Alt+Shift+M) with its place.
     focus_messages(&app);

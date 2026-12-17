@@ -29,6 +29,10 @@ cursor); without it they are never called. The text item remembers the last link
 (`hovered_link`), so `link-hovered` is called on a change only, not on every move. The events are
 reported before the selection and click handling, which are as before.
 
+A method is added to the `StyledText` value as well: `link_text(url)` gives the words the first link
+to `url` is written on, for the link menu's "Copy link text" (a `StyledText` is otherwise opaque to
+the app). `crates/ironteams/src/ui/links.rs` calls it.
+
 `i-slint-core` (`items/text.rs`) fires them; `i-slint-compiler` (`builtin_elements.rs`) declares
 them, so `.slint` files can bind them. The Rust code generator binds a native callback by its field
 name, so the field names (`link_hovered`, `link_right_clicked`) and the `.slint` names must match.
@@ -107,6 +111,26 @@ tests it through the testing backend.
 ```
 
 ```diff
+--- a/styled_text.rs
++++ b/styled_text.rs
+@@ -64,6 +64,14 @@
+             Err(StyledTextFromMarkdownError::new(errors))
+         }
+     }
++
++    /// IronTeams patch (PATCHES.md): the words of the first link to `url`, without their styling.
++    pub fn link_text(&self, url: &str) -> Option<&str> {
++        self.paragraphs.iter().find_map(|paragraph| {
++            let (range, _) = paragraph.links.iter().find(|(_, link)| link == url)?;
++            paragraph.text.get(range.clone())
++        })
++    }
+ }
+ 
+ /// The text without its markup: the paragraphs joined by `'\n'`, an empty one included.
+```
+
+```diff
 --- a/builtin_elements.rs
 +++ b/builtin_elements.rs
 @@ -1285,6 +1285,10 @@
@@ -131,7 +155,7 @@ When the workspace moves past Slint 1.19.0:
    directories and their `[patch.crates-io]` entries, and run `cargo update -p i-slint-core
    -p i-slint-compiler`.
 2. Otherwise copy the new versions of both crates here as `third_party/<crate>-<version>-patched`,
-   apply the two diffs above (the core one goes next to the pointer-cursor code in
+   apply the diffs above (the one of `items/text.rs` goes next to the pointer-cursor code in
    `StyledTextItem::input_event`), update the paths in `[patch.crates-io]` and this file. A
    `[patch]` entry whose version no longer matches what `slint` asks for (`=1.19.0`) is ignored by
    Cargo with a warning, so check that `Cargo.lock` shows both crates without a `source`.

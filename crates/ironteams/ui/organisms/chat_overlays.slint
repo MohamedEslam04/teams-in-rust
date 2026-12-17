@@ -232,10 +232,12 @@ export component MessageMenuLayer inherits Rectangle {
     // Opened from the keyboard: the first row has the focus ring.
     in property <bool> menu-keyboard;
     // A right click on one link of the message: the link menu (its address, site and words).
-    // Not set yet: which link was under the pointer is not known (Slint's text has no link hover).
     in property <string> menu-link-url;
     in property <string> menu-link-host;
     in property <string> menu-link-text;
+    // A right click on one picture of the message: the picture menu.
+    in property <string> menu-image-url;
+    in property <bool> menu-image-loaded;
     callback open-url(string);
     callback pin(string);
     in property <bool> posts-mode;
@@ -249,8 +251,6 @@ export component MessageMenuLayer inherits Rectangle {
     callback reply(string);
     callback select-begin(string);
     in-out property <bool> select-mode;
-    // The link menu's "Share link".
-    callback share-link(string);
     in property <string> thread-root;
     callback toggle-save(string);
     TouchArea {
@@ -271,6 +271,8 @@ export component MessageMenuLayer inherits Rectangle {
         link-url: root.menu-link-url;
         link-host: root.menu-link-host;
         link-text: root.menu-link-text;
+        image-url: root.menu-image-url;
+        image-loaded: root.menu-image-loaded;
         init => {
             root.menu-left = self.box-x;
             root.menu-top = self.box-y;
@@ -309,7 +311,8 @@ export component MessageMenuLayer inherits Rectangle {
         open-link(u) => { root.menu-open = false; root.open-url(u); }
         copy-link-url(u) => { root.menu-open = false; MediaStore.command("link-copy", u); }
         copy-link-text(t) => { root.menu-open = false; MediaStore.command("text-copy", t); }
-        share-link(u) => { root.menu-open = false; root.share-link(u); }
+        open-image(u) => { root.menu-open = false; MediaStore.command("image", root.menu-msg.id + "|" + u); }
+        image-action(a, u) => { root.menu-open = false; MediaStore.command("image-do", a + "\u{1f}" + root.menu-msg.id + "\u{1f}" + u); }
         // A right click while messages are selected across (`MsgSelect`): "Copy text" copies them.
         has-text: MsgSelect.active || (root.menu-msg.plain != "" && !root.menu-msg.system && !root.menu-msg.deleted);
         copy-text => {

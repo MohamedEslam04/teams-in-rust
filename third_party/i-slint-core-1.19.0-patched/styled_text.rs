@@ -63,6 +63,14 @@ impl StyledText {
             Err(StyledTextFromMarkdownError::new(errors))
         }
     }
+
+    /// IronTeams patch (PATCHES.md): the words of the first link to `url`, without their styling.
+    pub fn link_text(&self, url: &str) -> Option<&str> {
+        self.paragraphs.iter().find_map(|paragraph| {
+            let (range, _) = paragraph.links.iter().find(|(_, link)| link == url)?;
+            paragraph.text.get(range.clone())
+        })
+    }
 }
 
 /// The text without its markup: the paragraphs joined by `'\n'`, an empty one included.

@@ -7,7 +7,8 @@
 // and Teams' letters (shown on the rows).
 //
 // The menu never lists the message's links, pictures or files. A right click on one link opens
-// the link menu instead (`link-url` set): that link's own actions, then "Message actions ›".
+// the link menu instead (`link-url` set): that link's own actions, then "Message actions ›". One on
+// a picture opens the picture menu (`image-url` set): that picture's actions.
 import { Theme } from "../tokens/theme.slint";
 import { MenuFrame, MenuHeading, MenuItem, MenuItemVariant, MenuSeparator } from "../atoms/menu.slint";
 import { Tokens, VoiceItem } from "../tokens/types.slint";
@@ -241,13 +242,6 @@ component LinkRows inherits VerticalLayout {
         changed hovered => { if self.hovered { root.hover("copy-link-text", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
-    MenuItem {
-        c: root.c; variant: MenuItemVariant.message; label: @tr("Share link"); icon: @image-url("../icons/share.svg");
-        active: root.ring && root.active-key == "share-link";
-        clicked => { root.pick("share-link", root.y + self.y); }
-        changed hovered => { if self.hovered { root.hover("share-link", root.y + self.y); } }
-        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
-    }
     MenuSeparator { c: root.c; }
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Message actions"); icon: @image-url("../icons/more.svg"); chevron: true;
@@ -255,6 +249,48 @@ component LinkRows inherits VerticalLayout {
         open: root.open-key == "message";
         clicked => { root.pick("message", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("message", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+}
+
+// The picture menu's rows. Copying, saving and the browser need the picture itself: while it has not
+// loaded (or could not be), only Open shows, whose viewer reads it again and says when it cannot.
+component PictureRows inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <bool> loaded;
+    in property <string> active-key;
+    in property <bool> ring;
+    callback pick(string, length);
+    callback hover(string, length);
+    callback focused(length, length);
+    padding: 6px;
+
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Open"); icon: @image-url("../icons/image.svg");
+        active: root.ring && root.active-key == "open-image";
+        clicked => { root.pick("open-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("open-image", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.loaded: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Copy image"); icon: @image-url("../icons/copy.svg");
+        active: root.ring && root.active-key == "copy-image";
+        clicked => { root.pick("copy-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("copy-image", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.loaded: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Download"); icon: @image-url("../icons/download.svg");
+        active: root.ring && root.active-key == "download-image";
+        clicked => { root.pick("download-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("download-image", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.loaded: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Open in browser"); icon: @image-url("../icons/open.svg");
+        active: root.ring && root.active-key == "browse-image";
+        clicked => { root.pick("browse-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("browse-image", root.y + self.y); } }
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
 }
@@ -338,12 +374,17 @@ export component MessageMenu inherits Rectangle {
     in property <string> link-url;
     in property <string> link-host;
     in property <string> link-text;
+    // The picture menu: the right click was on this picture of the message. Empty: one of the others.
+    in property <string> image-url;
+    in property <bool> image-loaded;
     callback copy-text();
     callback unpin();
     callback open-link(string);
     callback copy-link-url(string);
     callback copy-link-text(string);
-    callback share-link(string);
+    callback open-image(string);
+    // "copy", "download" or "browser" on that picture.
+    callback image-action(string, string);
     callback save-voice(VoiceItem);
     callback immersive-reader();
     callback share-outlook();
@@ -370,6 +411,8 @@ export component MessageMenu inherits Rectangle {
     callback create-task();
 
     property <bool> link-mode: root.link-url != "";
+    property <bool> picture-mode: !root.link-mode && root.image-url != "";
+    property <bool> message-mode: !root.link-mode && !root.picture-mode;
     property <MsgRows> rows: {
         edit: root.mine && !root.uneditable && !root.preview,
         reply: !root.preview,
@@ -411,7 +454,7 @@ export component MessageMenu inherits Rectangle {
     property <int> i-report: root.i-delete + (root.rows.delete ? 1 : 0);
     property <int> msg-count: root.i-report + (root.rows.report ? 1 : 0);
     property <bool> link-has-text: root.link-text != "" && root.link-text != root.link-url;
-    property <int> link-count: root.link-has-text ? 5 : 4;
+    property <int> link-count: root.link-has-text ? 4 : 3;
 
     pure function msg-key-at(i: int) -> string {
         if root.rows.edit && i == root.i-edit { return "edit"; }
@@ -439,9 +482,12 @@ export component MessageMenu inherits Rectangle {
         if i == 0 { return "open-link"; }
         if i == 1 { return "copy-address"; }
         if root.link-has-text && i == 2 { return "copy-link-text"; }
-        if i == root.link-count - 2 { return "share-link"; }
         if i == root.link-count - 1 { return "message"; }
         return "";
+    }
+
+    pure function picture-key-at(i: int) -> string {
+        return i == 0 ? "open-image" : i == 1 ? "copy-image" : i == 2 ? "download-image" : "browse-image";
     }
 
     // The submenus' choices.
@@ -510,12 +556,13 @@ export component MessageMenu inherits Rectangle {
     }
 
     pure function kind-of(l: int) -> string {
-        return l == 0 ? (root.link-mode ? "link" : "message") : l == 1 ? root.k1 : root.k2;
+        return l == 0 ? (root.link-mode ? "link" : root.picture-mode ? "picture" : "message") : l == 1 ? root.k1 : root.k2;
     }
 
     pure function count-of(l: int) -> int {
         if root.kind-of(l) == "message" { return root.msg-count; }
         if root.kind-of(l) == "link" { return root.link-count; }
+        if root.kind-of(l) == "picture" { return root.image-loaded ? 4 : 1; }
         if root.kind-of(l) == "voice" { return root.voices.length; }
         return l == 1 ? root.e1.length : root.e2.length;
     }
@@ -524,6 +571,7 @@ export component MessageMenu inherits Rectangle {
         if i < 0 { return ""; }
         if root.kind-of(l) == "message" { return root.msg-key-at(i); }
         if root.kind-of(l) == "link" { return root.link-key-at(i); }
+        if root.kind-of(l) == "picture" { return root.picture-key-at(i); }
         if root.kind-of(l) == "voice" { return "voice-item"; }
         return l == 1 ? root.e1[i].key : root.e2[i].key;
     }
@@ -565,7 +613,10 @@ export component MessageMenu inherits Rectangle {
         else if key == "open-link" { root.open-link(root.link-url); }
         else if key == "copy-address" { root.copy-link-url(root.link-url); }
         else if key == "copy-link-text" { root.copy-link-text(root.link-text); }
-        else if key == "share-link" { root.share-link(root.link-url); }
+        else if key == "open-image" { root.open-image(root.image-url); }
+        else if key == "copy-image" { root.image-action("copy", root.image-url); }
+        else if key == "download-image" { root.image-action("download", root.image-url); }
+        else if key == "browse-image" { root.image-action("browser", root.image-url); }
     }
 
     function set-active(l: int, i: int) {
@@ -664,7 +715,7 @@ export component MessageMenu inherits Rectangle {
         }
     }
 
-    // Opened again (somewhere else, for a link, from the keyboard) without being closed in
+    // Opened again (somewhere else, for a link or a picture, from the keyboard) without being closed in
     // between: it starts afresh, no submenu open and the ring where a new menu has it.
     function reset() {
         hover-timer.running = false;
@@ -679,6 +730,7 @@ export component MessageMenu inherits Rectangle {
     changed at-x => { root.reset(); }
     changed at-y => { root.reset(); }
     changed link-url => { root.reset(); }
+    changed image-url => { root.reset(); }
     changed keyboard-opened => { root.reset(); }
 
     // The pointer rests on a row for 200 ms: its submenu opens, or the submenus beside its list
@@ -755,7 +807,7 @@ export component MessageMenu inherits Rectangle {
             if event.modifiers.alt || event.modifiers.meta { return reject; }
             // Ctrl+C (Cmd+C, which Slint reports as Control) copies the message's text.
             if event.modifiers.control {
-                if (event.text == "c" || event.text == "C") && !root.link-mode && root.rows.copy-text {
+                if (event.text == "c" || event.text == "C") && root.message-mode && root.rows.copy-text {
                     root.run("copy-text");
                     return accept;
                 }
@@ -778,7 +830,7 @@ export component MessageMenu inherits Rectangle {
                 return accept;
             }
             if event.text == (Theme.rtl ? Key.RightArrow : Key.LeftArrow) { root.back(false); return accept; }
-            if root.link-mode { return reject; }
+            if !root.message-mode { return reject; }
             // Teams' letters (shown on their rows): E edit, R reply, F forward, S save, P pin,
             // U mark as unread, Delete.
             if event.text == "e" || event.text == "E" { if root.rows.edit { root.run("edit"); } return accept; }
@@ -820,7 +872,16 @@ export component MessageMenu inherits Rectangle {
                     hover(k, y) => { root.hover(0, k, y); }
                     focused(y, h) => { root.reveal(0, y, h); }
                 }
-                if !root.link-mode: MessageRows {
+                if root.picture-mode: PictureRows {
+                    c: root.c;
+                    loaded: root.image-loaded;
+                    active-key: root.key-at(0, root.a0);
+                    ring: root.fl == 0;
+                    pick(k, y) => { root.pick(0, k, y); }
+                    hover(k, y) => { root.hover(0, k, y); }
+                    focused(y, h) => { root.reveal(0, y, h); }
+                }
+                if root.message-mode: MessageRows {
                     c: root.c;
                     rows: root.rows;
                     active-key: root.key-at(0, root.a0);

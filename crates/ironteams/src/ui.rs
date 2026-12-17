@@ -48,6 +48,7 @@ pub(crate) mod drive;
 mod engage;
 mod find;
 mod gifs;
+mod links;
 mod lists;
 pub(crate) mod mcp_access;
 mod media;
@@ -709,6 +710,7 @@ pub fn install_local(window: &AppWindow) {
     voice::wire_local(window);
     palette::wire(window);
     find::wire(window);
+    links::wire(window);
     message_toast::install_local(window);
     crate::msg_select::wire(window);
     pickers::wire(window);

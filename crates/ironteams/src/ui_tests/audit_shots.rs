@@ -631,6 +631,7 @@ pub(super) fn reset(app: &AppWindow) {
     app.set_menu_link_url("".into());
     app.set_menu_link_host("".into());
     app.set_menu_link_text("".into());
+    app.set_menu_image_url("".into());
     app.set_select_mode(false);
     app.set_picker_open(false);
     app.global::<PeopleStore>().set_pinned(ModelRc::default());
@@ -984,6 +985,71 @@ pub(super) fn scenes() -> Vec<Scene> {
             s.app.set_menu_x(s.w as f32 * 0.45);
             s.app.set_menu_y(s.h as f32 * 0.35);
             s.app.set_menu_open(true);
+        }),
+        // A right click on the second of three pictures: that picture's menu.
+        scene("main-picture-menu", true, |s| {
+            open_chat(s.app);
+            let picture = |i: u32| {
+                let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(160, 110);
+                px.make_mut_slice().fill(slint::Rgba8Pixel::new(
+                    60 + i as u8 * 50,
+                    110,
+                    190 - i as u8 * 40,
+                    255,
+                ));
+                crate::ImageItem {
+                    url: format!("https://pics.invalid/{i}.png").into(),
+                    img: slint::Image::from_rgba8(px),
+                    loaded: true,
+                    x: i as f32 * 164.,
+                    w: 160.,
+                    h: 110.,
+                    ..Default::default()
+                }
+            };
+            let mut v = messages();
+            v.push(Msg {
+                images: model((0..3).map(picture).collect()),
+                grid_w: 488.,
+                grid_h: 110.,
+                ..message(
+                    "m7",
+                    "Sara Hassan",
+                    false,
+                    "09:55",
+                    "<p>The three options</p>",
+                )
+            });
+            s.app.set_messages(model(v));
+            warm_settle(s);
+            let name = if s.ar {
+                "فتح الصورة 2"
+            } else {
+                "Open image 2"
+            };
+            let e = ElementHandle::find_by_accessible_label(s.app, name)
+                .next()
+                .expect("the second picture");
+            super::link_hover::right_click(s.app, {
+                let (p, z) = (e.absolute_position(), e.size());
+                LogicalPosition::new(p.x + z.width / 2., p.y + z.height / 2.)
+            });
+            assert_eq!(s.app.get_menu_image_url(), "https://pics.invalid/1.png");
+        }),
+        // The pointer on a link: its address in the corner.
+        scene("main-link-address", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let mut texts: Vec<_> =
+                ElementHandle::find_by_element_type_name(s.app, "MessageText").collect();
+            texts.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+            // The message before the newest is a long link.
+            let t = &texts[texts.len() - 2];
+            let (p, z) = (t.absolute_position(), t.size());
+            s.app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(p.x + z.width / 2., p.y + z.height / 2.),
+            });
+            assert_ne!(s.app.global::<crate::LinkStore>().get_hovered_url(), "");
         }),
         // The message list and the composer for the keyboard and screen readers (message surface
         // fixes): the keyboard's ring and hover bar, the menu opened by its key, a deleted

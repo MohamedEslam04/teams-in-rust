@@ -33,6 +33,14 @@ export component MessageText inherits StyledText {
     }
     link-right-clicked(url) => {
         LinkStore.context-url = url;
+        LinkStore.context-text = url != "" ? LinkStore.words(root.text, url) : "";
+    }
+    // The owner ticks while it has the link: a text that is removed under the pointer (another
+    // chat, a deleted message) never reports leaving, and `LinkPill` goes when the ticks stop.
+    Timer {
+        interval: 250ms;
+        running: root.hovered-here != "";
+        triggered => { LinkStore.beats += 1; }
     }
     // While a selection across messages is on, no text selects by itself: the text the drag
     // started in lets go of the pointer (the rows follow it, `MessageRow`), and every text shows

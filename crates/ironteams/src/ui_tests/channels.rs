@@ -1814,6 +1814,89 @@ fn one_post_harness(html: &str) -> Harness {
     h
 }
 
+/// A link of a post, here in a list of its body, opens its own menu on a right click, as in a
+/// chat; its other words open the post's.
+#[test]
+fn a_right_click_on_a_link_of_a_post_opens_that_links_menu() {
+    let h = one_post_harness(
+        "<p>Before you start:</p><ul><li><a href=\"https://example.com/plan\">plan</a> first</li></ul>",
+    );
+    settle();
+    let mut texts: Vec<_> =
+        ElementHandle::find_by_element_type_name(&h.app, "MessageText").collect();
+    texts.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    let (first, item) = (texts.first().unwrap(), texts.last().unwrap());
+    for (e, url) in [(item, "https://example.com/plan"), (first, "")] {
+        let (p, s) = (e.absolute_position(), e.size());
+        let at = LogicalPosition::new(p.x + 6., p.y + s.height / 2.);
+        let w = h.app.window();
+        w.dispatch_event(WindowEvent::PointerMoved { position: at });
+        crate::pointer_pressed(&h.app, at);
+        w.dispatch_event(WindowEvent::PointerPressed {
+            position: at,
+            button: PointerEventButton::Right,
+        });
+        w.dispatch_event(WindowEvent::PointerReleased {
+            position: at,
+            button: PointerEventButton::Right,
+        });
+        crate::right_click_released(&h.app);
+        settle();
+        assert!(h.app.get_menu_open());
+        assert_eq!(h.app.get_menu_link_url(), url);
+        h.app.set_menu_open(false);
+        settle();
+    }
+}
+
+/// A picture of a post, or of a reply in its thread, opens its own menu on a right click.
+#[test]
+fn a_right_click_on_a_picture_of_a_post_or_a_reply_opens_that_pictures_menu() {
+    let h = grouped_replies_harness((SARA, "Sara Hassan"));
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    let set = |m: &mut Msg, url: &str| {
+        m.images = ModelRc::new(VecModel::from(vec![crate::ImageItem {
+            url: url.into(),
+            loaded: true,
+            w: 120.,
+            h: 90.,
+            ..Default::default()
+        }]));
+        m.grid_w = 120.;
+        m.grid_h = 90.;
+    };
+    let check = |url: &str| {
+        settle();
+        let (l, t, r, b) = rect(&first(&h.app, "Open image 1"));
+        let middle = LogicalPosition::new((l + r) / 2., (t + b) / 2.);
+        super::link_hover::right_click(&h.app, middle);
+        assert!(h.app.get_menu_open(), "{url}");
+        assert_eq!(h.app.get_menu_image_url(), url);
+        assert_eq!(
+            menu_labels(&h.app),
+            ["Open", "Copy image", "Download", "Open in browser"]
+        );
+        h.app.set_menu_open(false);
+        settle();
+    };
+
+    let posts = cs(&h.app).get_posts();
+    let i = posts.iter().position(|p| p.post.id == "1000").unwrap();
+    let plain = posts.row_data(i).unwrap();
+    let mut p = plain.clone();
+    set(&mut p.post, "https://x.example/post.png");
+    posts.set_row_data(i, p);
+    check("https://x.example/post.png");
+    posts.set_row_data(i, plain);
+
+    h.runner()(Cmd::Channels(ChannelCmd::Thread("1000".into())));
+    let replies = cs(&h.app).get_thread_replies();
+    let mut r = replies.row_data(1).unwrap();
+    set(&mut r, "https://x.example/reply.png");
+    replies.set_row_data(1, r);
+    check("https://x.example/reply.png");
+}
+
 /// Teams draws a post as a card across the post column, its text the card's full width: a short
 /// post is not a narrow chat bubble, and a chat message keeps its bubble.
 #[test]

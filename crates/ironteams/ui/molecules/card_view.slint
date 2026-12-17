@@ -2,6 +2,7 @@
 // columns, sized and colored text, column sets, images and action buttons. The rows come from
 // `teams_proto::chat_card` through `Msg.card`. Inputs (text, choice set, toggle) and the buttons that
 // go to the bot report through `CardStore` (`src/backend/composer_apps/cards.rs`).
+import { MessageText } from "../atoms/message_text.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { Theme } from "../tokens/theme.slint";
 import { CardRow, Tokens } from "../tokens/types.slint";
@@ -75,14 +76,13 @@ export component CardView inherits Rectangle {
                     accessible-role: text;
                     accessible-label: @tr("Announcement {}", r.plain);
                 }
-                if r.kind == "text": StyledText {
+                if r.kind == "text": MessageText {
                     text: r.text;
                     default-color: CardColors.tone(r.tone, r.subtle, root.c);
                     default-font-size: r.size;
                     link-color: root.c.accent;
-                    selectable: true;
                     min-width: 0px;
-                    link-clicked(url) => { root.open-url(url); }
+                    open-link(url) => { root.open-url(url); }
                 }
                 if r.kind == "fact": HorizontalLayout {
                     spacing: 12px;
@@ -94,15 +94,14 @@ export component CardView inherits Rectangle {
                         width: 150px;
                         wrap: word-wrap;
                     }
-                    StyledText {
+                    MessageText {
                         text: r.text;
                         default-color: root.c.fg;
                         default-font-size: 13px * Theme.font-scale;
                         link-color: root.c.accent;
-                        selectable: true;
                         horizontal-stretch: 1;
                         min-width: 0px;
-                        link-clicked(url) => { root.open-url(url); }
+                        open-link(url) => { root.open-url(url); }
                     }
                 }
                 if r.kind == "columns": HorizontalLayout {
@@ -117,14 +116,13 @@ export component CardView inherits Rectangle {
                             image-fit: contain;
                             y: 0px;
                         }
-                        if c.plain != "": StyledText {
+                        if c.plain != "": MessageText {
                             text: c.text;
                             default-color: CardColors.tone(c.tone, false, root.c);
                             default-font-size: c.size;
                             link-color: root.c.accent;
-                            selectable: true;
                             min-width: 0px;
-                            link-clicked(url) => { root.open-url(url); }
+                            open-link(url) => { root.open-url(url); }
                         }
                     }
                 }
