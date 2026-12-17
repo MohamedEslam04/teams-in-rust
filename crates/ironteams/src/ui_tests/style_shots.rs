@@ -6,225 +6,37 @@
 //! `IRONTEAMS_SHOTS_DIR=/tmp/shots cargo test -p ironteams --bin ironteams -- --ignored --exact ui_tests::style_shots::style_screens_to_png`.
 //!
 //! Files: `style-<theme>-<language>-<screen>.png` (`dark` or `light`, `en` or `ar`), each at
-//! 1280x800 with the whole window. The screens are `rail-wide` (the chat view: the rail at its
-//! wide width, the top bar, a group chat header, the chat list with previews, message bubbles),
-//! `rail-icons` (the rail icons only), `list-no-previews`, `header-1to1` (a 1:1 chat header with
-//! presence), `messages-flat`, `format-toolbar` (the message box with the format toolbar open),
-//! `message-menu`, `dialog-forward`, `call`, `call-panel` (the call's People side panel),
-//! `more-menu` and `settings-appearance`.
+//! 1280x800 with the whole window. Most screens are scenes of `audit_shots` (its fake names and
+//! messages, so they are one place to change): `rail-wide` (the chat view: the rail at its wide
+//! width, the top bar, a group chat header, the chat list with previews, message bubbles),
+//! `header-1to1` (a 1:1 chat header), `message-menu`, `dialog-forward`, `call`, `call-panel` (the
+//! call's People side panel), `more-menu` and `settings-appearance`. Four are made here, from the
+//! same chat view: `rail-icons` (the rail icons only), `list-no-previews`, `messages-flat` and
+//! `format-toolbar` (the message box with the format toolbar open).
 //!
 //! The pictures must not depend on the day, the machine or the network: nothing here goes through
-//! the engine, the models are filled by hand with fixed text and times and fake names, animations
-//! run on the mocked clock (which is per process: this is one test function, and the workflow
-//! runs it in a process of its own), and the fonts are the ones `SLINT_FONT_PATH` names.
+//! the engine, the models are filled by hand, animations run on the mocked clock (which is per
+//! process: this is one test function, and the workflow runs it in a process of its own), and the
+//! fonts are the ones `SLINT_FONT_PATH` names.
 
+use super::audit_shots::{S, Scene, open_chat, reset, scene, scenes, warm, warm_settle};
 use super::settings::{Home, env};
 use super::settings_shots::{ShotPlatform, settle, shoot};
-use super::theme_shots::{color, message};
 use super::*;
 use crate::ui::settings::install;
-use crate::{
-    AppsStore, CallPerson, CallStore, ChatRow, ListStore, SettingsStore, Theme, TopBarStore,
-};
+use crate::{AppsStore, ListStore, SettingsStore, Theme};
+use slint::PhysicalSize;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::{PhysicalSize, Rgb8Pixel};
-use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const W: u32 = 1280;
 const H: u32 = 800;
 
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
-    ModelRc::new(VecModel::from(v))
+/// The "Aa" button of the message box: its root, which knows whether the toolbar is open.
+fn format_toggle(app: &AppWindow) -> Option<ElementHandle> {
+    ElementHandle::find_by_element_type_name(app, "FormatToggle").find(|e| e.size().height > 0.)
 }
 
-fn rtl(s: &str) -> bool {
-    s.chars().any(|c| ('\u{600}'..='\u{6ff}').contains(&c))
-}
-
-fn chat(id: &str, title: &str, kind: &str, preview: &str, time: &str) -> ChatRow {
-    ChatRow {
-        id: id.into(),
-        title: title.into(),
-        preview: preview.into(),
-        time: time.into(),
-        initials: crate::data::initials(title).into(),
-        color: color(title),
-        section: "chats".into(),
-        kind: kind.into(),
-        group: kind == "group",
-        rtl_title: rtl(title),
-        rtl_preview: rtl(preview),
-        ..Default::default()
-    }
-}
-
-fn messages() -> Vec<Msg> {
-    let mention = r#"<p>Hi <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Mohamed Eslam</span>, can you review the cache PR today?</p>"#;
-    let mut v = vec![
-        Msg {
-            day: "Wednesday, March 12".into(),
-            ..message(
-                "m1",
-                "Sara Hassan",
-                false,
-                "09:15",
-                "<p>Morning all, the build is green again.</p>",
-            )
-        },
-        Msg {
-            mentions_me: true,
-            ..message("m2", "Ahmed Ali", false, "09:40", mention)
-        },
-        message(
-            "m3",
-            "Mona Said",
-            false,
-            "09:41",
-            "<p>صباح الخير، الملف جاهز للمراجعة ومحتاج موافقة</p>",
-        ),
-        Msg {
-            reactions: model(vec![crate::ReactionItem {
-                key: "like".into(),
-                emoji: "👍".into(),
-                name: "Like".into(),
-                count: 2,
-                mine: true,
-                names: "You, Sara Hassan".into(),
-                people: ModelRc::default(),
-            }]),
-            ..message(
-                "m4",
-                "Me",
-                true,
-                "09:42",
-                "<p>On it, thanks for the ping.</p>",
-            )
-        },
-        message(
-            "m5",
-            "Sara Hassan",
-            false,
-            "09:52",
-            "<p>Great. I will merge the other branch after lunch.</p>",
-        ),
-    ];
-    v[2].rtl = true;
-    v
-}
-
-/// The chat view with a group chat open, in the state the app starts in: previews on, bubbles,
-/// rail wide, nothing open over it.
-fn open_chat(app: &AppWindow) {
-    app.set_view("chat".into());
-    app.set_synced(true);
-    app.set_connected(true);
-    app.set_chats_main(model(vec![
-        ChatRow {
-            unread: true,
-            mention: true,
-            ..chat(
-                "c1",
-                "Backend Team",
-                "group",
-                "Ahmed: Mohamed, can you review the cache PR today?",
-                "09:40",
-            )
-        },
-        chat("c2", "Sara Hassan", "chat", "Great, thanks!", "Tue"),
-        chat(
-            "c3",
-            "Omar Khaled",
-            "chat",
-            "You: see you at the demo",
-            "Mon",
-        ),
-        chat(
-            "c4",
-            "فريق التصميم",
-            "group",
-            "منى: التصميمات الجديدة جاهزة",
-            "Mar 7",
-        ),
-        chat(
-            "c5",
-            "Design Crit",
-            "group",
-            "Mona: new mockups are up",
-            "Mar 6",
-        ),
-    ]));
-    app.set_current_id("c1".into());
-    app.set_current_title("Backend Team".into());
-    app.set_current_initials("BT".into());
-    app.set_current_color(color("Backend Team"));
-    app.set_current_kind("group".into());
-    app.set_messages(model(messages()));
-}
-
-fn in_call(app: &AppWindow) {
-    let person = |name: &str| CallPerson {
-        id: name.into(),
-        name: name.into(),
-        initials: crate::data::initials(name).into(),
-        listed: true,
-        role: "attendee".into(),
-        ..Default::default()
-    };
-    let people = vec![
-        CallPerson {
-            me: true,
-            role: "organizer".into(),
-            ..person("Mohamed Eslam")
-        },
-        CallPerson {
-            speaking: true,
-            ..person("Ada Lovelace")
-        },
-        CallPerson {
-            muted: true,
-            ..person("Bo Ström")
-        },
-        CallPerson {
-            hand: true,
-            ..person("Sara Hassan")
-        },
-        person("Omar Khaled"),
-    ];
-    let s = app.global::<CallStore>();
-    s.set_kind("meeting".into());
-    s.set_title("Sprint planning".into());
-    s.set_my_name("Mohamed Eslam".into());
-    s.set_my_initials("ME".into());
-    s.set_timer("12:34".into());
-    s.set_chat_id("c1".into());
-    s.set_can_share(true);
-    s.set_camera_available(true);
-    s.set_can_camera(true);
-    s.set_in_call(people.len() as i32);
-    s.set_speaker_people(model(people.clone()));
-    s.set_people(model(people));
-    s.set_view_mode("gallery".into());
-    s.set_phase("connected".into());
-}
-
-/// Draws the window without keeping the picture, lets the animations run and draws again: Slint
-/// makes what an `if` or a timer adds when it first draws it.
-fn warm_settle(window: &MinimalSoftwareWindow) {
-    let warm = || {
-        window.set_size(PhysicalSize::new(W, H));
-        let mut buf = vec![Rgb8Pixel::default(); (W * H) as usize];
-        window.request_redraw();
-        window.draw_if_needed(|r| {
-            r.render(&mut buf, W as usize);
-        });
-    };
-    warm();
-    settle();
-    warm();
-}
-
-/// Clicks the "Aa" button of the message box, whatever language its label is in.
 fn click_format_toggle(app: &AppWindow) {
     ElementHandle::find_by_element_id(app, "FormatToggle::touch")
         .find(|e| e.size().height > 0.)
@@ -233,12 +45,78 @@ fn click_format_toggle(app: &AppWindow) {
     settle();
 }
 
-/// A screen: its name and how to reach it from the chat view in its start state.
-fn screen<'a>(
-    name: &'a str,
-    setup: impl Fn(&AppWindow) + 'a,
-) -> (&'a str, Box<dyn Fn(&AppWindow) + 'a>) {
-    (name, Box::new(setup))
+/// The scenes this file draws, in file order: the name of the picture and the scene.
+fn style_scenes() -> Vec<(&'static str, Scene)> {
+    let mut audit = scenes();
+    let mut take = |picture: &'static str, from: &str| {
+        let i = audit
+            .iter()
+            .position(|sc| sc.name == from)
+            .unwrap_or_else(|| panic!("audit_shots has no scene {from:?}"));
+        (picture, audit.swap_remove(i))
+    };
+    let rail_wide = take("rail-wide", "main-chat");
+    let header = take("header-1to1", "main-chat-1to1-long");
+    let menu = take("message-menu", "main-message-menu");
+    let forward = take("dialog-forward", "dlg-forward");
+    let call = take("call", "call-meeting-gallery");
+    let panel = take("call-panel", "call-meeting-people");
+    let more = take("more-menu", "dlg-more-menu");
+    let settings = take("settings-appearance", "dlg-settings-appearance");
+    vec![
+        rail_wide,
+        (
+            "rail-icons",
+            scene("rail-icons", true, |s: &S| {
+                open_chat(s.app);
+                s.app.global::<AppsStore>().set_rail_collapsed(true);
+            }),
+        ),
+        (
+            "list-no-previews",
+            scene("list-no-previews", true, |s: &S| {
+                open_chat(s.app);
+                s.app.global::<ListStore>().set_show_previews(false);
+            }),
+        ),
+        header,
+        (
+            "messages-flat",
+            scene("messages-flat", true, |s: &S| {
+                open_chat(s.app);
+                s.app
+                    .global::<SettingsStore>()
+                    .set_message_style("flat".into());
+            }),
+        ),
+        (
+            "format-toolbar",
+            scene("format-toolbar", true, |s: &S| {
+                open_chat(s.app);
+                s.app.set_draft("Looks good, **merging** now".into());
+                // The toggle is found by its size: the window lays out first.
+                warm_settle(s);
+                click_format_toggle(s.app);
+            }),
+        ),
+        menu,
+        forward,
+        call,
+        panel,
+        more,
+        settings,
+    ]
+}
+
+/// Puts back what only these scenes change (`audit_shots::reset` does the rest).
+fn undo(app: &AppWindow) {
+    if format_toggle(app).is_some_and(|t| t.accessible_checked() == Some(true)) {
+        click_format_toggle(app);
+    }
+    app.global::<AppsStore>().set_rail_collapsed(false);
+    app.global::<ListStore>().set_show_previews(true);
+    app.global::<SettingsStore>()
+        .set_message_style("bubbles".into());
 }
 
 #[test]
@@ -274,87 +152,7 @@ fn style_screens_to_png() {
         })
     };
 
-    // Whether the format toolbar of the message box is open (the button toggles it).
-    let toolbar_open = Cell::new(false);
-
-    // Every screen: its name and how to reach it from the chat view in its start state.
-    let screens = vec![
-        screen("rail-wide", |_| {}),
-        screen("rail-icons", |app| {
-            app.global::<AppsStore>().set_rail_collapsed(true)
-        }),
-        screen("list-no-previews", |app| {
-            app.global::<ListStore>().set_show_previews(false)
-        }),
-        screen("header-1to1", |app| {
-            app.set_current_id("c2".into());
-            app.set_current_title("Sara Hassan".into());
-            app.set_current_initials("SH".into());
-            app.set_current_color(color("Sara Hassan"));
-            app.set_current_kind("chat".into());
-            app.set_current_person("Sara Hassan".into());
-            app.set_current_presence("Available".into());
-        }),
-        screen("messages-flat", |app| {
-            app.global::<SettingsStore>()
-                .set_message_style("flat".into())
-        }),
-        screen("format-toolbar", |app| {
-            app.set_draft("Looks good, **merging** now".into());
-            // The toggle is found by its size: the window lays out first.
-            warm_settle(&window);
-            click_format_toggle(app);
-            toolbar_open.set(true);
-        }),
-        screen("message-menu", |app| {
-            app.set_menu_msg(messages().swap_remove(1));
-            app.set_menu_x(520.);
-            app.set_menu_y(260.);
-            app.set_menu_open(true);
-        }),
-        screen("dialog-forward", |app| {
-            app.set_forward_preview_author("Ahmed Ali".into());
-            app.set_forward_preview_text(
-                "Hi Mohamed Eslam, can you review the cache PR today?".into(),
-            );
-            app.set_forward_open(true);
-        }),
-        screen("call", in_call),
-        screen("call-panel", |app| {
-            in_call(app);
-            app.global::<CallStore>().set_panel("people".into());
-        }),
-        screen("more-menu", |app| {
-            app.global::<TopBarStore>().set_more_open(true)
-        }),
-        screen("settings-appearance", |app| {
-            app.global::<SettingsStore>()
-                .invoke_show("appearance".into())
-        }),
-    ];
-
-    // Puts every switch a screen changes back, so the next one starts from the chat view.
-    let reset = |app: &AppWindow| {
-        if toolbar_open.replace(false) {
-            click_format_toggle(app);
-        }
-        let call = app.global::<CallStore>();
-        call.set_panel("".into());
-        call.set_phase("".into());
-        app.global::<AppsStore>().set_rail_collapsed(false);
-        app.global::<ListStore>().set_show_previews(true);
-        app.global::<SettingsStore>()
-            .set_message_style("bubbles".into());
-        app.global::<TopBarStore>().set_more_open(false);
-        if app.global::<SettingsStore>().get_open() {
-            app.global::<SettingsStore>().invoke_close();
-        }
-        app.set_menu_open(false);
-        app.set_forward_open(false);
-        app.set_draft("".into());
-        settle();
-    };
-
+    let scenes = style_scenes();
     // One screen failing (a label that changed, a missing element) does not stop the others; the
     // run fails at the end and names each one.
     let mut failures = Vec::new();
@@ -362,20 +160,27 @@ fn style_screens_to_png() {
     for theme in ["dark", "light"] {
         for language in ["en", "ar"] {
             lang(language);
-            // Applying the look also sets the colour mentions are drawn in, so the messages are
-            // made after it.
-            settings.invoke_command("theme".into(), theme.into());
-            assert_eq!(app.global::<Theme>().get_dark(), theme == "dark");
-            for (name, setup) in &screens {
+            for (name, sc) in &scenes {
                 let file = format!("style-{theme}-{language}-{name}.png");
                 let r = catch_unwind(AssertUnwindSafe(|| {
-                    open_chat(&app);
-                    setup(&app);
-                    warm_settle(&window);
+                    // `reset` gives the dark theme back; the look is applied after it (it also
+                    // sets the colour mentions are drawn in, so the messages are made after).
+                    reset(&app);
+                    settings.invoke_command("theme".into(), theme.into());
+                    assert_eq!(app.global::<Theme>().get_dark(), theme == "dark");
+                    warm(&window, W, H);
+                    let s = S {
+                        app: &app,
+                        win: &window,
+                        w: W,
+                        h: H,
+                        ar: language == "ar",
+                    };
+                    (sc.setup)(&s);
+                    warm_settle(&s);
                     shoot(&window, W, H, false, &dir.join(&file));
                 }));
-                // Whatever happened, the next screen starts from the chat view.
-                let _ = catch_unwind(AssertUnwindSafe(|| reset(&app)));
+                let _ = catch_unwind(AssertUnwindSafe(|| undo(&app)));
                 match r {
                     Ok(()) => count += 1,
                     Err(e) => {
@@ -391,6 +196,7 @@ fn style_screens_to_png() {
             }
         }
     }
+    let _ = catch_unwind(AssertUnwindSafe(|| reset(&app)));
     lang("en");
     eprintln!("{count} pictures, {} failures", failures.len());
     assert!(failures.is_empty(), "screens that failed: {failures:#?}");
