@@ -209,19 +209,12 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_accounts(w, &c);
             saved(w, r);
         }
-        "accent" | "density" | "font-step" | "font-scale" | "message-style" | "show-avatars"
+        "accent" | "font-step" | "font-scale" | "message-style" | "show-avatars"
         | "show-timestamps" | "show-reactions" => {
             let mut c = shared.borrow_mut();
             let a = &mut c.local.appearance;
             match name {
                 "accent" => a.accent = Rgb::from_hex(arg),
-                "density" => {
-                    a.density = if arg == "compact" {
-                        Density::Compact
-                    } else {
-                        Density::Comfy
-                    }
-                }
                 "message-style" => {
                     a.message_style = MessageStyle::from_slug(arg).unwrap_or_default();
                 }
@@ -1191,6 +1184,13 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             let mut c = shared.borrow_mut();
             c.local.general.start_page =
                 appearance::general::StartPage::from_slug(arg).unwrap_or_default();
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
+        "jump-in-list" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.jump_in_list = bit(arg);
             let r = c.local.save_general();
             push_local(w, &c);
             saved(w, r);

@@ -1,5 +1,7 @@
 //! NGC conversation service: request builders, response parsers, routing and headers (offline).
 
+use calling::Error;
+use calling::signaling::bodies::{DeclineNext, after_reject_failure};
 use calling::signaling::bodies::{
     acceptance_body, attach_body, call_leg_end_body, join_meeting_body, keep_alive_period,
     keep_alive_request, leave_body, media_answer_body, parse_acceptance_links, parse_attach_links,
@@ -442,4 +444,51 @@ fn headers_carry_exactly_one_credential_and_the_routing_trio() {
     let client = get("x-microsoft-skype-client");
     assert!(client[0].starts_with("SkypeSpaces/") && client[0].contains("TsCallingVersion="));
     assert_eq!(get("Content-Type"), vec!["application/json"]);
+}
+
+fn status(op: &'static str, status: u16) -> Error {
+    Error::Status {
+        op,
+        status,
+        body: String::new(),
+    }
+}
+
+#[test]
+fn a_decline_the_reject_link_refuses_goes_through_the_attached_leg() {
+    // Live 2026-11-30 and 2026-12-16: POST on the ring's `reject` link answered 405 both times, so
+    // the call kept ringing for the caller. The way that is known to work attaches the leg and
+    // ends it (`DELETE callLeg`, rusty-teams).
+    assert_eq!(
+        after_reject_failure(&status("reject", 405)),
+        DeclineNext::AttachAndEndLeg
+    );
+}
+
+#[test]
+fn a_decline_of_a_call_that_is_gone_is_done_quietly() {
+    assert_eq!(
+        after_reject_failure(&status("reject", 404)),
+        DeclineNext::Gone
+    );
+    assert_eq!(
+        after_reject_failure(&status("attach", 410)),
+        DeclineNext::Gone
+    );
+}
+
+#[test]
+fn other_decline_failures_are_real_failures() {
+    assert_eq!(
+        after_reject_failure(&status("reject", 500)),
+        DeclineNext::Failed
+    );
+    assert_eq!(
+        after_reject_failure(&status("reject", 401)),
+        DeclineNext::Failed
+    );
+    assert_eq!(
+        after_reject_failure(&Error::Protocol("no link to decline the call on".into())),
+        DeclineNext::Failed
+    );
 }

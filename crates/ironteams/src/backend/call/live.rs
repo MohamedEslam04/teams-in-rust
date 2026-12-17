@@ -48,7 +48,9 @@ use calling::signaling::call_ops::{
 use calling::signaling::content_sharing::{SESSION_UPDATE, is_session_event};
 use calling::signaling::controls::{Reaction, parse_reactions};
 use calling::signaling::echo::EchoWatch;
-use calling::signaling::meeting::{MeetingTarget, meeting_from_csa_chat, meeting_from_join_url};
+use calling::signaling::meeting::{
+    JoinVia, MeetingTarget, chat_call_target, meeting_from_csa_chat, meeting_from_join_url,
+};
 use calling::signaling::organizer::meeting_locked;
 use calling::signaling::roster::{Presence, roster_snapshot};
 use calling::signaling::{CallSession, Controls, NgcClient, Roster};

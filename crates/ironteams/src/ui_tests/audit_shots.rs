@@ -598,6 +598,9 @@ fn reset(app: &AppWindow) {
     p.set_leave_confirm("".into());
     app.global::<ChatHeaderStore>()
         .set_remove_history("".into());
+    app.global::<crate::ListStore>().set_dialog("".into());
+    app.global::<crate::FindStore>().set_chat_tab("chat".into());
+    app.set_filter("all".into());
     let st = app.global::<SettingsStore>();
     if st.get_open() {
         st.invoke_close();
@@ -613,6 +616,12 @@ fn reset(app: &AppWindow) {
     app.global::<DriveStore>().set_dialog("".into());
     app.global::<TeamsStore>().set_dialog("".into());
     app.global::<AppsStore>().set_form_title("".into());
+    app.global::<TeamsStore>().set_open(false);
+    app.global::<TeamsStore>().set_error("".into());
+    app.global::<TeamsStore>().set_filter("all".into());
+    app.global::<CallsPageStore>().set_error("".into());
+    app.global::<CallsPageStore>().set_filter("all".into());
+    app.set_activity_filter("all".into());
     app.set_menu_open(false);
     app.set_forward_open(false);
     app.set_shortcuts_open(false);
@@ -776,6 +785,47 @@ fn workflows_create(app: &AppWindow, fixed: bool) {
         f.set_create_pick_error("Pick a team and a channel.".into());
     }
     f.set_create_open(true);
+}
+
+/// The first icon button of the composer's toolbar (the lowest row of icon buttons, leftmost).
+fn composer_button(app: &AppWindow) -> ElementHandle {
+    let buttons: Vec<_> = ElementHandle::find_by_element_type_name(app, "IconButton")
+        .filter(|e| e.size().height > 0. && !label(e).is_empty())
+        .collect();
+    let bottom = buttons
+        .iter()
+        .map(|e| e.absolute_position().y)
+        .fold(f32::MIN, f32::max);
+    buttons
+        .into_iter()
+        .filter(|e| (e.absolute_position().y - bottom).abs() < 2.)
+        .min_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x))
+        .expect("an icon button in the composer's toolbar")
+}
+
+/// Presses Tab until the keyboard focus ring is on an icon button.
+fn tab_to_icon_button(app: &AppWindow) {
+    for _ in 0..120 {
+        key(app, Key::Tab, true);
+        key(app, Key::Tab, false);
+        settle();
+        let on_button = ElementHandle::find_by_element_id(app, "FocusRing::ring")
+            .filter(|r| r.size().width > 0.)
+            .any(|r| {
+                let (rp, rs) = (r.absolute_position(), r.size());
+                ElementHandle::find_by_element_type_name(app, "IconButton").any(|b| {
+                    let (bp, bs) = (b.absolute_position(), b.size());
+                    bs.width > 0.
+                        && (rp.x - (bp.x - 3.)).abs() < 1.
+                        && (rp.y - (bp.y - 3.)).abs() < 1.
+                        && (rs.width - (bs.width + 6.)).abs() < 1.
+                })
+            });
+        if on_button {
+            return;
+        }
+    }
+    panic!("Tab did not reach an icon button");
 }
 
 fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
@@ -958,6 +1008,53 @@ fn scenes() -> Vec<Scene> {
                 h("h4", "Sara Hassan", "outgoing", "No answer", false, false),
             ]));
             s.app.set_view("calls".into());
+        }),
+        // ---- Page states: nothing to list, and a list that failed to load ----
+        scene("main-activity-empty", true, |s| {
+            s.app.set_activity_items(ModelRc::default());
+            s.app.set_activity_selected("".into());
+            s.app.set_view("activity".into());
+        }),
+        scene("main-activity-nomatch", true, |s| {
+            s.app.set_activity_items(ModelRc::default());
+            s.app.set_activity_selected("".into());
+            s.app.set_activity_filter("unread".into());
+            s.app.set_view("activity".into());
+        }),
+        scene("main-calls-empty", true, |s| {
+            let cp = s.app.global::<CallsPageStore>();
+            cp.set_available(true);
+            cp.set_history(ModelRc::default());
+            cp.set_error("".into());
+            cp.set_filter("missed".into());
+            s.app.set_view("calls".into());
+        }),
+        scene("main-calls-error", true, |s| {
+            let cp = s.app.global::<CallsPageStore>();
+            cp.set_available(true);
+            cp.set_history(ModelRc::default());
+            cp.set_filter("all".into());
+            cp.set_error("Your call history could not be loaded.".into());
+            s.app.set_view("calls".into());
+        }),
+        scene("dlg-teams-page-empty", true, |s| {
+            let t = s.app.global::<TeamsStore>();
+            t.set_teams(ModelRc::default());
+            t.set_loading(false);
+            t.set_tab("teams".into());
+            t.set_filter("all".into());
+            t.set_query("".into());
+            t.set_error("".into());
+            t.set_open(true);
+        }),
+        scene("dlg-teams-page-error", true, |s| {
+            let t = s.app.global::<TeamsStore>();
+            t.set_teams(ModelRc::default());
+            t.set_loading(false);
+            t.set_tab("teams".into());
+            t.set_filter("owned".into());
+            t.set_error("Teams could not be loaded. Check your connection and try again; if it keeps failing, sign out and in again.".into());
+            t.set_open(true);
         }),
         scene("main-onedrive", true, |s| {
             let d = s.app.global::<DriveStore>();
@@ -1641,6 +1738,62 @@ fn scenes() -> Vec<Scene> {
             s.app.global::<CallStore>().set_menu(menu.into());
         }));
     }
+    // The chat list and the shell (UI audit wave 5): the open chat against a hovered row, a
+    // filter with no match, the communities, and the small dialogs.
+    v.extend(vec![
+        scene("main-chat-list-hover", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let rows: Vec<_> = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .filter(|e| e.size().height > 0.)
+                .collect();
+            let row = &rows[1];
+            let p = row.absolute_position();
+            let z = row.size();
+            s.app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(p.x + z.width / 2., p.y + z.height / 2.),
+            });
+        }),
+        scene("main-chat-list-filter-empty", true, |s| {
+            open_chat(s.app);
+            s.app.set_chats_main(model(vec![]));
+            s.app.set_filter("unread".into());
+        }),
+        scene("main-chat-list-communities", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<crate::TeamsStore>()
+                .set_communities(model(vec![
+                    crate::TCommunity {
+                        id: "1".into(),
+                        name: "All Company".into(),
+                        initials: initials("All Company"),
+                        color: color("1"),
+                        ..Default::default()
+                    },
+                    crate::TCommunity {
+                        id: "2".into(),
+                        name: AR_GROUP.into(),
+                        initials: initials(AR_GROUP),
+                        color: color("2"),
+                        ..Default::default()
+                    },
+                ]));
+            s.app.set_filter("communities".into());
+        }),
+        scene("dlg-leave-channel", true, |s| {
+            open_chat(s.app);
+            let ls = s.app.global::<crate::ListStore>();
+            ls.set_dialog_target("c1".into());
+            ls.set_dialog("leave-channel".into());
+        }),
+        scene("dlg-section-name", true, |s| {
+            open_chat(s.app);
+            let ls = s.app.global::<crate::ListStore>();
+            ls.set_dialog_text("Projects".into());
+            ls.set_dialog("new-section".into());
+        }),
+    ]);
     // Settings, every page.
     for page in [
         "general",
@@ -1667,6 +1820,47 @@ fn scenes() -> Vec<Scene> {
             },
         ));
     }
+    // The app's one tooltip, the keyboard focus ring and the light palette (UI audit 2026-12-17,
+    // wave 1). The tip shows 500 ms after the pointer rests on a button: `warm_settle` waits a
+    // second after the setup.
+    v.extend(vec![
+        scene("main-tooltip", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            hover(s.app, &composer_button(s.app));
+        }),
+        scene("main-tooltip-light", true, |s| {
+            look(s.app, "theme", "light");
+            open_chat(s.app);
+            warm_settle(s);
+            hover(s.app, &composer_button(s.app));
+        }),
+        scene("main-chat-light", true, |s| {
+            look(s.app, "theme", "light");
+            open_chat(s.app);
+        }),
+        scene("main-calendar-week-light", true, |s| {
+            look(s.app, "theme", "light");
+            calendar(s.app, ::calendar::View::WorkWeek)
+        }),
+        scene("main-calendar-month-light", false, |s| {
+            look(s.app, "theme", "light");
+            calendar(s.app, ::calendar::View::Month)
+        }),
+        scene("dlg-profile-card-dnd", false, |s| {
+            open_chat(s.app);
+            let p = s.app.global::<PeopleStore>();
+            p.set_card(person(LONG_NAME));
+            p.set_card_presence("DoNotDisturb".into());
+            p.set_card_presence_label("Do not disturb".into());
+            p.set_anchor_x(320.);
+            p.set_anchor_y(160.);
+            p.set_anchor_w(32.);
+            p.set_anchor_h(32.);
+            p.set_card_by_hover(false);
+            p.set_card_open(true);
+        }),
+    ]);
     // Popup menus last: a PopupWindow is closed by `close_popups`, and should one stay open it
     // can only cover the scenes after it.
     v.extend(vec![
@@ -1678,6 +1872,27 @@ fn scenes() -> Vec<Scene> {
                 .expect("a chat row");
             row.mock_single_click(PointerEventButton::Right);
         }),
+        scene("main-chat-list-more-filters", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(s.app, "More filters")
+                .next()
+                .expect("the More chip")
+                .mock_single_click(PointerEventButton::Left);
+        }),
+        scene("main-chat-item-menu-snooze", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let row = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .find(|e| e.size().height > 0.)
+                .expect("a chat row");
+            row.mock_single_click(PointerEventButton::Right);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(s.app, "Snooze")
+                .find(|e| e.type_name().as_deref() == Some("MenuItem"))
+                .expect("the Snooze row")
+                .mock_single_click(PointerEventButton::Left);
+        }),
         scene("main-chat-header-menu", true, |s| {
             open_chat(s.app);
             warm_settle(s);
@@ -1685,6 +1900,13 @@ fn scenes() -> Vec<Scene> {
                 .find(|e| e.size().height > 0.)
                 .expect("the header's more button")
                 .mock_single_click(PointerEventButton::Left);
+        }),
+        // The keyboard focus stays on the button for the scenes after this one (nothing takes it
+        // back), so it is the last; the next pass starts with a sign-in screen, which drops it.
+        scene("main-focus-ring", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            tab_to_icon_button(s.app);
         }),
     ]);
     v

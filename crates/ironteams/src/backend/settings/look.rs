@@ -27,7 +27,6 @@ pub struct Look {
     pub font_ui: Option<String>,
     pub font_code: Option<String>,
     pub font_scale: f32,
-    pub compact: bool,
     pub high_contrast: bool,
     pub reduced_motion: bool,
     /// 24-hour clock: the time labels drawn by the UI follow it.
@@ -66,7 +65,6 @@ pub fn look(
         font_ui: r.font_ui,
         font_code: r.font_code,
         font_scale: appearance::effective_font_scale(&local.appearance, &local.a11y),
-        compact: local.appearance.density == appearance::Density::Compact,
         high_contrast,
         reduced_motion: appearance::resolve_reduced_motion(&local.a11y, portal),
         h24: local.general.time_format == TimeFormat::H24,

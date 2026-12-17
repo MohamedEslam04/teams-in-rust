@@ -87,7 +87,7 @@ pub enum ListsCmd {
     /// The chat item menu's "Notify when available" (or "Turn off notifications") for the person
     /// of a 1:1 chat, by their MRI (see `notify_available`).
     NotifyWhenAvailable(String, bool),
-    /// `previews`, `times` or `combined`, on or off.
+    /// `previews`, `times`, `combined` or `compact`, on or off.
     Option(String, bool),
     /// Turns the "Muted" or "Meeting chats" section on or off, here and in Teams.
     ChatSection(ChatSection, bool),
@@ -191,7 +191,7 @@ impl Local {
             "hidden": self.hidden,
             "watched": self.watched,
             "mute_until": self.mute_until,
-            "opts": {"previews": self.opts.previews, "times": self.opts.times, "combined": self.opts.combined},
+            "opts": {"previews": self.opts.previews, "times": self.opts.times, "combined": self.opts.combined, "compact": self.opts.compact},
             "sort": sort,
         })
     }
@@ -248,6 +248,7 @@ impl Local {
                 previews: flag("previews", true),
                 times: flag("times", true),
                 combined: flag("combined", false),
+                compact: flag("compact", false),
             },
             sort: map("sort")
                 .into_iter()
@@ -2062,6 +2063,7 @@ impl Engine {
                 "previews" => st.local.opts.previews = on,
                 "times" => st.local.opts.times = on,
                 "combined" => st.local.opts.combined = on,
+                "compact" => st.local.opts.compact = on,
                 _ => return Ok(()),
             }
             st.local.opts
@@ -2719,12 +2721,28 @@ mod tests {
         l.hidden.insert("c3".into(), 99);
         l.opts.previews = false;
         l.opts.combined = true;
+        l.opts.compact = true;
         l.sort.insert("chats".into(), SortBy::Alpha);
         l.sort.insert("local-1".into(), SortBy::Unread);
         assert_eq!(Local::from_json(&l.to_json()), l);
         // Garbage or an empty value gives the defaults.
         assert_eq!(Local::from_json(&json!({})), Local::default());
         assert!(Local::default().opts.previews && Local::default().opts.times);
+    }
+
+    #[test]
+    fn compact_rows_are_off_by_default_and_an_old_save_without_them_loads() {
+        assert!(!Local::default().opts.compact);
+        let old = json!({"opts": {"previews": false, "times": true, "combined": false}});
+        assert!(!Local::from_json(&old).opts.compact);
+        let on = json!({"opts": {"compact": true}});
+        assert!(Local::from_json(&on).opts.compact);
+        // A value of the wrong type reads as the default.
+        assert!(
+            !Local::from_json(&json!({"opts": {"compact": "yes"}}))
+                .opts
+                .compact
+        );
     }
 
     fn utc() -> chrono::FixedOffset {

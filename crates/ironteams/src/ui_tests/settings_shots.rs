@@ -234,8 +234,8 @@ fn settings_pages_to_png() {
         ),
         (
             "appearance",
-            "Font size",
-            "Message density: Comfy",
+            "Message style",
+            "Message style: Bubbles",
             false,
             "pill",
         ),

@@ -180,9 +180,12 @@ fn page_lists_teams_with_counts_and_filters_sorts_and_searches() {
     assert!(sent(&log, "filter owned"));
     tap(&h.app, "All");
     assert_eq!(team_rows(&h.app), ["Alpha", "Zebra"]);
-    tap(&h.app, "Sort: Z to A");
+    // One "Sort" button opens the choices.
+    tap(&h.app, "Sort: A to Z");
+    tap(&h.app, "Z to A");
     assert_eq!(team_rows(&h.app), ["Zebra", "Alpha"]);
-    tap(&h.app, "Sort: Most people");
+    tap(&h.app, "Sort: Z to A");
+    tap(&h.app, "Most people");
     assert_eq!(team_rows(&h.app), ["Alpha", "Zebra"]);
     tap(&h.app, "Hidden");
     assert_eq!(team_rows(&h.app), ["Zebra"], "a team with a hidden channel");
@@ -222,7 +225,7 @@ fn tabs_load_their_data_and_analytics_counts_the_list() {
     assert!(has(&h.app, "Private and shared channels: 1"));
     tap(&h.app, "Pending invites");
     assert_eq!(ts(&h.app).get_tab(), "invites");
-    assert!(has(&h.app, "You have no pending join requests."));
+    assert!(has(&h.app, "No pending invites"));
     tap(&h.app, "Discover");
     assert!(sent(&log, "discover "), "Discover loads suggestions");
     tap(&h.app, "Communities");
@@ -281,7 +284,7 @@ fn pending_invites_asks_for_the_requests_to_our_teams_and_answers_them() {
     let (h, log) = engine_page();
     tap(&h.app, "Pending invites");
     assert_eq!(last(&log), "requests ");
-    assert!(has(&h.app, "You have no pending join requests."));
+    assert!(has(&h.app, "No pending invites"));
     let request = |mri: &str, name: &str| TRequest {
         group: "g-t1".into(),
         team: "Zebra".into(),
@@ -293,7 +296,7 @@ fn pending_invites_asks_for_the_requests_to_our_teams_and_answers_them() {
         "Dana",
     )])));
     assert!(has(&h.app, "Dana wants to join Zebra"));
-    assert!(!has(&h.app, "You have no pending join requests."));
+    assert!(!has(&h.app, "No pending invites"));
     tap(&h.app, "Accept");
     assert_eq!(last(&log), "request-answer g-t1|8:orgid:u1|accept");
     ts(&h.app).set_owner_requests(ModelRc::new(VecModel::from(vec![request(

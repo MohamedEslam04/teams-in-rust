@@ -5,7 +5,7 @@ use super::Server;
 use super::attachments::MAX_SIDE;
 use super::read::{
     CalendarAgenda, CatchUp, FindFreeTime, FindPeople, GetPresence, ListChats, MeetingDetail,
-    ReadAttachment, ReadChat, SearchMessages, TranscribeVoice,
+    ReadAttachment, ReadChat, ReadMeetingTranscript, SearchMessages, TranscribeVoice,
 };
 use super::text::{
     VOICE_ELEVENLABS_LABEL, VOICE_NO_SPEECH, VOICE_NOT_TRANSCRIBED, VOICE_TEAMS_LABEL,
@@ -36,11 +36,13 @@ use rmcp::model::CallToolResult;
 use std::sync::atomic::Ordering;
 use stt::db::Status;
 
+mod meeting_transcripts;
 mod message_actions;
 
-const ALL_TOOLS: [&str; 31] = [
+const ALL_TOOLS: [&str; 32] = [
     "list_chats",
     "read_chat",
+    "read_meeting_transcript",
     "catch_up",
     "search_messages",
     "read_attachment",
@@ -109,6 +111,14 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
             .await
         }
         "catch_up" => s.catch_up(Parameters(CatchUp { since_hours: None })).await,
+        "read_meeting_transcript" => {
+            s.read_meeting_transcript(Parameters(ReadMeetingTranscript {
+                chat_id: c(),
+                message_id: None,
+                from_line: None,
+            }))
+            .await
+        }
         "search_messages" => {
             s.search_messages(Parameters(SearchMessages {
                 query: "lunch".into(),

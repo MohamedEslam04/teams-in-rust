@@ -79,7 +79,18 @@ component RailEntry inherits Rectangle {
     property <length> dy;
     accessible-role: button;
     accessible-label: root.a11y-label != "" ? root.a11y-label : root.label;
-    accessible-description: root.active ? "Current" : "";
+    accessible-description: root.active ? @tr("Current") : "";
+    accessible-action-default => { root.clicked(); }
+    // The hover fill: a rounded square behind the icon and its name. The open app needs none.
+    Rectangle {
+        x: 6px;
+        y: 2px;
+        width: parent.width - 12px;
+        height: parent.height - 4px;
+        border-radius: 6px;
+        background: ta.has-hover && !root.active && !root.dragging ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
     Rectangle {
         x: 0;
         width: 3px;
@@ -100,12 +111,31 @@ component RailEntry inherits Rectangle {
             alignment: center;
             spacing: 2px;
             if root.glyph.width > 0: Icon { c: root.c; source: root.glyph; tint: root.active || ta.has-hover ? root.c.accent : root.c.fg-muted; width: 22px; height: 22px; x: (parent.width - 22px) / 2; }
-            if root.glyph.width == 0: AppTile { c: root.c; icon: root.icon; has-icon: root.has-icon; letter: root.letter; tone: root.tone; size: 24px; x: (parent.width - 24px) / 2; }
-            if !AppsStore.icons-only: Text { accessible-role: none; text: root.label; color: root.active ? root.c.accent : root.c.fg-muted; font-size: 10px * Theme.font-scale; horizontal-alignment: center; overflow: elide; }
+            // An app's own logo is a full-colour picture beside the bar's one-colour glyphs: it
+            // rests quieter and takes its full colour when the pointer is on it or it is open.
+            if root.glyph.width == 0: Rectangle {
+                height: 24px;
+                opacity: root.active || ta.has-hover || root.dragging ? 1.0 : 0.7;
+                animate opacity { duration: Motion.quick; }
+                AppTile { c: root.c; icon: root.icon; has-icon: root.has-icon; letter: root.letter; tone: root.tone; size: 24px; x: (parent.width - 24px) / 2; }
+            }
+            // The name takes two lines instead of cutting a long one ("Meeting Recaps") short.
+            if !AppsStore.icons-only: Text {
+                accessible-role: none;
+                text: root.label;
+                color: root.active ? root.c.accent : root.c.fg-muted;
+                font-size: 11px * Theme.font-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+                height: min(2 * 14px * Theme.font-scale, 28px);
+                vertical-alignment: top;
+            }
         }
     }
     ta := TouchArea {
-        mouse-cursor: pointer;
+        // A pinned app can be dragged to another place: the hand closes while it is.
+        mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
         pointer-event(e) => {
             if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
                 root.context(root.absolute-position.y);
@@ -159,7 +189,7 @@ export component RailApps inherits Rectangle {
                     draggable: true;
                     index: i;
                     count: AppsStore.rail.length;
-                    active: root.view == a.view && AppsStore.active-app == a.id;
+                    active: root.view == a.view && AppsStore.active-app == a.id && !SettingsStore.open;
                     // An app opened from the rail replaces Settings, as a page does.
                     clicked => {
                         if SettingsStore.open { SettingsStore.close(); }
@@ -179,7 +209,7 @@ export component RailApps inherits Rectangle {
                     has-icon: AppsStore.temp-app.has-icon;
                     letter: AppsStore.temp-app.letter;
                     tone: AppsStore.temp-app.color;
-                    active: true;
+                    active: !SettingsStore.open;
                     clicked => {
                         if SettingsStore.open { SettingsStore.close(); }
                         AppsStore.command("open-app", AppsStore.temp-app.id);
@@ -191,7 +221,7 @@ export component RailApps inherits Rectangle {
             c: root.c;
             label: @tr("Store");
             glyph: @image-url("../icons/store.svg");
-            active: root.view == "store";
+            active: root.view == "store" && !SettingsStore.open;
             clicked => {
                 if SettingsStore.open { SettingsStore.close(); }
                 if root.view == "store" {
@@ -259,7 +289,7 @@ component FlyoutRow inherits Rectangle {
             opacity: touch.has-hover || pin-touch.has-hover ? 1.0 : 0.45;
             background: pin-touch.has-hover ? root.c.selected : transparent;
             accessible-role: button;
-            accessible-label: "Pin " + root.name;
+            accessible-label: @tr("Pin {}", root.name);
             Icon { c: root.c; source: @image-url("../icons/pin.svg"); width: 16px; height: 16px; x: 6px; y: 6px; tint: pin-touch.has-hover ? root.c.accent : root.c.fg-muted; }
             pin-touch := TouchArea { mouse-cursor: pointer; clicked => { root.pin(); } }
         }
@@ -291,19 +321,19 @@ export component AppsOverlays inherits Rectangle {
             menu-width: 200px;
             for a[i] in AppsStore.rail: VerticalLayout {
                 if a.id == AppsStore.menu-app: MenuItem { c: root.c; variant: MenuItemVariant.kit;
-                    label: "Open";
+                    label: @tr("Open");
                     clicked => { AppsStore.menu-app = ""; AppsStore.command("open-app", a.id); }
                 }
                 if a.id == AppsStore.menu-app && !a.locked: MenuItem { c: root.c; variant: MenuItemVariant.kit;
-                    label: "Unpin";
+                    label: @tr("Unpin");
                     clicked => { AppsStore.menu-app = ""; AppsStore.command("unpin", a.id); }
                 }
                 if a.id == AppsStore.menu-app && i > 0: MenuItem { c: root.c; variant: MenuItemVariant.kit;
-                    label: "Move up";
+                    label: @tr("Move up");
                     clicked => { AppsStore.menu-app = ""; AppsStore.command("move", a.id + "," + (i - 1)); }
                 }
                 if a.id == AppsStore.menu-app && i < AppsStore.rail.length - 1: MenuItem { c: root.c; variant: MenuItemVariant.kit;
-                    label: "Move down";
+                    label: @tr("Move down");
                     clicked => { AppsStore.menu-app = ""; AppsStore.command("move", a.id + "," + (i + 1)); }
                 }
             }
@@ -373,23 +403,23 @@ export component AppsOverlays inherits Rectangle {
                 spacing: 8px;
                 HorizontalLayout {
                     spacing: 8px;
-                    Text { text: "Apps"; color: root.c.fg; font-size: 16px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: @tr("Apps"); color: root.c.fg; font-size: 16px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
                     Button { c: root.c; variant: ButtonVariant.kit;
-                        label: AppsStore.rail-collapsed ? "Expand the bar" : "Collapse the bar";
+                        label: AppsStore.rail-collapsed ? @tr("Expand the bar") : @tr("Collapse the bar");
                         clicked => { AppsStore.command("rail-collapse", ""); }
                     }
                 }
                 flyout-search := SearchBox {
                     c: root.c;
-                    placeholder: "Search apps";
-                    label: "Search apps";
+                    placeholder: @tr("Search apps");
+                    label: @tr("Search apps");
                     text <=> AppsStore.flyout-query;
                     edited(q) => { AppsStore.command("flyout-query", q); }
                     init => { self.focus-input(); }
                 }
-                if AppsStore.flyout-loading: Text { text: "Loading your apps…"; color: root.c.fg-subtle; font-size: 13px * Theme.font-scale; }
+                if AppsStore.flyout-loading: Text { text: @tr("Loading your apps…"); color: root.c.fg-subtle; font-size: 13px * Theme.font-scale; }
                 if !AppsStore.flyout-loading && AppsStore.flyout-apps.length == 0: Text {
-                    text: AppsStore.flyout-query == "" ? "No more apps. Everything you have is on the bar." : "No apps match.";
+                    text: AppsStore.flyout-query == "" ? @tr("No more apps. Everything you have is on the bar.") : @tr("No apps match.");
                     color: root.c.fg-subtle;
                     font-size: 13px * Theme.font-scale;
                     wrap: word-wrap;

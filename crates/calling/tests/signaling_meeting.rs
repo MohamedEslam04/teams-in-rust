@@ -1,12 +1,15 @@
 //! Meeting join targets: from a CSA meeting chat (a TFL meet-now hosted by a personal account) and
 //! from join links; and the join-by-code bodies (offline).
 
-use calling::signaling::bodies::code_join_body;
+use calling::signaling::bodies::{code_join_body, join_chat_call_body};
 use calling::signaling::endpoints::routed_url;
-use calling::signaling::meeting::{MeetingTarget, meeting_from_csa_chat, meeting_from_join_url};
+use calling::signaling::meeting::{
+    JoinVia, MeetingTarget, chat_call_target, meeting_from_csa_chat, meeting_from_join_url,
+};
 use calling::signaling::{CallSession, CallbackLinks, LocalEndpoint, MeetingInfo};
 use calling::{Modality, SdpBlob};
 use serde_json::{Value, json};
+use teams_proto::live_call::LiveCall;
 
 fn tfl_chat() -> Value {
     serde_json::from_str(include_str!("fixtures/signaling/csa_meeting_chat_tfl.json")).unwrap()
@@ -166,4 +169,113 @@ fn consumer_flightproxy_urls_pass_through_unchanged() {
     assert_eq!(routed_url(&conv).unwrap(), conv);
     let ep = "https://api.flightproxy.skype.com/api/v2/cpconv";
     assert_eq!(routed_url(ep).unwrap(), ep);
+}
+
+// --- a call going on in a 1:1 or group chat (no meeting code, no organizer) ------------------
+
+const ONE_TO_ONE: &str =
+    "19:00000000-0000-0000-0000-0000000000a1_00000000-0000-0000-0000-0000000000b2@unq.gbl.spaces";
+const CONVERSATION: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-example.conv.skype.com/conv/MadeUp?i=10-0-0-1";
+
+fn chat_target() -> MeetingTarget {
+    MeetingTarget {
+        thread_id: Some(ONE_TO_ONE.into()),
+        message_id: "0".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_chat_with_only_its_thread_is_joined_through_the_chat_not_refused() {
+    // Live 2026-12-16: Join on a call going on in a 1:1 chat failed with "meeting has neither a
+    // code nor a thread context": such a chat has a thread but no code and no organizer.
+    let t = chat_target();
+    assert_eq!(t.meeting_data(), None);
+    assert_eq!(t.meeting_info(), None);
+    assert_eq!(t.join_via(), JoinVia::Chat);
+}
+
+#[test]
+fn the_way_in_prefers_a_code_then_the_meeting_context_then_the_conversation_url() {
+    let mut t = chat_target();
+    t.conversation_url = Some(CONVERSATION.into());
+    assert_eq!(t.join_via(), JoinVia::ConversationUrl);
+    t.tenant_id = Some("t".into());
+    t.organizer_id = Some("o".into());
+    assert_eq!(t.join_via(), JoinVia::Info);
+    t.meeting_code = Some("123456".into());
+    assert_eq!(t.join_via(), JoinVia::Code);
+    assert_eq!(MeetingTarget::default().join_via(), JoinVia::Nothing);
+}
+
+#[test]
+fn a_running_calls_live_state_fills_what_the_chat_entry_lacked() {
+    let live = LiveCall {
+        active: true,
+        conversation_url: Some(CONVERSATION.into()),
+        message_id: Some("1700000000000".into()),
+        ..Default::default()
+    };
+    let mut t = chat_target();
+    t.merge_live(&live);
+    assert_eq!(t.conversation_url.as_deref(), Some(CONVERSATION));
+    assert_eq!(t.message_id, "1700000000000");
+    assert_eq!(t.thread_id.as_deref(), Some(ONE_TO_ONE));
+    assert_eq!(t.join_via(), JoinVia::ConversationUrl);
+
+    // What the entry already knew stays; a call that is over adds nothing.
+    let mut known = chat_target();
+    known.conversation_url = Some("https://known.example.invalid/conv".into());
+    known.merge_live(&live);
+    assert_eq!(
+        known.conversation_url.as_deref(),
+        Some("https://known.example.invalid/conv")
+    );
+    let mut over = chat_target();
+    over.merge_live(&LiveCall {
+        active: false,
+        ..live
+    });
+    assert_eq!(over.conversation_url, None);
+}
+
+#[test]
+fn the_chat_join_body_names_the_chat_and_no_meeting() {
+    let offer = SdpBlob {
+        content_type: "application/sdp".into(),
+        blob: "v=0\r\n".into(),
+    };
+    let b = join_chat_call_body(&session(), ONE_TO_ONE, "0", &offer, &[Modality::Audio]);
+    assert_eq!(b["groupChat"]["threadId"], ONE_TO_ONE);
+    assert_eq!(b["groupChat"]["messageId"], "0");
+    assert_eq!(b["meetingInfo"], Value::Null);
+    assert!(b.get("meetingData").is_none());
+    assert_eq!(b["conversationRequest"]["suppressDialout"], true);
+    assert!(b["participants"].get("to").is_none(), "rings nobody");
+    assert_eq!(b["callInvitation"]["callModalities"], json!(["Audio"]));
+    assert_eq!(b["callInvitation"]["mediaContent"]["blob"], "v=0\r\n");
+}
+
+#[test]
+fn a_chats_call_target_comes_from_its_entry_and_its_live_state() {
+    let live = LiveCall {
+        active: true,
+        conversation_url: Some(CONVERSATION.into()),
+        ..Default::default()
+    };
+    // A 1:1 chat the CSA snapshot lists with no call information: the live state is enough.
+    let t = chat_call_target(ONE_TO_ONE, None, Some(&live)).unwrap();
+    assert_eq!(t.thread_id.as_deref(), Some(ONE_TO_ONE));
+    assert_eq!(t.message_id, "0");
+    assert_eq!(t.join_via(), JoinVia::ConversationUrl);
+    // An entry with the thread only still joins through the chat.
+    let t = chat_call_target(ONE_TO_ONE, Some(chat_target()), None).unwrap();
+    assert_eq!(t.join_via(), JoinVia::Chat);
+    // No entry and no live call: nothing to join.
+    assert!(chat_call_target(ONE_TO_ONE, None, None).is_none());
+    let over = LiveCall {
+        active: false,
+        ..live
+    };
+    assert!(chat_call_target(ONE_TO_ONE, None, Some(&over)).is_none());
 }
