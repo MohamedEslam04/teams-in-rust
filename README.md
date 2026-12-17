@@ -243,6 +243,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - keyboard and reading (0.3.0): icon buttons show a tooltip and controls a focus ring, J and K move
     through the messages, every dialog closes with Esc, the light themes are readable throughout, a
     message you deleted has Undo in its place, and more screens are in Arabic. Not yet confirmed live.
+  - in step with your other Teams apps (0.3.0): chats moved to a section before 0.2.3 reach your
+    account by themselves, and a move you make on the phone counts; "Mark all as read" in Activity
+    moves the read position in Teams too, and the Activity badge counts past the first 50. Not yet
+    confirmed live.
   - calls (0.3.0): Ctrl+Shift+S answers with audio, Ctrl+Shift+A with video and Ctrl+Shift+D declines,
     as in Teams; Join works on a call still running in a 1:1 or group chat; Decline also stops the
     ringing when Teams refuses the usual way; calls connect faster on a computer with Docker or other
