@@ -7890,3 +7890,72 @@ msgstr "متوقفة في هذا التشغيل بسبب IRONTEAMS_DESKTOP_CALL=
 
 msgid "Not available while IronTeams runs as a Wayland window."
 msgstr "غير متاحة أثناء تشغيل IronTeams كنافذة Wayland."
+
+msgid "Current"
+msgstr "الحالي"
+
+msgid "Pin {}"
+msgstr "تثبيت {}"
+
+msgid "Expand the bar"
+msgstr "توسيع الشريط"
+
+msgid "Collapse the bar"
+msgstr "طيّ الشريط"
+
+msgid "Search apps"
+msgstr "البحث في التطبيقات"
+
+msgid "Loading your apps…"
+msgstr "جارٍ تحميل تطبيقاتك…"
+
+msgid "No more apps. Everything you have is on the bar."
+msgstr "لا توجد تطبيقات أخرى. كل تطبيقاتك على الشريط."
+
+msgid "No apps match."
+msgstr "لا توجد تطبيقات مطابقة."
+
+msgid "No results"
+msgstr "لا توجد نتائج"
+
+msgid "Previous match"
+msgstr "النتيجة السابقة"
+
+msgid "Next match"
+msgstr "النتيجة التالية"
+
+msgid "Close find"
+msgstr "إغلاق البحث"
+
+msgid "In this chat"
+msgstr "في هذه الدردشة"
+
+msgid "Close details"
+msgstr "إغلاق التفاصيل"
+
+msgid "Nothing has been shared here yet"
+msgstr "لم تتم مشاركة أي شيء هنا بعد"
+
+msgid "AI access"
+msgstr "وصول الذكاء الاصطناعي"
+
+msgid "More filters: {}"
+msgstr "المزيد من عوامل التصفية: {}"
+
+msgid "Clear filter"
+msgstr "إزالة التصفية"
+
+msgid "No unread chats"
+msgstr "لا توجد دردشات غير مقروءة"
+
+msgid "No channels"
+msgstr "لا توجد قنوات"
+
+msgid "No meeting chats"
+msgstr "لا توجد دردشات اجتماعات"
+
+msgid "No drafts"
+msgstr "لا توجد مسودات"
+
+msgid "No chats"
+msgstr "لا توجد دردشات"

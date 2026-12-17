@@ -165,6 +165,13 @@ fn menu_row(app: &AppWindow, name: &str) -> ElementHandle {
         .unwrap_or_else(|| panic!("menu row {name:?} in {:?}", menu_rows(app)))
 }
 
+/// Labels of the open menu's back rows (the first row of a second view).
+fn back_rows(app: &AppWindow) -> Vec<String> {
+    ElementHandle::find_by_element_type_name(app, "MenuBackRow")
+        .map(|e| label(&e))
+        .collect()
+}
+
 fn alt_key(app: &AppWindow, ch: &str) {
     key(app, Key::Alt, true);
     key(app, ch, true);
@@ -581,10 +588,10 @@ fn mute_offers_durations_and_a_timed_mute_says_when_it_ends() {
     let log = wire(&h);
     open_item_menu(&h.app, "Ahmed Ali");
     click(&menu_row(&h.app, "Mute"));
+    assert_eq!(back_rows(&h.app), vec!["Mute"], "the way back to the menu");
     assert_eq!(
         menu_rows(&h.app),
         vec![
-            "‹ Mute",
             "For 1 hour",
             "For 8 hours",
             "Until tomorrow 8:00",
@@ -685,7 +692,6 @@ fn each_filter_pill_narrows_the_list_and_a_second_click_clears_it() {
         ("Unread", "unread"),
         ("Channels", "channels"),
         ("Chats", "chats"),
-        ("Meeting chats", "meetings"),
     ] {
         let seen = Log::default();
         let s = seen.clone();
@@ -717,6 +723,39 @@ fn each_filter_pill_narrows_the_list_and_a_second_click_clears_it() {
     }
 }
 
+/// Picks a filter from the "More" chip's menu.
+fn pick_more(app: &AppWindow, name: &str) {
+    click(&find_label(app, "More filters")[0]);
+    click(&menu_row(app, name));
+}
+
+#[test]
+fn meeting_chats_are_picked_from_the_more_menu_and_the_chip_names_the_filter() {
+    let h = harness();
+    let seen = Log::default();
+    let s = seen.clone();
+    let run = h.runner();
+    h.app.on_set_filter(move |f| {
+        s.borrow_mut().push(f.to_string());
+        run(Cmd::SetFilter(f.into()));
+    });
+    pick_more(&h.app, "Meeting chats");
+    assert_eq!(*seen.borrow(), vec!["meetings"]);
+    assert_eq!(
+        h.chats().iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        vec![MEETING],
+        "meeting chats only"
+    );
+    // The row says which filter is on: the chip now reads as the filter.
+    assert!(!find_label(&h.app, "More filters: Meeting chats").is_empty());
+    // Picking it again clears it.
+    click(&find_label(&h.app, "More filters: Meeting chats")[0]);
+    click(&menu_row(&h.app, "Meeting chats"));
+    assert_eq!(seen.borrow().last().map(String::as_str), Some("all"));
+    assert!(h.chats().len() > 4, "everything again");
+    assert!(!find_label(&h.app, "More filters").is_empty());
+}
+
 #[test]
 fn the_drafts_pill_still_lists_only_chats_with_a_draft() {
     let h = harness();
@@ -727,7 +766,7 @@ fn the_drafts_pill_still_lists_only_chats_with_a_draft() {
         let run = h.runner();
         move |f| run(Cmd::SetFilter(f.into()))
     });
-    click(&find_label(&h.app, "Drafts")[0]);
+    pick_more(&h.app, "Drafts");
     let ids: Vec<String> = h.chats().into_iter().map(|c| c.id.to_string()).collect();
     assert_eq!(ids, vec![NOTES]);
 }
@@ -1039,10 +1078,10 @@ fn manage_notifications_offers_three_levels_and_off_silences_the_channel() {
     h.runner()(Cmd::SetFilter("all".into()));
     right_click(&h.app, &find_label(&h.app, "tech only")[0]);
     click(&menu_row(&h.app, "Manage notifications"));
+    assert_eq!(back_rows(&h.app), vec!["Manage notifications"]);
     assert_eq!(
         menu_rows(&h.app),
         vec![
-            "‹ Manage notifications",
             "All activity",
             "Only show in the feed",
             "Off"
