@@ -79,7 +79,7 @@ component MessageRows inherits VerticalLayout {
         changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
     }
     MenuItem {
-        c: root.c; variant: MenuItemVariant.message; label: @tr("Share to Outlook"); icon: @image-url("../icons/envelope.svg");
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Share to Outlook"); icon: @image-url("../icons/share.svg");
         active: root.ring && root.active-key == "outlook";
         clicked => { root.pick("outlook", root.y + self.y); }
         changed hovered => { if self.hovered { root.hover("outlook", root.y + self.y); } }
