@@ -9,6 +9,7 @@
 //! ironteams-cli send <conv> <text>    send a message (use 48:notes for your own notes)
 //! ironteams-cli react <conv> <msg> <key>
 //! ironteams-cli images <conv> [<msg id>|last] [--out <dir>] [--list]  fetch and save the images of one message
+//! ironteams-cli meeting-transcript <meeting chat id>   check a meeting's transcript path (counts only)
 //! ironteams-cli calendar [days]       count upcoming events per day and per show-as (read-only)
 //! ironteams-cli calendar <check>      live checks of the calendar data layer (calendars, rooms, mailbox, schedule, ...)
 //! ironteams-cli calendar permissions --dry-run <role>  print the sharing writes without sending them
@@ -63,6 +64,7 @@ mod drive;
 mod find;
 mod images;
 mod preview_file;
+mod recap;
 mod search;
 mod settings;
 mod spike;
@@ -1132,6 +1134,12 @@ async fn main() -> Result<()> {
             session::persist(&cfg, &client).await?;
             r?;
         }
+        Some("meeting-transcript") => {
+            let (client, cfg) = connect(&paths).await?;
+            let r = recap::run(&client, &args[1..]).await;
+            session::persist(&cfg, &client).await?;
+            r?;
+        }
         Some("images") => {
             let (client, cfg) = connect(&paths).await?;
             let r = images::run(&client, &args[1..]).await;
@@ -1327,6 +1335,7 @@ async fn main() -> Result<()> {
                    team <ls|discover|join|join-code|code|new|rm|edit|settings|archive|show|hide|channel|tag|members|community|storyline|sandbox|probe|raw>\n\
                    translate <languages|settings|message|channel>\n\
                    images <conv> [<msg id>|last] [--out <dir>] [--list]\n\
+                   meeting-transcript <meeting chat id> (counts only)\n\
                    preview <url> [--image]\n\
                    settings <notifications|quiet|priority|privacy|blocked|shape>\n\
                    settings set <notify|pause|sound|meeting-chat|meeting-rsvp|privacy|block|unblock|priority-add|priority-remove> ... --dry-run\n\
