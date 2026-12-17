@@ -68,6 +68,7 @@ mod meeting_cards;
 mod message_style;
 mod message_toast;
 mod message_ui;
+mod metrics;
 mod motion;
 mod msg_extras;
 mod msg_select;
