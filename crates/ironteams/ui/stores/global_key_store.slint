@@ -1,0 +1,74 @@
+// The global shortcuts (keys that work while another app is in front) as Settings shows them, and
+// the words of the notice after each press. The keys, the rules, the registering and the saving are
+// in src/global_keys.rs and the `hotkeys` crate.
+
+// One global shortcut: the action's id (microphone, camera, answer, decline, raise), the keys it
+// has now and comes with, whether the user changed them, and what became of them when they were
+// registered: "" (they work), "taken" (another app has them), "not-bound" (the desktop gave none)
+// or "failed".
+export struct GlobalKeyItem {
+    id: string,
+    keys: string,
+    default-keys: string,
+    custom: bool,
+    problem: string,
+}
+
+export global GlobalKeyStore {
+    // "native": IronTeams grabs the keys and the user picks them here (Windows, macOS, X11).
+    // "portal": the desktop owns the keys (Wayland); they are changed in its settings.
+    // "none": nothing on this desktop can listen for keys while another app is in front.
+    in property <string> mode: "native";
+    // The switch, as saved (or the desktop's default until the user chose).
+    in property <bool> enabled;
+    // A sentence about all of them: "" | "other-window" (another IronTeams window has them) |
+    // "x11-only" (no portal: they only work while an X11 app is in front) | "waiting" (the
+    // desktop is asking) | "denied" (the desktop's dialog was refused) | "failed".
+    in property <string> note;
+    in property <[GlobalKeyItem]> items;
+    // Some key differs from its default (Reset all is useful).
+    in property <bool> customized;
+    // The portal can open the desktop's own shortcut settings.
+    in property <bool> can-configure;
+    // The id whose row waits for new keys, "" when none does.
+    in-out property <string> recording-id;
+    // After a "taken" answer: the id of the action that has the keys.
+    in property <string> conflict;
+    callback set-enabled(bool);
+    // A key press while a row waits (id, key text, ctrl, alt, shift, meta): "" when it was saved,
+    // "wait" for a modifier on its own, else why not: "taken", "too-few", "system", "in-app" or
+    // "unsupported".
+    callback rebind(string, string, bool, bool, bool, bool) -> string;
+    callback reset(string);
+    callback reset-all();
+    // The keys let go while a row waits for new ones, so pressing the current keys reaches the
+    // row instead of running the action (true), and come back after (false).
+    callback suspend(bool);
+    // Opens the desktop's shortcut settings (portal).
+    callback configure();
+
+    // What each global shortcut does, by id.
+    public pure function label(id: string) -> string {
+        return id == "microphone" ? @tr("Microphone on or off")
+            : id == "camera" ? @tr("Camera on or off")
+            : id == "answer" ? @tr("Answer a call (audio only)")
+            : id == "decline" ? @tr("Decline a call")
+            : id == "raise" ? @tr("Bring IronTeams to the front")
+            : id;
+    }
+
+    // The notice after a press, by the code src/global_keys.rs sends.
+    public pure function notice(code: string) -> string {
+        return code == "mic-on" ? @tr("Microphone on")
+            : code == "mic-off" ? @tr("Microphone off")
+            : code == "camera-on" ? @tr("Camera on")
+            : code == "camera-off" ? @tr("Camera off")
+            : code == "no-call" ? @tr("No call")
+            : code == "no-camera" ? @tr("No camera in this call")
+            : code == "no-ring" ? @tr("No incoming call")
+            : code == "answering" ? @tr("Answering with audio")
+            : code == "declined" ? @tr("Call declined")
+            : code == "answer-in-window" ? @tr("You're in a call. Answer the new one in IronTeams.")
+            : code;
+    }
+}

@@ -3,9 +3,15 @@
 // text box already uses is refused with the reason, Reset brings back one default and Reset all
 // every default. The table, the checks and the saving are in src/shortcut_keys.rs; this file only
 // reads and drives `ShortcutStore`.
+//
+// Above them, the global shortcuts (keys that work while another app is in front,
+// `GlobalKeyStore`, src/global_keys.rs): the same key-capture rows where IronTeams grabs the keys
+// (Windows, macOS, X11), the keys the desktop gave and a button to its settings where the desktop
+// owns them (the Wayland portal), one plain line where nothing can listen.
 import { Theme } from "../tokens/theme.slint";
 import { ShortcutStore } from "../stores/shortcut_store.slint";
-import { SettingsButtonRow, SettingsMetrics, SettingsRow, SettingsSection, SettingsSections } from "../molecules/settings_kit.slint";
+import { GlobalKeyStore } from "../stores/global_key_store.slint";
+import { SettingsButtonRow, SettingsMetrics, SettingsNote, SettingsRow, SettingsSection, SettingsSections, SettingsSwitchRow } from "../molecules/settings_kit.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 
 // One shortcut: its name, a button with its keys (a click waits for new ones) and Reset when the
@@ -64,9 +70,172 @@ component ShortcutRow inherits Rectangle {
     }
 }
 
+// A line under a row or a section: why something did not work, in the danger colour, or a plain
+// note in the muted one.
+component ShortcutLine inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> problem: true;
+    // The only line of its card: room above it too.
+    in property <bool> alone: false;
+    padding-top: root.alone ? SettingsMetrics.row-pad-y : 0px;
+    padding-left: SettingsMetrics.row-pad-x;
+    padding-right: SettingsMetrics.row-pad-x;
+    padding-bottom: SettingsMetrics.row-pad-y;
+    Text {
+        horizontal-alignment: Theme.start-align;
+        text: root.text;
+        color: root.problem ? Theme.danger-text : Theme.content.fg-muted;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.problem ? @tr("Shortcut error") : @tr("Shortcut note");
+        accessible-value: self.text;
+    }
+}
+
+// Global shortcuts: keys that work while another app is in front.
+component GlobalShortcutsSection inherits SettingsSection {
+    // The refused key's answer and the row it was meant for.
+    property <string> error;
+    property <string> error-id;
+    pure function message(code: string) -> string {
+        return code == "taken" ? @tr("Already used by {}.", GlobalKeyStore.label(GlobalKeyStore.conflict))
+            : code == "too-few" ? @tr("Hold at least two of Ctrl, Alt, Shift and the Windows or Cmd key, so typing in other apps is not affected.")
+            : code == "system" ? @tr("Your system already uses that combination.")
+            : code == "in-app" ? @tr("IronTeams already uses that combination inside its window.")
+            : @tr("Use a letter, a digit or F1 to F12.");
+    }
+    pure function problem(code: string) -> string {
+        return code == "taken" ? @tr("Another app already uses these keys, so this shortcut does not work. Pick other keys.")
+            : code == "not-bound" ? @tr("Your desktop gave this shortcut no keys. Set them in your desktop's settings.")
+            : code == "failed" ? @tr("These keys could not be set up. Pick other keys.")
+            : "";
+    }
+    pure function note(code: string) -> string {
+        return code == "other-window" ? @tr("Another IronTeams window has these shortcuts. They act on that window's calls.")
+            : code == "x11-only" ? @tr("Your desktop has no service for global shortcuts, so these keys only work while an X11 app is in front.")
+            : code == "waiting" ? @tr("Your desktop is asking you to confirm the shortcuts.")
+            : code == "denied" ? @tr("The shortcuts were not confirmed in your desktop's dialog. Turn them off and on again to be asked again.")
+            : code == "failed" ? @tr("Your desktop could not set up the shortcuts.")
+            : "";
+    }
+    title: @tr("Global shortcuts");
+    description: @tr("These work while another app is in front, without switching to IronTeams. The keys inside the app stay as they are.");
+    if GlobalKeyStore.mode == "none": ShortcutLine {
+        text: @tr("Your desktop does not let apps listen for keys while another app is in front, so global shortcuts cannot work here.");
+        problem: false;
+        alone: true;
+    }
+    if GlobalKeyStore.mode != "none": SettingsSwitchRow {
+        label: @tr("Use global shortcuts");
+        description: GlobalKeyStore.mode == "portal" ? @tr("Your desktop asks you to confirm them the first time.") : "";
+        checked: GlobalKeyStore.enabled;
+        toggled(on) => {
+            root.error-id = "";
+            GlobalKeyStore.recording-id = "";
+            GlobalKeyStore.set-enabled(on);
+        }
+    }
+    if GlobalKeyStore.mode != "none" && GlobalKeyStore.enabled && root.note(GlobalKeyStore.note) != "": ShortcutLine {
+        text: root.note(GlobalKeyStore.note);
+        problem: GlobalKeyStore.note == "denied" || GlobalKeyStore.note == "failed";
+    }
+    if GlobalKeyStore.mode == "native" && GlobalKeyStore.enabled: SettingsButtonRow {
+        label: @tr("Reset all global shortcuts");
+        description: @tr("Go back to the keys IronTeams comes with.");
+        button-label: @tr("Reset all");
+        button-enabled: GlobalKeyStore.customized;
+        clicked => {
+            root.error-id = "";
+            GlobalKeyStore.recording-id = "";
+            GlobalKeyStore.reset-all();
+        }
+    }
+    if GlobalKeyStore.mode == "native" && GlobalKeyStore.enabled: VerticalLayout {
+        for s in GlobalKeyStore.items: VerticalLayout {
+            ShortcutRow {
+                label: GlobalKeyStore.label(s.id);
+                keys: s.keys;
+                default-keys: s.default-keys;
+                custom: s.custom;
+                recording: GlobalKeyStore.recording-id == s.id;
+                start => {
+                    root.error-id = "";
+                    ShortcutStore.recording-id = "";
+                    GlobalKeyStore.recording-id = s.id;
+                    GlobalKeyStore.suspend(true);
+                    self.listen();
+                }
+                cancel => {
+                    if GlobalKeyStore.recording-id == s.id {
+                        GlobalKeyStore.recording-id = "";
+                        GlobalKeyStore.suspend(false);
+                    }
+                    root.error-id = "";
+                }
+                reset => {
+                    root.error-id = "";
+                    GlobalKeyStore.recording-id = "";
+                    GlobalKeyStore.reset(s.id);
+                }
+                capture(key, ctrl, alt, shift, meta) => {
+                    let answer = GlobalKeyStore.rebind(s.id, key, ctrl, alt, shift, meta);
+                    if answer == "" {
+                        GlobalKeyStore.recording-id = "";
+                        root.error-id = "";
+                    } else if answer != "wait" {
+                        root.error = answer;
+                        root.error-id = s.id;
+                    }
+                }
+            }
+            if root.error-id == s.id: ShortcutLine {
+                text: root.message(root.error);
+            }
+            if root.error-id != s.id && s.problem != "": ShortcutLine {
+                text: root.problem(s.problem);
+            }
+        }
+    }
+    if GlobalKeyStore.mode == "portal" && GlobalKeyStore.enabled: VerticalLayout {
+        for s in GlobalKeyStore.items: VerticalLayout {
+            SettingsRow {
+                divider: true;
+                label: GlobalKeyStore.label(s.id);
+                Text {
+                    text: s.problem == "" ? s.keys : @tr("No keys");
+                    color: s.problem == "" ? Theme.content.fg : Theme.content.fg-muted;
+                    font-size: Theme.font-body;
+                    vertical-alignment: center;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: GlobalKeyStore.label(s.id);
+                    accessible-value: self.text;
+                }
+            }
+        }
+    }
+    if GlobalKeyStore.mode == "portal" && GlobalKeyStore.enabled && GlobalKeyStore.can-configure: SettingsButtonRow {
+        label: @tr("Change the keys");
+        description: @tr("Your desktop keeps these keys. Change them in its shortcut settings.");
+        button-label: @tr("Open desktop settings");
+        clicked => { GlobalKeyStore.configure(); }
+    }
+    if GlobalKeyStore.mode == "portal" && GlobalKeyStore.enabled && !GlobalKeyStore.can-configure: ShortcutLine {
+        text: @tr("Your desktop keeps these keys. Change them in its keyboard shortcut settings.");
+        problem: false;
+    }
+}
+
 export component ShortcutsPage inherits SettingsSections {
     // A wait that was cut short by leaving the page (its row is gone) is not still going.
-    init => { ShortcutStore.recording-id = ""; }
+    init => {
+        ShortcutStore.recording-id = "";
+        // Keys let go for a row that waited when the page was left come back.
+        if GlobalKeyStore.recording-id != "" {
+            GlobalKeyStore.recording-id = "";
+            GlobalKeyStore.suspend(false);
+        }
+    }
     // The refused chord's answer ("taken", "needs-modifier", "reserved", "unsupported") and the
     // shortcut it was meant for.
     property <string> error;
@@ -111,6 +280,7 @@ export component ShortcutsPage inherits SettingsSections {
             : code == "reserved" ? @tr("IronTeams already uses that combination for editing, formatting or calls.")
             : @tr("That key cannot be used.");
     }
+    GlobalShortcutsSection { }
     SettingsSection {
         title: @tr("Keyboard shortcuts");
         description: @tr("Click the keys of a shortcut, then press the new ones. Esc cancels. Keys that another shortcut already uses are refused.");
@@ -134,6 +304,10 @@ export component ShortcutsPage inherits SettingsSections {
                 recording: ShortcutStore.recording-id == s.id;
                 start => {
                     root.error-id = "";
+                    if GlobalKeyStore.recording-id != "" {
+                        GlobalKeyStore.recording-id = "";
+                        GlobalKeyStore.suspend(false);
+                    }
                     ShortcutStore.recording-id = s.id;
                     self.listen();
                 }

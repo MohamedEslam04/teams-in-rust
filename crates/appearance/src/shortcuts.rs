@@ -5,6 +5,9 @@
 //!
 //! This file only keeps the text. What a chord means, which ones are allowed and which action
 //! owns it is decided by `src/shortcut_keys.rs` in the app.
+//!
+//! The global shortcuts (keys that work while another app is in front) are kept the same way in
+//! `global-shortcuts.json` ([`GlobalShortcutPrefs`]); the `hotkeys` crate decides what they mean.
 
 use crate::store::{lenient, prefs_file};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -31,6 +34,27 @@ pub struct ShortcutPrefs {
 }
 
 prefs_file!(ShortcutPrefs, FILE_NAME);
+
+/// The global shortcuts' file (keys that work while another app is in front). A file of its own,
+/// not a field of `shortcuts.json`: an older IronTeams rewrites that file with the fields it
+/// knows and would drop these.
+pub const GLOBAL_FILE_NAME: &str = "global-shortcuts.json";
+
+/// The global shortcuts the user changed, and whether they are on.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GlobalShortcutPrefs {
+    /// On or off; `None` until the user chooses (each desktop has its own default, decided by
+    /// the app's `hotkeys` crate).
+    #[serde(deserialize_with = "lenient")]
+    pub enabled: Option<bool>,
+    /// Action id to combination text, for the actions whose key is not the default. Not used
+    /// where the desktop owns the keys (the Wayland portal).
+    #[serde(deserialize_with = "de_bindings")]
+    pub bindings: BTreeMap<String, String>,
+}
+
+prefs_file!(GlobalShortcutPrefs, GLOBAL_FILE_NAME);
 
 #[cfg(test)]
 mod tests {
@@ -70,6 +94,32 @@ mod tests {
         assert_eq!(mixed.bindings.len(), 2);
         assert_eq!(mixed.bindings["search"], "Ctrl+K");
         assert_eq!(mixed.bindings["goto"], "Alt+G");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn global_shortcuts_load_leniently_and_save_back() {
+        let dir = tmp("global");
+        let path = dir.join(GLOBAL_FILE_NAME);
+        // Nothing saved: no choice yet, no changed keys.
+        let none = GlobalShortcutPrefs::load_from(&path);
+        assert_eq!(none.enabled, None);
+        assert!(none.bindings.is_empty());
+        // A wrong shape keeps the rest.
+        let odd: GlobalShortcutPrefs = serde_json::from_str(
+            r#"{"enabled":"yes","bindings":{"microphone":"Ctrl+Alt+M","camera":3},"future":true}"#,
+        )
+        .unwrap();
+        assert_eq!(odd.enabled, None);
+        assert_eq!(odd.bindings.len(), 1);
+        assert_eq!(odd.bindings["microphone"], "Ctrl+Alt+M");
+        let mut p = GlobalShortcutPrefs {
+            enabled: Some(false),
+            ..Default::default()
+        };
+        p.bindings.insert("raise".into(), "Ctrl+Alt+Shift+I".into());
+        p.save_to(&path).unwrap();
+        assert_eq!(GlobalShortcutPrefs::load_from(&path), p);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -47,7 +47,7 @@ pub use resolve::{
     Fallback, Resolved, ResolvedLook, ResolvedTheme, resolve, resolve_accent, resolve_font_scale,
     resolve_look, resolve_theme,
 };
-pub use shortcuts::ShortcutPrefs;
+pub use shortcuts::{GlobalShortcutPrefs, ShortcutPrefs};
 pub use snippets::{Snippet, SnippetPrefs};
 pub use store::{Error, config_dir};
 pub use themes::{Base, CallChoice, Report, Switch, ThemeChoice, ThemeDef, ThemesFile};
