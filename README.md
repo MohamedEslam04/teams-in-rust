@@ -201,6 +201,17 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     not learned stays plain text, and so does a prefix seen with two workspaces. Settings > Chats >
     Ticket links lists what it learned and has Remove. No Linear key is needed and nothing changes
     in Teams for anyone else
+  - Waiting on me: a "Waiting on me · N" chip next to Catch up lists the chats where the last
+    message is from someone else, you read it and have not answered. Catch up is what you have not
+    read; this is what you read and still owe a reply. A chat is listed when its last message is
+    in a 1:1 chat, or @mentions you by name in a group chat, meeting chat or channel (not
+    @everyone, a team, a channel or a tag), and nothing of yours came after it: no reply, no
+    reaction, not marked Done. It shows after 2 working hours and for 7 days. Working hours are
+    your Outlook working hours, else 09:00 to 17:00 on your local work week (Sunday to Thursday
+    where the weekend is Friday and Saturday); quiet hours are left out. Each row has Reply, which
+    opens the chat, and Done; a reply from any device, a reaction or Done takes the chat off the
+    list, and a newer message from the other person brings it back. Nothing is written to Teams.
+    Not yet confirmed live
   - mute a chat for 1 hour, 8 hours, until tomorrow 8:00, 1 week or until you turn it off. Teams has no
     end time for a mute, so IronTeams keeps it on this computer and unmutes when it passes (at start
     and while it runs); the menu shows "Unmute (muted until 14:30)"
@@ -241,7 +252,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     in the message's menu. Not yet confirmed live.
   - where a link goes (0.3.0): the site shows in grey after a link whose words are not its address,
     a warning shows when the words look like another address, and resting the pointer on a link shows
-    its whole address at the bottom of the window. A click on an @mention opens the person's profile
+    its whole address at the bottom of the window, and it shows again after a list was scrolled
+    (it used to stay hidden until a restart). A click on an @mention opens the person's profile
     card. Not yet confirmed live.
   - the chat list (0.3.0): the open chat is marked with the accent colour, filters sit on one row, and
     an empty filter says so with a Clear filter button. Settings › Chats has Compact rows (one line
@@ -864,6 +876,12 @@ pictures), delete them and bring them back, take a reaction off, forward, pin, s
 a message, send as Important or Urgent, and schedule a chat message (`send_at`, `list_scheduled`,
 `draft_cancel_scheduled`); every one waits for your approval like any draft. A mostly Arabic line
 that starts with an English word or a mention is now sent right to left, so Teams keeps it in order.
+After 0.3.0 two tools were added for the chats you shared: `my_day` lists what you did since a time
+(24 hours by default): the messages you sent, the messages you received (in full only in 1:1 chats,
+a count elsewhere), the meetings you attended and the calls you made or got, so an AI app can write
+your standup; a call or meeting is listed only when its chat is shared. `waiting_on_me` gives the
+same list as the "Waiting on me" chip for the shared chats, without what you marked Done in
+IronTeams. Neither is confirmed live yet.
 The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
 `list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
 started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
@@ -879,6 +897,12 @@ UI colours: every colour on screen comes from region tokens (`Theme.content`, `T
 the UI is drawn with its base in CI (`ui-compare.yml`) and the pictures are compared pixel by pixel; a
 deliberate change needs the `visual-change` label. The theme model (tokens, OKLCH derivation, `themes.json`)
 is in `crates/appearance`.
+The same script counts the `px` and font-weight literals in `ui/` (radius, text size, weight, padding,
+spacing, shadow) and fails a pull request that has more of any kind in a file than the merge base with
+`origin/dev`; use a size role of `Theme` (for now the four text roles) instead. CI also fails when the
+generated UI code grows more than 5% over its recorded size. Both are explained in
+[`crates/ironteams/ui/README.md`](crates/ironteams/ui/README.md); `scripts/test-check-ui-layers.sh` is the
+check's own test. None of this changes how IronTeams looks.
 
 Translations: interface strings are wrapped in `@tr()` and compiled in from
 `crates/ironteams/translations/<lang>/LC_MESSAGES/ironteams.po`.
