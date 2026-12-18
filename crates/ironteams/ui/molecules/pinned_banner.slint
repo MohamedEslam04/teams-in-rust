@@ -21,9 +21,9 @@ export component PinnedBanner inherits Rectangle {
     accessible-label: @tr("Pinned messages");
 
     HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 8px;
-        spacing: 8px;
+        padding-left: Theme.pad-pinned-start;
+        padding-right: Theme.pad-pinned-end;
+        spacing: Theme.gap-pinned;
         Icon { c: root.c; source: @image-url("../icons/pin.svg"); width: 14px; height: 14px; y: 11px; tint: root.c.accent; }
         pin-body := Rectangle {
             horizontal-stretch: 1;
@@ -31,9 +31,9 @@ export component PinnedBanner inherits Rectangle {
             accessible-label: @tr("Go to pinned message");
             accessible-action-default => { root.jump(root.current.id); }
             HorizontalLayout {
-                spacing: 6px;
-                if root.current.sender != "": Text { text: root.current.sender; color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 0; overflow: elide; max-width: 160px; }
-                pin-text := Text { text: root.current.preview; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                spacing: Theme.gap-pinned-text;
+                if root.current.sender != "": Text { text: root.current.sender; color: root.c.fg; font-size: Theme.text-pinned-sender; font-weight: Theme.weight-pinned-sender; vertical-alignment: center; horizontal-stretch: 0; overflow: elide; max-width: 160px; }
+                pin-text := Text { text: root.current.preview; color: root.c.fg-muted; font-size: Theme.text-pinned-preview; vertical-alignment: center; overflow: elide; }
             }
             TouchArea {
                 mouse-cursor: pointer;
@@ -51,7 +51,7 @@ export component PinnedBanner inherits Rectangle {
         pin-counter := Text {
             text: (root.shown + 1) + "/" + root.items.length;
             color: root.c.fg-subtle;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-pinned-counter;
             vertical-alignment: center;
             horizontal-stretch: 0;
         }

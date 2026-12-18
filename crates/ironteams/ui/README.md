@@ -141,8 +141,11 @@ that components read (never `Theme.sizes`). A text role's alias multiplies by `T
 so it follows the Text size setting; a role named `text-fixed-<role>` does not. There are the
 four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`Theme.font-body`,
 `font-small`, `font-title` and `font-heading` are aliases of them), and the roles the atoms read
-(`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element). `atoms/`
-is in `token-clean.txt`, so an atom has no counted literal. No Rust code sets `sizes` yet.
+(`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element) and the
+roles the molecules read. `atoms/` and every molecule except the `call_*` files, `settings_kit`
+and `settings_widgets` are in `token-clean.txt`, so they have no counted literal. A radius of
+half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
+pixels. No Rust code sets `sizes` yet.
 
 A role is added in the pull request that first reads it, in three edits:
 

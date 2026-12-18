@@ -23,7 +23,7 @@ export component MentionInput inherits Rectangle {
     // The accessible label and placeholder text of the box.
     in property <string> label;
     in property <color> fg: root.c.fg;
-    in property <length> font-size: 13px * Theme.font-scale;
+    in property <length> font-size: Theme.text-mention-input;
     // false: several lines, and Enter (not Shift+Enter) sends instead of starting a new line.
     in property <bool> single-line: true;
     // Where the list sits sideways, from the box's left edge, for a box near the edge of its card.

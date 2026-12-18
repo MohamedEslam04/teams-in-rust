@@ -20,8 +20,8 @@ export component PageEmpty inherits Rectangle {
     accessible-description: root.help;
     VerticalLayout {
         alignment: center;
-        spacing: 8px;
-        padding: 24px;
+        spacing: Theme.gap-page-empty;
+        padding: Theme.pad-page-empty;
         if root.icon.width > 0: HorizontalLayout {
             alignment: center;
             Icon { c: root.c; source: root.icon; tint: root.c.fg-subtle; width: 40px; height: 40px; }
@@ -29,8 +29,8 @@ export component PageEmpty inherits Rectangle {
         Text {
             text: root.title;
             color: root.c.fg;
-            font-size: 15px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-page-empty-title;
+            font-weight: Theme.weight-page-empty-title;
             horizontal-alignment: center;
             wrap: word-wrap;
             accessible-role: none;
@@ -38,14 +38,14 @@ export component PageEmpty inherits Rectangle {
         if root.help != "": Text {
             text: root.help;
             color: root.c.fg-muted;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-page-empty-help;
             horizontal-alignment: center;
             wrap: word-wrap;
             accessible-role: none;
         }
         if root.action != "": HorizontalLayout {
             alignment: center;
-            padding-top: 6px;
+            padding-top: Theme.pad-page-empty-action;
             Button { c: root.c; variant: ButtonVariant.kit; label: root.action; clicked => { root.activated(); } }
         }
     }

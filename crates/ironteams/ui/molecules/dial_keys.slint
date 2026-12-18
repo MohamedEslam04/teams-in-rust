@@ -11,7 +11,7 @@ component DialKey inherits Rectangle {
     callback pressed(string);
     width: 64px;
     height: 46px;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-dial-key;
     background: touch.pressed ? root.c.selected : touch.has-hover ? root.c.surface-hover : root.c.surface;
     accessible-role: button;
     accessible-label: "Key " + root.key;
@@ -25,14 +25,14 @@ component DialKey inherits Rectangle {
         Text {
             text: root.key;
             color: root.c.fg;
-            font-size: 18px * Theme.font-scale;
+            font-size: Theme.text-dial-key;
             horizontal-alignment: center;
             accessible-role: none;
         }
         Text {
             text: root.letters;
             color: root.c.fg-subtle;
-            font-size: 9px * Theme.font-scale;
+            font-size: Theme.text-dial-key-letters;
             horizontal-alignment: center;
             accessible-role: none;
         }
@@ -43,7 +43,7 @@ component DialKey inherits Rectangle {
 export component DialKeys inherits GridLayout {
     in property <Tokens> c: Theme.content;
     callback pressed(string);
-    spacing: 8px;
+    spacing: Theme.gap-dial-keys;
     Row {
         DialKey { c: root.c; key: "1"; letters: ""; pressed(k) => { root.pressed(k); } }
         DialKey { c: root.c; key: "2"; letters: "ABC"; pressed(k) => { root.pressed(k); } }

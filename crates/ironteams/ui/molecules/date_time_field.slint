@@ -29,7 +29,7 @@ component DayCell inherits Rectangle {
     Text {
         text: root.d.number;
         color: root.chosen ? root.c.on-accent : (!root.enabled ? root.c.fg-subtle : (root.d.in-month ? root.c.fg : root.c.fg-muted));
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-day-cell;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: none;
@@ -44,7 +44,7 @@ component TimeOption inherits Rectangle {
     in property <bool> chosen;
     callback pick();
     height: 30px;
-    border-radius: 4px;
+    border-radius: Theme.radius-time-option;
     background: root.chosen ? root.c.selected : (to.has-hover ? root.c.surface-hover : transparent);
     accessible-role: list-item;
     accessible-label: root.label;
@@ -54,7 +54,7 @@ component TimeOption inherits Rectangle {
         width: parent.width - 20px;
         text: root.label;
         color: root.chosen ? root.c.accent : root.c.fg;
-        font-size: 13px * Theme.font-scale;
+        font-size: Theme.text-time-option;
         vertical-alignment: center;
         horizontal-alignment: Theme.start-align;
         accessible-role: none;
@@ -91,7 +91,7 @@ export component DateTimeField inherits VerticalLayout {
     property <string> time-error;
     property <int> minutes: DatePick.parse-time(root.time);
     property <string> shown-error: root.time-error != "" ? root.time-error : root.error;
-    spacing: 4px;
+    spacing: Theme.gap-date-time-field;
 
     function set-date(d: string) {
         root.date = d;
@@ -145,13 +145,13 @@ export component DateTimeField inherits VerticalLayout {
     if root.label != "": Text {
         text: root.label;
         color: root.c.fg-muted;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-date-time-label;
         horizontal-alignment: Theme.start-align;
         overflow: elide;
         accessible-role: none;
     }
     HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-date-time-row;
         height: 32px;
         alignment: start;
         // The day: ‹ ›, and the day's name that opens the calendar.
@@ -175,7 +175,7 @@ export component DateTimeField inherits VerticalLayout {
             min-width: 150px;
             preferred-width: 190px;
             horizontal-stretch: 1;
-            border-radius: 4px;
+            border-radius: Theme.radius-date-time-box;
             background: dh.has-hover && root.enabled ? root.c.surface-hover : root.c.panel;
             border-width: 1px;
             border-color: root.cal-open ? root.c.accent : root.c.border;
@@ -192,7 +192,7 @@ export component DateTimeField inherits VerticalLayout {
                 height: parent.height;
                 text: root.date != "" ? DatePick.day-label(root.date) : @tr("Pick a day");
                 color: root.date != "" ? root.c.fg : root.c.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-date-time-value;
                 vertical-alignment: center;
                 horizontal-alignment: Theme.start-align;
                 overflow: elide;
@@ -231,7 +231,7 @@ export component DateTimeField inherits VerticalLayout {
         Rectangle {
             visible: root.show-time;
             width: root.show-time ? 120px : 0px;
-            border-radius: 4px;
+            border-radius: Theme.radius-date-time-box;
             background: root.c.panel;
             border-width: 1px;
             border-color: root.time-error != "" ? root.c.danger : (time-input.has-focus || root.times-open ? root.c.accent : root.c.border);
@@ -243,7 +243,7 @@ export component DateTimeField inherits VerticalLayout {
                 text: root.time;
                 enabled: root.enabled;
                 color: root.c.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-date-time-value;
                 single-line: true;
                 vertical-alignment: center;
                 horizontal-alignment: Theme.start-align;
@@ -274,7 +274,7 @@ export component DateTimeField inherits VerticalLayout {
                 height: parent.height;
                 text: @tr("Time");
                 color: root.c.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-date-time-value;
                 vertical-alignment: center;
                 horizontal-alignment: Theme.start-align;
                 accessible-role: none;
@@ -302,7 +302,7 @@ export component DateTimeField inherits VerticalLayout {
     if root.cal-open && root.show-date: Rectangle {
         height: 60px + 6 * (root.cell + 2px) + 10px;
         width: 7 * root.cell + 16px;
-        border-radius: 6px;
+        border-radius: Theme.radius-date-calendar;
         background: root.c.surface;
         border-width: 1px;
         border-color: root.c.border;
@@ -324,8 +324,8 @@ export component DateTimeField inherits VerticalLayout {
             height: 28px;
             text: DatePick.month-title(root.cal-month);
             color: root.c.fg;
-            font-size: 13px * Theme.font-scale;
-            font-weight: 700;
+            font-size: Theme.text-date-month;
+            font-weight: Theme.weight-date-month;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -345,7 +345,7 @@ export component DateTimeField inherits VerticalLayout {
             height: 20px;
             text: w;
             color: root.c.fg-subtle;
-            font-size: 11px * Theme.font-scale;
+            font-size: Theme.text-date-weekday;
             horizontal-alignment: center;
             vertical-alignment: center;
             accessible-role: none;
@@ -366,7 +366,7 @@ export component DateTimeField inherits VerticalLayout {
     if root.times-open && root.show-time: Rectangle {
         height: 6 * 30px + 8px;
         width: 160px;
-        border-radius: 6px;
+        border-radius: Theme.radius-date-times;
         background: root.c.surface;
         border-width: 1px;
         border-color: root.c.border;
@@ -392,7 +392,7 @@ export component DateTimeField inherits VerticalLayout {
     if root.shown-error != "": Text {
         text: root.shown-error;
         color: root.c.danger-text;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-date-time-error;
         wrap: word-wrap;
         horizontal-alignment: Theme.start-align;
         accessible-role: text;

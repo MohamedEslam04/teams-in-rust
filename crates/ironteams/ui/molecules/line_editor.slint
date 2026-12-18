@@ -99,7 +99,7 @@ export global LineApi {
 export component LineEditor inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in-out property <string> text;
-    in property <length> font-size: 14px;
+    in property <length> font-size: Theme.text-fixed-line-editor;
     // The cursor and the other end of the selection, as offsets into `text`.
     out property <int> cursor-position-byte-offset: root.caret;
     out property <int> anchor-position-byte-offset: root.anchor;
@@ -728,7 +728,7 @@ export component LineEditor inherits Rectangle {
                         y: 4px;
                         width: pic.width + 4px;
                         height: pic.height + 4px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-line-image-frame;
                         border-width: 2px;
                         border-color: ti.has-focus ? root.c.accent : root.c.border;
                         pic := Image {
@@ -744,7 +744,7 @@ export component LineEditor inherits Rectangle {
                         y: 4px;
                         width: 22px;
                         height: 22px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-line-image-remove;
                         background: image-x.has-hover ? root.c.surface-hover : transparent;
                         accessible-role: button;
                         accessible-label: @tr("Remove image");

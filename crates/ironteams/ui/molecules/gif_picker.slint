@@ -32,22 +32,22 @@ export component GifPicker inherits Rectangle {
     }
     property <length> cell: (self.width - 20px - 2 * 6px) / 3;
     background: root.c.surface;
-    border-radius: 6px;
+    border-radius: Theme.radius-gif-picker;
     border-width: 1px;
     border-color: root.c.border;
     accessible-role: groupbox;
     accessible-label: GifStore.tab == "gif" ? @tr("GIFs") : @tr("Stickers");
     VerticalLayout {
-        padding: 10px;
-        spacing: 8px;
+        padding: Theme.pad-gif-picker;
+        spacing: Theme.gap-gif-picker;
         HorizontalLayout {
             height: 30px;
-            spacing: 4px;
+            spacing: Theme.gap-gif-tabs;
             alignment: start;
             for t in [{ k: "gif", l: @tr("GIFs") }, { k: "sticker", l: @tr("Stickers") }]: tab-item := Rectangle {
                 property <bool> active: GifStore.tab == t.k;
                 width: tab-label.preferred-width + 20px;
-                border-radius: 4px;
+                border-radius: Theme.radius-gif-tab;
                 background: tab-touch.has-hover ? root.c.surface-hover : transparent;
                 accessible-role: AccessibleRole.tab;
                 accessible-label: t.l;
@@ -56,8 +56,8 @@ export component GifPicker inherits Rectangle {
                 tab-label := Text {
                     text: t.l;
                     color: tab-item.active ? root.c.fg : root.c.fg-muted;
-                    font-size: 13px * Theme.font-scale;
-                    font-weight: tab-item.active ? 600 : 400;
+                    font-size: Theme.text-gif-tab;
+                    font-weight: tab-item.active ? Theme.weight-gif-tab-active : Theme.weight-gif-tab;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     accessible-role: none;
@@ -68,7 +68,7 @@ export component GifPicker inherits Rectangle {
         }
         Rectangle {
             height: 32px;
-            border-radius: 4px;
+            border-radius: Theme.radius-gif-search;
             background: root.c.panel;
             border-width: 1px;
             border-color: gif-search.has-focus ? root.c.accent : root.c.border;
@@ -78,16 +78,16 @@ export component GifPicker inherits Rectangle {
                 height: parent.height;
                 text <=> root.query;
                 color: root.c.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-gif-search;
                 single-line: true;
                 vertical-alignment: center;
                 accessible-role: text-input;
                 accessible-label: GifStore.tab == "gif" ? @tr("Search GIFs") : @tr("Search stickers");
                 accepted => { root.search(); }
             }
-            if root.query == "": Text { x: 10px; height: parent.height; vertical-alignment: center; text: GifStore.tab == "gif" ? @tr("Search GIFs (Enter)") : @tr("Search stickers (Enter)"); color: root.c.fg-subtle; font-size: 13px * Theme.font-scale; }
+            if root.query == "": Text { x: 10px; height: parent.height; vertical-alignment: center; text: GifStore.tab == "gif" ? @tr("Search GIFs (Enter)") : @tr("Search stickers (Enter)"); color: root.c.fg-subtle; font-size: Theme.text-gif-search; }
         }
-        if GifStore.status != "": Text { text: GifStore.status; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
+        if GifStore.status != "": Text { text: GifStore.status; color: root.c.fg-muted; font-size: Theme.text-gif-status; wrap: word-wrap; }
         ScrollView {
             vertical-stretch: 1;
             content-height: ceil(GifStore.items.length / 3) * (root.cell + 6px);
@@ -96,7 +96,7 @@ export component GifPicker inherits Rectangle {
                 y: floor(i / 3) * (root.cell + 6px);
                 width: root.cell;
                 height: root.cell;
-                border-radius: 4px;
+                border-radius: Theme.radius-gif-cell;
                 clip: true;
                 background: gif-touch.has-hover ? root.c.surface-hover : root.c.panel;
                 accessible-role: button;
@@ -106,7 +106,7 @@ export component GifPicker inherits Rectangle {
                     root.picked();
                 }
                 if g.has-preview: Image { width: parent.width; height: parent.height; source: g.preview; image-fit: cover; }
-                if !g.has-preview: Text { width: parent.width - 8px; x: 4px; height: parent.height; text: g.title; color: root.c.fg-subtle; font-size: 10px * Theme.font-scale; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+                if !g.has-preview: Text { width: parent.width - 8px; x: 4px; height: parent.height; text: g.title; color: root.c.fg-subtle; font-size: Theme.text-gif-cell-title; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
                 gif-touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
@@ -116,6 +116,6 @@ export component GifPicker inherits Rectangle {
                 }
             }
         }
-        if GifStore.tab == "gif": Text { text: @tr("Powered by GIPHY"); color: root.c.fg-subtle; font-size: 10px * Theme.font-scale; horizontal-alignment: right; }
+        if GifStore.tab == "gif": Text { text: @tr("Powered by GIPHY"); color: root.c.fg-subtle; font-size: Theme.text-gif-credit; horizontal-alignment: right; }
     }
 }

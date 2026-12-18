@@ -71,7 +71,7 @@ export component Waveform inherits Rectangle {
     min-width: 120px;
     height: 28px;
     HorizontalLayout {
-        spacing: 2px;
+        spacing: Theme.gap-waveform;
         alignment: stretch;
         for p[i] in root.peaks: Rectangle {
             min-width: 2px;
@@ -82,7 +82,7 @@ export component Waveform inherits Rectangle {
                 width: min(parent.width, 3px);
                 x: (parent.width - self.width) / 2;
                 height: max(3px, p * root.height);
-                border-radius: 1.5px;
+                border-radius: self.width / 2;
                 background: (i + 0.5) / max(root.peaks.length, 1) <= root.progress ? root.played : root.rest;
             }
         }
@@ -149,7 +149,7 @@ component TranscriptText inherits VerticalLayout {
     property <bool> long: body.preferred-height > self.fold + self.line / 2;
     property <bool> open;
     changed key => { self.open = false; }
-    spacing: 2px;
+    spacing: Theme.gap-voice-transcript;
     Rectangle {
         height: 1px;
         background: root.c.border;
@@ -222,12 +222,12 @@ export component VoicePlayer inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Voice message, {}", VoiceStore.clock(item.duration-ms));
     VerticalLayout {
-        spacing: 4px;
+        spacing: Theme.gap-voice-player;
         // The player takes the bubble's width: the waveform stretches (a transcript widens the
         // bubble, and the player stayed a small island on its left).
         HorizontalLayout {
             height: 48px;
-            spacing: 10px;
+            spacing: Theme.gap-voice-player-row;
             VerticalLayout {
                 alignment: center;
                 PlayButton {
@@ -240,7 +240,7 @@ export component VoicePlayer inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 2px;
+                spacing: Theme.gap-voice-info;
                 horizontal-stretch: 1;
                 Waveform {
                     c: root.c;
@@ -249,17 +249,17 @@ export component VoicePlayer inherits Rectangle {
                     scrub(f) => { VoiceStore.seek(root.item.key, root.item.url, f); }
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-voice-clock;
                     Text {
                         text: root.item.failed ? @tr("Couldn't load") : root.active ? VoiceStore.clock(VoiceStore.position-ms) : VoiceStore.clock(root.item.duration-ms);
                         color: root.item.failed ? root.c.danger : root.c.fg-subtle;
-                        font-size: 11px * Theme.font-scale;
+                        font-size: Theme.text-voice-clock;
                     }
                     if root.item.unplayed && !root.active: Rectangle {
                         width: 6px;
                         height: 6px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 3px;
+                        border-radius: Theme.radius-voice-unplayed;
                         background: root.c.accent;
                         accessible-role: text;
                         accessible-label: @tr("Not played yet");
@@ -273,7 +273,7 @@ export component VoicePlayer inherits Rectangle {
                 if root.active: Rectangle {
                     width: 38px;
                     height: 22px;
-                    border-radius: 11px;
+                    border-radius: Theme.radius-voice-speed;
                     background: speed-touch.has-hover ? root.c.surface-hover : root.c.surface;
                     border-width: 1px;
                     border-color: root.c.border;
@@ -283,8 +283,8 @@ export component VoicePlayer inherits Rectangle {
                     Text {
                         text: "\{VoiceStore.speed}×";
                         color: root.c.fg;
-                        font-size: 11px * Theme.font-scale;
-                        font-weight: 600;
+                        font-size: Theme.text-voice-speed;
+                        font-weight: Theme.weight-voice-speed;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -297,7 +297,7 @@ export component VoicePlayer inherits Rectangle {
         }
         // Which of the two texts is shown; Whisper's is the default.
         if root.can-switch: HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.gap-voice-switch;
             alignment: start;
             Pill {
                 c: root.c;
@@ -321,7 +321,7 @@ export component VoicePlayer inherits Rectangle {
         // Teams' own transcript: a preview until Whisper's text runs or is done, or the reader's
         // pick over Whisper's.
         if root.teams-shown: VerticalLayout {
-            spacing: 2px;
+            spacing: Theme.gap-voice-transcript;
             TranscriptText {
                 c: root.c;
                 text: root.item.teams-text;
@@ -339,7 +339,7 @@ export component VoicePlayer inherits Rectangle {
         // Running: a progress bar (ElevenLabs: the upload's share, then its own work, in words)
         // and Cancel, then the text received so far.
         if root.item.stt-state == "running": HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-voice-status;
             if root.by-cloud: Text {
                 horizontal-stretch: 1;
                 text: root.item.stt-phase == "transcribing" ? @tr("Transcribing…") : @tr("Sending to ElevenLabs… {}%", root.item.stt-progress);
@@ -353,7 +353,7 @@ export component VoicePlayer inherits Rectangle {
                 horizontal-stretch: 1;
                 Rectangle {
                     height: 4px;
-                    border-radius: 2px;
+                    border-radius: Theme.radius-voice-progress;
                     background: root.c.border;
                     accessible-role: progress-indicator;
                     accessible-label: @tr("Transcribing, {}%", root.item.stt-progress);
@@ -362,7 +362,7 @@ export component VoicePlayer inherits Rectangle {
                         y: 0;
                         width: parent.width * clamp(root.item.stt-progress, 0, 100) / 100;
                         height: parent.height;
-                        border-radius: 2px;
+                        border-radius: Theme.radius-voice-progress;
                         background: root.c.accent;
                     }
                 }
@@ -376,7 +376,7 @@ export component VoicePlayer inherits Rectangle {
         }
         // Whisper's text: an unsure part is a link to its start, which plays the message from there.
         if root.whisper-shown && !root.teams-picked: VerticalLayout {
-            spacing: 2px;
+            spacing: Theme.gap-voice-transcript;
             whisper-text := TranscriptText {
                 c: root.c;
                 text: root.item.whisper-text;
@@ -417,7 +417,7 @@ export component VoicePlayer inherits Rectangle {
             horizontal-alignment: Theme.start-align;
         }
         if root.item.stt-state == "queued": HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-voice-status;
             alignment: start;
             Text {
                 text: @tr("Waiting…");
@@ -433,7 +433,7 @@ export component VoicePlayer inherits Rectangle {
             }
         }
         if root.item.stt-state == "failed": HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-voice-status;
             alignment: start;
             Text {
                 text: root.item.stt-error;
@@ -478,7 +478,7 @@ export component VoicePlayer inherits Rectangle {
             }
         }
         if root.can-again && root.confirm-again: HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-voice-status;
             alignment: start;
             Text {
                 text: root.by-cloud ? @tr("Whisper's text will replace the current text.") : @tr("ElevenLabs' text will replace the current text.");

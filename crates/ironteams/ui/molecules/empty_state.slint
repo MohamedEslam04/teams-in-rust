@@ -39,7 +39,7 @@ export component EmptyState inherits Rectangle {
         x: root.compact ? 12px : 24px;
         y: root.compact ? 8px : 24px;
         width: parent.width - 2 * self.x;
-        spacing: root.compact ? 4px : 8px;
+        spacing: root.compact ? Theme.gap-empty-state-compact : Theme.gap-empty-state;
         if root.has-icon: HorizontalLayout {
             alignment: root.compact ? (Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start) : LayoutAlignment.center;
             Icon {
@@ -54,8 +54,8 @@ export component EmptyState inherits Rectangle {
         Text {
             text: root.title;
             color: root.c.fg;
-            font-size: (root.compact ? 13px : 15px) * Theme.font-scale;
-            font-weight: 700;
+            font-size: root.compact ? Theme.text-empty-state-title-compact : Theme.text-empty-state-title;
+            font-weight: Theme.weight-empty-state-title;
             wrap: word-wrap;
             horizontal-alignment: root.align;
             accessible-role: none;
@@ -63,14 +63,14 @@ export component EmptyState inherits Rectangle {
         if root.help != "": Text {
             text: root.help;
             color: root.c.fg-muted;
-            font-size: (root.compact ? 12px : 13px) * Theme.font-scale;
+            font-size: root.compact ? Theme.text-empty-state-help-compact : Theme.text-empty-state-help;
             wrap: word-wrap;
             horizontal-alignment: root.align;
             accessible-role: none;
         }
         if root.action != "": HorizontalLayout {
             alignment: root.compact ? (Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start) : LayoutAlignment.center;
-            padding-top: 4px;
+            padding-top: Theme.pad-empty-state-action;
             Button {
                 c: root.c;
                 variant: ButtonVariant.kit;

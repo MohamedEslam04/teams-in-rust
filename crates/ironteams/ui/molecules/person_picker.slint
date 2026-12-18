@@ -21,7 +21,7 @@ component PersonChip inherits Rectangle {
     callback remove();
     property <string> shown: root.p.name != "" ? root.p.name : (root.p.email != "" ? root.p.email : root.p.id);
     height: 26px;
-    border-radius: 13px;
+    border-radius: Theme.radius-person-chip;
     background: root.c.accent-subtle;
     accessible-role: button;
     accessible-label: @tr("Remove {}", root.shown);
@@ -32,7 +32,7 @@ component PersonChip inherits Rectangle {
         width: parent.width - 34px;
         text: root.shown;
         color: root.c.fg;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-person-chip;
         vertical-alignment: center;
         horizontal-alignment: Theme.start-align;
         overflow: elide;
@@ -43,9 +43,9 @@ component PersonChip inherits Rectangle {
         y: 4px;
         width: 18px;
         height: 18px;
-        border-radius: 9px;
+        border-radius: Theme.radius-person-chip-remove;
         background: xt.has-hover && root.enabled ? root.c.surface-hover : transparent;
-        Text { text: "×"; color: root.c.fg-muted; font-size: 14px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        Text { text: "×"; color: root.c.fg-muted; font-size: Theme.text-person-chip-remove; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
         xt := TouchArea { mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default; clicked => { if root.enabled { root.remove(); } } }
     }
 }
@@ -57,7 +57,7 @@ component PersonSuggestion inherits Rectangle {
     in property <bool> current;
     callback pick();
     height: 44px;
-    border-radius: 4px;
+    border-radius: Theme.radius-person-row;
     background: root.current || st.has-hover ? root.c.surface-hover : transparent;
     accessible-role: list-item;
     accessible-label: root.p.detail != "" ? root.p.name + ", " + root.p.detail : root.p.name;
@@ -76,8 +76,8 @@ component PersonSuggestion inherits Rectangle {
         x: Theme.rtl ? 8px : 46px;
         width: parent.width - 54px;
         alignment: center;
-        Text { text: root.p.name; color: root.c.fg; font-size: 13px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
-        if root.p.detail != "": Text { text: root.p.detail; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+        Text { text: root.p.name; color: root.c.fg; font-size: Theme.text-person-name; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+        if root.p.detail != "": Text { text: root.p.detail; color: root.c.fg-subtle; font-size: Theme.text-person-detail; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
     }
     st := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
 }
@@ -119,7 +119,7 @@ export component PersonPicker inherits VerticalLayout {
     property <length> chips-h: root.chip-rows * 32px;
     property <bool> full: !root.multiple && root.people.length > 0;
     property <string> shown-error: root.typed-error != "" ? root.typed-error : root.error;
-    spacing: 4px;
+    spacing: Theme.gap-person-picker;
 
     function pick(p: PickPerson) {
         root.value = PersonPickStore.with(root.multiple ? root.value : "", p, root.key);
@@ -159,7 +159,7 @@ export component PersonPicker inherits VerticalLayout {
     if root.label != "": Text {
         text: root.label;
         color: root.c.fg-muted;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-person-picker-label;
         horizontal-alignment: Theme.start-align;
         overflow: elide;
         accessible-role: none;
@@ -167,7 +167,7 @@ export component PersonPicker inherits VerticalLayout {
     frame := Rectangle {
         min-width: 160px;
         height: (root.full ? 6px : 32px) + root.chips-h;
-        border-radius: 4px;
+        border-radius: Theme.radius-person-picker-box;
         background: root.c.panel;
         border-width: 1px;
         border-color: root.shown-error != "" ? root.c.danger : (input.has-focus ? root.c.accent : root.c.border);
@@ -221,7 +221,7 @@ export component PersonPicker inherits VerticalLayout {
                     height: parent.height;
                     enabled: root.enabled;
                     color: root.c.fg;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-person-picker-input;
                     single-line: true;
                     vertical-alignment: center;
                     horizontal-alignment: Theme.start-align;
@@ -241,7 +241,7 @@ export component PersonPicker inherits VerticalLayout {
                 height: parent.height;
                 text: root.people.length > 0 ? @tr("Add another") : root.placeholder;
                 color: root.c.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-person-picker-input;
                 vertical-alignment: center;
                 horizontal-alignment: Theme.start-align;
                 overflow: elide;
@@ -252,7 +252,7 @@ export component PersonPicker inherits VerticalLayout {
     // The suggestions, under the box (they push what follows down, so nothing is covered).
     if root.show-list && (PersonPickStore.results.length > 0 || !PersonPickStore.searching): Rectangle {
         height: PersonPickStore.results.length > 0 ? min(5, PersonPickStore.results.length) * 44px + 8px : 36px;
-        border-radius: 6px;
+        border-radius: Theme.radius-person-picker-list;
         background: root.c.surface;
         border-width: 1px;
         border-color: root.c.border;
@@ -264,7 +264,7 @@ export component PersonPicker inherits VerticalLayout {
             width: parent.width - 20px;
             text: root.allow-typed ? @tr("No one found. Check the spelling, or type the whole email address.") : @tr("No one found. Check the spelling.");
             color: root.c.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-person-picker-note;
             vertical-alignment: center;
             horizontal-alignment: Theme.start-align;
             overflow: elide;
@@ -287,13 +287,13 @@ export component PersonPicker inherits VerticalLayout {
     if root.show-list && PersonPickStore.searching && PersonPickStore.results.length == 0: Text {
         text: @tr("Searching…");
         color: root.c.fg-muted;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-person-picker-note;
         horizontal-alignment: Theme.start-align;
     }
     if root.shown-error != "": Text {
         text: root.shown-error;
         color: root.c.danger-text;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-person-picker-error;
         wrap: word-wrap;
         horizontal-alignment: Theme.start-align;
         accessible-role: text;
