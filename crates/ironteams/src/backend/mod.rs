@@ -107,6 +107,7 @@ mod sync_gate;
 mod team_photo;
 #[cfg(feature = "calls")]
 pub(crate) mod test_call;
+mod tickets;
 mod token_save;
 mod trail;
 pub(crate) mod typing;
@@ -540,6 +541,8 @@ pub struct Engine {
     engage: Mutex<engage::State>,
     lists: Mutex<lists::State>,
     remind: Mutex<remind::State>,
+    /// The ticket prefixes learned from Linear links (`tickets`).
+    tickets: Mutex<tickets::State>,
     /// "Waiting on me": the last messages, the Done marks and the clock (`waiting_on_me`).
     waiting: Mutex<waiting_on_me::State>,
     chat_note: Mutex<chat_note::State>,
@@ -712,6 +715,7 @@ impl Engine {
             engage: Mutex::new(engage::State::default()),
             lists: Mutex::new(lists::State::default()),
             remind: Mutex::new(remind::State::default()),
+            tickets: Mutex::default(),
             waiting: Mutex::default(),
             chat_note: Mutex::default(),
             undo: Mutex::default(),
@@ -892,6 +896,8 @@ impl Engine {
         self.mcp_access_start();
         self.speech_start();
         self.load_saved_calendar();
+        // The learned ticket ids, before the first message is drawn.
+        self.tickets_start();
         let e = self.clone();
         tokio::spawn(async move { e.render_loop().await });
     }
@@ -996,7 +1002,12 @@ impl Engine {
             // Messages left in the outbox by the last run go out first.
             e.flush_outbox(true).await;
             match e.sync_at_start().await {
-                Ok(()) => e.ui.synced(),
+                Ok(()) => {
+                    e.ui.synced();
+                    // Once per account: the Linear links already in the cache teach the ticket
+                    // ids their workspace.
+                    e.tickets_backfill().await;
+                }
                 Err(err) => {
                     tracing::error!(%err, "initial sync failed");
                     e.ui.banner(format!("Sync failed: {err}"));

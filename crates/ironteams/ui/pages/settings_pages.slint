@@ -13,6 +13,7 @@ import { PeopleStore } from "../molecules/people.slint";
 import { SRadio, SRadioList, ThemeTile, ThemeTileMetrics } from "../molecules/settings_widgets.slint";
 import { FontChoiceRow, SettingsBlock, SettingsButtonRow, SettingsChoiceRow, SettingsMetrics, SettingsNote, SettingsOrderRow, SettingsRow, SettingsSection, SettingsSections, SettingsSwitchRow, SPersonRow, ThemeChoiceRow } from "../molecules/settings_kit.slint";
 import { SnippetsSection } from "settings_snippets.slint";
+import { TicketLinksSection } from "settings_tickets.slint";
 import { ListStore } from "../organisms/lists.slint";
 import { AppsStore, RailItems } from "../stores/apps_store.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
@@ -434,6 +435,8 @@ export component ChatsPage inherits SettingsSections {
     }
     // Saved quick replies for the composer's `/` (src/snippets.rs).
     SnippetsSection { }
+    // The Linear ticket prefixes learned from chats (src/backend/tickets.rs).
+    TicketLinksSection { }
 }
 
 export component AccountsPage inherits SettingsSections {

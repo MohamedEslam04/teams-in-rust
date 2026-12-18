@@ -1361,6 +1361,8 @@ impl Engine {
         // Where a file card opens (Settings > Files and links), read once and only when needed.
         let open_in = std::cell::OnceCell::new();
         let mut built = 0usize;
+        // The learned ticket ids (`tickets.rs`): one snapshot for the whole build.
+        let tickets = self.tickets_snapshot();
         for (i, r) in visible.iter().copied().enumerate() {
             let system = system_text(r);
             // Off screen: the row's pictures keep their size but hold no pixels.
@@ -1373,11 +1375,15 @@ impl Engine {
             // rows are parsed. Pictures, names and marks below are read on every build.
             // Mentions and the notes after links are drawn in the theme's colours: a new look is a
             // new version.
-            let version = msg_memo::version(r, html) ^ crate::markdown::look_version();
+            // The ticket ids that are links come from what was learned: a new answer for a prefix is
+            // a new version.
+            let version = msg_memo::version(r, html)
+                ^ crate::markdown::look_version()
+                ^ msg_memo::tickets_version(&tickets);
             let memo = self.msg_memo.lock().unwrap().get(&r.id, version);
             let text = memo.unwrap_or_else(|| {
                 built += 1;
-                let p = Arc::new(msg_memo::parse(html, &r.reactions_json));
+                let p = Arc::new(msg_memo::parse(html, &r.reactions_json, &tickets));
                 self.msg_memo
                     .lock()
                     .unwrap()
