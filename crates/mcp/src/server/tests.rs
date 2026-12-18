@@ -1448,7 +1448,10 @@ async fn untitled_group_chats_and_channels_are_titled_like_the_app_and_a_card_ha
         line_of(&out, CHANNEL).contains(&format!("| channel | {TEAM_NAME} > {CHANNEL_NAME} |")),
         "{out}"
     );
-    assert!(line_of(&out, CHANNEL).ends_with("Workflows: [card]"), "{out}");
+    assert!(
+        line_of(&out, CHANNEL).ends_with("Workflows: [card]"),
+        "{out}"
+    );
     assert!(!out.contains("(no title)"), "{out}");
 }
 

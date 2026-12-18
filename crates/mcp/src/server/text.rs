@@ -97,7 +97,7 @@ pub fn chat_line(c: &Conversation, self_mri: &str) -> String {
             } else {
                 m.sender_name.as_str()
             };
-            format!("{who}: {}", clip(&body_text(m).replace('\n', " "), 120))
+            format!("{who}: {}", clip(&preview_text(m).replace('\n', " "), 120))
         })
         .unwrap_or_default();
     format!(
@@ -247,6 +247,26 @@ pub fn message_line(
 /// words ([`meeting_notice`]), else the text of its HTML, cut to [`MAX_BODY`].
 pub fn body_text(m: &Message) -> String {
     meeting_notice(m).unwrap_or_else(|| clip(&plain(&m.content), MAX_BODY))
+}
+
+/// What a one-line preview (a chat list row, a waiting row) says of a message: its text
+/// ([`body_text`]), or when it has none what it holds: `[image]`, `[file]` or `[card]` (a bot's or
+/// a Workflows card whose text this list entry does not carry). Empty for anything else.
+pub fn preview_text(m: &Message) -> String {
+    let text = body_text(m);
+    if !text.trim().is_empty() {
+        return text;
+    }
+    if !images_of(m).is_empty() {
+        "[image]".into()
+    } else if !m.files.is_empty() {
+        "[file]".into()
+    } else if m.card.is_some() || m.content.contains("<attachment") || m.content.contains("<Swift")
+    {
+        "[card]".into()
+    } else {
+        String::new()
+    }
 }
 
 /// A meeting recording (`RichText/Media_CallRecording`) or transcript
@@ -778,6 +798,27 @@ mod tests {
             line,
             "19:abc@thread.v2 | group chat | Release | unread | 1970-01-01T00:01Z | Sam Example: hi"
         );
+    }
+
+    #[test]
+    fn a_message_with_no_text_is_previewed_by_what_it_holds() {
+        assert_eq!(preview_text(&msg("8:orgid:other", "<p>hi</p>", 0)), "hi");
+        let mut file = msg("8:orgid:other", "", 0);
+        file.files = vec![teams_proto::model::FileRef {
+            name: "plan.pdf".into(),
+            url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
+            file_type: "pdf".into(),
+        }];
+        assert_eq!(preview_text(&file), "[file]");
+        // A picture sent as a file is a picture.
+        file.files[0].name = "shot.png".into();
+        file.files[0].file_type = "png".into();
+        assert_eq!(preview_text(&file), "[image]");
+        // A card the list entry carries no text of.
+        let card = msg("8:orgid:other", r#"<attachment id="1"></attachment>"#, 0);
+        assert_eq!(preview_text(&card), "[card]");
+        let line = chat_line(&chat(Some(card), 0), "8:orgid:me");
+        assert!(line.ends_with(" | Sam Example: [card]"), "{line}");
     }
 
     #[test]

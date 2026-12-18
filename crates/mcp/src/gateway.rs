@@ -70,6 +70,9 @@ use teams_proto::time::now_ms;
 
 /// How many conversations one list call asks Teams for. A list this long may be cut short.
 const LIST_PAGE: u32 = 100;
+/// How many group chats without a topic `list_chats` looks the members of up, at most (one request
+/// each).
+const MAX_NAMED_GROUPS: usize = 20;
 /// The most calls of the call log one `my_day` reads.
 pub const MAX_CALLS: usize = 100;
 /// How long the account's conversation list, kept for the footer count, is trusted.
@@ -2866,6 +2869,82 @@ impl Gateway {
             }
         }
         Ok(kept)
+    }
+
+    /// Titles the group chats and channels of `convs` (as `chats` returned them) that have none,
+    /// as the app's list does: a group chat by its members' names (the first four, you left out,
+    /// apps too unless the chat holds only apps), a channel as `Team > Channel`. At most
+    /// [`MAX_NAMED_GROUPS`] group chats are looked up per call (one request each); one that
+    /// cannot be named, or any failed request, leaves its title as it was.
+    pub async fn name_untitled(&self, convs: &mut [Conversation]) {
+        let mut groups: Vec<(usize, Vec<String>)> = Vec::new();
+        for i in 0..convs.len() {
+            if !is_blank(convs[i].topic.as_deref()) {
+                continue;
+            }
+            match convs[i].kind {
+                ConversationKind::Channel => {
+                    let Some(Resource::Channel(key)) = conversation_of(&convs[i].id) else {
+                        continue;
+                    };
+                    if let Ok(Some((team, channel))) = self.backend.channel_names(&key).await {
+                        let (team, channel) = (clean_name(&team), clean_name(&channel));
+                        if !channel.is_empty() {
+                            let title = if team.is_empty() {
+                                channel
+                            } else {
+                                format!("{team} > {channel}")
+                            };
+                            convs[i].topic = Some(title);
+                        }
+                    }
+                }
+                ConversationKind::Group if groups.len() < MAX_NAMED_GROUPS => {
+                    if let Ok((members, _)) = self.backend.thread_members(&convs[i].id).await {
+                        let others: Vec<&String> =
+                            members.iter().filter(|m| **m != self.self_mri).collect();
+                        let all_apps = others.iter().all(|m| m.starts_with("28:"));
+                        let named = others
+                            .into_iter()
+                            .filter(|m| all_apps || !m.starts_with("28:"))
+                            .take(4)
+                            .cloned()
+                            .collect();
+                        groups.push((i, named));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let missing: Vec<String> = {
+            let names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+            groups
+                .iter()
+                .flat_map(|(_, m)| m)
+                .filter(|m| !names.contains_key(*m))
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        };
+        if !missing.is_empty()
+            && let Ok(found) = self.backend.display_names(&missing).await
+        {
+            for (mri, name) in found {
+                self.remember(&mri, &name);
+            }
+        }
+        let names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+        for (i, members) in groups {
+            let title = members
+                .iter()
+                .filter_map(|m| names.get(m).map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if !title.is_empty() {
+                convs[i].topic = Some(title);
+            }
+        }
     }
 
     /// The clock `waiting_on_me` counts working time with. The user's Outlook working hours only

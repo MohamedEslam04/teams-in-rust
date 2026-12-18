@@ -11,7 +11,7 @@
 //! user marked Done in the app, nor reads the app kept back while the user was away.
 
 use super::Server;
-use super::text::{clip, iso_minute, one_line, plain};
+use super::text::{clip, iso_minute, one_line, preview_text};
 use crate::policy::{Need, Resource, canonical_key};
 use ::waiting::{Candidate, Item, LOOKBACK_MS, Source, Why};
 use rmcp::{tool, tool_router};
@@ -65,7 +65,7 @@ fn item_line(i: &Item, title: &str, text: &str) -> String {
         c.conversation_id,
         c.message_id,
         duration(i.waited_ms),
-        clip(&plain(text).replace('\n', " "), 300),
+        clip(&text.replace('\n', " "), 300),
     )
 }
 
@@ -104,7 +104,7 @@ impl Server {
             .iter()
             .filter_map(|c| {
                 let cand = Candidate::from_conversation(c, &me)?;
-                let text = c.last_message.as_ref()?.content.clone();
+                let text = preview_text(c.last_message.as_ref()?);
                 ::waiting::may_wait(&cand, &me, now, &clock)
                     .then(|| (cand, title_of(c.topic.as_deref(), c.kind), text))
             })
