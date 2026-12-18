@@ -1215,6 +1215,9 @@ fn ids_cut_from_a_longer_word_or_path_stay_plain() {
 #[test]
 fn ids_in_lists_and_formatting_are_links_too() {
     let html = markdown_to_composer_html_with_tickets("- **AGH-1**\n> AGH-2", &acme());
-    assert!(html.contains(&ticket_link("AGH-1", "AGH-1")), "{html}");
+    assert!(
+        html.contains(&ticket_link("<strong>AGH-1</strong>", "AGH-1")),
+        "{html}"
+    );
     assert!(html.contains(&ticket_link("AGH-2", "AGH-2")), "{html}");
 }
