@@ -30,6 +30,8 @@ export component SettingsPage inherits Rectangle {
     background: Theme.main;
     // A narrow window: a narrower page list and less padding, so the pages keep their room.
     property <bool> narrow: root.width < 800px;
+    // The page list's width.
+    property <length> nav-width: root.narrow ? 240px : 260px;
     // Chats › "Press Enter to send": the composer's own setting, kept by the window.
     in property <bool> enter-sends: true;
     callback set-enter-sends(bool);
@@ -80,7 +82,8 @@ export component SettingsPage inherits Rectangle {
         HorizontalLayout {
             // The page list.
             Rectangle {
-                width: root.narrow ? 200px : 260px;
+                // Wide enough for the English and Arabic labels; a longer one wraps to a second line.
+                width: root.nav-width;
                 background: Theme.panel;
                 VerticalLayout {
                     padding: 12px;
@@ -133,10 +136,11 @@ export component SettingsPage inherits Rectangle {
                             x: 32px;
                             width: parent.width - 40px;
                             overflow: elide;
-                            text: @tr("Find in Settings (Ctrl+Alt+F)");
+                            text: root.narrow ? @tr("Find in Settings") : @tr("Find in Settings (Ctrl+Alt+F)");
                             color: Theme.fg-subtle;
                             font-size: Theme.font-body;
                             vertical-alignment: center;
+                            accessible-role: none;
                         }
                     }
                     Rectangle { height: 6px; }
@@ -231,26 +235,43 @@ export component SettingsPage inherits Rectangle {
                         if !Theme.rtl: Rectangle { horizontal-stretch: 1; }
                     }
                 }
-                if SettingsStore.notice != "": Rectangle {
-                    height: max(36px, nt.preferred-height + 14px);
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    accessible-role: text;
-                    accessible-label: @tr("Settings notice");
-                    accessible-value: SettingsStore.notice;
-                    nt := Text {
-                        x: 16px;
-                        width: parent.width - 32px;
-                        text: SettingsStore.notice;
-                        color: Theme.fg;
-                        font-size: Theme.font-small;
-                        wrap: word-wrap;
-                        vertical-alignment: center;
-                    }
-                }
             }
         }
+    }
+    // What a change answered ("Saved."): a toast over the foot of the page, centred on the page's
+    // column, that goes by itself after eight seconds or on a click. It sits over the page
+    // instead of taking a strip of it, so no card is covered for good.
+    property <string> notice: SettingsStore.notice;
+    property <bool> notice-gone: false;
+    changed notice => { root.notice-gone = false; }
+    Timer {
+        interval: 8s;
+        running: SettingsStore.notice != "" && !root.notice-gone;
+        triggered => { root.notice-gone = true; }
+    }
+    if SettingsStore.notice != "" && !root.notice-gone: Rectangle {
+        width: min(SettingsMetrics.content-max / 2, root.width - root.nav-width - 2 * Space.l);
+        height: max(36px, nt.preferred-height + 2 * Space.m);
+        x: root.nav-width + (root.width - root.nav-width - self.width) / 2;
+        y: root.height - self.height - Space.l;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        accessible-role: text;
+        accessible-label: @tr("Settings notice");
+        accessible-value: SettingsStore.notice;
+        nt := Text {
+            x: Space.m;
+            width: parent.width - 2 * Space.m;
+            text: SettingsStore.notice;
+            color: Theme.fg;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.start-align;
+            vertical-alignment: center;
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.notice-gone = true; } }
     }
     // The custom theme dialogs, above the page.
     if SettingsStore.editor-open: ThemeEditorLayer { width: root.width; height: root.height; }

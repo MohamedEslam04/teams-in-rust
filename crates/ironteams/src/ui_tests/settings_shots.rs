@@ -8,8 +8,9 @@
 //! at 900 px in Arabic. Files: `<theme>-<width>-<page>.png`. Then the keyboard's focus ring on a
 //! switch row, a pill, a button and a radio row (`focus-<control>-dark-900-<page>.png`), Find in
 //! Settings: its results in English and Arabic and the page a result opens (`find-*.png`), Reports
-//! sent with a crash report of each kind (`dark-900-reports-sent.png`), and the crash reports
-//! notice over the conversation (`notice-*-crash.png`).
+//! sent with a crash report of each kind (`dark-900-reports-sent.png`), the "Saved." toast
+//! (`toast-*-general.png`) and the crash reports notice over the conversation
+//! (`notice-*-crash.png`).
 
 use super::settings::{Home, env, server};
 use super::*;
@@ -177,6 +178,22 @@ fn settings_pages_to_png() {
             true,
             &dir.join(format!("ar-900-{page}.png")),
         );
+    }
+    lang("en");
+
+    // The "Saved." toast over the foot of a page: wide, narrow and in Arabic.
+    g.invoke_show("general".into());
+    for (tag, width) in [("en", 1920), ("en", 760), ("ar", 900)] {
+        lang(tag);
+        g.set_notice("Saved.".into());
+        shoot(
+            &window,
+            width,
+            1080,
+            false,
+            &dir.join(format!("toast-{tag}-{width}-general.png")),
+        );
+        g.set_notice("".into());
     }
     lang("en");
 

@@ -108,9 +108,9 @@ export component SettingsRow inherits Rectangle {
     property <length> pad-y: SettingsMetrics.row-pad-y;
     property <length> inner: max(0px, root.width - 2 * root.pad-x);
     property <bool> has-text: root.label != "" || root.description != "";
-    // A control that would leave the text less than 40% of the row (a narrow window, a long
+    // A control that would leave the text less than 45% of the row (or 220px) (a narrow window, a long
     // button label) goes under the text too.
-    property <bool> stack: root.stacked || (root.has-text && root.inner - min(ctl.preferred-width, root.inner) - SettingsMetrics.control-gap < max(140px, root.inner * 0.4));
+    property <bool> stack: root.stacked || (root.has-text && root.inner - min(ctl.preferred-width, root.inner) - SettingsMetrics.control-gap < max(220px, root.inner * 0.45));
     // The control's width: what it asks for, never wider than the row.
     property <length> ctl-w: root.stack ? root.inner : min(ctl.preferred-width, root.inner);
     property <length> gap: root.stack || root.ctl-w <= 0px || !root.has-text ? 0px : SettingsMetrics.control-gap;

@@ -1091,10 +1091,13 @@ export component AppearancePage inherits SettingsSections {
             stacked: true;
             gallery := Rectangle {
                 property <int> cols: max(1, Math.floor((self.width + 12px) / (ThemeTileMetrics.width + 12px)));
+                // The tiles stretch to fill the card's width: no dead band after the last column.
+                property <length> cell-w: max(ThemeTileMetrics.width, (self.width - (self.cols - 1) * 12px) / self.cols);
                 min-height: max(0px, Math.ceil(SettingsStore.themes.length / self.cols) * (ThemeTileMetrics.height + 12px) - 12px);
                 for t[i] in SettingsStore.themes: ThemeTile {
                     property <int> tile-col: Math.mod(i, gallery.cols);
-                    x: Theme.rtl ? gallery.width - self.width - self.tile-col * (ThemeTileMetrics.width + 12px) : self.tile-col * (ThemeTileMetrics.width + 12px);
+                    width: gallery.cell-w;
+                    x: Theme.rtl ? gallery.width - self.width - self.tile-col * (gallery.cell-w + 12px) : self.tile-col * (gallery.cell-w + 12px);
                     y: Math.floor(i / gallery.cols) * (ThemeTileMetrics.height + 12px);
                     t: t;
                     checked: SettingsStore.theme-mode == "one" && SettingsStore.theme-id == t.id;
@@ -1102,8 +1105,8 @@ export component AppearancePage inherits SettingsSections {
                 }
                 for t[i] in SettingsStore.themes: ThemeTileMenu {
                     property <int> tile-col: Math.mod(i, gallery.cols);
-                    property <length> tile-x: Theme.rtl ? gallery.width - ThemeTileMetrics.width - self.tile-col * (ThemeTileMetrics.width + 12px) : self.tile-col * (ThemeTileMetrics.width + 12px);
-                    x: Theme.rtl ? self.tile-x + 6px : self.tile-x + ThemeTileMetrics.width - 6px - self.width;
+                    property <length> tile-x: Theme.rtl ? gallery.width - gallery.cell-w - self.tile-col * (gallery.cell-w + 12px) : self.tile-col * (gallery.cell-w + 12px);
+                    x: Theme.rtl ? self.tile-x + 6px : self.tile-x + gallery.cell-w - 6px - self.width;
                     y: Math.floor(i / gallery.cols) * (ThemeTileMetrics.height + 12px) + 6px;
                     custom: t.custom;
                     id: t.id;
@@ -1224,7 +1227,9 @@ export component AppearancePage inherits SettingsSections {
         }
         // The preview is in the body size, so it shows what the buttons above changed.
         SettingsButtonRow {
-            label: "Preview: the quick brown fox. نص تجريبي.";
+            // Each sentence keeps its own direction: in right-to-left the Arabic one leads and an LRM
+            // keeps the English sentence's full stop on its right.
+            label: Theme.rtl ? "\u{200F}نص تجريبي. Preview: the quick brown fox.\u{200E}" : "Preview: the quick brown fox. نص تجريبي.";
             button-label: @tr("Reset font size");
             clicked => { SettingsStore.command("font-scale", "1"); }
         }
@@ -1480,13 +1485,19 @@ component CallTargetRow inherits SettingsRow {
     stacked: true;
     HorizontalLayout {
         spacing: Space.s;
-        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        // The box fills the row and the button is on its end side: in right to left, first.
+        if Theme.rtl: Button {
+            variant: ButtonVariant.settings;
+            label: root.button;
+            enabled: root.enabled;
+            accessible-label: root.button + " " + root.label;
+            clicked => { root.set(box.text); }
+        }
         box := Field {
             variant: FieldVariant.bare;
             min-width: 120px;
             preferred-width: 320px;
             horizontal-stretch: 1;
-            max-width: 420px;
             placeholder: root.hint;
             text: root.text;
             accepted(t) => {
@@ -1495,7 +1506,7 @@ component CallTargetRow inherits SettingsRow {
                 }
             }
         }
-        Button {
+        if !Theme.rtl: Button {
             variant: ButtonVariant.settings;
             label: root.button;
             enabled: root.enabled;
@@ -1523,7 +1534,6 @@ component CallPersonRow inherits SettingsRow {
         key: "id";
         phone: root.phone;
         enabled: root.enabled;
-        max-width: 420px;
         error: SettingsStore.field-error-key == root.box ? SettingsStore.field-error : "";
         picked(p) => {
             SettingsStore.field-error-key = "";
