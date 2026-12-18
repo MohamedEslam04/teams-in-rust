@@ -1,4 +1,4 @@
-import { Tokens } from "types.slint";
+import { SizeTokens, Tokens } from "types.slint";
 
 export global Theme {
     // The colours of each region (ui/README.md, "Theme regions"), set at runtime from the
@@ -186,10 +186,24 @@ export global Theme {
     // answers "rtl" to this message and every other language leaves "ltr" (see src/language.rs).
     // Slint does not mirror layouts, so only text alignment follows it (`start-align`).
     in-out property <bool> rtl: @tr("text direction" => "ltr") == "rtl";
-    // Text sizes (they follow the font-scale accessibility setting).
-    out property <length> font-body: 13px * font-scale;
-    out property <length> font-small: 11px * font-scale;
-    out property <length> font-title: 20px * font-scale;
-    out property <length> font-heading: 15px * font-scale;
+    // The sizes the style presets change, one role per use (`SizeTokens` in types.slint). Read the
+    // aliases below, never `sizes`. The defaults are the values in use today; nothing sets them
+    // from Rust yet.
+    in-out property <SizeTokens> sizes: {
+        text-body: 13px,
+        text-small: 11px,
+        text-title: 20px,
+        text-heading: 15px,
+    };
+    // Text size roles (they follow the font-scale accessibility setting).
+    out property <length> text-body: sizes.text-body * font-scale;
+    out property <length> text-small: sizes.text-small * font-scale;
+    out property <length> text-title: sizes.text-title * font-scale;
+    out property <length> text-heading: sizes.text-heading * font-scale;
+    // The names components read today; aliases of the text roles.
+    out property <length> font-body: text-body;
+    out property <length> font-small: text-small;
+    out property <length> font-title: text-title;
+    out property <length> font-heading: text-heading;
     out property <TextHorizontalAlignment> start-align: rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
 }
