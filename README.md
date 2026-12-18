@@ -959,4 +959,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit f5272658 ("Merge pull request #352: what you do in IronTeams reaches Teams", 2026-12-17)
+Docs synced to commit 285c398c ("Merge pull request #362: docs for Waiting on me, ticket links, global shortcuts and my_day", 2026-12-18)
