@@ -189,8 +189,9 @@ No I/O and no global state, so every rule is unit-tested.
   - the user (`self.me`): learn;
   - `8:orgid:` sender: read `standing_of(mri)` from the people engine; if not asked yet, call
     `resolve_standing(&[mri])` (one batched profile lookup, once per person per session) and read
-    it again. Learn only when the profile says not a guest and its tenant is the user's own tenant
-    or is absent (a member's profile carries no tenant, `mt.rs` test `parses_what_a_profile_says_about_a_guest`).
+    it again. Learn only when the profile says not a guest and names no home tenant (a member's
+    profile carries none, `mt.rs` test `parses_what_a_profile_says_about_a_guest`; the engine does
+    not know the account's own tenant id, so a profile that names any tenant does not teach).
     If the lookup fails or the app is offline, the candidates are dropped; the next link from that
     person, or the next start's backfill, tries again;
   - anyone else (`8:live:`, `8:teamsvisitor:`, bots `28:`): never.
@@ -495,3 +496,39 @@ No I/O and no global state, so every rule is unit-tested.
     Linear link shows ids as links after the first start; a message from a colleague with `agh-N`
     is a link opening the right issue; a link sent by a guest changes nothing; Settings › Chats ›
     Ticket links lists the learned prefixes and Remove works across a restart.
+
+## Decisions made while building
+
+The design left these open; they are the choices the first implementation made.
+
+*   **One pull request.** The three stages above are one branch (`feat/ticket-links`): the rules,
+    the learning and rendering, and the Settings section.
+*   **Own tenant.** The engine has no reliable id of the account's own tenant (the session's tenant
+    can be `organizations`). A sender teaches only when their profile is no guest's and names no
+    tenant; a profile that names one (an external person) never teaches. If a work tenant's member
+    profiles turn out to carry the tenant id, members of that tenant would not teach until the
+    own-tenant id is known.
+*   **Saving.** `TicketMap` has no serialization of its own (the `render` crate has no serde); it
+    hands `TicketParts` to the engine, which writes the JSON. A change is written 2 s after the
+    last one; Remove writes at once.
+*   **Remove goes through `SettingsCmd`.** `SettingsCmd::RemoveTicketLink(prefix, workspace)`
+    instead of a new `Cmd` variant: a new top-level command is a new name in the crash trail's
+    closed list (`backend/trail.rs`, `api/crash/codes.json`).
+*   **Scan not marked done offline.** The one-time cache scan sets its mark unless every lookup of
+    a sender's profile failed (the app is offline); then it runs again at the next start.
+*   **Both body models.** A message body is drawn from the display model, and from the richer
+    model when it has headings, tables or colors (`markdown::upgrade_rich_people`): the id pass
+    runs on both.
+*   **No note after a ticket link.** A link whose words are the id of the Linear issue it opens
+    gets no "(linear.app)" note after it (`markdown::link_note`); a link with other words keeps it.
+*   **Right to left.** No per-span left-to-right hint is needed: `AGH-340` is letters then a
+    number, so the number and the hyphen take the letters' direction (UAX #9, rule W7) and the id
+    stays one run. `render::tickets` tests that with `unicode-bidi`; the audit pictures
+    (`main-chat-ticket-links`) show it drawn.
+*   **Settings layout.** Each pair is a `SettingsRow` (prefix, `linear.app/<workspace>`, seen
+    count, Remove); a conflict is said in the row's text of each of its workspaces and by one
+    warning line above the list, not by the mockup's strip under the row (a row is one unit in the
+    settings kit). The empty state, title and description are the mockup's.
+*   **Not done.** Cold-start size probe on the author's cache (a read-only `sqlite3` query on a copy
+    of `cache.sqlite`): left to the author. Links that arrive through a sync (not live) after the
+    one-time scan do not teach, as designed.
