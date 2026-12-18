@@ -270,7 +270,15 @@ fn the_new_event_form_keeps_everything_inside_its_edges() {
             }
         }
         // The choice rows wrap: "Yearly" and the last category are in the form.
-        assert!(has_button(&app, "Yearly") && has_button(&app, "Purple category"));
+        for label in ["Yearly", "Purple category"] {
+            assert!(
+                has_button(&app, label),
+                "{width}px: no {label} choice; the buttons are {:?}",
+                ElementHandle::find_by_element_type_name(&app, "FlexButton")
+                    .filter_map(|e| e.accessible_label())
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 }
 

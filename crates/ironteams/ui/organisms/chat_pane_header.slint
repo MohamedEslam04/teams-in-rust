@@ -457,10 +457,11 @@ export component ChatPaneHeader inherits Rectangle {
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-    // Measures the title for `chip-short`; not drawn.
+    // Measures the title for `chip-short`; not drawn. The space after the title keeps its text
+    // (the accessible label) from being taken for the title's own.
     title-measure := Text {
         visible: false;
-        text: root.current-title;
+        text: root.current-title + " ";
         font-size: root.title-size;
         font-weight: root.title-weight;
     }

@@ -436,7 +436,8 @@ component TimeGrid inherits Rectangle {
     // Nothing in the shown days: say so, and offer the way to add something.
     if !CalStore.loading && CalStore.blocks.length == 0 && CalStore.all-day.length == 0: Rectangle {
         width: min(340px, root.width - root.gutters - 32px);
-        height: empty.height;
+        // A line to spare: the help text can wrap to one more line than the height asks for.
+        height: empty.height + 20px;
         x: root.gutters + (root.width - root.gutters - self.width) / 2;
         y: root.head-h + root.allday-h + 24px;
         border-radius: 8px;
