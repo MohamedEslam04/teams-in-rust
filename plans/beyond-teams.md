@@ -71,6 +71,14 @@ items below are ticked on the unit and UI tests alone.
   - **Done when.** A saved snippet is inserted with its placeholders filled, and the list survives a restart.
   - **Status.** Built. Evidence: UI tests in `ui_tests/snippets.rs` (`slash_br_then_enter_puts_the_snippet_in_the_composer`, `placeholders_use_the_other_persons_first_name_in_a_one_to_one_chat`, `urls_and_paths_do_not_open_the_picker`, `settings_add_edit_delete_persist_and_reload`…).
 
+## B8. Ticket links
+
+- [x] Impact 3, effort 2.
+  - **What.** A ticket id such as `AGH-123` in a message bubble is a link that opens the Linear issue in the browser; the text on screen stays `AGH-123`. The workspace of each prefix is learned from `linear.app/<workspace>/issue/<ID>` links that the user or people in the user's own organization sent; a prefix with two workspaces stays plain text. Settings › Chats › Ticket links lists the learned pairs with Remove. No API key, no status, nothing changes in Teams.
+  - **How.** `render/src/tickets.rs` (teaching links, `TicketMap`, the id pass), `ironteams/src/backend/tickets.rs` (learning on arrival and once from the cache, the sender check, storage in the key/value table), `msg_memo.rs` and `markdown.rs` (the id pass in the bubble), `ui/pages/settings_tickets.slint`. Design: `docs/designs/ticket-links.md`.
+  - **Done when.** In the work account, an id of a learned prefix in a chat is a link to the right issue, a link sent by a guest changes nothing, and Remove works across a restart.
+  - **Status.** Built, not live-tested. Evidence: the unit tests in `render/src/tickets.rs` and `backend/tickets.rs`, and the UI tests for the Settings section.
+
 ---
 
 ## Later
