@@ -139,13 +139,11 @@ pub struct Local {
     /// `themes.json`: the theme choice, the account and call themes, the fonts and the custom
     /// themes.
     pub themes: appearance::ThemesFile,
-    /// `styles.json`: the style choice and the custom styles of the Look section. Read by the
-    /// resolver from A5 on.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// `styles.json`: the style choice and the custom styles of the Look section, which `look()`
+    /// resolves.
     pub styles: appearance::StylesFile,
     /// A style being tried for a few seconds. Never saved: `save_styles` writes `styles` only,
     /// so a restart during a trial starts with the saved style.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub style_trial: Option<appearance::StyleChoice>,
 }
 

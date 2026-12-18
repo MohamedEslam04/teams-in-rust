@@ -1436,3 +1436,62 @@ fn a_work_account_whose_organizations_were_never_read_has_one_entry() {
         ["default|-|", "default|guest-x| *", "second|-|"]
     );
 }
+
+#[test]
+fn look_carries_the_style_and_its_equality_includes_it() {
+    let mut l = Local::load(&tempfile_dir("look-style"));
+    let classic = look(&l, None, None, 0);
+    assert_eq!(classic.style_id, appearance::styles::CLASSIC_ID);
+    assert_eq!(classic.style.motion.0, 100);
+    assert_eq!(look(&l, None, None, 0), classic, "a repeat is equal");
+    // A trial is drawn while it lasts, and the look differs.
+    l.style_trial = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    });
+    let calm = look(&l, None, None, 0);
+    assert_eq!(calm.style_id, appearance::styles::CALM_ID);
+    assert_ne!(calm, classic);
+    assert_eq!(
+        (&calm.content, &calm.theme_id),
+        (&classic.content, &classic.theme_id),
+        "the colours stay"
+    );
+    // Reduce motion reaches the style.
+    l.a11y.reduced_motion = AutoSwitch::On;
+    assert_eq!(look(&l, None, None, 0).style.motion.0, 0);
+}
+
+#[test]
+fn the_style_section_of_the_problem_report() {
+    let dir = tempfile_dir("style-bundle");
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(
+        style_bundle_text(&dir),
+        "style: builtin:classic\nsaved: no (derived from appearance.json)\nchanged: no\nclamps: 0\n"
+    );
+    let mut l = Local::load(&dir);
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: appearance::StyleChanges {
+            spacing: Some(0),
+            ..Default::default()
+        },
+    });
+    l.save_styles().unwrap();
+    assert!(
+        style_bundle_text(&dir).starts_with("style: builtin:calm\nsaved: yes\nchanged: yes\n"),
+        "{}",
+        style_bundle_text(&dir)
+    );
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: "custom:gone".into(),
+        changes: Default::default(),
+    });
+    l.save_styles().unwrap();
+    assert_eq!(
+        style_bundle_text(&dir),
+        "style: builtin:classic\nsaved: yes\nchanged: no\nclamps: 0\nmissing: custom:gone (Classic is drawn)\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
