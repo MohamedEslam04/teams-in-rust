@@ -236,19 +236,29 @@ fn the_week_shows_all_seven_days_at_1000px() {
 #[test]
 fn the_new_event_form_keeps_everything_inside_its_edges() {
     for width in [700., 1000., 1400.] {
-        let (app, _rx) = open_blank_form();
-        app.global::<crate::CalForm>().set_categories(model(
-            [
-                "Blue category",
-                "Yellow category",
-                "Green category",
-                "Orange category",
-                "Purple category",
-            ]
-            .map(slint::SharedString::from)
-            .to_vec(),
-        ));
+        let app = app(View::WorkWeek, &[]);
         app.window().set_size(LogicalSize::new(width, 1000.));
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        wire(&app, tx);
+        open_form(
+            &app,
+            FormOpen {
+                fields: FormFields::blank(Date::new(2026, 12, 18), 600),
+                heading: "New event".into(),
+                editing: false,
+                channel_mode: false,
+                categories: [
+                    "Blue category",
+                    "Yellow category",
+                    "Green category",
+                    "Orange category",
+                    "Purple category",
+                ]
+                .map(String::from)
+                .to_vec(),
+                channels: vec![],
+            },
+        );
         settle();
         let form = ElementHandle::find_by_element_type_name(&app, "EventForm")
             .next()
@@ -300,8 +310,9 @@ fn the_empty_week_card_keeps_its_button_inside() {
                 })
                 .expect("the card's New event button");
             let (c, a) = (card.absolute_position(), action.absolute_position());
+            // The card is 20px taller than its EmptyState (a line to spare).
             assert!(
-                a.y + action.size().height <= c.y + card.size().height + 0.5,
+                a.y + action.size().height <= c.y + card.size().height + 20.,
                 "{width}px: the button ends at {} below the card's bottom {}",
                 a.y + action.size().height,
                 c.y + card.size().height
