@@ -1777,11 +1777,11 @@ export component AppWindow inherits Window {
     }
     // Viva Engage: a community's read-only feed covers the area right of the rail.
     if root.login-state == "ready" && EngageStore.open && (root.view == "chat" || root.view == "teams"): EngageView {
-        x: 68px;
-        y: 48px;
+        x: Shell.content-x;
+        y: Shell.content-y;
         z: 41;
-        width: root.width - 68px;
-        height: root.height - 48px;
+        width: root.content-width;
+        height: root.height - Shell.content-y;
     }
     if root.login-state == "ready" && TeamsStore.dialog != "": TeamsDialogs {
         z: 50;
