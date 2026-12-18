@@ -150,3 +150,34 @@ async fn unread_answered_and_old_conversations_are_not_listed() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_row_whose_message_has_no_text_says_what_it_holds() {
+    let h = harness();
+    h.allow(ONE_SAM, Level::Read);
+    let at = six_days_ago();
+    // A file and nothing else, then a card and nothing else.
+    for (content, files, want) in [
+        ("", true, ": [file]"),
+        (r#"<attachment id="1"></attachment>"#, false, ": [card]"),
+    ] {
+        let mut conv = read_conv(ONE_SAM, ConversationKind::OneOnOne, None, "", at);
+        let last = conv.last_message.as_mut().unwrap();
+        last.content = content.into();
+        if files {
+            last.files = vec![teams_proto::model::FileRef {
+                name: "plan.pdf".into(),
+                url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
+                file_type: "pdf".into(),
+            }];
+        }
+        *h.fake.page.lock().unwrap() = Some(vec![last.clone()]);
+        *h.fake.chats.lock().unwrap() = Some(vec![conv]);
+        let out = h.server().waiting_on_me().await.unwrap();
+        let row = out
+            .lines()
+            .find(|l| l.contains(ONE_SAM))
+            .unwrap_or_else(|| panic!("no row:\n{out}"));
+        assert!(row.ends_with(want), "{row}");
+    }
+}
