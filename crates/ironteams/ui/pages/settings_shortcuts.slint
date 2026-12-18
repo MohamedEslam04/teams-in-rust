@@ -87,7 +87,7 @@ component ShortcutLine inherits HorizontalLayout {
         color: root.problem ? Theme.danger-text : Theme.content.fg-muted;
         font-size: Theme.font-small;
         wrap: word-wrap;
-        accessible-role: text;
+        accessible-role: AccessibleRole.text;
         accessible-label: root.problem ? @tr("Shortcut error") : @tr("Shortcut note");
         accessible-value: self.text;
     }
@@ -207,7 +207,7 @@ component GlobalShortcutsSection inherits SettingsSection {
                     color: s.problem == "" ? Theme.content.fg : Theme.content.fg-muted;
                     font-size: Theme.font-body;
                     vertical-alignment: center;
-                    accessible-role: text;
+                    accessible-role: AccessibleRole.text;
                     accessible-label: GlobalKeyStore.label(s.id);
                     accessible-value: self.text;
                 }
