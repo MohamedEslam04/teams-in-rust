@@ -1,0 +1,16 @@
+[package]
+name = "waiting"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Waiting on me: the read but unanswered conversations that wait for the user's reply, counted in working hours"
+publish = false
+
+# Pure: no I/O, no `store`, no UI. The desktop app and the MCP server each feed it their own data.
+[dependencies]
+# The user's Outlook working hours and the weekly windows they make (`work_intervals`).
+calendar = { version = "0.0.0", path = "../calendar" }
+# The system time zone, for the default working hours when Outlook has none.
+iana-time-zone = "0.1.65"
+teams-proto = { version = "0.0.0", path = "../teams-proto" }

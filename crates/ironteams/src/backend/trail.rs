@@ -205,6 +205,7 @@ pub(crate) fn name(cmd: &Cmd) -> &'static str {
         Cmd::Media(..) => "Media",
         Cmd::Apps(..) => "Apps",
         Cmd::Remind(..) => "Remind",
+        Cmd::Waiting(..) => "Waiting",
         Cmd::Voice(..) => "Voice",
         Cmd::Speech(..) => "Speech",
         Cmd::Dictation(..) => "Dictation",

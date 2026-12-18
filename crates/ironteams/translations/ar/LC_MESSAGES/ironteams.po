@@ -4584,6 +4584,31 @@ msgstr "لوحة الأوامر"
 msgid "Catch up · {}"
 msgstr "اللحاق · {}"
 
+# "Waiting on me" (docs/designs/waiting-on-me.md): Egyptian wording, as the approved mockup.
+msgid "Waiting on me · {}"
+msgstr "مستنيين ردك · {}"
+
+msgid "Waiting on me"
+msgstr "مستنيين ردك"
+
+msgid "Read, not answered"
+msgstr "قريتها ومردتش"
+
+msgid "Nobody is waiting on you."
+msgstr "مفيش حد مستني رد منك."
+
+msgid "Mentioned you in {}"
+msgstr "عملك منشن في {}"
+
+msgid "1:1 chat"
+msgstr "شات 1:1"
+
+msgid "waiting {}h"
+msgstr "من {} س"
+
+msgid "waiting {}h {}m"
+msgstr "من {} س و{} د"
+
 msgid "You're all caught up"
 msgstr "لا توجد رسائل غير مقروءة"
 
@@ -8716,3 +8741,21 @@ msgstr "اختر «حفظ هذه الرسالة» من قائمة «…» الخ
 
 msgid "Follow a channel post from its \"…\" menu."
 msgstr "تابع منشور قناة من قائمة «…» الخاصة به."
+
+msgid "Ticket links"
+msgstr "روابط التذاكر"
+
+msgid "Linear ticket ids such as AGH-123 show as links. IronTeams learns each prefix from Linear links sent by you or by people in your organization."
+msgstr "أرقام تذاكر Linear زي AGH-123 بتبقى روابط. IronTeams بيتعلم كل بادئة من روابط Linear اللي بعتها انت أو حد من شركتك."
+
+msgid "No ticket links yet. They appear after someone in your organization sends a Linear link."
+msgstr "لسه مفيش روابط تذاكر. هتظهر لما حد من شركتك يبعت رابط Linear."
+
+msgid "A prefix with two workspaces has its links off until you remove one."
+msgstr "البادئة اللي ليها اتنين workspace روابطها متوقفة لحد ما تشيل واحد."
+
+msgid "Conflict: links are off until one is removed"
+msgstr "تعارض: الروابط متوقفة لحد ما تشيل واحد"
+
+msgid "Seen: {}"
+msgstr "اتشافت: {}"

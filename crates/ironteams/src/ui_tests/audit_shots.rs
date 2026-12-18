@@ -224,6 +224,23 @@ fn messages() -> Vec<Msg> {
     v
 }
 
+/// A message whose ticket ids of the prefix `AGH` (workspace `acme`) are links, made the way the
+/// app makes a body (`backend::msg_memo::parse`).
+fn ticket_message(id: &str, sender: &str, mine: bool, time: &str, html: &str) -> Msg {
+    let mut tickets = render::TicketMap::default();
+    tickets.learn("AGH", "acme");
+    let mut rich = render::parse_teams_html(html);
+    render::linkify(&mut rich);
+    render::linkify_tickets(&mut rich, &tickets);
+    let r = crate::markdown::render_blocks(&rich);
+    Msg {
+        body: slint::StyledText::from_markdown(&r.markdown)
+            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&r.plain)),
+        plain: r.plain.into(),
+        ..message(id, sender, mine, time, html)
+    }
+}
+
 pub(super) fn open_chat(app: &AppWindow) {
     app.set_view("chat".into());
     app.set_synced(true);
@@ -1100,6 +1117,44 @@ pub(super) fn scenes() -> Vec<Scene> {
             s.app
                 .global::<SettingsStore>()
                 .set_message_style("compact".into());
+        }),
+        // Ticket ids of a learned prefix are links that keep their words: in the middle of an
+        // Arabic sentence and at the end of an English line (docs/designs/ticket-links.md).
+        scene("main-chat-ticket-links", true, |s| {
+            open_chat(s.app);
+            let mut v = messages();
+            v.push(ticket_message(
+                "t1",
+                AR_NAME,
+                false,
+                "10:41",
+                "<p>خلصت AGH-340 ومستني review من حد</p>",
+            ));
+            v.push(ticket_message(
+                "t2",
+                "Omar Khaled",
+                false,
+                "10:55",
+                "<p>Retry did not help on staging, the repro is in agh-12</p>",
+            ));
+            s.app.set_messages(model(v));
+        }),
+        // Settings > Chats > Ticket links with learned pairs and one conflict.
+        scene("dlg-settings-chats-tickets", true, |s| {
+            s.app.global::<SettingsStore>().invoke_show("chats".into());
+            let row =
+                |prefix: &str, workspace: &str, seen: u32, conflict: bool| render::TicketRow {
+                    prefix: prefix.into(),
+                    workspace: workspace.into(),
+                    seen,
+                    conflict,
+                };
+            UiHandle::new(s.app.as_weak()).ticket_links(vec![
+                row("AGH", "acme", 14, false),
+                row("CPS", "acme", 3, false),
+                row("OPS", "acme", 5, true),
+                row("OPS", "acme-labs", 1, true),
+            ]);
         }),
         scene("main-chat-code-block", true, |s| {
             open_chat(s.app);
