@@ -396,3 +396,4 @@ Acceptance criteria to carry forward:
 - **Quality gate** = three parts: the default stays pixel-identical; each preset has golden screenshots approved once (Arabic and English, light and dark); automatic checks for 3:1 contrast on borders and focus rings, hit targets of at least 24 px and a minimum text size.
 - **Icon style** is dropped from presets (the stroke is baked into 87 of 99 icons); icon size stays a control.
 - **Message density** is removed now (dead control, UI fix wave 6b); spacing becomes a Customize control in release 2.
+- **2026-12-18 (author, in `/egm:egm-draft`).** Look and layout ship as one release, not Releases 2 and 3; the shell geometry and mirroring are designed in it; one look per device (no per-account choice); the style owns the chat list row shape only (previews stay per account); names "Look" / "الشكل" and "Classic" / "كلاسيكي". See [ui-presets-release2.md](../designs/ui-presets-release2.md).
