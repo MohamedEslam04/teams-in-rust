@@ -59,7 +59,7 @@ export component Pill inherits Rectangle {
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
-        spacing: root.has-icon ? 6px : 0px;
+        spacing: root.has-icon ? 6px : 0px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
         if root.has-icon: VerticalLayout {
             alignment: center;
             Image { source: root.icon; width: 14px; height: 14px; colorize: root.c.fg; image-fit: contain; accessible-role: none; }

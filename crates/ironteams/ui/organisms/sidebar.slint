@@ -770,10 +770,10 @@ export component Sidebar inherits Rectangle {
         // count is not drawn; with neither the row takes no room.
         chip-row := HorizontalLayout {
             height: root.chips-shown ? self.preferred-height : 0px;
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-bottom: root.chips-shown ? 8px : 0px;
-            spacing: 8px;
+            padding-left: 12px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            padding-right: 12px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            padding-bottom: root.chips-shown ? 8px : 0px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            spacing: 8px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
             alignment: start;
             if root.view == "chat" && root.catch-chats > 0: Pill {
                 c: root.c;
