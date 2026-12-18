@@ -20,6 +20,33 @@ fn mark(app: &AppWindow, word: &str) -> Vec<ElementHandle> {
     find_label(app, &format!("Misspelled: {word}"))
 }
 
+/// The caret stands at the start edge of the empty box: the hint is drawn clear of it, not under
+/// its first letter, in both reading directions.
+#[test]
+fn the_placeholder_is_drawn_clear_of_the_caret() {
+    let app = app_with_messages(vec![]);
+    let hint = || {
+        ElementHandle::find_by_element_id(&app, "Composer::placeholder")
+            .next()
+            .expect("the hint of the empty message box")
+    };
+    let input = composer(&app);
+    let box_left = input.absolute_position().x;
+    let box_right = box_left + input.size().width;
+    assert!(
+        hint().absolute_position().x >= box_left + 3.,
+        "left to right: the hint starts at {} for a box at {box_left}",
+        hint().absolute_position().x
+    );
+    app.global::<crate::Theme>().set_rtl(true);
+    let h = hint();
+    let right = h.absolute_position().x + h.size().width;
+    assert!(
+        right <= box_right - 3.,
+        "right to left: the hint ends at {right} for a box ending at {box_right}"
+    );
+}
+
 #[test]
 fn a_misspelled_word_is_underlined_once_typing_pauses_and_a_suggestion_replaces_it() {
     let app = spelled_app();

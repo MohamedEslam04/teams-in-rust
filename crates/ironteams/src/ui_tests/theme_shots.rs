@@ -322,11 +322,19 @@ fn theme_screens_to_png() {
     assert!(!app.global::<Theme>().get_content().dark);
     open_chat(&app);
     in_call(&app);
-    shot("callthemed-call");
+    // The full call screen: opening the chat above leaves a running call in its floating window,
+    // and the audio menu belongs to the full screen.
     let call = app.global::<CallStore>();
+    call.set_minimized(false);
+    shot("callthemed-call");
     call.set_menu("devices".into());
     shot("callthemed-audio-menu");
     call.set_menu("".into());
+    // The floating call window, with the tiles the engine gives it.
+    call.set_mini_people(call.get_people());
+    call.set_minimized(true);
+    shot("callthemed-mini");
+    call.set_minimized(false);
     call.set_phase("".into());
     settle();
 }

@@ -958,6 +958,9 @@ pub(super) fn scenes() -> Vec<Scene> {
             open_chat(s.app);
             s.app.set_current_id("c2".into());
             s.app.set_current_title(LONG_NAME.into());
+            // The header's picture is the person's, not the group's `open_chat` left behind.
+            s.app.set_current_initials(initials(LONG_NAME));
+            s.app.set_current_color(color(LONG_NAME));
             s.app.set_current_kind("chat".into());
             s.app.set_current_person(LONG_NAME.into());
             s.app.set_current_presence("Available".into());

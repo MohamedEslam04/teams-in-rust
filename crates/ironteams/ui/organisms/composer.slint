@@ -565,10 +565,11 @@ export component Composer inherits Rectangle {
                             }
                         }
                     }
-                    if composer-input.text == "": Text {
-                        x: 14px;
+                    // Drawn clear of the caret, which stands at the start edge of the empty box.
+                    if composer-input.text == "": placeholder := Text {
+                        x: Theme.rtl ? 14px : 18px;
                         y: 10px;
-                        width: parent.width - 28px;
+                        width: parent.width - 32px;
                         horizontal-alignment: Theme.start-align;
                         text: root.thread-box ? @tr("Reply") : (root.current-is-channel && root.thread-root == "" ? @tr("Start a post") : @tr("Type a message"));
                         // The same size as what is typed (it grows with the text size setting), and

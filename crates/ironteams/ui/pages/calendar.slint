@@ -228,7 +228,7 @@ component TimeGrid inherits Rectangle {
                 alignment: center;
                 spacing: 2px;
                 Text { text: d.pin == "" ? d.label : d.label + " · " + (d.pin == "office" ? @tr("Office") : @tr("Remote")); color: d.today ? Theme.accent : Theme.fg-muted; font-size: 11px * Theme.font-scale; horizontal-alignment: center; overflow: elide; }
-                Rectangle {
+                num-row := Rectangle {
                     height: 24px;
                     today-marker := Rectangle {
                         width: 24px;
@@ -249,11 +249,15 @@ component TimeGrid inherits Rectangle {
             }
             // Where the day is worked from (office or remote) is one small button of its own.
             if !CalStore.read-only: IconButton {
+                // In a wide column (one day, a few days) it sits beside the day's number, not at
+                // the far corner; a narrow column keeps it in its corner.
+                property <bool> beside: parent.width >= 76px;
                 icon: @image-url("../icons/location.svg");
                 // A hidden column (not enough room for every day) has no button either.
                 size: parent.width < 40px ? 0px : 20px;
-                x: Theme.rtl ? 2px : parent.width - self.width - 2px;
-                y: 2px;
+                x: self.beside ? (Theme.rtl ? (parent.width - today-marker.width) / 2 - self.width - 4px : (parent.width + today-marker.width) / 2 + 4px)
+                    : (Theme.rtl ? 2px : parent.width - self.width - 2px);
+                y: self.beside ? num-row.y + (num-row.height - self.height) / 2 : 2px;
                 tooltip: @tr("Work location for {}", d.label + " " + d.number);
                 clicked => { CalStore.range-start = d.iso; CalStore.popup = "work-location"; }
             }
@@ -669,6 +673,8 @@ export component CalendarView inherits Rectangle {
             visible: !root.narrow && !root.pane-off;
             background: Theme.panel;
             ScrollView {
+                // The pane's own width: a wider viewport drew a horizontal scrollbar along its foot.
+                content-width: self.width;
                 VerticalLayout {
                     alignment: start;
                     padding-top: 8px;
