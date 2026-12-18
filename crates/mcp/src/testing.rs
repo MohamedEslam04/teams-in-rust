@@ -388,6 +388,8 @@ pub struct Fake {
     pub names_fail: std::sync::atomic::AtomicBool,
     /// When set, every page of messages is these (a watch's polls), whatever the conversation.
     pub page: Mutex<Option<Vec<Message>>>,
+    /// When set, the account's conversation list is these, instead of the fixtures.
+    pub chats: Mutex<Option<Vec<Conversation>>>,
     /// The user's scheduled messages, in every conversation.
     pub scheduled: Mutex<Vec<teams_proto::scheduled::ScheduledMessage>>,
     /// When set, every page of messages fails with this.
@@ -588,6 +590,9 @@ fn hit(conv: &str, root: &str, text: &str, at: i64) -> MessageHit {
 impl Backend for Fake {
     async fn conversations(&self, since_ms: i64, page: u32) -> BResult<Vec<Conversation>> {
         self.note(format!("conversations since={since_ms} page={page}"));
+        if let Some(chats) = self.chats.lock().unwrap().clone() {
+            return Ok(chats);
+        }
         let mut all = vec![
             conv(
                 ALLOWED,

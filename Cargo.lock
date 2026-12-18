@@ -4270,6 +4270,7 @@ dependencies = [
  "tracing",
  "transcribe",
  "voice",
+ "waiting",
 ]
 
 [[package]]

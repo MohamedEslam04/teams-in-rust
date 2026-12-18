@@ -303,6 +303,16 @@ pub trait Backend: Send + Sync {
     async fn meeting_transcript(&self, _recording: &ChatRecording) -> BResult<Option<Vec<Cue>>> {
         Err(ServiceError::NotAllowed)
     }
+    /// The user's Outlook working hours (mailbox settings), for `waiting_on_me`'s clock. `Ok(None)`
+    /// when the account has no mailbox to read them from.
+    async fn working_hours(&self) -> BResult<Option<calendar::WorkingHours>> {
+        Err(ServiceError::NotAllowed)
+    }
+    /// Settings' quiet hours (when they are on) and the time zone chosen there, from the app's
+    /// general settings file. Nothing here when it cannot be read.
+    fn local_prefs(&self) -> (Option<waiting::Quiet>, Option<String>) {
+        (None, None)
+    }
 }
 
 /// What a `transcribe_voice` job of the backend ended with.
@@ -358,6 +368,8 @@ struct Live {
     transcripts: Option<PathBuf>,
     /// `transcribe_voice`'s jobs: the engine of Settings, one at a time.
     transcriber: Transcriber,
+    /// The app's settings folder: `waiting_on_me` reads the quiet hours and time zone there.
+    config_dir: PathBuf,
 }
 
 /// Reads one stored transcript from the transcripts file at `path`, read-only. A missing file, a
@@ -915,6 +927,27 @@ impl Backend for Live {
         }
         svc(self.client.recording_transcript(recording).await)
     }
+
+    async fn working_hours(&self) -> BResult<Option<calendar::WorkingHours>> {
+        // Teams free has no mailbox: its clock is the default work week.
+        if self.client.is_personal() {
+            return Ok(None);
+        }
+        svc(calendar::mailbox_settings(&self.client).await).map(|m| Some(m.working_hours))
+    }
+
+    fn local_prefs(&self) -> (Option<waiting::Quiet>, Option<String>) {
+        let prefs = appearance::GeneralPrefs::load_from(
+            &self.config_dir.join(appearance::general::FILE_NAME),
+        );
+        let q = &prefs.quiet_hours;
+        let quiet = q.enabled.then_some(waiting::Quiet {
+            days: q.days,
+            start_min: q.start_min,
+            end_min: q.end_min,
+        });
+        (quiet, prefs.time_zone)
+    }
 }
 
 /// Proof that one resource may be used for one tool. Only the gateway makes them: the fields are
@@ -1389,6 +1422,7 @@ impl Gateway {
                     paths.data_dir.clone(),
                     Some(paths.transcripts_path_for(&cfg)),
                 ),
+                config_dir: paths.config_dir.clone(),
             }),
             PolicyReader::new(file_path(&paths.config_dir)),
             scope,
@@ -2808,6 +2842,22 @@ impl Gateway {
             }
         }
         Ok(kept)
+    }
+
+    /// The clock `waiting_on_me` counts working time with. The user's Outlook working hours only
+    /// when the user allowed AI the calendar (they are an input to the count, never shown); else
+    /// the default work week of `waiting::default_hours`. Settings' quiet hours and time zone
+    /// either way.
+    pub async fn waiting_clock(&self, call: &Call) -> waiting::Clock {
+        let calendar =
+            decide(&call.policy, &self.scope, &Resource::Calendar, Need::Read).is_allowed();
+        let outlook = if calendar {
+            self.backend.working_hours().await.ok().flatten()
+        } else {
+            None
+        };
+        let (quiet, zone) = self.backend.local_prefs();
+        waiting::Clock::new(outlook, quiet, &waiting::local_zone(zone.as_deref()))
     }
 
     /// Notes a person's display name for later (a sender of an allowed conversation).

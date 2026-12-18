@@ -571,6 +571,9 @@ pub const TOOL_GATES: &[ToolGate] = &[
     row("list_chats", ResourceKind::Chat, Need::Read),
     row("read_chat", ResourceKind::Chat, Need::Read),
     row("catch_up", ResourceKind::Chat, Need::Read),
+    // The shared chats and channels whose last message waits on the user's reply (the app's
+    // "Waiting on me" rule): the account's list filtered first, then only allowed ones are read.
+    row("waiting_on_me", ResourceKind::Chat, Need::Read),
     row("search_messages", ResourceKind::Chat, Need::Read),
     // Opens an image or voice message of a chat or channel message: the conversation's level AND
     // its attachments switch (`Gateway::attachments_conversation`); a channel thread is its channel.

@@ -38,12 +38,14 @@ use stt::db::Status;
 
 mod meeting_transcripts;
 mod message_actions;
+mod waiting;
 
-const ALL_TOOLS: [&str; 32] = [
+const ALL_TOOLS: [&str; 33] = [
     "list_chats",
     "read_chat",
     "read_meeting_transcript",
     "catch_up",
+    "waiting_on_me",
     "search_messages",
     "read_attachment",
     "transcribe_voice",
@@ -111,6 +113,7 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
             .await
         }
         "catch_up" => s.catch_up(Parameters(CatchUp { since_hours: None })).await,
+        "waiting_on_me" => s.waiting_on_me().await,
         "read_meeting_transcript" => {
             s.read_meeting_transcript(Parameters(ReadMeetingTranscript {
                 chat_id: c(),
@@ -348,7 +351,10 @@ fn names_one_conversation(tool: &str) -> bool {
             kind: ResourceKind::Chat,
             ..
         })
-    ) && !matches!(tool, "list_chats" | "catch_up" | "search_messages")
+    ) && !matches!(
+        tool,
+        "list_chats" | "catch_up" | "waiting_on_me" | "search_messages"
+    )
 }
 
 // --- the table covers every tool ---
@@ -360,6 +366,7 @@ fn every_registered_tool_has_a_gate_and_every_gate_a_tool() {
         .iter()
         .chain(Server::write_router().list_all().iter())
         .chain(Server::watch_router().list_all().iter())
+        .chain(Server::waiting_router().list_all().iter())
         .map(|t| t.name.to_string())
         .collect();
     registered.sort();
