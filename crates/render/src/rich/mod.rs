@@ -122,10 +122,19 @@ pub fn markdown_to_rich(src: &str) -> RichDoc {
 /// nothing visible (a lone fence, `>`, `- `, `---`) is sent as its text: the bubble of an empty
 /// `<pre>`, quote, list or rule shows nothing at all.
 pub fn markdown_to_composer_html(src: &str) -> String {
+    markdown_to_composer_html_with_tickets(src, &crate::TicketMap::default())
+}
+
+/// [`markdown_to_composer_html`] for the app's own message boxes: a ticket id of a prefix
+/// `tickets` knows (`AGH-123`) goes out as a link to its Linear issue too, its text as typed, so
+/// people on other Teams clients get a link where IronTeams only draws one. The same ids are
+/// left alone as in a received message: code, links, mentions and parts of longer words.
+pub fn markdown_to_composer_html_with_tickets(src: &str, tickets: &crate::TicketMap) -> String {
     let mut doc = markdown_to_rich(src);
     // A typed address goes out as a link, as Teams web sends it: other clients do not make
     // a bare address clickable.
     crate::linkify_doc(&mut doc);
+    crate::linkify_tickets_doc(&mut doc, tickets);
     let html = doc.to_html();
     let shown = crate::plain_text(&crate::parse_teams_html(&html));
     if shown.trim().is_empty() && !src.trim().is_empty() {

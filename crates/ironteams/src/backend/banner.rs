@@ -399,8 +399,10 @@ impl Engine {
         if target.is_empty() || text.is_empty() {
             return Ok(());
         }
-        let (html, prepared) =
-            super::mentions::html_with_mentions(text, picked, render::markdown_to_composer_html);
+        let tickets = self.tickets_snapshot();
+        let (html, prepared) = super::mentions::html_with_mentions(text, picked, |t| {
+            render::markdown_to_composer_html_with_tickets(t, &tickets)
+        });
         let mut item = self.new_outbox_item(
             target.to_string(),
             store::OutboxKind::Text,

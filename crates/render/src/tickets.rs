@@ -506,6 +506,18 @@ pub fn is_ticket_link_text(text: &str, url: &str) -> bool {
     linear && issue == Some("issue") && id.is_some_and(|id| id.eq_ignore_ascii_case(text.trim()))
 }
 
+/// Whether `text` is the id of a Linear issue link that is only that: `AGH-12` on
+/// `https://linear.app/x/issue/AGH-12` (no title after the id, no query). Sending turns such an
+/// id into this link again, so editing a sent message can show the id alone.
+pub(crate) fn is_bare_ticket_link(text: &str, url: &str) -> bool {
+    teaching_link(url).is_some()
+        && url
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .is_some_and(|id| id.eq_ignore_ascii_case(text.trim()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

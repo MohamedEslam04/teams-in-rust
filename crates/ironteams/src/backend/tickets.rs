@@ -262,7 +262,7 @@ impl Engine {
     }
 
     /// Counts the pairs in the map, and writes and shows what changed.
-    fn tickets_learn(self: &Arc<Self>, pairs: Vec<(String, String)>) {
+    pub(super) fn tickets_learn(self: &Arc<Self>, pairs: Vec<(String, String)>) {
         self.tickets_load();
         let (counted, answers_changed) = {
             let mut st = self.tickets.lock().unwrap();

@@ -164,9 +164,11 @@ fn styled(span: &Span, piece: &str, out: &mut String) {
     if let Some(url) = &span.link
         && is_linkable(url)
     {
-        body = if (core == url || crate::links::url_href(core) == *url)
+        body = if ((core == url || crate::links::url_href(core) == *url)
             && body == escape(core)
-            && !url.contains(['_', '~', '+', ' ', '(', ')'])
+            && !url.contains(['_', '~', '+', ' ', '(', ')']))
+            // A ticket id sent as a link is typed as the id again; sending links it anew.
+            || (body == escape(core) && crate::tickets::is_bare_ticket_link(core, url))
         {
             // A pasted address stays the address, not `[a](a)`.
             core.to_string()
@@ -362,6 +364,28 @@ mod tests {
             ])],
         };
         assert_eq!(composer_source(&doc), "a  **bold** ***both***++x++~~y~~`z`");
+    }
+
+    #[test]
+    fn a_ticket_link_is_edited_as_its_id_and_a_linear_link_with_a_title_keeps_its_form() {
+        let link = |text: &str, url: &str| Span {
+            link: Some(url.into()),
+            ..plain(text)
+        };
+        let doc = RichDoc {
+            blocks: vec![RichBlock::Paragraph(vec![
+                link("agh-1", "https://linear.app/acme/issue/AGH-1"),
+                plain(" "),
+                link("AGH-2", "https://linear.app/acme/issue/AGH-2/fix-it"),
+                plain(" "),
+                link("AGH-3", "https://example.com/issue/AGH-3"),
+            ])],
+        };
+        assert_eq!(
+            composer_source(&doc),
+            "agh-1 [AGH-2](https://linear.app/acme/issue/AGH-2/fix-it) \
+             [AGH-3](https://example.com/issue/AGH-3)"
+        );
     }
 
     #[test]
