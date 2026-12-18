@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Fri Dec 18 2026 IronTeams contributors - 0.3.1-1
+- 0.3.1: Waiting on me, a chip next to Catch up that lists the chats you read and still owe a reply, with Reply and Done; ticket ids such as AGH-123 in a message open the Linear issue, learned from Linear links sent in your organization (Settings > Chats > Ticket links); global shortcuts that work while another app is in front (microphone, camera, answer, decline, bring IronTeams up; off on Wayland until you turn them on); the address of a link shows again after a list was scrolled; AI apps get my_day and waiting_on_me. Known problem: a screen share still does not show in a 1:1 call that the other person placed from the Teams desktop app; it shows when you place the call
+
 * Thu Dec 17 2026 IronTeams contributors - 0.3.0-1
 - 0.3.0: the whole interface polished: a new message menu, a menu of its own for one link and one picture, the address of a link before you click it, tooltips and focus rings, readable light themes, Esc in every dialog, a clearer chat list with compact rows, and Catch up that can show a chat in the list without opening it; calls: the answer keys of Teams, Join on a call running in a chat, Decline that stops the ringing, faster connection with virtual networks, the small call window; chats moved to a section long ago reach your Teams account, and Mark all as read in Activity moves the read position there too; AI apps can read a meeting's transcript. Known problem: a screen share still does not show in a 1:1 call that the other person placed from the Teams desktop app; it shows when you place the call
 
