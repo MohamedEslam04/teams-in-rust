@@ -18,6 +18,7 @@ import { MenuItem, MenuItemVariant, MenuFrame, MenuFrameVariant } from "../atoms
 import { DialogKeys, Scrim } from "../atoms/scrim.slint";
 import { EmptyState } from "../molecules/empty_state.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { AppsStore } from "../stores/apps_store.slint";
 
 export { CalStore, CalForm, CalDay, CalBlock, CalAllDay, CalMonthItem, CalMonthCell, CalMiniCell, CalFilterOpt, CalCalendarRow, CalSavedView, CalSettingsData, CalPerm, CalPeek, CalAttendeeRow, CalAttachmentRow, CalProposalRow, CalZone, CalDetail, CalSchedRow, CalSuggest, CalRoomList, CalRoom } from "../stores/calendar_store.slint";
 
@@ -645,13 +646,30 @@ export component CalendarView inherits Rectangle {
     // The window's width (from app.slint). The page's own width depends on what it shows, so
     // the choices below go by the window's.
     in property <length> window-width: 1400px;
-    // A narrow window: no left pane (its New event moves to the toolbar).
-    property <bool> narrow: root.window-width < 890px;
+    // A narrow window: no left pane (its New event moves to the toolbar), so the days keep room.
+    property <bool> narrow: root.window-width < 1100px;
     // Teams' "collapse sidebar": the left pane hidden on a wide window too.
     in-out property <bool> pane-hidden: false;
-    // Room for the pane toggle and the Meet now button in the toolbar; below it Meet now is in the ⋯ menu.
+    // Room for the pane toggle in the toolbar.
     property <bool> wide: root.window-width >= 1100px;
     property <bool> pane-off: root.pane-hidden && root.wide;
+    // What the toolbar has to work with: the window less the app rail, and less the left pane while
+    // it shows. The page's own width cannot be used (it grows with what the toolbar asks for).
+    // The buttons that do not fit fold, last to first, into the View menu and the ⋯ menu; the
+    // date title shortens last. The widths are what the buttons ask for at the normal text size,
+    // with a margin for longer words, and grow with the text size.
+    property <length> room: root.window-width - AppsStore.rail-width - (root.narrow || root.pane-off ? 0px : 232px);
+    property <bool> pills-fit: root.room >= 1300px * Theme.font-scale;
+    property <bool> meet-fit: root.room >= 900px * Theme.font-scale;
+    property <bool> filter-fit: root.room >= 700px * Theme.font-scale;
+    // Where the popover buttons are (the page's coordinates), so a popover opens under its button
+    // and stays inside the window.
+    property <length> anchor-l: 0px;
+    property <length> anchor-r: 0px;
+    function anchor(ax: length, w: length) {
+        root.anchor-l = ax - root.absolute-position.x;
+        root.anchor-r = root.anchor-l + w;
+    }
     // Where an event was clicked, in this view's coordinates, so the peek opens next to it.
     property <[{key: string, label: string}]> views: [{key: "day", label: @tr("Day")}, {key: "workweek", label: @tr("Work week")}, {key: "week", label: @tr("Week")}, {key: "month", label: @tr("Month")}, {key: "split", label: @tr("Split view")}];
     property <string> view-label: CalStore.view-kind == "day" ? @tr("Day") : CalStore.view-kind == "workweek" ? @tr("Work week") : CalStore.view-kind == "week" ? @tr("Week") : CalStore.view-kind == "month" ? @tr("Month") : @tr("Split view");
@@ -716,9 +734,9 @@ export component CalendarView inherits Rectangle {
             // Toolbar. Without room for the five view pills they fold into one "View" menu (with the
             // saved views), so the month keeps its room.
             toolbar := Rectangle {
-                property <bool> fold: root.window-width < 1300px;
+                property <bool> fold: !root.pills-fit;
                 // Little room: tighter gaps so the date title keeps its whole text.
-                property <bool> tight: root.window-width < 1100px;
+                property <bool> tight: root.room < 1000px * Theme.font-scale;
                 height: 48px;
                 background: Theme.panel;
                 HorizontalLayout {
@@ -730,23 +748,24 @@ export component CalendarView inherits Rectangle {
                     Pill { label: @tr("Today"); y: 11px; clicked => { CalStore.command("today", ""); } }
                     IconButton { icon: @image-url("../icons/chevron-left.svg"); y: 8px; tooltip: @tr("Previous"); clicked => { CalStore.command("prev", ""); } }
                     IconButton { icon: @image-url("../icons/chevron-right.svg"); y: 8px; tooltip: @tr("Next"); clicked => { CalStore.command("next", ""); } }
-                    Rectangle {
+                    title-box := Rectangle {
                         horizontal-stretch: 1;
-                        min-width: title-text.preferred-width + 22px;
+                        // The last thing to give way: the title is cut with "…" before any button is.
+                        min-width: min(title-text.preferred-width, 120px) + 22px;
                         accessible-role: button;
                         accessible-label: @tr("Pick dates");
                         accessible-description: CalStore.title;
-                        accessible-action-default => { CalStore.popup = CalStore.popup == "range" ? "" : "range"; }
+                        accessible-action-default => { root.anchor(title-box.absolute-position.x, title-box.width); CalStore.popup = CalStore.popup == "range" ? "" : "range"; }
                         HorizontalLayout {
                             spacing: 6px;
                             alignment: start;
                             title-text := Text { text: CalStore.title + (CalStore.week-label != "" ? "  ·  " + CalStore.week-label : ""); color: Theme.fg; font-size: (toolbar.tight ? 15px : 16px) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
                             Text { text: "▾"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
                         }
-                        TouchArea { mouse-cursor: pointer; clicked => { CalStore.range-start = ""; CalStore.popup = CalStore.popup == "range" ? "" : "range"; } }
+                        TouchArea { mouse-cursor: pointer; clicked => { CalStore.range-start = ""; root.anchor(title-box.absolute-position.x, title-box.width); CalStore.popup = CalStore.popup == "range" ? "" : "range"; } }
                     }
                     if CalStore.status != "": Text { text: CalStore.status; color: Theme.warning; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                    FlexButton { variant: ButtonVariant.toolbar; label: CalStore.filtered ? @tr("Filter ●") : @tr("Filter"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "filters" || CalStore.filtered; clicked => { CalStore.popup = CalStore.popup == "filters" ? "" : "filters"; } }
+                    if root.filter-fit: FlexButton { variant: ButtonVariant.toolbar; label: CalStore.filtered ? @tr("Filter ●") : @tr("Filter"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "filters" || CalStore.filtered; clicked => { root.anchor(self.absolute-position.x, self.width); CalStore.popup = CalStore.popup == "filters" ? "" : "filters"; } }
                     if !toolbar.fold: HorizontalLayout {
                         spacing: 8px;
                         for v in root.views: Pill {
@@ -756,17 +775,17 @@ export component CalendarView inherits Rectangle {
                             clicked => { CalStore.command("view", v.key); }
                         }
                     }
-                    if !toolbar.fold: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Views ▾"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "views"; clicked => { CalStore.popup = CalStore.popup == "views" ? "" : "views"; } }
+                    if !toolbar.fold: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Views ▾"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "views"; clicked => { root.anchor(self.absolute-position.x, self.width); CalStore.popup = CalStore.popup == "views" ? "" : "views"; } }
                     if toolbar.fold: FlexButton { variant: ButtonVariant.toolbar;
                         label: root.view-label + " ▾";
                         accessible-label: @tr("View: {}", root.view-label);
                         y: 10px;
                         max-width: self.natural-width;
                         active: CalStore.popup == "view-pick";
-                        clicked => { CalStore.popup = CalStore.popup == "view-pick" ? "" : "view-pick"; }
+                        clicked => { root.anchor(self.absolute-position.x, self.width); CalStore.popup = CalStore.popup == "view-pick" ? "" : "view-pick"; }
                     }
-                    if root.wide && !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Meet now ▾"); accessible-label: @tr("Meet now menu"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "meet"; clicked => { CalStore.popup = CalStore.popup == "meet" ? "" : "meet"; } }
-                    FlexButton { variant: ButtonVariant.toolbar; label: "⋯"; accessible-label: @tr("More options"); y: 10px; preferred-width: 36px; min-width: 36px; max-width: 36px; active: CalStore.popup == "more"; clicked => { CalStore.popup = CalStore.popup == "more" ? "" : "more"; } }
+                    if root.meet-fit && !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Meet now ▾"); accessible-label: @tr("Meet now menu"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "meet"; clicked => { root.anchor(self.absolute-position.x, self.width); CalStore.popup = CalStore.popup == "meet" ? "" : "meet"; } }
+                    FlexButton { variant: ButtonVariant.toolbar; label: "⋯"; accessible-label: @tr("More options"); y: 10px; preferred-width: 36px; min-width: 36px; max-width: 36px; active: CalStore.popup == "more"; clicked => { root.anchor(self.absolute-position.x, self.width); CalStore.popup = CalStore.popup == "more" ? "" : "more"; } }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
             }
@@ -800,7 +819,7 @@ export component CalendarView inherits Rectangle {
     if CalStore.popup == "new": NewMenu { z: 41; x: 12px; y: 48px; }
     if CalStore.popup == "meet": MenuFrame { variant: MenuFrameVariant.card;
         z: 41;
-        x: root.width - self.width - 56px;
+        x: max(8px, min(root.width - self.width - 8px, root.anchor-r - self.width));
         y: 52px;
         width: 220px;
         height: 2 * 30px + 8px;
@@ -811,13 +830,13 @@ export component CalendarView inherits Rectangle {
         }
     }
     if CalStore.popup == "add-calendar": AddCalendarMenu { z: 41; x: 12px; y: 240px; }
-    if CalStore.popup == "range": RangePicker { z: 41; x: 248px; y: 52px; }
-    if CalStore.popup == "filters": FiltersPanel { z: 41; x: root.width - self.width - 16px; y: 52px; }
-    if CalStore.popup == "views": ViewsPanel { z: 41; x: root.width - self.width - 16px; y: 52px; }
-    if CalStore.popup == "more": CalendarMoreMenu { meet: !root.wide; z: 41; x: root.width - self.width - 16px; y: 52px; }
+    if CalStore.popup == "range": RangePicker { z: 41; x: max(8px, min(root.width - self.width - 8px, root.anchor-l)); y: 52px; }
+    if CalStore.popup == "filters": FiltersPanel { z: 41; x: max(8px, min(root.width - self.width - 8px, root.anchor-r - self.width)); y: 52px; }
+    if CalStore.popup == "views": ViewsPanel { z: 41; x: max(8px, min(root.width - self.width - 8px, root.anchor-r - self.width)); y: 52px; }
+    if CalStore.popup == "more": CalendarMoreMenu { meet: !root.meet-fit; filter: !root.filter-fit; z: 41; x: max(8px, min(root.width - self.width - 8px, root.anchor-r - self.width)); y: 52px; }
     if CalStore.popup == "view-pick": MenuFrame { variant: MenuFrameVariant.card;
         z: 41;
-        x: root.width - self.width - 16px;
+        x: max(8px, min(root.width - self.width - 8px, root.anchor-r - self.width));
         y: 52px;
         width: 200px;
         height: (root.views.length + 1) * 30px + 8px;
@@ -831,7 +850,7 @@ export component CalendarView inherits Rectangle {
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("Saved views…"); clicked => { CalStore.popup = "views"; } }
         }
     }
-    if CalStore.popup == "work-location": WorkLocationMenu { z: 41; x: 340px; y: 56px; }
+    if CalStore.popup == "work-location": WorkLocationMenu { z: 41; x: max(8px, min(root.width - self.width - 8px, 340px)); y: 56px; }
 
     // Dialogs
     if CalForm.open: Rectangle {

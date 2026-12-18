@@ -90,6 +90,10 @@ export component ChatPaneHeader inherits Rectangle {
     in property <string> current-person;
     in property <string> current-presence;
     in property <string> current-title;
+    // A channel's title is "team › channel": the two parts, so the team's name can be cut with
+    // "…" while the channel's stays whole. Both empty for anything but a channel.
+    in property <string> current-team;
+    in property <string> current-channel;
     in property <string> header-glyph;
     callback mark-chat-unread(string);
     callback meet-now(string);
@@ -103,6 +107,15 @@ export component ChatPaneHeader inherits Rectangle {
     // The window has room for the split view (its header menu offers "Open in split view").
     in property <bool> can-split: false;
     property <bool> compact: self.width < 720px;
+    // The title's text, shared by the whole title, the channel's part of it and its measure.
+    property <length> title-size: 17px * Theme.font-scale;
+    property <int> title-weight: 700;
+    property <length> title-gap: 6px;
+    property <bool> split-title: root.thread-root == "" && root.current-is-channel && root.current-team != "" && root.current-channel != "";
+    // The AI chip is a short "AI" badge when the full title and the chip's words do not both fit
+    // (the title's width is capped: past that the team's name is cut instead). 780px is what the
+    // rest of the row asks for at the normal text size.
+    property <bool> chip-short: root.width < min(title-measure.preferred-width, 420px) + 780px * Theme.font-scale;
     // A call goes on in this conversation: the live-call strip shows.
     property <bool> call-strip: OngoingCallStore.live && OngoingCallStore.chat-id == root.current-id && root.current-id != "";
     // The underline of the open tab is one bar that slides to the tab picked (200 ms): each tab
@@ -170,16 +183,42 @@ export component ChatPaneHeader inherits Rectangle {
                 accessible-action-default => { PeopleStore.open-card(root.current-person, self.absolute-position.x, self.absolute-position.y, self.width, self.height, false); }
             }
         }
-        if !root.renaming || root.thread-root != "": Text {
+        if (!root.renaming || root.thread-root != "") && !root.split-title: Text {
             text: root.thread-root != "" ? @tr("Thread") : root.current-title;
             color: Theme.fg;
-            font-size: 17px * Theme.font-scale;
-            font-weight: 700;
+            font-size: root.title-size;
+            font-weight: root.title-weight;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 0;
             // Everything else gives way first.
             min-width: min(self.preferred-width, 120px);
+        }
+        // A channel: the team's name is the one that gives way ("…"); the channel's keeps its room.
+        if !root.renaming && root.split-title: HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: root.title-gap;
+            Text {
+                text: root.current-team;
+                color: Theme.fg-muted;
+                font-size: Theme.font-heading;
+                font-weight: root.title-weight;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+                accessible-role: none;
+            }
+            Text {
+                text: "› " + root.current-channel;
+                color: Theme.fg;
+                font-size: root.title-size;
+                font-weight: root.title-weight;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 0;
+                min-width: min(self.preferred-width, 240px);
+                accessible-label: root.current-title;
+            }
         }
         if root.renaming && root.thread-root == "": Rectangle {
             y: 14px;
@@ -338,6 +377,7 @@ export component ChatPaneHeader inherits Rectangle {
         if root.thread-root == "" && AiAccessStore.available: AiAccessHeaderChip {
             y: 12px;
             channel: root.current-is-channel;
+            short: root.chip-short;
         }
         if root.thread-root == "" && root.current-is-channel && !root.compact: ChannelMeetButton {
             y: 14px;
@@ -417,6 +457,13 @@ export component ChatPaneHeader inherits Rectangle {
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    // Measures the title for `chip-short`; not drawn.
+    title-measure := Text {
+        visible: false;
+        text: root.current-title;
+        font-size: root.title-size;
+        font-weight: root.title-weight;
+    }
     if root.tab-owner != "" && (FindStore.chat-tab != "storyline" || root.storyline-offered): Rectangle {
         x: root.tab-x;
         y: root.tab-y;

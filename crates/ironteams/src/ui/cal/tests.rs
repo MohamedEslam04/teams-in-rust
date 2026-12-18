@@ -2,6 +2,7 @@ use super::*;
 
 mod ai_meeting;
 mod drag;
+mod fit;
 mod form;
 mod grid;
 mod keys;
@@ -70,6 +71,12 @@ fn app_with(view: View, evs: &[Event], prefs: &crate::backend::Prefs) -> AppWind
     set(&app, data);
     app.show().unwrap();
     app
+}
+
+/// A window with room for every toolbar button; a narrower one folds the view pills into a menu.
+fn widen(app: &AppWindow) {
+    app.window().set_size(LogicalSize::new(1920., 900.));
+    testing::mock_elapsed_time(std::time::Duration::from_millis(16));
 }
 
 fn label(app: &AppWindow, title: &str) -> ElementHandle {
