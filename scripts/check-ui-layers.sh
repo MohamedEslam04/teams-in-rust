@@ -17,33 +17,49 @@
 #  5. Literal ratchet (docs/designs/ui-presets-phase0.md). Outside ui/tokens/ and comments, a
 #     literal `Npx` (N > 0) or a weight number used as the value of `border-radius` (radius),
 #     `font-size` (text), `font-weight` (weight), `padding`, `padding-*` or `spacing` (pad), or
-#     `drop-shadow-blur` or `drop-shadow-offset-*` (elev) is counted per file and kind. `0px` and
-#     expressions (`self.height / 2`, `Theme.radius-card`) are not counted. ui/literal-baseline.txt holds
-#     one line per file with literals: `<path> <radius> <text> <weight> <pad> <elev>`, sorted by
-#     path (a file not listed has none). A count above its line fails, and so does a count below
-#     it until `--update` rewrites the baseline, so a cleaned file cannot fill up again. A new file
-#     starts at zero. For now these count findings are only REPORTED ("report-only, not
-#     failing"); the check turns strict once the open UI branches are in. The files and folders in
-#     ui/token-clean.txt (one path under ui/ per line, `#` starts a comment) must have none at
-#     all: that part fails. A line ending in `// px-ok: <reason>` is not
-#     counted (icon drawing geometry, for example); every px-ok is listed with its reason.
+#     `drop-shadow-blur` or `drop-shadow-offset-*` (elev) is counted per file and kind, at the head
+#     and at the merge base (`git merge-base HEAD origin/dev`, or `--base <rev>`). A file whose
+#     count of any kind is higher at the head fails. A new file is compared with zero, a renamed
+#     file with its old path, a deleted file is ignored, and a count that goes down needs no edit.
+#     `0px` and expressions (`self.height / 2`, `Theme.radius-card`) are not counted. The files and
+#     folders in ui/token-clean.txt (one path under ui/ per line, `#` starts a comment) must have
+#     none at all. A line ending in `// px-ok: <reason>` is not counted (icon drawing geometry, for
+#     example); every px-ok is listed with its reason, and one with no reason fails.
 #
-# Run from anywhere: bash scripts/check-ui-layers.sh. Exits 1 and names each offence.
-# `--update` first rewrites ui/literal-baseline.txt from the files as they are now (commit it).
+# Run from anywhere: bash scripts/check-ui-layers.sh [--base <rev>]. Exits 1 and names each offence.
+# Without a merge base (a shallow clone) rule 5 says so and, under CI, fails. The other options are
+# for scripts/test-check-ui-layers.sh: --literals-only (skip rules 1-4), --ui <dir>,
+# --base-ui <dir> (compare with a directory instead of a Git revision), --clean-list <file>,
+# --renamed <new>=<old> (repeatable) and --counts (print `<path> r t w p e` per file and stop).
 set -euo pipefail
 
-update=0
-case "${1:-}" in
-    "") ;;
-    --update) update=1 ;;
-    *)
-        echo "usage: bash scripts/check-ui-layers.sh [--update]" >&2
-        exit 2
-        ;;
-esac
-
+base_rev=""
+base_ui=""
+literals_only=0
+counts_only=0
+renames=()
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ui="$repo/crates/ironteams/ui"
+clean_list=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --base) base_rev=${2:?--base needs a revision}; shift 2 ;;
+        --base-ui) base_ui=${2:?--base-ui needs a directory}; shift 2 ;;
+        --ui) ui=${2:?--ui needs a directory}; shift 2 ;;
+        --clean-list) clean_list=${2:?--clean-list needs a file}; shift 2 ;;
+        --renamed) renames+=("${2:?--renamed needs new=old}"); shift 2 ;;
+        --literals-only) literals_only=1; shift ;;
+        --counts) counts_only=1; literals_only=1; shift ;;
+        *)
+            echo "usage: bash scripts/check-ui-layers.sh [--base <rev>]" >&2
+            exit 2
+            ;;
+    esac
+done
+ui="$(cd "$ui" && pwd)"
+[ -z "$base_ui" ] || base_ui="$(cd "$base_ui" && pwd)"
+[ -n "$clean_list" ] || clean_list="$ui/token-clean.txt"
+case "$clean_list" in /*) ;; *) clean_list="$PWD/$clean_list" ;; esac
 fail=0
 
 # The areas rule 3 covers (docs/designs/theme-engine.md).
@@ -76,115 +92,116 @@ rank() {
 cd "$ui"
 mapfile -t files < <(find . -name '*.slint' -not -path './fonts/*' | sed 's#^\./##' | sort)
 
-# --- 1. imports ---
-for f in "${files[@]}"; do
-    from=$(rank "$f")
-    if [ "$from" -lt 0 ]; then
-        echo "layer: $f is outside tokens/, stores/, atoms/, molecules/, organisms/, pages/"
-        fail=1
-        continue
-    fi
-    dir=$(dirname "$f")
-    while IFS= read -r target; do
-        # std-widgets.slint and other library imports have no path of ours.
-        case "$target" in std-widgets.slint) continue ;; esac
-        resolved=$(realpath -m --relative-to="$ui" "$dir/$target")
-        to=$(rank "$resolved")
-        if [ "$to" -lt 0 ]; then
-            echo "layer: $f imports $target, which is outside the layers"
-            fail=1
-        elif [ "$to" -gt "$from" ]; then
-            echo "layer: $f imports $resolved from a higher layer"
-            fail=1
-        fi
-    done < <(grep -oE '^\s*(import|export)\s*\{[^}]*\}\s*from\s*"[^"]+"' "$f" | sed -E 's/.*"([^"]+)"/\1/')
-done
-
-# --- 2. colour literals ---
-hex='#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{4}\b|#[0-9a-fA-F]{3}\b'
-for f in "${files[@]}"; do
-    case "$f" in tokens/*) continue ;; esac
-    # Drop `//` comments (a `//` inside a string is rare in our files), then list the colours.
-    while IFS= read -r colour; do
-        [ -z "$colour" ] && continue
-        echo "colour: $f uses $colour; use a Theme token or a Fixed colour (ui/tokens/) instead"
-        fail=1
-    done < <(sed -E 's#//.*$##' "$f" | grep -oE "$hex" | tr 'A-F' 'a-f' | sort -u)
-done
-
-# --- 3. region colours ---
-mapfile -t flat < <(sed -nE 's/^\s*out property <(color|bool)> ([a-z-]+): content\..*/\2/p' tokens/theme.slint)
-if [ "${#flat[@]}" -eq 0 ]; then
-    echo "region: no flat colour aliases found in tokens/theme.slint"
-    fail=1
-fi
-names=$(IFS='|'; echo "${flat[*]}")
-for area in $rule3_areas; do
-    case "$area" in
-        atoms) area_files=(atoms/*.slint tokens/motion.slint) ;;
-        molecules) area_files=(molecules/*.slint) ;;
-        nav) area_files=("${nav_set[@]}") ;;
-        call) area_files=("${call_set[@]}") ;;
-        *)
-            echo "region: unknown area '$area' in rule3_areas"
-            fail=1
-            continue
-            ;;
-    esac
-    for f in "${area_files[@]}"; do
-        if [ ! -f "$f" ]; then
-            echo "region: $f (area $area) does not exist"
-            fail=1
-            continue
-        fi
-        while IFS= read -r name; do
-            [ -z "$name" ] && continue
-            echo "region: $f reads Theme.$name; read it from the c input"
-            fail=1
-        done < <(sed -E 's#//.*$##' "$f" | grep -oE "Theme\.($names)([^a-z0-9-]|$)" \
-            | sed -E 's/^Theme\.([a-z-]+).*/\1/' | sort -u)
-    done
-done
-
-# --- 4. unknown Theme and Fixed names ---
-# A read of a removed alias (`Theme.sidebar`, `Theme.card`) or a misspelt token only fails at
-# Slint compile time in CI; catch it here. Names are the properties each global declares.
-for global in Theme:tokens/theme.slint Fixed:tokens/fixed.slint; do
-    gname=${global%%:*}
-    gfile=${global#*:}
-    mapfile -t declared < <(sed -nE 's/^\s*(in |out |in-out )?property\s*<[^>]+>\s*([a-z][a-z0-9-]*).*/\2/p' "$gfile" | sort -u)
-    if [ "${#declared[@]}" -eq 0 ]; then
-        echo "names: no properties found in $gfile"
-        fail=1
-        continue
-    fi
-    # A lookup table, not `printf | grep -q`: under pipefail an early grep exit is a false alarm.
-    declare -A known=()
-    for name in "${declared[@]}"; do known[$name]=1; done
+rules_1_to_4() {
+    # --- 1. imports ---
     for f in "${files[@]}"; do
-        while IFS= read -r name; do
-            [ -z "$name" ] && continue
-            if [ -z "${known[$name]:-}" ]; then
-                echo "names: $f reads $gname.$name, which $gfile does not declare"
+        from=$(rank "$f")
+        if [ "$from" -lt 0 ]; then
+            echo "layer: $f is outside tokens/, stores/, atoms/, molecules/, organisms/, pages/"
+            fail=1
+            continue
+        fi
+        dir=$(dirname "$f")
+        while IFS= read -r target; do
+            # std-widgets.slint and other library imports have no path of ours.
+            case "$target" in std-widgets.slint) continue ;; esac
+            resolved=$(realpath -m --relative-to="$ui" "$dir/$target")
+            to=$(rank "$resolved")
+            if [ "$to" -lt 0 ]; then
+                echo "layer: $f imports $target, which is outside the layers"
+                fail=1
+            elif [ "$to" -gt "$from" ]; then
+                echo "layer: $f imports $resolved from a higher layer"
                 fail=1
             fi
-        done < <(sed -E 's#//.*$##' "$f" | grep -oE "\b$gname\.[a-z][a-z0-9-]*" \
-            | sed -E "s/^$gname\.//" | sort -u)
+        done < <(grep -oE '^\s*(import|export)\s*\{[^}]*\}\s*from\s*"[^"]+"' "$f" | sed -E 's/.*"([^"]+)"/\1/')
     done
-    unset known
-done
+
+    # --- 2. colour literals ---
+    hex='#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{4}\b|#[0-9a-fA-F]{3}\b'
+    for f in "${files[@]}"; do
+        case "$f" in tokens/*) continue ;; esac
+        # Drop `//` comments (a `//` inside a string is rare in our files), then list the colours.
+        while IFS= read -r colour; do
+            [ -z "$colour" ] && continue
+            echo "colour: $f uses $colour; use a Theme token or a Fixed colour (ui/tokens/) instead"
+            fail=1
+        done < <(sed -E 's#//.*$##' "$f" | grep -oE "$hex" | tr 'A-F' 'a-f' | sort -u)
+    done
+
+    # --- 3. region colours ---
+    mapfile -t flat < <(sed -nE 's/^\s*out property <(color|bool)> ([a-z-]+): content\..*/\2/p' tokens/theme.slint)
+    if [ "${#flat[@]}" -eq 0 ]; then
+        echo "region: no flat colour aliases found in tokens/theme.slint"
+        fail=1
+    fi
+    names=$(IFS='|'; echo "${flat[*]}")
+    for area in $rule3_areas; do
+        case "$area" in
+            atoms) area_files=(atoms/*.slint tokens/motion.slint) ;;
+            molecules) area_files=(molecules/*.slint) ;;
+            nav) area_files=("${nav_set[@]}") ;;
+            call) area_files=("${call_set[@]}") ;;
+            *)
+                echo "region: unknown area '$area' in rule3_areas"
+                fail=1
+                continue
+                ;;
+        esac
+        for f in "${area_files[@]}"; do
+            if [ ! -f "$f" ]; then
+                echo "region: $f (area $area) does not exist"
+                fail=1
+                continue
+            fi
+            while IFS= read -r name; do
+                [ -z "$name" ] && continue
+                echo "region: $f reads Theme.$name; read it from the c input"
+                fail=1
+            done < <(sed -E 's#//.*$##' "$f" | grep -oE "Theme\.($names)([^a-z0-9-]|$)" \
+                | sed -E 's/^Theme\.([a-z-]+).*/\1/' | sort -u)
+        done
+    done
+
+    # --- 4. unknown Theme and Fixed names ---
+    # A read of a removed alias (`Theme.sidebar`, `Theme.card`) or a misspelt token only fails at
+    # Slint compile time in CI; catch it here. Names are the properties each global declares.
+    for global in Theme:tokens/theme.slint Fixed:tokens/fixed.slint; do
+        gname=${global%%:*}
+        gfile=${global#*:}
+        mapfile -t declared < <(sed -nE 's/^\s*(in |out |in-out )?property\s*<[^>]+>\s*([a-z][a-z0-9-]*).*/\2/p' "$gfile" | sort -u)
+        if [ "${#declared[@]}" -eq 0 ]; then
+            echo "names: no properties found in $gfile"
+            fail=1
+            continue
+        fi
+        # A lookup table, not `printf | grep -q`: under pipefail an early grep exit is a false alarm.
+        declare -A known=()
+        for name in "${declared[@]}"; do known[$name]=1; done
+        for f in "${files[@]}"; do
+            while IFS= read -r name; do
+                [ -z "$name" ] && continue
+                if [ -z "${known[$name]:-}" ]; then
+                    echo "names: $f reads $gname.$name, which $gfile does not declare"
+                    fail=1
+                fi
+            done < <(sed -E 's#//.*$##' "$f" | grep -oE "\b$gname\.[a-z][a-z0-9-]*" \
+                | sed -E "s/^$gname\.//" | sort -u)
+        done
+        unset known
+    done
+
+}
+[ "$literals_only" -eq 1 ] || rules_1_to_4
 
 # --- 5. literal ratchet ---
 kinds=(radius text weight pad elev)
-baseline=literal-baseline.txt
-clean_list=token-clean.txt
-lit_hint="is a literal; use a size role on Theme (ui/tokens/theme.slint, the SizeTokens aliases such as Theme.radius-card) or add // px-ok: <reason>"
-mapfile -t lit_files < <(printf '%s\n' "${files[@]}" | grep -v '^tokens/' || true)
-scan=$(mktemp)
-trap 'rm -f "$scan"' EXIT
-# One awk pass over every file. Output, tab separated: `C path r t w p e` (the counts of a file),
-# `D path line kind text` (each counted literal) and `X path line reason` (each px-ok line).
-LC_ALL=C awk '
+lit_hint="is a literal; read a size role of Theme (ui/tokens/theme.slint) or end the line with // px-ok: <reason>"
+
+# The awk program that counts the literals of the files it is given. Output, tab separated:
+# `C path r t w p e` (the counts of a file), `D path line kind text` (each counted literal),
+# `X path line reason` (each px-ok line) and `E path line` (a px-ok with no reason).
+count_awk='
 function trim(v) { gsub(/^[ \t]+|[ \t]+$/, "", v); return v }
 function scan_kind(kind, re, is_weight,    rest, hit, after, cut, val, n, num, name) {
     rest = line
@@ -220,16 +237,30 @@ function scan_kind(kind, re, is_weight,    rest, hit, after, cut, val, n, num, n
         rest = after
     }
 }
-FNR == 1 { order[++nf] = FILENAME }
+FNR == 1 { order[++nf] = FILENAME; in_block = 0 }
 {
-    if (match($0, /\/\/[ \t]*px-ok:[ \t]*.*$/)) {
-        reason = substr($0, RSTART, RLENGTH)
-        sub(/^\/\/[ \t]*px-ok:[ \t]*/, "", reason)
-        printf "X\t%s\t%d\t%s\n", FILENAME, FNR, trim(reason)
+    line = $0
+    # Block comments, across lines too.
+    if (in_block) {
+        if (!index(line, "*/")) next
+        line = substr(line, index(line, "*/") + 2)
+        in_block = 0
+    }
+    while (match(line, /\/\*[^*]*\*+([^\/*][^*]*\*+)*\//)) {
+        line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH)
+    }
+    if (index(line, "/*")) {
+        line = substr(line, 1, index(line, "/*") - 1)
+        in_block = 1
+    }
+    if (match(line, /\/\/[ \t]*px-ok:.*$/)) {
+        reason = substr(line, RSTART, RLENGTH)
+        sub(/^\/\/[ \t]*px-ok:/, "", reason)
+        reason = trim(reason)
+        if (reason == "") printf "E\t%s\t%d\n", FILENAME, FNR
+        else printf "X\t%s\t%d\t%s\n", FILENAME, FNR, reason
         next
     }
-    line = $0
-    gsub(/\/\*[^*]*\*\//, "", line)
     sub(/\/\/.*$/, "", line)
     if (line !~ /radius|font-|padding|spacing|drop-shadow/) next
     scan_kind("radius", "(^|[^a-z0-9-])border-radius[ \t]*:", 0)
@@ -243,68 +274,111 @@ END {
         f = order[i]
         printf "C\t%s\t%d\t%d\t%d\t%d\t%d\n", f, total[f, "radius"], total[f, "text"], total[f, "weight"], total[f, "pad"], total[f, "elev"]
     }
-}' "${lit_files[@]}" | LC_ALL=C sort -t$'\t' -k1,1 -k2,2 -k3,3n >"$scan"
+}'
 
+# Counts the literals of every .slint file below directory $1 (outside tokens/ and fonts/), in the
+# format of `count_awk`.
+scan_tree() {
+    (
+        cd "$1"
+        mapfile -t sf < <(find . -name '*.slint' -not -path './fonts/*' -not -path './tokens/*' | sed 's#^\./##' | sort)
+        [ "${#sf[@]}" -gt 0 ] || exit 0
+        LC_ALL=C awk "$count_awk" "${sf[@]}" | LC_ALL=C sort -t$'\t' -k1,1 -k2,2 -k3,3n
+    )
+}
+
+# Reads the `C` lines of scan file $1 into the associative array named $2: path -> "r t w p e",
+# only for files with at least one literal.
+load_counts() {
+    local -n into=$2
+    local tag path r t w p e
+    while IFS=$'\t' read -r tag path r t w p e; do
+        [ "$tag" = C ] || continue
+        [ $((r + t + w + p + e)) -eq 0 ] || into[$path]="$r $t $w $p $e"
+    done <"$1"
+}
+
+scan=$(mktemp)
+base_tmp=""
+trap 'rm -f "$scan"; [ -z "$base_tmp" ] || rm -rf "$base_tmp"' EXIT
+scan_tree "$ui" >"$scan"
 declare -A cur=()
 declare -A base=()
-while IFS=$'\t' read -r tag path r t w p e; do
-    [ "$tag" = C ] || continue
-    [ $((r + t + w + p + e)) -eq 0 ] || cur[$path]="$r $t $w $p $e"
-done <"$scan"
+declare -A renamed=()
+load_counts "$scan" cur
 
-if [ "$update" -eq 1 ]; then
-    {
-        echo "# Literals per file: <path> <radius> <text> <weight> <pad> <elev> (scripts/check-ui-layers.sh, rule 5)."
-        echo "# A file not listed has none. Never edit by hand: bash scripts/check-ui-layers.sh --update"
-        for path in "${!cur[@]}"; do echo "$path ${cur[$path]}"; done | LC_ALL=C sort
-    } >"$baseline"
-    echo "literal: wrote crates/ironteams/ui/$baseline (${#cur[@]} files with literals)"
-fi
-
-# The counts only report for now: seven fix branches add literals while this lands. The token-clean
-# list below is enforced (it is empty until a sweep PR adds an area).
-lit_noted=0
-lit_note() {
-    [ "$lit_noted" -eq 0 ] || return 0
-    lit_noted=1
-    echo "rule 5 (literal ratchet): report-only, not failing"
-}
-baseline_path=crates/ironteams/ui/$baseline
-if [ ! -f "$baseline" ]; then
-    lit_note
-    echo "literal: $baseline_path is missing; bash scripts/check-ui-layers.sh --update writes it"
-else
-    while read -r path r t w p e; do
-        case "$path" in "" | "#"*) continue ;; esac
-        base[$path]="$r $t $w $p $e"
-    done <"$baseline"
+if [ "$counts_only" -eq 1 ]; then
+    for path in "${!cur[@]}"; do echo "$path ${cur[$path]}"; done | LC_ALL=C sort
+    exit 0
 fi
 
 # The literals of one file and kind (all kinds when `kind` is empty), as the check names them.
 show_literals() {
-    awk -F'\t' -v f="$1" -v k="${2:-}" '$1 == "D" && $2 == f && (k == "" || $4 == k) {
+    awk -F'\t' -v f="$1" -v k="${2:-}" -v hint="$lit_hint" '$1 == "D" && $2 == f && (k == "" || $4 == k) {
         printf "literal: %s:%s: %s %s\n", $2, $3, $5, hint
-    }' hint="$lit_hint" "$scan"
+    }' "$scan"
 }
-declare -A seen=()
-for path in "${!cur[@]}" "${!base[@]}"; do
-    [ -z "${seen[$path]:-}" ] || continue
-    seen[$path]=1
-    read -r -a c <<<"${cur[$path]:-0 0 0 0 0}"
-    read -r -a b <<<"${base[$path]:-0 0 0 0 0}"
-    for i in 0 1 2 3 4; do
-        if [ "${c[$i]}" -gt "${b[$i]}" ]; then
-            lit_note
-            echo "literal: $path has ${c[$i]} ${kinds[$i]} literals, the baseline allows ${b[$i]}:"
-            show_literals "$path" "${kinds[$i]}"
-        elif [ "${c[$i]}" -lt "${b[$i]}" ]; then
-            lit_note
-            echo "literal: $path has ${c[$i]} ${kinds[$i]} literals, the baseline says ${b[$i]}; bash scripts/check-ui-layers.sh --update rewrites $baseline_path"
+
+# The counts at the merge base: the tree of the merge base of HEAD and origin/dev (or of --base
+# <rev>), or a directory given with --base-ui. A file Git reports as renamed is compared with its
+# old path; a new file with nothing; a deleted file is ignored.
+base_dir=$base_ui
+base_what="the base"
+if [ -z "$base_dir" ]; then
+    if [ -z "$base_rev" ]; then
+        base_rev=$(git -C "$repo" merge-base HEAD origin/dev 2>/dev/null || true)
+    elif ! git -C "$repo" rev-parse --verify --quiet "$base_rev^{commit}" >/dev/null; then
+        echo "literal: --base $base_rev is not a commit here"
+        fail=1
+        base_rev=""
+    fi
+    if [ -n "$base_rev" ]; then
+        base_tmp=$(mktemp -d)
+        git -C "$repo" archive "$base_rev" ":(glob)crates/ironteams/ui/**/*.slint" | tar -x -C "$base_tmp"
+        base_dir=$base_tmp/crates/ironteams/ui
+        echo "rule 5: counts compared with the merge base $(git -C "$repo" rev-parse --short "$base_rev")"
+        while IFS=$'\t' read -r status old new; do
+            case "$status" in R*) ;; *) continue ;; esac
+            case "$old$new" in
+                crates/ironteams/ui/*crates/ironteams/ui/*) renamed[${new#crates/ironteams/ui/}]=${old#crates/ironteams/ui/} ;;
+            esac
+        done < <(git -C "$repo" diff -M --name-status "$base_rev" -- crates/ironteams/ui)
+    elif [ "$fail" -eq 0 ]; then
+        # No merge base (a shallow checkout, a clone without origin/dev).
+        if [ -n "${CI:-}" ]; then
+            echo "literal: no merge base with origin/dev; fetch it (fetch-depth: 0) or pass --base <rev>"
+            fail=1
+        else
+            echo "literal: no merge base with origin/dev, so the counts were not compared (pass --base <rev>)"
         fi
+    fi
+fi
+if [ -n "$base_dir" ]; then
+    base_scan=$(mktemp)
+    scan_tree "$base_dir" >"$base_scan"
+    load_counts "$base_scan" base
+    rm -f "$base_scan"
+    for rel in "${renames[@]:-}"; do
+        [ -n "$rel" ] || continue
+        renamed[${rel%%=*}]=${rel#*=}
     done
-done
+    declare -A seen=()
+    for path in "${!cur[@]}"; do
+        old=${renamed[$path]:-$path}
+        read -r -a c <<<"${cur[$path]}"
+        read -r -a b <<<"${base[$old]:-0 0 0 0 0}"
+        for i in 0 1 2 3 4; do
+            if [ "${c[$i]}" -gt "${b[$i]}" ]; then
+                echo "literal: $path has ${c[$i]} ${kinds[$i]} literals, $base_what has ${b[$i]}:"
+                show_literals "$path" "${kinds[$i]}"
+                fail=1
+            fi
+        done
+    done
+fi
 
 # The files and folders that must have none at all.
+lit_files=$(cut -f2 "$scan" | sort -u)
 if [ -f "$clean_list" ]; then
     while read -r entry; do
         entry=${entry%%#*}
@@ -313,7 +387,7 @@ if [ -f "$clean_list" ]; then
         [ -n "$entry" ] || continue
         entry=${entry%/}
         matched=0
-        for f in "${lit_files[@]}"; do
+        while IFS= read -r f; do
             [ "$f" = "$entry" ] || [[ "$f" == "$entry"/* ]] || continue
             matched=1
             if [ -n "${cur[$f]:-}" ]; then
@@ -321,7 +395,7 @@ if [ -f "$clean_list" ]; then
                 show_literals "$f"
                 fail=1
             fi
-        done
+        done <<<"$lit_files"
         if [ "$matched" -eq 0 ]; then
             echo "token-clean: $clean_list names $entry, which matches no file under ui/"
             fail=1
@@ -331,9 +405,16 @@ fi
 
 px_ok=0
 while IFS=$'\t' read -r tag path line reason; do
-    [ "$tag" = X ] || continue
-    px_ok=$((px_ok + 1))
-    echo "px-ok: $path:$line: $reason"
+    case "$tag" in
+        X)
+            px_ok=$((px_ok + 1))
+            echo "px-ok: $path:$line: $reason"
+            ;;
+        E)
+            echo "literal: $path:$line: // px-ok: needs a reason after the colon"
+            fail=1
+            ;;
+    esac
 done <"$scan"
 
 if [ "$fail" -ne 0 ]; then

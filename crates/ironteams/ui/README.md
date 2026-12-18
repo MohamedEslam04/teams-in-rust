@@ -32,32 +32,36 @@ layer, from the smallest pieces up:
    (`src/ui/*.rs`) and the component and element names the UI tests look for
    (`src/ui_tests/`) are part of the contract: rename them only together with their users.
 
-Rule 5 is a ratchet on the `px` and weight literals. For now it only reports (see below); it
-becomes a failing check once the open UI branches are in.
+Rule 5 is a ratchet on the `px` and weight literals.
 
 5. **Literals are counted, and only go down.** Outside `tokens/` and comments, a literal `Npx`
    (N above 0) or a font weight number in the value of `border-radius` (radius), `font-size`
    (text), `font-weight` (weight), `padding`, `padding-*` or `spacing` (pad), or `drop-shadow-blur`
    or `drop-shadow-offset-*` (elev) is counted per file and kind. A literal inside an expression
    counts too (`13px * Theme.font-scale`). `0px` and values with no literal (`self.height / 2`,
-   `Theme.radius-card`) do not.
-   - `literal-baseline.txt` holds one line per file that has literals:
-     `<path> <radius> <text> <weight> <pad> <elev>`, sorted by path. A file not listed has none.
-     A new file starts at zero.
-   - A file with more literals than its line is reported with each literal and its line number. A
-     file with fewer is reported too, until `bash scripts/check-ui-layers.sh --update` rewrites
-     the baseline (commit it), so a cleaned file cannot fill up again. Do not edit the file by hand.
+   `Theme.radius-card`) do not. A value that continues on the next line is counted on its first
+   line only.
+   - The check counts at your branch and at the merge base with `origin/dev` (`--base <rev>` picks
+     another base) and fails when a file has more of any kind than at the base. A new file is
+     compared with zero, a renamed file with its old path, a deleted file is ignored. A count that
+     goes down needs no edit anywhere. The error names each literal of the file and kind with its
+     line. CI checks out the whole history so the merge base is there; with no merge base the check
+     says so and fails under CI.
    - `token-clean.txt` lists the files and folders (paths under `ui/`) that must have no literal
-     at all. A sweep PR adds the area it cleaned. This part fails the check, today and later.
+     at all. A sweep PR adds the area it cleaned.
    - A line that ends in `// px-ok: <reason>` is not counted (icon drawing geometry, for example).
-     The check lists every `px-ok` line with its reason, so a reviewer sees them.
-   - Use a role from `tokens/` (a `Metrics` role once it exists) instead of a literal.
+     The check lists every `px-ok` line with its reason, so a reviewer sees them; one with no
+     reason fails.
+   - Use a size role of `Theme` (`tokens/theme.slint`) instead of a literal.
+   - `scripts/test-check-ui-layers.sh` is the self-test of the counter, over the cases in
+     `scripts/fixtures/ui-literals/`. CI runs it before the check.
 
 A length used in many places becomes a token when it earns it.
 
-**Planned:** a size limit on the Rust that Slint generates. The "Generated UI code size" step in
-`ci.yml` only prints the size today. A later change will keep the size of the debug `app.rs` in a
-file next to the baseline and fail when a pull request grows it by more than 5%.
+**Size budget.** The "Generated UI code size" step in `ci.yml` fails when the debug `app.rs` is
+more than 5% larger than on dev when the size limit landed (the base size and its commit are
+constants in the step). The budget is for the whole of the size-roles work, not per pull request:
+a change that needs more edits the constants and says why in its description.
 
 ## Shared components
 
@@ -127,6 +131,18 @@ screen is the content set.
   `Theme.nav` for the nav or `Theme.call` for the call set; `CallHeaderButtons`, drawn in the chat
   header, keeps `Theme.content`), reads its colours from `root.c` and passes `c: root.c` on. The popups of the sidebar and the menus and
   dialogs of the chat list float over the content area and read `Theme.content`.
+
+## Size roles
+
+The sizes of radius, text size, weight, padding and spacing, and shadow become named roles on
+`Theme` (docs/designs/ui-presets-phase0.md). `SizeTokens` (`tokens/types.slint`) has one field per
+role, `Theme.sizes` holds them with today's exact values, and `Theme` has one `out` alias per role
+that components read (never `Theme.sizes`). A text role's alias multiplies by `Theme.font-scale`,
+so it follows the Text size setting; a role named `text-fixed-<role>` does not. So far there are
+the four text roles `text-body`, `text-small`, `text-title` and `text-heading`, and `Theme.font-body`,
+`font-small`, `font-title` and `font-heading` are aliases of them. A role is added in the pull
+request that first reads it: the field and its comment in `types.slint`, the default and the alias
+in `theme.slint`. No Rust code sets `sizes` yet.
 
 ## Atom catalog
 
