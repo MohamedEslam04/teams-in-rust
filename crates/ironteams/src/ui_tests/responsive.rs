@@ -80,6 +80,10 @@ fn button(app: &AppWindow, label: &str) -> ElementHandle {
 fn assert_title_readable(app: &AppWindow, width: f32) {
     let title = super::overflow::LONG;
     app.set_current_title(title.into());
+    // A channel's title is also given in two parts (the team's name can be cut, the channel's
+    // not); this one is a single long name.
+    app.set_current_team("".into());
+    app.set_current_channel("".into());
     let t = ElementQuery::from_root(app)
         .match_descendants()
         .match_type_name("Text")

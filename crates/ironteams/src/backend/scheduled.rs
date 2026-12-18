@@ -231,7 +231,10 @@ impl Engine {
             prepared
         };
         let html = mentions::finish(
-            &::render::markdown_to_composer_html(&prepared.text),
+            &::render::markdown_to_composer_html_with_tickets(
+                &prepared.text,
+                &self.tickets_snapshot(),
+            ),
             &prepared,
         );
         let cmid = if self.offline_now() {

@@ -14,7 +14,7 @@ export enum FieldVariant {
     dialog,
     // App screens' dialogs: as `dialog`, the label elides.
     kit,
-    // Settings page: label in the body size, a box that grows with the text, at most 360px wide.
+    // Settings page: label in the body size, a box that grows with the text and fills its row.
     settings,
     // Calendar panels: the box alone; `placeholder` is its accessible name.
     bare,
@@ -67,7 +67,7 @@ export component Field inherits Rectangle {
         }
         box := Rectangle {
             height: root.bare ? root.bare-height : root.settings ? max(30px, input.preferred-height + 12px) : 32px;
-            max-width: root.settings ? 360px : 100000px;
+            max-width: 100000px;
             border-radius: Theme.radius-field;
             background: root.settings ? root.c.surface : root.c.panel;
             opacity: root.enabled ? 1.0 : 0.4;

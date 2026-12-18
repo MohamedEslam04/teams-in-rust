@@ -198,11 +198,12 @@ impl Server {
         let mut convs = self.gw.chats(&call, 0).await?;
         convs.sort_by_key(|c| std::cmp::Reverse(c.last_activity_ms));
         let me = self.gw.self_mri();
-        let shown: Vec<_> = convs
-            .iter()
+        let mut shown: Vec<_> = convs
+            .into_iter()
             .filter(|c| !p.unread_only || is_unread(c, me))
             .take(n)
             .collect();
+        self.gw.name_untitled(&mut shown).await;
         let lines: Vec<String> = shown.iter().map(|c| chat_line(c, me)).collect();
         let ids: Vec<String> = shown.iter().map(|c| key_of(&c.id)).collect();
         let footer = tail(self.list_note().as_deref(), &self.gw.footer(&call).await?);
@@ -271,10 +272,7 @@ impl Server {
                     self.sender(&opened.sender_mri, &opened.sender_name),
                     iso_minute(opened.sent_ms),
                 );
-                return Ok(CallToolResult::success(vec![
-                    ContentBlock::text(header),
-                    ContentBlock::text(voice_text(&opened.content)),
-                ]));
+                return Ok(voice_result(&header, &opened.content));
             }
             AttachmentKind::File => {
                 let page = p.page.unwrap_or(1);
@@ -359,10 +357,7 @@ impl Server {
             self.sender(&opened.sender_mri, &opened.sender_name),
             iso_minute(opened.sent_ms),
         );
-        Ok(CallToolResult::success(vec![
-            ContentBlock::text(header),
-            ContentBlock::text(voice_text(&opened.content)),
-        ]))
+        Ok(voice_result(&header, &opened.content))
     }
 
     #[tool(
@@ -762,6 +757,15 @@ fn presence_text(p: &teams_proto::presence::Presence) -> String {
 /// The kind name of a chat id, for previews.
 pub(super) fn chat_kind_name(id: &str) -> &'static str {
     kind_name(conversation_kind(id, None))
+}
+
+/// A voice message's answer: the header, a line break and the transcript in ONE text block. A
+/// client joins an answer's text blocks with nothing between them.
+fn voice_result(header: &str, content: &VoiceText) -> CallToolResult {
+    CallToolResult::success(vec![ContentBlock::text(format!(
+        "{header}\n{}",
+        voice_text(content)
+    ))])
 }
 
 /// The blocks of an opened file: its header line, then the picture, the pages or the text.

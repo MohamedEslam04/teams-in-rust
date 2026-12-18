@@ -1,0 +1,65 @@
+// CardRail: a row of cards that shows only whole cards. When they do not all fit the width, a
+// previous and a next button at the ends move the row by the cards that fit; a card is never drawn
+// cut in half at the edge. Used by OneDrive's "For you" and Workflows' "Create a workflow".
+//
+// API
+//   in  count: int          how many cards the caller puts in (its `for` goes inside)
+//   in  card-width: length  the width of one card (the cards are all this wide)
+//   in  gap: length         the space between cards
+//   Children: the cards, in order. Each is `card-width` wide; the rail lays them out in a row.
+import { Motion } from "../tokens/motion.slint";
+import { IconButton } from "../atoms/widgets.slint";
+
+export component CardRail inherits Rectangle {
+    in property <int> count;
+    in property <length> card-width;
+    in property <length> gap: 8px;
+    // The first card shown (kept inside what the width allows, so a wider window never leaves a gap).
+    in-out property <int> first: 0;
+    property <length> step: root.card-width + root.gap;
+    property <length> all-width: root.count * root.step - root.gap;
+    property <bool> scrolls: root.all-width > root.width;
+    property <length> arrow: 28px;
+    // The room for the cards: all of it, or what is left between the two buttons.
+    property <length> room: root.scrolls ? root.width - 2 * (root.arrow + root.gap) : root.width;
+    property <int> fit: max(1, Math.floor((root.room + root.gap) / root.step));
+    property <int> last-first: max(0, root.count - root.fit);
+    property <int> at: min(root.first, root.last-first);
+    min-width: 0px;
+    // The lane is as wide as the whole cards that fit, so the cut edge falls between two cards.
+    lane := Rectangle {
+        x: root.scrolls ? root.arrow + root.gap : 0px;
+        width: root.scrolls ? root.fit * root.step - root.gap : root.all-width;
+        height: parent.height;
+        clip: true;
+        track := Rectangle {
+            x: -root.at * root.step;
+            width: root.all-width;
+            height: parent.height;
+            animate x { duration: Motion.normal; easing: ease-out; }
+            HorizontalLayout {
+                spacing: root.gap;
+                alignment: start;
+                @children
+            }
+        }
+    }
+    if root.scrolls: IconButton {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        size: root.arrow;
+        icon: @image-url("../icons/chevron-left.svg");
+        tooltip: @tr("Previous cards");
+        enabled: root.at > 0;
+        clicked => { root.first = max(0, root.at - root.fit); }
+    }
+    if root.scrolls: IconButton {
+        x: lane.x + lane.width + root.gap;
+        y: (parent.height - self.height) / 2;
+        size: root.arrow;
+        icon: @image-url("../icons/chevron-right.svg");
+        tooltip: @tr("Next cards");
+        enabled: root.at < root.last-first;
+        clicked => { root.first = min(root.last-first, root.at + root.fit); }
+    }
+}

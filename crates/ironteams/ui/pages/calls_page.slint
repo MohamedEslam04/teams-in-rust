@@ -139,29 +139,34 @@ component HistoryLine inherits Rectangle {
             Text { text: root.item.when; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: right; overflow: elide; }
             Text { text: root.item.duration; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; horizontal-alignment: right; overflow: elide; }
         }
-        if root.item.mri != "": HorizontalLayout {
-            spacing: 2px;
-            IconButton {
-                y: 12px;
-                size: 32px;
-                icon: @image-url("../icons/star.svg");
-                active: root.item.speed;
-                tooltip: root.item.speed ? @tr("Remove from speed dial") : @tr("Add to speed dial");
-                clicked => { root.star(); }
-            }
-            IconButton {
-                y: 12px;
-                size: 32px;
-                icon: @image-url("../icons/chat.svg");
-                tooltip: @tr("Chat");
-                clicked => { root.chat(); }
-            }
-            call-back := IconButton {
-                y: 12px;
-                size: 32px;
-                icon: @image-url("../icons/call-direct.svg");
-                tooltip: @tr("Call back");
-                clicked => { root.call(); }
+        // The three buttons keep their room (3 x 32 and two gaps of 2) when the row has none (a
+        // group call), so the time column stays where it is in every row.
+        Rectangle {
+            width: 100px;
+            if root.item.mri != "": HorizontalLayout {
+                spacing: 2px;
+                IconButton {
+                    y: 12px;
+                    size: 32px;
+                    icon: @image-url("../icons/star.svg");
+                    active: root.item.speed;
+                    tooltip: root.item.speed ? @tr("Remove from speed dial") : @tr("Add to speed dial");
+                    clicked => { root.star(); }
+                }
+                IconButton {
+                    y: 12px;
+                    size: 32px;
+                    icon: @image-url("../icons/chat.svg");
+                    tooltip: @tr("Chat");
+                    clicked => { root.chat(); }
+                }
+                call-back := IconButton {
+                    y: 12px;
+                    size: 32px;
+                    icon: @image-url("../icons/call-direct.svg");
+                    tooltip: @tr("Call back");
+                    clicked => { root.call(); }
+                }
             }
         }
         more-button := IconButton {

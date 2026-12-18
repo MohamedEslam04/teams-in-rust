@@ -25,6 +25,8 @@ use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
 pub const ALLOWED: &str = "19:allowed@thread.v2";
 pub const BLOCKED: &str = "19:blocked@thread.v2";
 pub const NOTES: &str = "48:notes";
+/// A group chat with no topic, members Me, Sam, an app and Pat ([`PEER_MRI`]).
+pub const GROUP_NO_TOPIC: &str = "19:notopic@thread.v2";
 /// A channel the tests may allow, and one they always leave blocked.
 pub const CHANNEL: &str = "19:chan@thread.tacv2";
 pub const CHANNEL_BLOCKED: &str = "19:hidden@thread.tacv2";
@@ -797,6 +799,11 @@ impl Backend for Fake {
 
     async fn thread_members(&self, id: &str) -> BResult<(Vec<String>, Option<String>)> {
         self.note(format!("thread_members {id}"));
+        if id == GROUP_NO_TOPIC {
+            // Me, Sam, an app and Pat (whom only Teams' profiles name), and no topic.
+            let members = [ME, OTHER, "28:linear", PEER_MRI];
+            return Ok((members.map(String::from).into(), None));
+        }
         Ok((vec![ME.into(), OTHER.into()], Some(ALLOWED_TITLE.into())))
     }
 

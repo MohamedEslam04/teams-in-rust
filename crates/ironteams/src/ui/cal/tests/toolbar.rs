@@ -184,6 +184,7 @@ fn the_date_range_picker_sends_the_first_and_last_day() {
 #[test]
 fn saved_views_apply_save_and_delete() {
     let app = app(View::WorkWeek, &[]);
+    widen(&app);
     let log = commands(&app);
     let store = app.global::<CalStore>();
     store.set_saved_views(model(vec![crate::CalSavedView {

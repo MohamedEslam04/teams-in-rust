@@ -199,8 +199,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     you or people in your own organization sent (guests, external people and bots never teach), per
     account, from new messages and once from the messages already stored. An id of a prefix it has
     not learned stays plain text, and so does a prefix seen with two workspaces. Settings > Chats >
-    Ticket links lists what it learned and has Remove. No Linear key is needed and nothing changes
-    in Teams for anyone else
+    Ticket links lists what it learned and has Remove. No Linear key is needed. When you send a
+    message, ids of a learned prefix go out as real links (the text stays as you typed it), so people
+    on Teams desktop, phone or web get a link too; ids of an unknown prefix go out as text
   - Waiting on me: a "Waiting on me · N" chip next to Catch up lists the chats where the last
     message is from someone else, you read it and have not answered. Catch up is what you have not
     read; this is what you read and still owe a reply. A chat is listed when its last message is

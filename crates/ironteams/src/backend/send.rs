@@ -37,7 +37,9 @@ impl Engine {
         let text = self.settle_inline_images(&current, &text, editing_now);
         // Teams refuses a message that is too long: say so and keep the text, before anything
         // (files, cards) goes out with it.
-        if let Some(why) = too_long(&text) {
+        // The learned ticket ids go out as links (`render::markdown_to_composer_html_with_tickets`).
+        let tickets = self.tickets_snapshot();
+        if let Some(why) = too_long(&text, &tickets) {
             let editing = self.view.lock().unwrap().editing.clone();
             match editing {
                 Some(id) => self.ui.inline_edit(id, text),
@@ -121,7 +123,10 @@ impl Engine {
             // The editor in the message's row goes; the composer was not touched.
             self.ui.inline_edit(String::new(), String::new());
             // The forwarded or quoted message of the original goes back exactly as it was.
-            let html = mentions::finish(&edit_body_html(&prepared.text, &edit_images), &prepared);
+            let html = mentions::finish(
+                &edit_body_html(&prepared.text, &edit_images, &tickets),
+                &prepared,
+            );
             let html = format!("{}{html}{}", quotes.0, quotes.1);
             if prepared.mentions.is_empty() {
                 self.client
@@ -154,10 +159,13 @@ impl Engine {
                 // The composer's source is Markdown-style (plan chat 5.4): the quote block is
                 // followed by the converted body.
                 let mut quote = self.reply_quote_html(r);
-                quote.push_str(&render::markdown_to_composer_html(&prepared.text));
+                quote.push_str(&render::markdown_to_composer_html_with_tickets(
+                    &prepared.text,
+                    &tickets,
+                ));
                 quote
             }
-            None => render::markdown_to_composer_html(&prepared.text),
+            None => render::markdown_to_composer_html_with_tickets(&prepared.text, &tickets),
         };
         let html = mentions::finish(&html, &prepared);
         // The draft is sent: forget it. It comes back if the message cannot even be queued. The
@@ -442,8 +450,8 @@ impl Engine {
 const MAX_MESSAGE_HTML: usize = 28_000;
 
 /// Why the composer source `src` cannot be sent as one message, or `None`.
-fn too_long(src: &str) -> Option<String> {
-    let size = render::markdown_to_composer_html(src).len();
+fn too_long(src: &str, tickets: &render::TicketMap) -> Option<String> {
+    let size = render::markdown_to_composer_html_with_tickets(src, tickets).len();
     (size > MAX_MESSAGE_HTML).then(|| {
         format!(
             "This message is too long to send ({} KB; Teams takes about 28 KB). Shorten it, or send the text as a file.",
@@ -455,10 +463,13 @@ fn too_long(src: &str) -> Option<String> {
 /// The HTML of an edited text: its `[image N]` lines become the message's own pictures again
 /// (`images`, from `render::image_blocks`), where those lines now stand; a picture whose line
 /// was deleted is left out.
-fn edit_body_html(text: &str, images: &[String]) -> String {
+fn edit_body_html(text: &str, images: &[String], tickets: &render::TicketMap) -> String {
     let (src, picks) = inline_images::edit_placeholders(text, images.len());
     let blocks: Vec<String> = picks.iter().map(|&i| images[i].clone()).collect();
-    inline_images::fill_placeholders(&render::markdown_to_composer_html(&src), &blocks)
+    inline_images::fill_placeholders(
+        &render::markdown_to_composer_html_with_tickets(&src, tickets),
+        &blocks,
+    )
 }
 
 #[cfg(test)]
@@ -565,7 +576,7 @@ mod tests {
         let images = e.view.lock().unwrap().edit_images.clone();
         assert_eq!(images.len(), 1, "{images:?}");
         // Saved as it was, the picture is sent back where it stood.
-        let sent = edit_body_html("look\n[image 1]\nnice", &images);
+        let sent = edit_body_html("look\n[image 1]\nnice", &images, &Default::default());
         assert!(
             sent.starts_with("<p>look</p><p><img")
                 && sent.contains("AMSImage")
@@ -574,18 +585,19 @@ mod tests {
         );
         // Its line deleted, the picture goes with it.
         assert_eq!(
-            edit_body_html("look\nnice", &images),
+            edit_body_html("look\nnice", &images, &Default::default()),
             "<p>look</p><p>nice</p>"
         );
     }
 
     #[test]
     fn a_message_too_long_for_teams_is_refused_with_its_size() {
-        assert_eq!(too_long("hello"), None);
-        let err = too_long(&"x".repeat(40_000)).expect("refused");
+        let none = render::TicketMap::default();
+        assert_eq!(too_long("hello", &none), None);
+        let err = too_long(&"x".repeat(40_000), &none).expect("refused");
         assert!(err.contains("too long") && err.contains("KB"), "{err}");
         assert!(
-            too_long(&"a\n".repeat(5_000)).is_some(),
+            too_long(&"a\n".repeat(5_000), &none).is_some(),
             "short lines add up too"
         );
     }
@@ -622,6 +634,32 @@ mod tests {
             assert_eq!(e.view.lock().unwrap().editing.is_some(), id == "t1", "{id}");
             e.clone().handle(crate::backend::Cmd::CancelReply).await;
         }
+    }
+
+    /// Ids of a learned prefix go out as links, so Teams on a phone or the web shows them as
+    /// links; an unknown prefix stays text.
+    #[tokio::test]
+    async fn a_sent_ticket_id_of_a_known_prefix_is_a_link() {
+        let conv = "19:a_b@unq.gbl.spaces";
+        let (e, _w) = engine(ConvKind::OneOnOne, conv);
+        e.tickets_learn(vec![("AGH".into(), "acme".into())]);
+        e.connected
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        e.clone()
+            .handle(crate::backend::Cmd::Send(
+                "done agh-5 and PRO-6".into(),
+                String::new(),
+            ))
+            .await;
+        let q = e.store.lock().unwrap().outbox_for(conv).unwrap();
+        assert_eq!(q.len(), 1);
+        let html = &q[0].html;
+        assert!(
+            html.contains(r#"<a href="https://linear.app/acme/issue/AGH-5""#)
+                && html.contains(">agh-5</a>"),
+            "{html}"
+        );
+        assert!(html.contains(" and PRO-6</p>"), "{html}");
     }
 
     /// `mri|name` of the quote block that names the author of the replied-to message.

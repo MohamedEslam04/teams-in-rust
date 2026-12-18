@@ -4,7 +4,7 @@
 //! menu.
 
 use super::*;
-use crate::{MediaStore, ReaderItem, RemindStore, Theme, VoiceItem};
+use crate::{AppsStore, MediaStore, ReaderItem, RemindStore, Theme, VoiceItem};
 use std::time::Duration;
 
 /// A window whose menus open without their grow-in animation, so they can be measured at once.
@@ -553,10 +553,11 @@ fn a_short_window_scrolls_the_menu_and_end_reaches_the_last_row() {
 fn in_arabic_it_opens_to_the_left_and_its_rows_are_mirrored() {
     let app = still_window(vec![msg("m1", "theirs", false)]);
     app.global::<Theme>().set_rtl(true);
-    open_at(&app, msg("m1", "theirs", false), 700., 100.);
+    // Far enough right that the menu and its submenu fit left of the pointer inside the pane.
+    open_at(&app, msg("m1", "theirs", false), 1100., 100.);
     let (l, _, r, _) = panel(&app, "main");
     assert!(
-        (r - 700.).abs() < 0.5,
+        (r - 1100.).abs() < 0.5,
         "its right edge at the pointer: {l}..{r}"
     );
 
@@ -589,6 +590,29 @@ fn in_arabic_it_opens_to_the_left_and_its_rows_are_mirrored() {
     assert!(fly.2 <= l + 3., "left of the menu: {fly:?} vs {l}");
     tap_key(&app, Key::RightArrow);
     assert!(!menu_labels(&app).contains(&"In 20 minutes".to_string()));
+}
+
+/// The pane the message was in starts right of the chat list and its divider. A menu that would
+/// reach left over them opens to the other side of the pointer (and its submenu likewise).
+#[test]
+fn in_arabic_the_menu_stays_inside_the_message_pane() {
+    let app = still_window(vec![msg("m1", "theirs", false)]);
+    app.global::<Theme>().set_rtl(true);
+    let pane = app.global::<AppsStore>().get_rail_width() + app.get_sidebar_width() + 5.;
+    // Close to the pane's left edge: no room on the left of the pointer.
+    open_at(&app, msg("m1", "theirs", false), pane + 120., 100.);
+    let (l, _, r, _) = panel(&app, "main");
+    assert!(
+        l >= pane,
+        "not over the chat list: {l}..{r}, the pane starts at {pane}"
+    );
+    assert!(r <= 1192.5, "inside the window: {r}");
+    // Its submenu has no room on the left either: it opens on the right, still in the window.
+    click(&menu_item(&app, "Remind me"));
+    tick(16);
+    let fly = panel(&app, "fly1");
+    assert!(fly.0 >= pane, "the submenu stays in the pane: {fly:?}");
+    assert!(fly.2 <= 1192.5, "inside the window: {fly:?}");
 }
 
 // ---- the link menu ------------------------------------------------------------------------
@@ -692,9 +716,9 @@ fn the_picture_menu_has_the_menus_keys_and_placement() {
     assert!(!app.get_menu_open());
 
     app.global::<Theme>().set_rtl(true);
-    open_at(&app, msg("m1", "a picture", false), 700., 100.);
+    open_at(&app, msg("m1", "a picture", false), 1100., 100.);
     let (l, _, r, _) = panel(&app, "main");
-    assert!((r - 700.).abs() < 0.5, "left of the pointer: {l}..{r}");
+    assert!((r - 1100.).abs() < 0.5, "left of the pointer: {l}..{r}");
     tap_key(&app, Key::Escape);
     assert!(!app.get_menu_open());
 }

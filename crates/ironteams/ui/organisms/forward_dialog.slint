@@ -6,6 +6,7 @@ import { IconButton } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { MentionInput } from "../molecules/mention_input.slint";
+import { EmptyState } from "../molecules/empty_state.slint";
 
 export component ForwardDialog inherits Rectangle {
     // Search results and the recipients picked so far.
@@ -85,14 +86,14 @@ export component ForwardDialog inherits Rectangle {
             }
         }
 
-        if root.results.length == 0: Text {
+        // Nothing to list: the app's empty state, in the middle of the room the list would take.
+        if root.results.length == 0: Rectangle {
             vertical-stretch: 1;
-            text: recipient-input.text == "" ? @tr("Type a few letters of a chat, a person or a channel.") : @tr("No chat or channel has that name.");
-            color: Theme.fg-subtle;
-            font-size: 12px * Theme.font-scale;
-            wrap: word-wrap;
-            horizontal-alignment: Theme.start-align;
-            vertical-alignment: top;
+            EmptyState {
+                compact: true;
+                y: max(0px, (parent.height - self.height) / 2);
+                title: recipient-input.text == "" ? @tr("Type a few letters of a chat, a person or a channel.") : @tr("No chat or channel has that name.");
+            }
         }
         if root.results.length > 0: Flickable {
             vertical-stretch: 1;

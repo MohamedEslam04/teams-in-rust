@@ -87,6 +87,7 @@ fn columns_follow_the_view() {
 #[test]
 fn the_toolbar_sends_navigation_and_view_commands() {
     let app = app(View::WorkWeek, &[]);
+    widen(&app);
     let log = commands(&app);
     let mut pills: Vec<_> = ElementHandle::find_by_element_type_name(&app, "Pill")
         .filter(|p| (48.0..100.0).contains(&p.absolute_position().y))
@@ -144,6 +145,7 @@ fn split_view_shows_a_column_per_calendar_headed_by_its_name() {
     let a = ev("Alpha", 0, 9.0, 10.0, json!({}));
     let b = ev("Beta", 0, 9.0, 10.0, json!({}));
     let app = app(View::Day(1), &[]);
+    widen(&app);
     let day = Date::new(2026, 11, 18);
     let data = crate::backend::build_split(
         &[

@@ -10,6 +10,7 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { SearchBox } from "../atoms/search_box.slint";
 import { DialogFrame } from "../atoms/dialog_frame.slint";
+import { CardRail } from "../molecules/card_rail.slint";
 import { DriveLook } from "../atoms/file_kind.slint";
 import { DriveFilePicker } from "../organisms/drive_file_picker.slint";
 import { DriveListRow, DriveTile, ForYouCard } from "../organisms/drive_items.slint";
@@ -306,13 +307,15 @@ export component OneDriveView inherits Rectangle {
                 accessible-role: groupbox;
                 accessible-label: @tr("For you");
                 Text { x: 16px; y: 2px; text: @tr("For you"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; }
-                Flickable {
-                    y: 22px;
-                    height: parent.height - 22px;
-                    content-width: DriveStore.cards.length * 188px + 16px;
-                    for c[i] in DriveStore.cards: ForYouCard {
-                        x: 16px + i * 188px;
-                        y: 2px;
+                CardRail {
+                    x: 16px;
+                    y: 24px;
+                    width: parent.width - 32px;
+                    height: parent.height - 24px;
+                    count: DriveStore.cards.length;
+                    card-width: 176px;
+                    gap: 12px;
+                    for c in DriveStore.cards: ForYouCard {
                         c: c;
                         open => { DriveStore.command("card-open", c.id); }
                     }

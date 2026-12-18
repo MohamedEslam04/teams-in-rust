@@ -220,6 +220,8 @@ export component MessageMenuLayer inherits Rectangle {
     // Where the menu was asked for (the pointer, or the "…" button), in window coordinates.
     in property <length> menu-x;
     in property <length> menu-y;
+    // The left edge of the message pane (the menu stays right of it).
+    in property <length> pane-left;
     // The box of the menu and its open submenu, as the menu placed them: what the window's
     // `pointer-pressed` counts as inside it.
     in-out property <length> menu-left;
@@ -267,6 +269,7 @@ export component MessageMenuLayer inherits Rectangle {
         height: root.height;
         at-x: root.menu-x;
         at-y: root.menu-y;
+        bound-left: root.pane-left;
         keyboard-opened: root.menu-keyboard;
         link-url: root.menu-link-url;
         link-host: root.menu-link-host;

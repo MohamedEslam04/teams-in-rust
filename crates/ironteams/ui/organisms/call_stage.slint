@@ -117,7 +117,8 @@ export component Tile inherits Rectangle {
         if root.p.held: Rectangle {
             background: root.c.surface.with-alpha(0.55);
         }
-        // The name in a dark pill at the bottom left: the name, then on hold, pinned, muted, then the raised hand.
+        // The name in a dark pill at the bottom left (dark in every theme, so its words and icons
+        // are white, not the theme's text colour): the name, then on hold, pinned, muted, then the raised hand.
         pill := Rectangle {
             x: 8px;
             y: root.height - self.height - 8px;
@@ -131,14 +132,14 @@ export component Tile inherits Rectangle {
                 spacing: 6px;
                 Text {
                     text: root.p.me ? @tr("{} (You)", CallStore.tagged-name(root.p)) : CallStore.tagged-name(root.p);
-                    color: root.c.fg;
+                    color: Fixed.white;
                     font-size: 12px * Theme.font-scale;
                     overflow: elide;
                     vertical-alignment: center;
                 }
                 if root.p.held: Text {
                     text: @tr("On hold");
-                    color: root.c.fg-subtle;
+                    color: Fixed.call-subtle-fg;
                     font-size: 12px * Theme.font-scale;
                     vertical-alignment: center;
                 }
@@ -149,7 +150,7 @@ export component Tile inherits Rectangle {
                     Icon {
                         c: root.c;
                         source: @image-url("../icons/pin.svg");
-                        tint: root.c.fg;
+                        tint: Fixed.white;
                         width: 16px;
                         height: 16px;
                         y: (parent.height - self.height) / 2;
@@ -160,6 +161,7 @@ export component Tile inherits Rectangle {
                     Icon {
                         c: root.c;
                         source: @image-url("../icons/mic-off.svg");
+                        tint: Fixed.white;
                         width: 16px;
                         height: 16px;
                         y: (parent.height - self.height) / 2;
@@ -195,7 +197,7 @@ export component Tile inherits Rectangle {
             Icon {
                 c: root.c;
                 source: @image-url("../icons/more.svg");
-                tint: root.c.fg;
+                tint: Fixed.white;
                 width: 16px;
                 height: 16px;
                 x: (parent.width - self.width) / 2;
@@ -214,6 +216,8 @@ export component Tile inherits Rectangle {
             width: 36px;
             height: 36px;
             text: root.p.reaction;
+            // A font with no colour emoji draws the glyph in this colour, never the default black.
+            color: root.c.fg;
             font-size: 26px;
             horizontal-alignment: center;
             vertical-alignment: center;
