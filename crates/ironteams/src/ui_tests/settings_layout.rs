@@ -532,9 +532,8 @@ fn a_settings_page_list_row_keeps_its_icon_next_to_its_label_and_its_bar_clear_o
                 .collect();
             assert!(rows.len() >= 14, "{tag} {width}: the page list");
             for row in rows {
-                let part = |id: &str| {
-                    rect(&row.query_descendants().match_id(id).find_first().unwrap())
-                };
+                let part =
+                    |id: &str| rect(&row.query_descendants().match_id(id).find_first().unwrap());
                 let r = rect(&row);
                 let (icon, label, bar) = (
                     part("SNavItem::icon-img"),
@@ -542,7 +541,11 @@ fn a_settings_page_list_row_keeps_its_icon_next_to_its_label_and_its_bar_clear_o
                     part("SNavItem::bar"),
                 );
                 // The icon is on the start side, next to the label's box.
-                let gap = if rtl { icon.0 - label.2 } else { label.0 - icon.2 };
+                let gap = if rtl {
+                    icon.0 - label.2
+                } else {
+                    label.0 - icon.2
+                };
                 assert!(
                     (0. ..24.).contains(&gap),
                     "{tag} {width}: icon {icon:?} next to label {label:?} (gap {gap})"
@@ -551,12 +554,21 @@ fn a_settings_page_list_row_keeps_its_icon_next_to_its_label_and_its_bar_clear_o
                 assert!(from_edge >= 4., "{tag} {width}: the icon is inside the row");
                 // The bar sits at the start edge and never touches the icon or the label.
                 if rtl {
-                    assert!((r.2 - bar.2).abs() < 0.5, "{tag} {width}: bar at the right edge");
+                    assert!(
+                        (r.2 - bar.2).abs() < 0.5,
+                        "{tag} {width}: bar at the right edge"
+                    );
                 } else {
-                    assert!((bar.0 - r.0).abs() < 0.5, "{tag} {width}: bar at the left edge");
+                    assert!(
+                        (bar.0 - r.0).abs() < 0.5,
+                        "{tag} {width}: bar at the left edge"
+                    );
                 }
                 assert!(!overlap(bar, icon), "{tag} {width}: bar clear of the icon");
-                assert!(!overlap(bar, label), "{tag} {width}: bar clear of the label");
+                assert!(
+                    !overlap(bar, label),
+                    "{tag} {width}: bar clear of the label"
+                );
             }
         }
     }
@@ -584,11 +596,7 @@ fn the_page_list_is_wide_enough_for_its_labels_at_the_narrow_width() {
             let r = rect(&row);
             assert!(r.2 - r.0 >= 200., "{tag}: the row is {} wide", r.2 - r.0);
             // A label that does not fit wraps to a second line; it is never cut.
-            assert!(
-                r.3 - r.1 <= 64.,
-                "{tag}: at most two lines ({})",
-                r.3 - r.1
-            );
+            assert!(r.3 - r.1 <= 64., "{tag}: at most two lines ({})", r.3 - r.1);
             assert!(label.3 <= r.3 + 0.5 && label.1 >= r.1 - 0.5);
         }
     }
@@ -605,10 +613,7 @@ fn a_settings_text_box_fills_its_card_and_follows_the_layout_direction() {
         tall(app, 1200.);
         let fields = ids(app, "Field::box");
         assert!(!fields.is_empty(), "{tag}: the ElevenLabs key box");
-        let cards: Vec<_> = ids(app, "SettingsSection::card")
-            .iter()
-            .map(rect)
-            .collect();
+        let cards: Vec<_> = ids(app, "SettingsSection::card").iter().map(rect).collect();
         for f in fields {
             let b = rect(&f);
             let card = cards
@@ -663,12 +668,16 @@ fn the_saved_notice_is_a_toast_over_the_page_that_goes_by_itself() {
     open_page(app, "general");
     app.window().set_size(LogicalSize::new(900., 700.));
     settle();
-    app.global::<crate::SettingsStore>().set_notice("Saved.".into());
+    app.global::<crate::SettingsStore>()
+        .set_notice("Saved.".into());
     settle();
     let toast = rect(&control_or_text(app, "Settings notice"));
     let (w, h) = (900., 700.);
     assert!(toast.2 - toast.0 < w - 260. - 24., "a margin on each side");
-    assert!(toast.2 - toast.0 <= 420.5, "a toast is not a full-width strip");
+    assert!(
+        toast.2 - toast.0 <= 420.5,
+        "a toast is not a full-width strip"
+    );
     assert!(h - toast.3 >= 8., "a margin under it ({})", h - toast.3);
     assert!(toast.0 > 260., "it sits over the page, not the page list");
     // It does not take room from the page.
@@ -726,9 +735,18 @@ fn the_crash_notice_grows_to_hold_its_text_and_buttons() {
         for e in ElementHandle::find_by_element_type_name(app, "BannerButton") {
             let b = rect(&e);
             buttons += 1;
-            assert!(b.1 >= banner.1 && b.3 <= banner.3, "{tag} {width}: button inside");
-            assert!(b.0 >= banner.0 && b.2 <= banner.2, "{tag} {width}: button inside");
-            assert!(!overlap(b, text), "{tag} {width}: button {b:?} clear of the text {text:?}");
+            assert!(
+                b.1 >= banner.1 && b.3 <= banner.3,
+                "{tag} {width}: button inside"
+            );
+            assert!(
+                b.0 >= banner.0 && b.2 <= banner.2,
+                "{tag} {width}: button inside"
+            );
+            assert!(
+                !overlap(b, text),
+                "{tag} {width}: button {b:?} clear of the text {text:?}"
+            );
         }
         assert_eq!(buttons, 2, "{tag} {width}: Turn off and Privacy settings");
     }
@@ -754,7 +772,11 @@ fn right_to_left_puts_the_zoom_stepper_on_the_left_of_the_more_menu() {
         );
         let centre = (minus.0 + minus.2) / 2.;
         let mid = (r.0 + r.2) / 2.;
-        assert_eq!(centre < mid, rtl, "{tag}: the stepper's side ({centre} / {mid})");
+        assert_eq!(
+            centre < mid,
+            rtl,
+            "{tag}: the stepper's side ({centre} / {mid})"
+        );
     }
     lang("en");
 }
