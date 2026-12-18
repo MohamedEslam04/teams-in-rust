@@ -100,6 +100,7 @@ mod seen_by;
 mod settings;
 mod settings_layout;
 mod settings_shots;
+mod shell;
 mod shell_list;
 mod shortcut_keys;
 mod shortcuts;
