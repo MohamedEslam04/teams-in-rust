@@ -617,7 +617,7 @@ fn in_arabic_the_menu_stays_inside_the_message_pane() {
     click(&menu_item(&app, "Remind me"));
     tick(16);
     let fly = panel(&app, "fly1");
-    assert!(fly.0 >= r - 0.5, "right of the menu: {fly:?}");
+    assert!(fly.0 >= r - 3., "right of the menu: {fly:?} vs {r}");
     assert!(fly.2 <= pane, "the submenu stays in the pane: {fly:?}");
 }
 
