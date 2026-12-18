@@ -2878,13 +2878,13 @@ impl Gateway {
     /// cannot be named, or any failed request, leaves its title as it was.
     pub async fn name_untitled(&self, convs: &mut [Conversation]) {
         let mut groups: Vec<(usize, Vec<String>)> = Vec::new();
-        for i in 0..convs.len() {
-            if !is_blank(convs[i].topic.as_deref()) {
+        for (i, c) in convs.iter_mut().enumerate() {
+            if !is_blank(c.topic.as_deref()) {
                 continue;
             }
-            match convs[i].kind {
+            match c.kind {
                 ConversationKind::Channel => {
-                    let Some(Resource::Channel(key)) = conversation_of(&convs[i].id) else {
+                    let Some(Resource::Channel(key)) = conversation_of(&c.id) else {
                         continue;
                     };
                     if let Ok(Some((team, channel))) = self.backend.channel_names(&key).await {
@@ -2895,12 +2895,12 @@ impl Gateway {
                             } else {
                                 format!("{team} > {channel}")
                             };
-                            convs[i].topic = Some(title);
+                            c.topic = Some(title);
                         }
                     }
                 }
                 ConversationKind::Group if groups.len() < MAX_NAMED_GROUPS => {
-                    if let Ok((members, _)) = self.backend.thread_members(&convs[i].id).await {
+                    if let Ok((members, _)) = self.backend.thread_members(&c.id).await {
                         let others: Vec<&String> =
                             members.iter().filter(|m| **m != self.self_mri).collect();
                         let all_apps = others.iter().all(|m| m.starts_with("28:"));
