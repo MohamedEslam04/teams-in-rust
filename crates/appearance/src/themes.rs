@@ -19,6 +19,9 @@ use std::path::Path;
 use std::sync::LazyLock;
 use uuid::Uuid;
 
+/// Moved to `store`, shared with `styles.json`; kept here so `themes::LoadNote` still names it.
+pub use crate::store::LoadNote;
+
 pub const FILE_NAME: &str = "themes.json";
 /// The most custom themes `themes.json` keeps.
 pub const MAX_CUSTOM: usize = 50;
@@ -687,15 +690,6 @@ pub struct ThemesFile {
     pub custom: Vec<ThemeDef>,
 }
 
-/// What the loader dropped, for the caller to log.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct LoadNote {
-    /// Custom entries left out (unreadable, a bad id or name, a repeated id, or over the limit).
-    pub skipped: usize,
-    /// The file could not be read as JSON and was renamed `themes.json.bad`.
-    pub renamed_bad: bool,
-}
-
 /// Why a theme could not be added or changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeError {
@@ -707,36 +701,11 @@ pub enum ThemeError {
 
 impl ThemesFile {
     /// Reads the file. A field of the wrong shape takes its default and a bad custom entry is
-    /// skipped; a file that is not a JSON object is renamed `.bad` first, so the themes in it
-    /// are never overwritten. A missing file gives the defaults.
+    /// skipped; a file over 1 MiB or not a JSON object is renamed `.bad` first, so the themes in
+    /// it are never overwritten. A missing file gives the defaults (`store::read_object_or_bad`).
     pub fn load_from(path: &Path) -> (ThemesFile, LoadNote) {
-        let mut note = LoadNote::default();
-        let bytes = match std::fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(err) => {
-                if err.kind() == std::io::ErrorKind::NotFound {
-                    tracing::debug!("appearance: no themes file yet, using the defaults");
-                } else {
-                    tracing::warn!(%err, "appearance: cannot read the themes file, using the defaults");
-                }
-                return (ThemesFile::default(), note);
-            }
-        };
-        let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(&bytes) else {
-            let mut bad = path.as_os_str().to_owned();
-            bad.push(".bad");
-            match std::fs::rename(path, bad) {
-                Ok(()) => {
-                    note.renamed_bad = true;
-                    tracing::warn!(
-                        "appearance: the themes file is not a JSON object, kept as themes.json.bad"
-                    );
-                }
-                Err(err) => tracing::warn!(
-                    %err,
-                    "appearance: the themes file is not a JSON object and could not be renamed"
-                ),
-            }
+        let (obj, mut note) = store::read_object_or_bad(path);
+        let Some(obj) = obj else {
             return (ThemesFile::default(), note);
         };
         let field = |key: &str| obj.get(key).cloned();

@@ -371,6 +371,139 @@ fn reset_theme_files_resets_choice_account_call_and_fonts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn classic_with(messages: Option<appearance::styles::Messages>) -> appearance::StyleChoice {
+    appearance::StyleChoice {
+        id: appearance::styles::CLASSIC_ID.into(),
+        changes: appearance::StyleChanges {
+            messages,
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn an_old_appearance_json_with_compact_gives_classic_with_dense_lines() {
+    let dir = tempfile_dir("styles-legacy");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(appearance::prefs::FILE_NAME),
+        br#"{"theme": "dark", "message_style": "compact"}"#,
+    )
+    .unwrap();
+    let l = Local::load(&dir);
+    assert_eq!(l.styles, appearance::StylesFile::default());
+    assert_eq!(
+        l.styles.choice, None,
+        "no choice yet: derived from today's settings"
+    );
+    let derived = appearance::styles_file::from_legacy(l.appearance.message_style);
+    assert_eq!(
+        derived,
+        classic_with(Some(appearance::styles::Messages::DenseLines))
+    );
+    let style = derived.changes.apply(appearance::styles::classic());
+    assert_eq!(
+        style.choices.messages,
+        appearance::styles::Messages::DenseLines
+    );
+    assert!(
+        !dir.join(appearance::styles_file::FILE_NAME).exists(),
+        "loading writes nothing"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_downgrade_builds_files_load_unchanged_after_save_styles() {
+    let dir = tempfile_dir("styles-downgrade");
+    std::fs::create_dir_all(&dir).unwrap();
+    // The files an older build wrote, byte for byte.
+    let appearance_json = br#"{"theme": "light", "message_style": "flat", "density": "compact"}"#;
+    let themes_json = br#"{"choice": {"fixed": "builtin:dusk"}, "custom": []}"#;
+    std::fs::write(dir.join(appearance::prefs::FILE_NAME), appearance_json).unwrap();
+    std::fs::write(dir.join(appearance::themes::FILE_NAME), themes_json).unwrap();
+    let before = Local::load(&dir);
+    let mut l = before.clone();
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    });
+    l.save_styles().unwrap();
+    assert_eq!(
+        std::fs::read(dir.join(appearance::prefs::FILE_NAME)).unwrap(),
+        appearance_json,
+        "appearance.json is not written before L5"
+    );
+    assert_eq!(
+        std::fs::read(dir.join(appearance::themes::FILE_NAME)).unwrap(),
+        themes_json
+    );
+    let back = Local::load(&dir);
+    assert_eq!(back.appearance, before.appearance);
+    assert_eq!(back.themes, before.themes);
+    assert_eq!(back.styles, l.styles);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_corrupt_styles_json_becomes_bad_and_classic_applies() {
+    let dir = tempfile_dir("styles-corrupt");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(appearance::styles_file::FILE_NAME);
+    std::fs::write(&path, b"{ \"choice\": ").unwrap();
+    let l = Local::load(&dir);
+    assert_eq!(l.styles, appearance::StylesFile::default());
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read(dir.join("styles.json.bad")).unwrap(),
+        b"{ \"choice\": "
+    );
+    // No choice and the default message style: plain Classic.
+    assert_eq!(
+        appearance::styles_file::from_legacy(l.appearance.message_style),
+        classic_with(None)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_style_trial_is_never_written() {
+    let dir = tempfile_dir("styles-trial");
+    let mut l = Local::load(&dir);
+    l.style_trial = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    });
+    l.save_styles().unwrap();
+    let text = std::fs::read_to_string(dir.join(appearance::styles_file::FILE_NAME)).unwrap();
+    assert!(!text.contains("calm"), "{text}");
+    let back = Local::load(&dir);
+    assert_eq!(back.style_trial, None);
+    assert_eq!(back.styles.choice, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reset_look_files_picks_classic_and_keeps_custom_styles() {
+    let dir = tempfile_dir("reset-look");
+    let mut l = Local::load(&dir);
+    let custom = l.styles.add("Mine", appearance::styles::classic()).unwrap();
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: custom.clone(),
+        changes: appearance::StyleChanges {
+            spacing: Some(0),
+            ..Default::default()
+        },
+    });
+    l.save_styles().unwrap();
+    reset_look_files(&dir).unwrap();
+    let back = Local::load(&dir);
+    assert_eq!(back.styles.choice, Some(classic_with(None)));
+    assert_eq!(back.styles.custom.len(), 1, "custom styles stay");
+    assert_eq!(back.styles.custom[0].id, custom);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn look_uses_the_account_entry_and_the_clock() {
     let mut l = Local::load(&tempfile_dir("look-account"));
