@@ -53,6 +53,9 @@ teams-proto = { version = "0.0.0", path = "../teams-proto" }
 # server's `transcribe_voice`.
 transcribe = { version = "0.0.0", path = "../transcribe" }
 voice = { version = "0.0.0", path = "../voice" }
+# "Waiting on me": the rule and the working-hours clock, shared with the MCP server's
+# `waiting_on_me`.
+waiting = { version = "0.0.0", path = "../waiting" }
 # Self-updates for Velopack installs (Setup.exe, the .pkg, the AppImage): delta downloads from the
 # GitHub releases, applied on restart or quit. Keep it on the same version as `vpk` in release.yml.
 # `public-utils` only makes `velopack::download` and `velopack::bundle` public (no new dependency):

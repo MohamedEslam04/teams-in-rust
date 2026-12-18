@@ -116,6 +116,7 @@ pub(crate) mod util;
 mod video_clips;
 mod visibility;
 mod voice_messages;
+mod waiting_on_me;
 
 pub use activity::ActivityCmd;
 #[cfg(test)]
@@ -167,6 +168,7 @@ pub use speech::{SecretKey, SpeechCmd};
 pub(crate) use video_clips::RecordedClip;
 pub use video_clips::{ClipCamera, ClipCmd, ClipDevices};
 pub use voice_messages::VoiceCmd;
+pub use waiting_on_me::{WaitingCmd, WaitingData};
 
 /// Commands sent by the UI.
 #[derive(Debug, Clone)]
@@ -263,6 +265,8 @@ pub enum Cmd {
     Apps(AppsCmd),
     /// Reminders on messages and snoozed chats (local to this device).
     Remind(RemindCmd),
+    /// "Waiting on me": Done on a row (local to this device), or work the list out again.
+    Waiting(WaitingCmd),
     /// Voice messages: the players in chat rows and the recorder (`voice_messages`).
     Voice(VoiceCmd),
     /// Settings > Speech to text: the setup check, the download and the speed test (`speech`).
@@ -536,6 +540,8 @@ pub struct Engine {
     engage: Mutex<engage::State>,
     lists: Mutex<lists::State>,
     remind: Mutex<remind::State>,
+    /// "Waiting on me": the last messages, the Done marks and the clock (`waiting_on_me`).
+    waiting: Mutex<waiting_on_me::State>,
     chat_note: Mutex<chat_note::State>,
     /// The Undo offered after deleting a message or hiding a chat (`undo`).
     undo: Mutex<undo::State>,
@@ -706,6 +712,7 @@ impl Engine {
             engage: Mutex::new(engage::State::default()),
             lists: Mutex::new(lists::State::default()),
             remind: Mutex::new(remind::State::default()),
+            waiting: Mutex::default(),
             chat_note: Mutex::default(),
             undo: Mutex::default(),
             meeting_options: Mutex::default(),
@@ -930,6 +937,8 @@ impl Engine {
         if on(S::Reminders) {
             self.start_reminders();
         }
+        // "Waiting on me" runs for every account kind (Teams free counts in the default hours).
+        self.start_waiting();
         if on(S::MuteExpiry) {
             self.start_mute_expiry();
         }
@@ -1314,6 +1323,7 @@ impl Engine {
             Cmd::Apps(c) => self.apps_cmd(c).await?,
             // Boxed: the notification's "Open" opens a chat through `handle` again.
             Cmd::Remind(c) => Box::pin(self.remind_cmd(c)).await?,
+            Cmd::Waiting(c) => self.waiting_cmd(c),
             Cmd::Voice(c) => Box::pin(self.voice_cmd(c)).await?,
             Cmd::Speech(c) => Box::pin(self.speech_cmd(c)).await?,
             Cmd::Dictation(c) => self.dictation_cmd(c),

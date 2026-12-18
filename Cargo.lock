@@ -3781,6 +3781,7 @@ dependencies = [
  "url",
  "velopack",
  "voice",
+ "waiting",
  "webhost",
  "windows-sys 0.61.2",
  "winresource",

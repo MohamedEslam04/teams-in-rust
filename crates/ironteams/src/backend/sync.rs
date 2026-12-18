@@ -243,6 +243,8 @@ impl Engine {
         }
 
         self.store_sync_rows(&convs, &snap, &meta, &channel_info, &members, personal)?;
+        // "Waiting on me" keeps each chat's last message (the store has no sender for it).
+        self.waiting_note_sync(&convs, reads != Reads::Pushed);
         #[cfg(feature = "calls")]
         self.ui.direct_chats_changed();
         {

@@ -1205,6 +1205,16 @@ fn main() -> anyhow::Result<()> {
     {
         let tx = tx.clone();
         window
+            .global::<WaitingStore>()
+            .on_command(move |name, arg| {
+                if let Some(c) = backend::WaitingCmd::parse(&name, &arg) {
+                    let _ = tx.send(Cmd::Waiting(c));
+                }
+            });
+    }
+    {
+        let tx = tx.clone();
+        window
             .global::<MeetingOptionsStore>()
             .on_command(move |name, arg| {
                 if let Some(c) = backend::MeetingOptionsCmd::parse(&name, &arg) {

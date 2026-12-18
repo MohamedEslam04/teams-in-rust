@@ -4584,6 +4584,31 @@ msgstr "لوحة الأوامر"
 msgid "Catch up · {}"
 msgstr "اللحاق · {}"
 
+# "Waiting on me" (docs/designs/waiting-on-me.md): Egyptian wording, as the approved mockup.
+msgid "Waiting on me · {}"
+msgstr "مستنيين ردك · {}"
+
+msgid "Waiting on me"
+msgstr "مستنيين ردك"
+
+msgid "Read, not answered"
+msgstr "قريتها ومردتش"
+
+msgid "Nobody is waiting on you."
+msgstr "مفيش حد مستني رد منك."
+
+msgid "Mentioned you in {}"
+msgstr "عملك منشن في {}"
+
+msgid "1:1 chat"
+msgstr "شات 1:1"
+
+msgid "waiting {}h"
+msgstr "من {} س"
+
+msgid "waiting {}h {}m"
+msgstr "من {} س و{} د"
+
 msgid "You're all caught up"
 msgstr "لا توجد رسائل غير مقروءة"
 
