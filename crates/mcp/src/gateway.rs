@@ -34,7 +34,7 @@
 use crate::audit::Audit;
 use crate::policy::{
     Decision, Gate, Need, Policy, REFUSAL, REFUSAL_MEETING, Resource, ResourceKind, ScopeId,
-    decide, decide_session, footer, gate_of,
+    canonical_key, decide, decide_session, footer, gate_of,
 };
 use crate::server::drafts::Action;
 use crate::server::uploads::{self, Upload};
@@ -51,6 +51,7 @@ use stt::db::{Status, Stored, TranscriptDb};
 use teams_proto::Client;
 use teams_proto::activity::ActivityItem;
 use teams_proto::ams::is_ams_url;
+use teams_proto::calllog::{CallOutcome, CallRecord};
 use teams_proto::cards::split_voice;
 use teams_proto::chatsvc::HistoryPage;
 use teams_proto::delivery::Importance;
@@ -69,6 +70,8 @@ use teams_proto::time::now_ms;
 
 /// How many conversations one list call asks Teams for. A list this long may be cut short.
 const LIST_PAGE: u32 = 100;
+/// The most calls of the call log one `my_day` reads.
+pub const MAX_CALLS: usize = 100;
 /// How long the account's conversation list, kept for the footer count, is trusted.
 const INDEX_TTL_MS: i64 = 10 * 60 * 1000;
 /// How many pages of global search one call reads.
@@ -241,6 +244,12 @@ pub trait Backend: Send + Sync {
         n: u32,
     ) -> BResult<HistoryPage>;
     async fn mentions(&self, n: u32) -> BResult<Vec<ActivityItem>>;
+    /// The user's call log, newest first: the calls that started at or after `since_ms`, at most
+    /// [`MAX_CALLS`]. The log names the other side of every call, so only [`Gateway::calls`]
+    /// may hand any of it on.
+    async fn call_log(&self, _since_ms: i64) -> BResult<Vec<CallRecord>> {
+        Err(ServiceError::NotAllowed)
+    }
     async fn search_messages(
         &self,
         self_mri: &str,
@@ -544,6 +553,10 @@ impl Backend for Live {
 
     async fn mentions(&self, n: u32) -> BResult<Vec<ActivityItem>> {
         svc(self.client.mentions(n).await)
+    }
+
+    async fn call_log(&self, since_ms: i64) -> BResult<Vec<CallRecord>> {
+        svc(teams_proto::calllog::calls_since(&self.client, since_ms, MAX_CALLS).await)
     }
 
     async fn search_messages(
@@ -1010,6 +1023,17 @@ impl Permit {
             _ => None,
         }
     }
+}
+
+/// A call of the call log whose chat is shared with AI ([`Gateway::calls`]).
+#[derive(Debug, Clone)]
+pub struct SharedCall {
+    pub record: CallRecord,
+    /// The key of the shared chat or channel the call belongs to.
+    pub chat_id: String,
+    pub kind: ConversationKind,
+    /// The chat's title when the conversation list names one.
+    pub title: Option<String>,
 }
 
 /// A tool call that lists conversations: the one policy snapshot it decides from, and proof that
@@ -2954,6 +2978,65 @@ impl Gateway {
             if let Some(name) = named.get(&m.source_thread_id) {
                 m.thread_topic = name.clone();
             }
+        }
+        Ok(kept)
+    }
+
+    /// The calls of the user's call log that started at or after `since_ms`, newest first, and
+    /// only those whose chat is shared with AI. Each call is decided by its chat before it is
+    /// handed back, so a call the user has not shared is dropped whole, with the name of the
+    /// other side: a group call or meeting by the thread of the log entry, a 1:1 call by the
+    /// allowed 1:1 chat of `chats` with the same person (a one-to-one entry whose thread is not
+    /// a shared chat falls back to it). A call with no chat, a voicemail, and a call whose chat is
+    /// not allowed leave no trace.
+    pub async fn calls(
+        &self,
+        call: &Call,
+        since_ms: i64,
+        chats: &[Conversation],
+    ) -> Result<Vec<SharedCall>, String> {
+        let all = self
+            .backend
+            .call_log(since_ms)
+            .await
+            .map_err(|e| e.text().to_string())?;
+        let fresh = self.reader.snapshot();
+        let mut kept = Vec::new();
+        for record in all {
+            if record.start_ms < since_ms || record.outcome == CallOutcome::Voicemail {
+                continue;
+            }
+            let by_thread = record
+                .thread_id
+                .as_deref()
+                .and_then(conversation_of)
+                .filter(|r| self.allowed_for(call, &fresh, Some(r), Need::Read));
+            let resource = match by_thread {
+                Some(r) => Some(r),
+                None if record.is_group => None,
+                None => record.other_mri.as_deref().and_then(|mri| {
+                    chats.iter().find_map(|c| {
+                        let r = conversation_of(&c.id)?;
+                        (self.other_party(&c.id).as_deref() == Some(mri)
+                            && self.allowed_for(call, &fresh, Some(&r), Need::Read))
+                        .then_some(r)
+                    })
+                }),
+            };
+            let Some(Resource::Chat(key) | Resource::Channel(key)) = resource else {
+                continue;
+            };
+            let title = chats
+                .iter()
+                .find(|c| canonical_key(&c.id).is_ok_and(|k| k == key))
+                .and_then(|c| c.topic.clone())
+                .filter(|t| !is_blank(Some(t.as_str())));
+            kept.push(SharedCall {
+                kind: conversation_kind(&key, None),
+                chat_id: key,
+                title,
+                record,
+            });
         }
         Ok(kept)
     }

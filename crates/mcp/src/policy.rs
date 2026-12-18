@@ -571,6 +571,9 @@ pub const TOOL_GATES: &[ToolGate] = &[
     row("list_chats", ResourceKind::Chat, Need::Read),
     row("read_chat", ResourceKind::Chat, Need::Read),
     row("catch_up", ResourceKind::Chat, Need::Read),
+    // What the user did since a time, in the chats and channels shared with AI: each conversation,
+    // and each call by its chat, is decided before its content is returned (`Gateway::calls`).
+    row("my_day", ResourceKind::Chat, Need::Read),
     // The shared chats and channels whose last message waits on the user's reply (the app's
     // "Waiting on me" rule): the account's list filtered first, then only allowed ones are read.
     row("waiting_on_me", ResourceKind::Chat, Need::Read),

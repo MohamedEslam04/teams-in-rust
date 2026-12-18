@@ -17,7 +17,7 @@ const HASH_CHARS: usize = 12;
 /// The tools that return the content of conversations (an image or a voice message's transcript of
 /// a chat message too, a meeting recording's transcript, and a watch's polls). A refused call, a draft, and the calendar and people
 /// tools are not "reads" of a conversation.
-const READ_TOOLS: [&str; 9] = [
+const READ_TOOLS: [&str; 10] = [
     "list_chats",
     "read_chat",
     "read_meeting_transcript",
@@ -27,6 +27,7 @@ const READ_TOOLS: [&str; 9] = [
     "read_attachment",
     "transcribe_voice",
     "watch_conversation",
+    "my_day",
 ];
 
 /// The truncated SHA-256 of a conversation key, as lowercase hex.
@@ -161,6 +162,7 @@ mod tests {
             "read_attachment",
             "transcribe_voice",
             "watch_conversation",
+            "my_day",
         ] {
             let dir = log(&[&access("2026-11-28T10:00:00.000Z", tool, "allowed", &["h"])]);
             assert_eq!(last_reads(dir.path()).len(), 1, "{tool}");

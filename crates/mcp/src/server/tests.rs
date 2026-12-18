@@ -3,6 +3,7 @@
 
 use super::Server;
 use super::attachments::MAX_SIDE;
+use super::day::MyDay;
 use super::read::{
     CalendarAgenda, CatchUp, FindFreeTime, FindPeople, GetPresence, ListChats, MeetingDetail,
     ReadAttachment, ReadChat, ReadMeetingTranscript, SearchMessages, TranscribeVoice,
@@ -38,13 +39,15 @@ use stt::db::Status;
 
 mod meeting_transcripts;
 mod message_actions;
+mod my_day;
 mod waiting;
 
-const ALL_TOOLS: [&str; 33] = [
+const ALL_TOOLS: [&str; 34] = [
     "list_chats",
     "read_chat",
     "read_meeting_transcript",
     "catch_up",
+    "my_day",
     "waiting_on_me",
     "search_messages",
     "read_attachment",
@@ -113,6 +116,7 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
             .await
         }
         "catch_up" => s.catch_up(Parameters(CatchUp { since_hours: None })).await,
+        "my_day" => s.my_day(Parameters(MyDay { since_hours: None })).await,
         "waiting_on_me" => s.waiting_on_me().await,
         "read_meeting_transcript" => {
             s.read_meeting_transcript(Parameters(ReadMeetingTranscript {
@@ -353,7 +357,7 @@ fn names_one_conversation(tool: &str) -> bool {
         })
     ) && !matches!(
         tool,
-        "list_chats" | "catch_up" | "waiting_on_me" | "search_messages"
+        "list_chats" | "catch_up" | "waiting_on_me" | "search_messages" | "my_day"
     )
 }
 
@@ -366,6 +370,7 @@ fn every_registered_tool_has_a_gate_and_every_gate_a_tool() {
         .iter()
         .chain(Server::write_router().list_all().iter())
         .chain(Server::watch_router().list_all().iter())
+        .chain(Server::day_router().list_all().iter())
         .chain(Server::waiting_router().list_all().iter())
         .map(|t| t.name.to_string())
         .collect();
