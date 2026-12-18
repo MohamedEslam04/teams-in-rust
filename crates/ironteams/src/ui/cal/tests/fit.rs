@@ -237,7 +237,8 @@ fn the_week_shows_all_seven_days_at_1000px() {
 fn the_new_event_form_keeps_everything_inside_its_edges() {
     for width in [700., 1000., 1400.] {
         let app = app(View::WorkWeek, &[]);
-        app.window().set_size(LogicalSize::new(width, 1000.));
+        // Tall, so the whole form is in view: the test finds only what is drawn.
+        app.window().set_size(LogicalSize::new(width, 1400.));
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         wire(&app, tx);
         open_form(
