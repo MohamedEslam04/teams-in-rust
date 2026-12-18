@@ -25,7 +25,7 @@ pub use parse::parse_teams_html;
 pub use quotes::{QuoteSplit, split_quote_blocks};
 pub use rich::{
     ListItem, RichBlock, RichDoc, RichList, RichTable, TableCell, markdown_to_composer_html,
-    markdown_to_rich, parse_rich_html,
+    markdown_to_composer_html_with_tickets, markdown_to_rich, parse_rich_html,
 };
 pub use tickets::{
     TicketMap, TicketParts, TicketRow, candidates as ticket_candidates, is_ticket_link_text,

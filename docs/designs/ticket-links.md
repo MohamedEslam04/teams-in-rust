@@ -17,8 +17,8 @@ those ids as links that open the Linear issue in the browser. The text on screen
 IronTeams does not ask the user for anything. It learns which Linear workspace a prefix belongs to
 from full Linear links that people in the user's own organization have already sent in chats, for
 example `https://linear.app/acme/issue/AGH-12/fix-login`. Until a prefix has been learned, its ids
-stay plain text. Nothing changes in Teams: other people, Teams web and the phone app see the same
-plain text as before.
+stay plain text. Messages already in Teams are not changed; ids the user sends from IronTeams go
+out as real links (see "Sent messages").
 
 ## The Problem
 
@@ -67,7 +67,8 @@ account, and turn matching ids into links in message bubbles.
 ## Non-Goals
 
 -   A Linear API key, issue title, status, assignee or hover card.
--   Any change to the message text sent to or stored in Teams.
+-   Any change to the message text sent to or stored in Teams (superseded for the user's own
+    messages, see "Sent messages" below: the words stay as typed, ids become links).
 -   Ids in the chat list preview, notifications, search results, Saved, reply quotes or the
     composer (message bubbles only, see Open Questions).
 -   A typed setting for prefixes or workspaces.
@@ -242,6 +243,23 @@ No I/O and no global state, so every rule is unit-tested.
 2. If the HTML contains `linear.app/`: candidates, sender check, maybe learn, maybe revision + 1.
 3. Bubble parse: URL pass, then ticket pass with the current map.
 4. If the revision changed: the open chat redraws; affected rows re-parse.
+
+### Sent messages
+
+Showing a link only inside IronTeams left people on Teams (desktop, phone, web) with plain
+`AGH-123`. When the user sends from a message box, every id whose prefix the account's map
+resolves (known, not in conflict, not removed) goes out as
+`<a href="https://linear.app/<workspace>/issue/<ID-UPPERCASE>">` around the id as typed. It is the
+same pass as the display one (`render::linkify_tickets_doc`, run by
+`render::markdown_to_composer_html_with_tickets` right after the typed-address pass), so the same
+ids are skipped: code, code blocks, existing links, mentions (they are placeholders until the
+mention spans are put in) and parts of longer words or paths. It covers a new message, a reply, an
+edit of the user's own message, a scheduled message and a notification card's quick reply, in chats
+and channels. There is no setting. An id of an unknown prefix goes out as text, as before.
+Editing a sent message shows such a link as the bare id again (`composer_source`), and sending the
+edit links it anew. Out of scope: the MCP server's drafts (it is not given the map) and the
+secondary boxes that send plain text (Forward's note, New chat's first message, the Activity
+reply).
 
 ## Alternatives Considered
 
