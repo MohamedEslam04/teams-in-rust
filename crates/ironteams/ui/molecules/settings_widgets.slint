@@ -404,8 +404,9 @@ export component SNavItem inherits Rectangle {
         y: (root.height - self.height) / 2;
     }
     nl := Text {
-        x: Theme.rtl ? root.edge : root.edge + root.icon-size + root.gap;
-        width: max(0px, root.width - 2 * root.edge - root.icon-size - root.gap);
+        // The label runs to the row's far edge, as it always did.
+        x: Theme.rtl ? 0px : root.edge + root.icon-size + root.gap;
+        width: max(0px, root.width - root.edge - root.icon-size - root.gap);
         height: root.height;
         horizontal-alignment: Theme.start-align;
         text: root.label;
