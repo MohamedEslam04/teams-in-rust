@@ -280,6 +280,52 @@ fn typing_asks_for_suggestions_and_arrow_keys_choose_one() {
     assert!(!tb(&app).get_search_open());
 }
 
+/// Live run (v0.3.1): with Settings open, a chat chosen in the search box closed the box and
+/// opened the chat behind Settings, which stayed on screen.
+#[test]
+fn a_chat_suggestion_chosen_with_settings_open_leaves_settings() {
+    let app = ready_window(None);
+    let _find = record_find(&app);
+    app.on_select_chat(|_| {});
+    let settings = app.global::<SettingsStore>();
+    settings.invoke_show("general".into());
+    assert!(settings.get_open());
+    focus_box(&app);
+    type_text(&app, "sa");
+    UiHandle::new(app.as_weak()).topbar_suggestions(
+        "sa".into(),
+        vec![SuggestData {
+            person: String::new(),
+            kind: "chat",
+            id: "c1".into(),
+            title: "Sara and team".into(),
+            subtitle: "Chat".into(),
+            initials: "ST".into(),
+            color: 0x5b5fc7,
+        }],
+    );
+    press(&app, Key::DownArrow);
+    enter(&app);
+    assert!(!settings.get_open(), "Settings gave way to the chat");
+    assert_eq!(app.get_view(), "chat");
+}
+
+#[test]
+fn a_message_hit_chosen_with_settings_open_leaves_settings() {
+    let (h, _log) = engine_window();
+    h.select(NOTES);
+    let settings = h.app.global::<SettingsStore>();
+    settings.invoke_show("general".into());
+    focus_box(&h.app);
+    type_text(&h.app, "deployed");
+    pause_typing();
+    assert_eq!(row_kinds(&h.app), ["message", "search"]);
+    press(&h.app, Key::DownArrow);
+    enter(&h.app);
+    assert_eq!(h.app.get_current_id(), BACKEND);
+    assert!(!settings.get_open(), "Settings gave way to the chat");
+}
+
 #[test]
 fn a_channel_suggestion_opens_the_channel_in_the_teams_view() {
     let app = ready_window(None);
