@@ -958,7 +958,8 @@ export component AppWindow inherits Window {
                                 mouse-cursor: col-resize;
                                 moved => {
                                     if self.pressed {
-                                        root.sidebar-width = clamp(Shell.list-want(root.sidebar-width) + self.mouse-x - self.pressed-x, Shell.list-min, Shell.list-max);
+                                        // Times `dir`: toward the conversation widens the list in Arabic too.
+                                        root.sidebar-width = clamp(Shell.list-want(root.sidebar-width) + Shell.dir * (self.mouse-x - self.pressed-x), Shell.list-min, Shell.list-max);
                                     }
                                 }
                             }
@@ -1293,7 +1294,8 @@ export component AppWindow inherits Window {
                                 mouse-cursor: col-resize;
                                 moved => {
                                     if self.pressed {
-                                        SplitStore.width = max(300px, min(root.chat-room - 5px - 360px, root.split-width - (self.mouse-x - self.pressed-x)));
+                                        // Times `dir`: toward the conversation widens the pane in Arabic too.
+                                        SplitStore.width = max(300px, min(root.chat-room - 5px - 360px, root.split-width - Shell.dir * (self.mouse-x - self.pressed-x)));
                                     }
                                 }
                             }
