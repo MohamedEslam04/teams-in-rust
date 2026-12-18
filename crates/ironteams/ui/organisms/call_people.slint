@@ -69,6 +69,8 @@ component PersonRow inherits Rectangle {
         }
         if root.p.reaction != "": Text {
             text: root.p.reaction;
+            // A font with no colour emoji draws the glyph in this colour, never the default black.
+            color: root.c.fg;
             font-size: 18px;
             vertical-alignment: center;
             accessible-role: text;
@@ -380,7 +382,10 @@ export component PeoplePanel inherits Rectangle {
                 }
                 if CallStore.in-lobby > 0: HorizontalLayout {
                     height: 32px;
-                    padding-left: 10px;
+                    // Room on both sides, so "Admit all" is not against the panel's edge.
+                    padding: 10px;
+                    padding-top: 0px;
+                    padding-bottom: 0px;
                     spacing: 8px;
                     Text {
                         text: @tr("Waiting in lobby ({})", CallStore.in-lobby);

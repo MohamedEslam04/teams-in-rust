@@ -652,6 +652,8 @@ export component AppWindow inherits Window {
     // right of the list holds both, the open chat at least 360px and the pane at least 300px;
     // a narrower window hides it until it is wide enough again. Rust reads `split-fits`.
     property <length> chat-room: root.width - AppsStore.rail-width - root.list-width - 5px;
+    // The left edge of the message pane in window coordinates (0 when the chat has the window or a page is over it).
+    property <length> pane-left: !root.single-pane && !root.page-shown && root.view != "search" ? AppsStore.rail-width + root.list-width + 5px : 0px;
     out property <bool> split-fits: !root.single-pane && root.chat-room >= 360px + 5px + 300px;
     property <bool> split-shown: SplitStore.open && root.split-fits && root.view != "search";
     property <length> split-width: max(300px, min(SplitStore.width > 0px ? SplitStore.width : (root.chat-room - 5px) / 2, root.chat-room - 5px - 360px));
@@ -1447,6 +1449,7 @@ export component AppWindow inherits Window {
         menu-w <=> root.menu-w;
         menu-x: root.menu-x;
         menu-y: root.menu-y;
+        pane-left: root.pane-left;
         menu-link-url: root.menu-link-url;
         menu-link-host: root.menu-link-host;
         menu-link-text: root.menu-link-text;

@@ -394,9 +394,10 @@ component ChatItem inherits Rectangle {
                         overflow: elide;
                         // A private channel's lock follows the name.
                         horizontal-stretch: root.data.private ? 0 : 1;
-                        // The UI's reading side, so the names line up in one column; the text
-                        // keeps its own direction inside.
-                        horizontal-alignment: Theme.start-align;
+                        // The avatar is on the left in every language (the rows are not mirrored),
+                        // so every name starts at the same left edge, an Arabic one and an English
+                        // one alike; the text keeps its own reading direction inside.
+                        horizontal-alignment: left;
                     }
                     if root.data.private: Icon {
                         c: root.c;
@@ -435,7 +436,8 @@ component ChatItem inherits Rectangle {
                         font-weight: root.data.unread ? 600 : 400;
                         font-size: 12px * Theme.font-scale;
                         overflow: elide;
-                        horizontal-alignment: Theme.start-align;
+                        // Under the name, at the same left edge.
+                        horizontal-alignment: left;
                     }
                 }
             }

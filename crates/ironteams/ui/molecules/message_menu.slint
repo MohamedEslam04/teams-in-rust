@@ -343,6 +343,9 @@ export component MessageMenu inherits Rectangle {
     // Where it was asked for (the pointer, or the "…" button), in this component's coordinates.
     in property <length> at-x;
     in property <length> at-y;
+    // The left edge of the pane the menu was opened in (the chat list and its divider are left of
+    // it). A menu asked for inside the pane stays right of it; 0 keeps it inside the window only.
+    in property <length> bound-left: 0px;
     // Opened from the keyboard: the first row has the focus ring.
     in property <bool> keyboard-opened: false;
     in property <bool> mine;
@@ -761,10 +764,12 @@ export component MessageMenu inherits Rectangle {
     // and down; it flips to the other side, or up, when it does not fit, and stays `edge` inside
     // the window. A submenu opens beside its row on the end side, else on the other side.
     property <length> edge: 8px;
+    // The left limit of the cards: `edge` inside the pane when the menu was asked for in it.
+    property <length> lo: root.at-x >= root.bound-left ? root.bound-left + root.edge : root.edge;
     property <length> main-w: Math.clamp(main-items.preferred-width + 2px, 260px, 320px);
     property <length> main-h: min(main-items.preferred-height + 2px, root.height - 2 * root.edge);
-    property <length> main-x: max(root.edge, min(
-        Theme.rtl ? (root.at-x - root.main-w >= root.edge ? root.at-x - root.main-w : root.at-x)
+    property <length> main-x: max(root.lo, min(
+        Theme.rtl ? (root.at-x - root.main-w >= root.lo ? root.at-x - root.main-w : root.at-x)
             : (root.at-x + root.main-w <= root.width - root.edge ? root.at-x : root.at-x - root.main-w),
         root.width - root.main-w - root.edge));
     property <length> main-y: max(root.edge, min(
@@ -773,17 +778,17 @@ export component MessageMenu inherits Rectangle {
 
     property <length> f1-w: Math.clamp(f1-items.preferred-width + 2px, 200px, 320px);
     property <length> f1-h: min(f1-items.preferred-height + 2px, root.height - 2 * root.edge);
-    property <bool> f1-right: Theme.rtl ? root.main-x - root.f1-w + 2px < root.edge
+    property <bool> f1-right: Theme.rtl ? root.main-x - root.f1-w + 2px < root.lo
         : root.main-x + root.main-w - 2px + root.f1-w <= root.width - root.edge;
-    property <length> f1-x: max(root.edge, min(root.f1-right ? root.main-x + root.main-w - 2px : root.main-x - root.f1-w + 2px, root.width - root.f1-w - root.edge));
+    property <length> f1-x: max(root.lo, min(root.f1-right ? root.main-x + root.main-w - 2px : root.main-x - root.f1-w + 2px, root.width - root.f1-w - root.edge));
     // Its first row level with the row that opened it (1px border, 6px padding).
     property <length> f1-y: max(root.edge, min(root.main-y + 1px + main-flick.viewport-y + root.y1 - 7px, root.height - root.f1-h - root.edge));
 
     property <length> f2-w: Math.clamp(f2-items.preferred-width + 2px, 200px, 320px);
     property <length> f2-h: min(f2-items.preferred-height + 2px, root.height - 2 * root.edge);
-    property <bool> f2-right: Theme.rtl ? root.f1-x - root.f2-w + 2px < root.edge
+    property <bool> f2-right: Theme.rtl ? root.f1-x - root.f2-w + 2px < root.lo
         : root.f1-x + root.f1-w - 2px + root.f2-w <= root.width - root.edge;
-    property <length> f2-x: max(root.edge, min(root.f2-right ? root.f1-x + root.f1-w - 2px : root.f1-x - root.f2-w + 2px, root.width - root.f2-w - root.edge));
+    property <length> f2-x: max(root.lo, min(root.f2-right ? root.f1-x + root.f1-w - 2px : root.f1-x - root.f2-w + 2px, root.width - root.f2-w - root.edge));
     property <length> f2-y: max(root.edge, min(root.f1-y + 1px + f1-flick.viewport-y + root.y2 - 7px, root.height - root.f2-h - root.edge));
 
     // The menu (for Read by, beside it) and the box of the menu with its open submenus (a press
