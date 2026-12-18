@@ -111,7 +111,7 @@ export global ListStore {
 
 // The first row of a menu's second view ("Mute", "Snooze", "Move to section"…): a chevron that
 // points back and the name of the view. A click returns to the menu's first view. The chevron
-// turns around for a right-to-left language.
+// points the other way for a right-to-left language.
 export component MenuBackRow inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <string> label;
@@ -133,12 +133,12 @@ export component MenuBackRow inherits Rectangle {
         spacing: 8px;
         Icon {
             c: root.c;
-            source: @image-url("../icons/chevron-left.svg");
+            // Two icons, not one turned: the software renderer does not draw `transform-rotation`.
+            source: Theme.rtl ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-left.svg");
             width: 14px;
             height: 14px;
             y: (parent.height - 14px) / 2;
             tint: root.c.fg-subtle;
-            transform-rotation: Theme.rtl ? 180deg : 0deg;
         }
         Text {
             text: root.label;
