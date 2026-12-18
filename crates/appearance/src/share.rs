@@ -943,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_prefix_or_version_is_refused() {
+    fn a_wrong_style_prefix_or_version_is_refused() {
         let theme_line = with_name("Night shift");
         for line in [
             "",
