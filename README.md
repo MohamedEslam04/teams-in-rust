@@ -523,6 +523,22 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     the new combination, Esc cancels, Reset puts one back and Reset all shortcuts all of them. A key is
     refused, with the reason, when another shortcut has it, when it is a plain letter or Shift+letter,
     or when it belongs to text editing, the call keys, Find in Settings or the app bar (Ctrl+Shift+1 to 9)
+  - Settings › Keyboard shortcuts › Global shortcuts: five keys that work while another app is in
+    front, without switching to IronTeams: microphone on or off (Ctrl+Alt+Shift+M), camera on or off
+    (O), answer a ringing call with audio only (A), decline it (D) and bring IronTeams up (T); on
+    macOS the same keys read Ctrl+Option+Shift. Each press shows a short notice ("Microphone off",
+    "No call", "No incoming call"). Answer while you are already in a call does not put that call on
+    hold: it brings the window up and says so. Change the keys in the same section: at least two of
+    Ctrl, Alt, Shift and Win/Cmd with a letter, a digit or F1 to F12, refused with the reason when
+    another global shortcut, a window shortcut of IronTeams or a system key has them, or when another
+    app already holds them. Windows and macOS register them without any permission, Linux on X11 grabs
+    them. On Wayland the desktop owns the keys (KDE, GNOME 48 and later, through the desktop's global
+    shortcuts service): they are off until you turn them on, the desktop asks you to confirm, and the
+    keys are changed in the desktop's own settings (the section has a button for that when the desktop
+    allows it). With no such service the keys work only while an X11 app is in front, and with no X
+    server either the section says so and has no controls. With several account windows open, the
+    first one holds the keys and the others say so; a call in another account's window is not reached.
+    Saved in `global-shortcuts.json`. Not yet confirmed live on any system
   - the app bar: Settings › Appearance › App bar order moves and hides the built-in entries (Activity,
     Chat, Teams, Calendar, Calls, OneDrive; Chat cannot be hidden), also from a right click on an icon;
     Auto collapse app bar now shows icons only while the window is narrower than 800 px
@@ -846,6 +862,7 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 | `crates/tray` | Tray icon, unread badge, autostart |
 | `crates/appearance` | Theme, accent, font scale and accessibility preferences |
 | `crates/devices` | Audio devices and cameras for settings |
+| `crates/hotkeys` | Global shortcuts: Windows, macOS and X11 key grabs and the Wayland GlobalShortcuts portal |
 | `crates/diag` | Redaction and the local problem report |
 | `crates/emoji` | Emoji table, search, shortcodes and skin tones |
 | `crates/mcp` | Per-conversation AI access control and the MCP server |
