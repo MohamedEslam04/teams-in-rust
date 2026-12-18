@@ -3,8 +3,8 @@
 //! synthetic; tags and attributes follow what Teams really sends.
 
 use render::{
-    FontSize, ListItem, RichBlock, RichDoc, RichList, RichTable, Span, Style, TableCell,
-    TicketMap, markdown_to_composer_html, markdown_to_composer_html_with_tickets, markdown_to_rich,
+    FontSize, ListItem, RichBlock, RichDoc, RichList, RichTable, Span, Style, TableCell, TicketMap,
+    markdown_to_composer_html, markdown_to_composer_html_with_tickets, markdown_to_rich,
     parse_rich_html,
 };
 
