@@ -142,9 +142,22 @@ so it follows the Text size setting; a role named `text-fixed-<role>` does not. 
 four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`Theme.font-body`,
 `font-small`, `font-title` and `font-heading` are aliases of them), and the roles the atoms read
 (`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element). `atoms/`
-is in `token-clean.txt`, so an atom has no counted literal. A role is added in the pull request
-that first reads it: the field and its comment in `types.slint`, the default and the alias in
-`theme.slint`. No Rust code sets `sizes` yet.
+is in `token-clean.txt`, so an atom has no counted literal. No Rust code sets `sizes` yet.
+
+A role is added in the pull request that first reads it, in three edits:
+
+1. the field and its comment in `tokens/types.slint`;
+2. the default and the alias in `tokens/theme.slint`;
+3. the row in `crates/appearance/src/roles.rs` (`ROLES`, in the field order of `SizeTokens`),
+   with its kind, today's value, its slot on the clean scale (radius, pad and gap roles), its cap
+   (a radius role: half its element's height, as `Cap::Px` or `Cap::Role`, or none when the
+   height follows the content), its hit text role (a pad role of a control whose height is its
+   text and this pad) and its surface (a line or shadow role of a surface the edges seed covers).
+   The rules are in docs/designs/ui-presets-release2.md, Technical Plan, section 1.
+
+The style resolver gives every role a value from this table, so a missing row is a role no style
+changes. From PR A5 on (the style reaching every window) the rule becomes five edits, with the
+Rust conversion to `SizeTokens` and its read-back.
 
 ## Atom catalog
 
