@@ -165,6 +165,8 @@ export component AiAccessChip inherits Rectangle {
     in property <string> paused-text;
     // A second line when nothing pauses it, such as "No AI app set up" (or "").
     in property <string> app-note;
+    // Just "AI", for a header with no room for the words; the accessible label keeps them.
+    in property <bool> short: false;
     callback clicked();
     property <string> words: @tr("AI: {}", AiAccessWords.level(root.level));
     property <bool> paused: root.paused-text != "";
@@ -182,19 +184,19 @@ export component AiAccessChip inherits Rectangle {
         padding-right: 12px;
         alignment: center;
         Text {
-            text: root.words;
+            text: root.short ? @tr("AI") : root.words;
             color: root.paused ? Theme.fg-subtle : root.level == "blocked" ? Theme.fg-muted : Theme.accent;
             font-size: 13px * Theme.font-scale;
             font-weight: 600;
             accessible-role: none;
         }
-        if root.paused: Text {
+        if root.paused && !root.short: Text {
             text: root.paused-text;
             color: Theme.fg-subtle;
             font-size: 10px * Theme.font-scale;
             accessible-role: none;
         }
-        if !root.paused && root.app-note != "": Text {
+        if !root.paused && root.app-note != "" && !root.short: Text {
             text: root.app-note;
             color: Theme.warning;
             font-size: 10px * Theme.font-scale;
@@ -347,6 +349,8 @@ export component AiAccessControl inherits Rectangle {
     in property <bool> attachments: false;
     // The chip's second line when nothing pauses it (the main window: no AI app set up).
     in property <string> app-note;
+    // The chip says just "AI" (a narrow header).
+    in property <bool> short: false;
     callback picked(string);
     callback attachments-toggled(bool);
     property <length> popup-width: 420px;
@@ -356,6 +360,7 @@ export component AiAccessControl inherits Rectangle {
         level: root.level;
         paused-text: root.paused-text;
         app-note: root.app-note;
+        short: root.short;
         clicked => { ai-popup.show(); }
     }
     ai-popup := PopupWindow {
@@ -382,6 +387,7 @@ export component AiAccessControl inherits Rectangle {
 // pauses; a pick sets the open conversation's level. `channel` for a channel.
 export component AiAccessHeaderChip inherits Rectangle {
     in property <bool> channel: false;
+    in property <bool> short: false;
     width: ctl.width;
     height: ctl.height;
     horizontal-stretch: 0;
@@ -391,6 +397,7 @@ export component AiAccessHeaderChip inherits Rectangle {
         // Shared with the AI, but no AI app can read it yet: say so where the user looks.
         app-note: AiAccessStore.target-level != "blocked" && AiAccessStore.app-state == "none" ? @tr("No AI app set up") : "";
         full: true;
+        short: root.short;
         channel: root.channel;
         attachments: AiAccessStore.target-attachments;
         picked(l) => { AiAccessStore.command("set-level", AiAccessStore.target-id + "\u{9}" + l); }

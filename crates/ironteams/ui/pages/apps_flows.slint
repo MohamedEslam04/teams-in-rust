@@ -17,6 +17,7 @@ import { Fixed } from "../tokens/fixed.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { FlowsStore, FlowRow, AppNav } from "../stores/apps_store.slint";
 import { KitNote } from "../molecules/apps_kit.slint";
+import { CardRail } from "../molecules/card_rail.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Badge, BadgeVariant } from "../atoms/chip.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
@@ -145,32 +146,30 @@ component FlowNotes inherits VerticalLayout {
 }
 
 // "Create a workflow": the template cards (the ones the app builds first) and Build from scratch,
-// in a row that scrolls sideways. While the templates load, a quiet note; when they could not be
+// in a row of whole cards with arrows when they do not all fit. While the templates load, a quiet note; when they could not be
 // read, a short line (Build from scratch still works).
 component CreateSection inherits VerticalLayout {
     spacing: 4px;
     SectionTitle { height: 32px; text: @tr("Create a workflow"); }
     if FlowsStore.templates-state == "loading": KitNote { text: @tr("Loading templates…"); busy: true; }
     if FlowsStore.templates-state == "failed": KitNote { text: @tr("Templates could not be loaded. Select Refresh to try again."); }
-    if FlowsStore.templates-state != "loading" && FlowsStore.can-scratch: ScrollView {
-        height: 144px;
-        HorizontalLayout {
-            height: 132px;
-            spacing: 8px;
-            alignment: start;
-            for t in FlowsStore.templates: TemplateCard {
-                title: t.title;
-                description: t.description;
-                external: !t.native;
-                clicked => { FlowsStore.command("flow-create", t.id); }
-            }
-            TemplateCard {
-                title: @tr("Build from scratch");
-                description: @tr("Start with an empty workflow in Power Automate");
-                external: true;
-                icon: @image-url("../icons/plus.svg");
-                clicked => { FlowsStore.command("flow-create-scratch", ""); }
-            }
+    if FlowsStore.templates-state != "loading" && FlowsStore.can-scratch: CardRail {
+        height: 132px;
+        count: FlowsStore.templates.length + 1;
+        card-width: 200px;
+        gap: 8px;
+        for t in FlowsStore.templates: TemplateCard {
+            title: t.title;
+            description: t.description;
+            external: !t.native;
+            clicked => { FlowsStore.command("flow-create", t.id); }
+        }
+        TemplateCard {
+            title: @tr("Build from scratch");
+            description: @tr("Start with an empty workflow in Power Automate");
+            external: true;
+            icon: @image-url("../icons/plus.svg");
+            clicked => { FlowsStore.command("flow-create-scratch", ""); }
         }
     }
 }

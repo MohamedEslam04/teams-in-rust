@@ -103,6 +103,39 @@ fn forget_previous_chat(w: &AppWindow) {
     w.set_current_meeting_live(false);
 }
 
+/// A channel's header title is "Team › Channel": its two parts, so the header can cut the team's
+/// name and keep the channel's. Anything else (or a title without the separator) gives two empty
+/// strings and the header shows the title whole.
+pub(crate) fn channel_parts(title: &str, is_channel: bool) -> (&str, &str) {
+    match title.split_once(" › ") {
+        Some((team, channel)) if is_channel && !team.is_empty() && !channel.is_empty() => {
+            (team, channel)
+        }
+        _ => ("", ""),
+    }
+}
+
+#[cfg(test)]
+mod channel_parts_tests {
+    use super::channel_parts;
+
+    #[test]
+    fn a_channel_title_splits_into_team_and_channel() {
+        assert_eq!(
+            channel_parts("Velents Technologies Inc. › code_review", true),
+            ("Velents Technologies Inc.", "code_review")
+        );
+    }
+
+    #[test]
+    fn only_a_channel_with_both_parts_splits() {
+        assert_eq!(channel_parts("A › B", false), ("", ""));
+        assert_eq!(channel_parts("tech only", true), ("", ""));
+        assert_eq!(channel_parts(" › B", true), ("", ""));
+        assert_eq!(channel_parts("A › ", true), ("", ""));
+    }
+}
+
 /// The chat the user chose in the search box, shown before the engine has switched to it: its
 /// header from the suggestion, a loading state in place of the messages, and no composer (and an
 /// empty draft) until the engine's header for it comes, so nothing typed meanwhile reaches the
@@ -120,6 +153,8 @@ pub(crate) fn show_opening(
     w.set_opening_id(id.into());
     w.set_current_id(id.into());
     w.set_current_title(title.into());
+    w.set_current_team("".into());
+    w.set_current_channel("".into());
     w.set_current_initials(initials.into());
     w.set_current_color(rgb(color));
     w.set_current_avatar(Image::default());
@@ -1289,6 +1324,9 @@ impl UiHandle {
             // The engine has switched: the composer comes back.
             w.set_opening_id("".into());
             w.set_current_id(h.id.into());
+            let (team, channel) = channel_parts(&h.title, h.is_channel);
+            w.set_current_team(team.into());
+            w.set_current_channel(channel.into());
             w.set_current_title(h.title.into());
             w.set_current_initials(h.initials.into());
             w.set_current_color(rgb(h.color));

@@ -8,6 +8,7 @@ import { Field, FieldVariant } from "../atoms/field.slint";
 import { Check, CheckVariant } from "../atoms/check.slint";
 import { MenuFrame, MenuFrameVariant } from "../atoms/menu.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { PillGrid } from "../molecules/pill_grid.slint";
 import { PersonPicker } from "../molecules/person_picker.slint";
 import { DateTimeField } from "../molecules/date_time_field.slint";
 import { DatePick } from "../stores/pick_store.slint";
@@ -162,18 +163,18 @@ component Stepper inherits HorizontalLayout {
 }
 
 component RecurrencePicker inherits VerticalLayout {
+    // The width the form's content may use.
+    in property <length> room;
     spacing: 6px;
     Text { text: @tr("Repeat"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
-    HorizontalLayout {
-        spacing: 6px;
-        alignment: start;
-        for k in [{key: "none", label: @tr("Never")}, {key: "daily", label: @tr("Daily")}, {key: "weekdays", label: @tr("Every weekday")}, {key: "weekly", label: @tr("Weekly")}, {key: "monthly", label: @tr("Monthly on the date")}, {key: "monthly-nth", label: @tr("Monthly on the weekday")}, {key: "yearly", label: @tr("Yearly")}]: FlexButton { variant: ButtonVariant.toolbar;
-            label: k.label;
-            active: CalForm.repeat == k.key;
-            clicked => {
-                CalForm.repeat = k.key;
-                if CalForm.interval == "" { CalForm.interval = "1"; }
-            }
+    PillGrid {
+        room: root.room;
+        keys: ["none", "daily", "weekdays", "weekly", "monthly", "monthly-nth", "yearly"];
+        labels: [@tr("Never"), @tr("Daily"), @tr("Every weekday"), @tr("Weekly"), @tr("Monthly on the date"), @tr("Monthly on the weekday"), @tr("Yearly")];
+        active: CalForm.repeat;
+        picked(k) => {
+            CalForm.repeat = k;
+            if CalForm.interval == "" { CalForm.interval = "1"; }
         }
     }
     if CalForm.repeat == "keep": Text { text: @tr("This event repeats. Pick a choice above to change the series."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; wrap: word-wrap; }
@@ -327,12 +328,13 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
                 }
                 if CalForm.channel-mode: Labeled {
                     label: @tr("Channel");
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        for c in CalForm.channels: FlexButton { variant: ButtonVariant.toolbar; label: c; active: CalForm.channel == c; clicked => { CalForm.channel = c; } }
-                        if CalForm.channels.length == 0: Text { text: @tr("You are not in any team yet."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; }
+                    PillGrid {
+                        room: root.width - 62px;
+                        labels: CalForm.channels;
+                        active: CalForm.channel;
+                        picked(c) => { CalForm.channel = c; }
                     }
+                    if CalForm.channels.length == 0: Text { text: @tr("You are not in any team yet."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; }
                 }
                 PersonPicker {
                     box: "cal-required";
@@ -370,7 +372,7 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
                     Check { variant: CheckVariant.toolbar; label: @tr("Microsoft Teams meeting"); checked <=> CalForm.teams-meeting; }
                 }
                 Text { text: @tr("Times are in your time zone."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
-                RecurrencePicker { }
+                RecurrencePicker { room: root.width - 62px; }
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
@@ -401,32 +403,35 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
                     Field { variant: FieldVariant.bare; placeholder: @tr("Add a room or a place"); text <=> CalForm.location; }
                 }
                 if CalForm.rooms-open: RoomPicker { }
-                HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    Text { text: @tr("Show as"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                    for s in [{key: "busy", label: @tr("Busy")}, {key: "tentative", label: @tr("Tentative")}, {key: "free", label: @tr("Free")}, {key: "oof", label: @tr("Out of office")}, {key: "elsewhere", label: @tr("Working elsewhere")}]: FlexButton { variant: ButtonVariant.toolbar;
-                        label: s.label;
-                        active: CalForm.show-as == s.key;
-                        clicked => { CalForm.show-as = s.key; }
+                Labeled {
+                    label: @tr("Show as");
+                    PillGrid {
+                        room: root.width - 62px;
+                        keys: ["busy", "tentative", "free", "oof", "elsewhere"];
+                        labels: [@tr("Busy"), @tr("Tentative"), @tr("Free"), @tr("Out of office"), @tr("Working elsewhere")];
+                        active: CalForm.show-as;
+                        picked(k) => { CalForm.show-as = k; }
                     }
                 }
-                HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    Text { text: @tr("Reminder"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                    for r in [{key: "default", label: @tr("Default")}, {key: "off", label: @tr("None")}, {key: "5", label: @tr("5 min")}, {key: "15", label: @tr("15 min")}, {key: "60", label: @tr("1 hour")}, {key: "1440", label: @tr("1 day")}]: FlexButton { variant: ButtonVariant.toolbar;
-                        label: r.label;
-                        active: CalForm.reminder == r.key;
-                        clicked => { CalForm.reminder = r.key; }
+                Labeled {
+                    label: @tr("Reminder");
+                    PillGrid {
+                        room: root.width - 62px;
+                        keys: ["default", "off", "5", "15", "60", "1440"];
+                        labels: [@tr("Default"), @tr("None"), @tr("5 min"), @tr("15 min"), @tr("1 hour"), @tr("1 day")];
+                        active: CalForm.reminder;
+                        picked(k) => { CalForm.reminder = k; }
                     }
                 }
-                if CalForm.categories.length > 0: HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    Text { text: @tr("Category"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                    FlexButton { variant: ButtonVariant.toolbar; label: @tr("None"); active: CalForm.category == ""; clicked => { CalForm.category = ""; } }
-                    for c in CalForm.categories: FlexButton { variant: ButtonVariant.toolbar; label: c; active: CalForm.category == c; clicked => { CalForm.category = c; } }
+                if CalForm.categories.length > 0: Labeled {
+                    label: @tr("Category");
+                    PillGrid {
+                        room: root.width - 62px;
+                        lead: @tr("None");
+                        labels: CalForm.categories;
+                        active: CalForm.category;
+                        picked(c) => { CalForm.category = c; }
+                    }
                 }
                 HorizontalLayout {
                     spacing: 16px;

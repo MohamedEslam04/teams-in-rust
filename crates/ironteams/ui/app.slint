@@ -284,6 +284,9 @@ export component AppWindow inherits Window {
     in property <[TeamRow]> teams;
     in property <string> current-id;
     in property <string> current-title;
+    // A channel's title in two parts, for the header (see `ChatPaneHeader`).
+    in property <string> current-team;
+    in property <string> current-channel;
     in property <string> current-initials;
     in property <color> current-color: Theme.accent-strong;
     in property <image> current-avatar;
@@ -1032,6 +1035,8 @@ export component AppWindow inherits Window {
                                     current-person: root.current-person;
                                     current-presence: root.current-presence;
                                     current-title: root.current-title;
+                                    current-team: root.current-team;
+                                    current-channel: root.current-channel;
                                     header-glyph: root.header-glyph;
                                     mark-chat-unread(a0) => { root.mark-chat-unread(a0); }
                                     meet-now(a0) => { root.meet-now(a0); }
