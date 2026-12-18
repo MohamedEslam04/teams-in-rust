@@ -822,8 +822,7 @@ export component ChannelPosts inherits Rectangle {
             // The user scrolled (wheel, drag, scrollbar).
             scrolled => {
                 self.recheck();
-                Motion.scrolling = true;
-                posts-idle.restart();
+                root.note-scroll();
             }
             // The pane got taller or shorter (the composer, the window) while at the newest post.
             changed visible-height => {
@@ -987,9 +986,14 @@ export component ChannelPosts inherits Rectangle {
             }
             posts-list.content-y = to;
             posts-list.recheck();
-            Motion.scrolling = true;
-            posts-idle.restart();
+            root.note-scroll();
         }
+    }
+    // The user scrolls: until `posts-idle` runs out. `restart` does nothing for a timer that does not
+    // run, so the first scroll starts it.
+    function note-scroll() {
+        Motion.scrolling = true;
+        if posts-idle.running { posts-idle.restart(); } else { posts-idle.running = true; }
     }
     // The user stopped scrolling: cards that come into view animate again.
     posts-idle := Timer {
