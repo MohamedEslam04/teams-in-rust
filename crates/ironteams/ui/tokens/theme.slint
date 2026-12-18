@@ -194,12 +194,219 @@ export global Theme {
         text-small: 11px,
         text-title: 20px,
         text-heading: 15px,
+        text-check-mark-round: 11px,
+        text-check-mark: 12px,
+        text-check-label: 13px,
+        text-check-hint: 11px,
+        text-switch-label: 13px,
+        text-switch-hint: 11px,
+        text-pill: 12px,
+        text-badge: 11px,
+        text-badge-tag: 10px,
+        text-count-badge: 10px,
+        text-colour-caption: 11px,
+        text-dialog-title: 17px,
+        text-modal-title: 16px,
+        text-modal-error: 12px,
+        text-field-label: 12px,
+        text-field-error: 12px,
+        text-heading-section: 16px,
+        text-heading-title: 14px,
+        text-heading-caption: 12px,
+        text-heading-label: 11px,
+        text-link-pill: 12px,
+        text-link-row: 13px,
+        text-menu-trail: 12px,
+        text-menu-note: 11px,
+        text-menu-heading: 12px,
+        text-radio-row: 13px,
+        text-search-box: 13px,
+        text-section-header: 12px,
+        text-reaction-emoji: 13px,
+        text-reaction-count: 12px,
+        radius-button: 4px,
+        radius-button-stacked: 6px,
+        radius-check: 3px,
+        radius-check-round: 9px,
+        radius-switch-row: 4px,
+        radius-switch-row-icon: 6px,
+        radius-switch-knob: 6px,
+        radius-swatch: 4px,
+        radius-dialog: 8px,
+        radius-field: 4px,
+        radius-kind-badge: 3px,
+        radius-link-pill: 4px,
+        radius-link-row: 4px,
+        radius-menu-item: 4px,
+        radius-menu: 6px,
+        radius-radio-row: 4px,
+        radius-radio: 8px,
+        radius-radio-dot: 4px,
+        radius-slider-rail: 2px,
+        radius-slider-knob: 7px,
+        radius-search-box: 4px,
+        radius-tooltip: 4px,
+        radius-icon-button: 4px,
+        radius-section-header: 4px,
+        radius-reaction: 12px,
+        radius-count-badge: 8px,
+        weight-avatar-initials: 600,
+        weight-button-strong: 600,
+        weight-button: 400,
+        weight-check-mark: 700,
+        weight-badge-tag: 400,
+        weight-badge: 600,
+        weight-count-badge: 700,
+        weight-dialog-title: 700,
+        weight-kind-badge: 700,
+        weight-heading-caption: 600,
+        weight-heading: 700,
+        weight-menu-item-strong: 700,
+        weight-menu-item: 400,
+        weight-section-header: 600,
+        weight-reaction-count-mine: 700,
+        weight-reaction-count: 400,
+        pad-dialog: 16px,
+        pad-dialog-title-start: 18px,
+        pad-dialog-title-end: 10px,
+        pad-link-row: 8px,
+        pad-menu-item: 10px,
+        pad-menu-heading: 10px,
+        pad-menu: 6px,
+        pad-radio-row: 8px,
+        pad-search-box: 10px,
+        pad-section-header: 10px,
+        pad-reaction: 8px,
+        gap-colour-caption: 2px,
+        gap-colour-swatches: 12px,
+        gap-dialog-header: 10px,
+        gap-field: 4px,
+        gap-pill-icon: 6px,
+        gap-link-row: 8px,
+        gap-menu-trail: 8px,
+        gap-menu-item: 8px,
+        gap-radio-row: 10px,
+        gap-search-box: 8px,
+        gap-section-header: 6px,
+        gap-reaction: 4px,
+        elev-dialog: 16px,
+        elev-link-pill: 8px,
+        elev-link-pill-y: 2px,
+        elev-menu: 12px,
+        elev-tooltip: 8px,
+        elev-tooltip-y: 2px,
     };
     // Text size roles (they follow the font-scale accessibility setting).
     out property <length> text-body: sizes.text-body * font-scale;
     out property <length> text-small: sizes.text-small * font-scale;
     out property <length> text-title: sizes.text-title * font-scale;
     out property <length> text-heading: sizes.text-heading * font-scale;
+    out property <length> text-check-mark-round: sizes.text-check-mark-round * font-scale;
+    out property <length> text-check-mark: sizes.text-check-mark * font-scale;
+    out property <length> text-check-label: sizes.text-check-label * font-scale;
+    out property <length> text-check-hint: sizes.text-check-hint * font-scale;
+    out property <length> text-switch-label: sizes.text-switch-label * font-scale;
+    out property <length> text-switch-hint: sizes.text-switch-hint * font-scale;
+    out property <length> text-pill: sizes.text-pill * font-scale;
+    out property <length> text-badge: sizes.text-badge * font-scale;
+    out property <length> text-badge-tag: sizes.text-badge-tag * font-scale;
+    out property <length> text-count-badge: sizes.text-count-badge * font-scale;
+    out property <length> text-colour-caption: sizes.text-colour-caption * font-scale;
+    out property <length> text-dialog-title: sizes.text-dialog-title * font-scale;
+    out property <length> text-modal-title: sizes.text-modal-title * font-scale;
+    out property <length> text-modal-error: sizes.text-modal-error * font-scale;
+    out property <length> text-field-label: sizes.text-field-label * font-scale;
+    out property <length> text-field-error: sizes.text-field-error * font-scale;
+    out property <length> text-heading-section: sizes.text-heading-section * font-scale;
+    out property <length> text-heading-title: sizes.text-heading-title * font-scale;
+    out property <length> text-heading-caption: sizes.text-heading-caption * font-scale;
+    out property <length> text-heading-label: sizes.text-heading-label * font-scale;
+    out property <length> text-link-pill: sizes.text-link-pill * font-scale;
+    out property <length> text-link-row: sizes.text-link-row * font-scale;
+    out property <length> text-menu-trail: sizes.text-menu-trail * font-scale;
+    out property <length> text-menu-note: sizes.text-menu-note * font-scale;
+    out property <length> text-menu-heading: sizes.text-menu-heading * font-scale;
+    out property <length> text-radio-row: sizes.text-radio-row * font-scale;
+    out property <length> text-search-box: sizes.text-search-box * font-scale;
+    out property <length> text-section-header: sizes.text-section-header * font-scale;
+    out property <length> text-reaction-emoji: sizes.text-reaction-emoji * font-scale;
+    out property <length> text-reaction-count: sizes.text-reaction-count * font-scale;
+    // Corner radii.
+    out property <length> radius-button: sizes.radius-button;
+    out property <length> radius-button-stacked: sizes.radius-button-stacked;
+    out property <length> radius-check: sizes.radius-check;
+    out property <length> radius-check-round: sizes.radius-check-round;
+    out property <length> radius-switch-row: sizes.radius-switch-row;
+    out property <length> radius-switch-row-icon: sizes.radius-switch-row-icon;
+    out property <length> radius-switch-knob: sizes.radius-switch-knob;
+    out property <length> radius-swatch: sizes.radius-swatch;
+    out property <length> radius-dialog: sizes.radius-dialog;
+    out property <length> radius-field: sizes.radius-field;
+    out property <length> radius-kind-badge: sizes.radius-kind-badge;
+    out property <length> radius-link-pill: sizes.radius-link-pill;
+    out property <length> radius-link-row: sizes.radius-link-row;
+    out property <length> radius-menu-item: sizes.radius-menu-item;
+    out property <length> radius-menu: sizes.radius-menu;
+    out property <length> radius-radio-row: sizes.radius-radio-row;
+    out property <length> radius-radio: sizes.radius-radio;
+    out property <length> radius-radio-dot: sizes.radius-radio-dot;
+    out property <length> radius-slider-rail: sizes.radius-slider-rail;
+    out property <length> radius-slider-knob: sizes.radius-slider-knob;
+    out property <length> radius-search-box: sizes.radius-search-box;
+    out property <length> radius-tooltip: sizes.radius-tooltip;
+    out property <length> radius-icon-button: sizes.radius-icon-button;
+    out property <length> radius-section-header: sizes.radius-section-header;
+    out property <length> radius-reaction: sizes.radius-reaction;
+    out property <length> radius-count-badge: sizes.radius-count-badge;
+    // Font weights.
+    out property <int> weight-avatar-initials: sizes.weight-avatar-initials;
+    out property <int> weight-button-strong: sizes.weight-button-strong;
+    out property <int> weight-button: sizes.weight-button;
+    out property <int> weight-check-mark: sizes.weight-check-mark;
+    out property <int> weight-badge-tag: sizes.weight-badge-tag;
+    out property <int> weight-badge: sizes.weight-badge;
+    out property <int> weight-count-badge: sizes.weight-count-badge;
+    out property <int> weight-dialog-title: sizes.weight-dialog-title;
+    out property <int> weight-kind-badge: sizes.weight-kind-badge;
+    out property <int> weight-heading-caption: sizes.weight-heading-caption;
+    out property <int> weight-heading: sizes.weight-heading;
+    out property <int> weight-menu-item-strong: sizes.weight-menu-item-strong;
+    out property <int> weight-menu-item: sizes.weight-menu-item;
+    out property <int> weight-section-header: sizes.weight-section-header;
+    out property <int> weight-reaction-count-mine: sizes.weight-reaction-count-mine;
+    out property <int> weight-reaction-count: sizes.weight-reaction-count;
+    // Padding: the edge a container keeps free around its content.
+    out property <length> pad-dialog: sizes.pad-dialog;
+    out property <length> pad-dialog-title-start: sizes.pad-dialog-title-start;
+    out property <length> pad-dialog-title-end: sizes.pad-dialog-title-end;
+    out property <length> pad-link-row: sizes.pad-link-row;
+    out property <length> pad-menu-item: sizes.pad-menu-item;
+    out property <length> pad-menu-heading: sizes.pad-menu-heading;
+    out property <length> pad-menu: sizes.pad-menu;
+    out property <length> pad-radio-row: sizes.pad-radio-row;
+    out property <length> pad-search-box: sizes.pad-search-box;
+    out property <length> pad-section-header: sizes.pad-section-header;
+    out property <length> pad-reaction: sizes.pad-reaction;
+    // Spacing between the children of a layout.
+    out property <length> gap-colour-caption: sizes.gap-colour-caption;
+    out property <length> gap-colour-swatches: sizes.gap-colour-swatches;
+    out property <length> gap-dialog-header: sizes.gap-dialog-header;
+    out property <length> gap-field: sizes.gap-field;
+    out property <length> gap-pill-icon: sizes.gap-pill-icon;
+    out property <length> gap-link-row: sizes.gap-link-row;
+    out property <length> gap-menu-trail: sizes.gap-menu-trail;
+    out property <length> gap-menu-item: sizes.gap-menu-item;
+    out property <length> gap-radio-row: sizes.gap-radio-row;
+    out property <length> gap-search-box: sizes.gap-search-box;
+    out property <length> gap-section-header: sizes.gap-section-header;
+    out property <length> gap-reaction: sizes.gap-reaction;
+    // Shadow blur and offset.
+    out property <length> elev-dialog: sizes.elev-dialog;
+    out property <length> elev-link-pill: sizes.elev-link-pill;
+    out property <length> elev-link-pill-y: sizes.elev-link-pill-y;
+    out property <length> elev-menu: sizes.elev-menu;
+    out property <length> elev-tooltip: sizes.elev-tooltip;
+    out property <length> elev-tooltip-y: sizes.elev-tooltip-y;
     // The names components read today; aliases of the text roles.
     out property <length> font-body: text-body;
     out property <length> font-small: text-small;

@@ -44,7 +44,7 @@ export component IconButton inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole button into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-icon-button;
         background: root.hot || root.active ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
@@ -100,14 +100,14 @@ export component SectionHeader inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole header into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-section-header;
         background: touch.has-hover ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
+        padding-left: Theme.pad-section-header;
+        padding-right: Theme.pad-section-header;
+        spacing: Theme.gap-section-header;
         Icon {
             c: root.c;
             source: root.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
@@ -119,8 +119,8 @@ export component SectionHeader inherits Rectangle {
         Text {
             text: root.label;
             color: touch.has-hover ? root.c.fg : root.c.fg-muted;
-            font-size: 12px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-section-header;
+            font-weight: Theme.weight-section-header;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
@@ -171,7 +171,7 @@ export component ReactionChip inherits Rectangle {
     // a scale or an animated colour makes Slint copy the whole chip into every message instead of
     // sharing one (ui/README.md, "Shared components").
     body := Rectangle {
-        border-radius: 12px;
+        border-radius: Theme.radius-reaction;
         border-width: root.r.mine ? 2px : 1px;
         border-color: root.r.mine ? root.c.accent : (touch.has-hover ? root.c.fg-subtle : root.c.border);
         // Mine: a dark region keeps the opaque dark accent fill; a light one gets the accent as a
@@ -184,16 +184,16 @@ export component ReactionChip inherits Rectangle {
         animate opacity { duration: Motion.fast; easing: ease-out; }
         animate transform-scale { duration: Motion.fast; easing: ease-out; }
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            spacing: 4px;
-            Text { text: root.r.emoji; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            padding-left: Theme.pad-reaction;
+            padding-right: Theme.pad-reaction;
+            spacing: Theme.gap-reaction;
+            Text { text: root.r.emoji; font-size: Theme.text-reaction-emoji; vertical-alignment: center; }
             // As in Teams, the count only shows once more than one person reacted.
             if root.r.count > 1: count := Text {
                 text: root.r.count;
                 color: root.c.fg;
-                font-size: 12px * Theme.font-scale;
-                font-weight: root.r.mine ? 700 : 400;
+                font-size: Theme.text-reaction-count;
+                font-weight: root.r.mine ? Theme.weight-reaction-count-mine : Theme.weight-reaction-count;
                 vertical-alignment: center;
             }
         }
@@ -232,7 +232,7 @@ export component AddReactionChip inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole chip into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 12px;
+        border-radius: Theme.radius-reaction;
         border-width: 1px;
         border-color: root.c.border;
         background: touch.has-hover ? root.c.surface-hover : root.c.surface;

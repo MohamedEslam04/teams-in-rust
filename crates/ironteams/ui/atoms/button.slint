@@ -118,7 +118,7 @@ component ButtonBody inherits Rectangle {
     // or an animated colour makes Slint copy the whole button into every screen instead of
     // sharing one (ui/README.md, "Shared components").
     body := Rectangle {
-        border-radius: root.stacked ? 6px : 4px;
+        border-radius: root.stacked ? Theme.radius-button-stacked : Theme.radius-button;
         // Disabled: 0.4, except the variants that draw a disabled look of their own (a grey fill
         // and grey text) and the call bar, which dims its icon and label.
         opacity: root.enabled || root.variant == ButtonVariant.dialog || root.variant == ButtonVariant.settings || root.variant == ButtonVariant.toolbar || root.stacked ? 1.0
@@ -185,9 +185,9 @@ component ButtonBody inherits Rectangle {
                 : root.stacked ? (root.danger ? root.c.on-danger : root.c.fg-muted)
                 : root.c.fg;
             font-size: root.text-size;
-            font-weight: root.variant == ButtonVariant.dialog || root.variant == ButtonVariant.settings || root.variant == ButtonVariant.card || root.variant == ButtonVariant.solid || root.variant == ButtonVariant.action ? 600
-                : root.variant == ButtonVariant.flat && root.primary ? 600
-                : 400;
+            font-weight: root.variant == ButtonVariant.dialog || root.variant == ButtonVariant.settings || root.variant == ButtonVariant.card || root.variant == ButtonVariant.solid || root.variant == ButtonVariant.action ? Theme.weight-button-strong
+                : root.variant == ButtonVariant.flat && root.primary ? Theme.weight-button-strong
+                : Theme.weight-button;
             horizontal-alignment: root.inline-row ? left : center;
             vertical-alignment: root.stacked ? top : center;
         }

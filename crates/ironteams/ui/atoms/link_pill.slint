@@ -38,12 +38,12 @@ export component LinkPill inherits Rectangle {
         height: label.preferred-height + 8px;
         x: Theme.rtl ? root.width - self.width - 8px : 8px;
         y: root.height - self.height - 8px;
-        border-radius: 4px;
+        border-radius: Theme.radius-link-pill;
         border-width: 1px;
         border-color: root.c.border;
         background: root.c.surface;
-        drop-shadow-blur: 8px;
-        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: Theme.elev-link-pill;
+        drop-shadow-offset-y: Theme.elev-link-pill-y;
         drop-shadow-color: Fixed.black-60;
         accessible-role: none;
         label := Text {
@@ -51,7 +51,7 @@ export component LinkPill inherits Rectangle {
             width: parent.width - 16px;
             text: root.address;
             color: root.c.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-link-pill;
             vertical-alignment: center;
             // An address reads left to right in Arabic too.
             horizontal-alignment: left;

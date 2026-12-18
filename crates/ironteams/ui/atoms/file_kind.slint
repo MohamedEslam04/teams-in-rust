@@ -78,13 +78,13 @@ export component KindBadge inherits Rectangle {
         height: root.size * 0.82;
         x: (root.size - self.width) / 2;
         y: (root.size - self.height) / 2;
-        border-radius: 3px;
+        border-radius: Theme.radius-kind-badge;
         background: DriveLook.color(root.kind);
         Text {
             text: DriveLook.tag(root.kind);
             color: Fixed.white;
             font-size: root.size * 0.34;
-            font-weight: 700;
+            font-weight: Theme.weight-kind-badge;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
