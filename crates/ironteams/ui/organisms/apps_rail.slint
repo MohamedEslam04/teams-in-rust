@@ -2,6 +2,7 @@
 // entries), the Store button and "…", and the overlays they open: the right click menu, the
 // "View more apps" flyout and the confirm and input dialog of the app screens.
 import { Theme } from "../tokens/theme.slint";
+import { Shell } from "../stores/shell.slint";
 import { Motion } from "../tokens/motion.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { AccountStore } from "../stores/account_store.slint";
@@ -316,7 +317,7 @@ export component AppsOverlays inherits Rectangle {
         }
         MenuColumn {
             c: root.c;
-            x: AppsStore.rail-width + 4px;
+            x: Shell.win-x(root.width, Shell.fly-gap, self.width);
             y: max(8px, min(AppsStore.menu-y, parent.height - self.height - 8px));
             menu-width: 200px;
             for a[i] in AppsStore.rail: VerticalLayout {
@@ -354,7 +355,7 @@ export component AppsOverlays inherits Rectangle {
         }
         MenuColumn {
             c: root.c;
-            x: AppsStore.rail-width + 4px;
+            x: Shell.win-x(root.width, Shell.fly-gap, self.width);
             y: max(8px, min(AppsStore.menu-fixed-y, parent.height - self.height - 8px));
             menu-width: 200px;
             for f in AppsStore.rail-fixed: VerticalLayout {
@@ -387,7 +388,7 @@ export component AppsOverlays inherits Rectangle {
             }
         }
         panel := Rectangle {
-            x: AppsStore.rail-width + 4px;
+            x: Shell.win-x(root.width, Shell.fly-gap, self.width);
             width: 340px;
             height: min(parent.height - 64px, 560px);
             y: parent.height - self.height - 12px;

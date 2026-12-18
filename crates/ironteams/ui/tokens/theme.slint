@@ -1,4 +1,4 @@
-import { SizeTokens, Tokens } from "types.slint";
+import { LayoutFlags, SizeTokens, Tokens } from "types.slint";
 
 export global Theme {
     // The colours of each region (ui/README.md, "Theme regions"), set at runtime from the
@@ -186,6 +186,14 @@ export global Theme {
     // answers "rtl" to this message and every other language leaves "ltr" (see src/language.rs).
     // Slint does not mirror layouts, so only text alignment follows it (`start-align`).
     in-out property <bool> rtl: @tr("text direction" => "ltr") == "rtl";
+    // The style's layout choices that are on or off (`LayoutFlags`), Classic's values until Rust
+    // sets them; nothing reads them yet.
+    in-out property <LayoutFlags> layout: {
+        composer-floating: false,
+        header-slim: false,
+        list-cards: false,
+        line-fg-subtle: false,
+    };
     // The sizes the style presets change, one role per use (`SizeTokens` in types.slint). Read the
     // aliases below, never `sizes`. The defaults are the values in use today; nothing sets them
     // from Rust yet.

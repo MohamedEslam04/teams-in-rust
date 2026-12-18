@@ -4,6 +4,7 @@
 // that opens from the avatar in the top bar (chat plan 9.9).
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Shell } from "../stores/shell.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { SettingsStore, SFind } from "../stores/settings_store.slint";
@@ -518,9 +519,15 @@ component AccountEntryRow inherits Rectangle {
 // shortcuts and Settings are in the "..." menu (topbar.slint).
 export component ProfileMenu inherits Rectangle {
     // What this menu covers, for app.slint `pointer-pressed` (a press in it does not close it): how
-    // tall it is below the top bar and where its left edge is, flyouts included.
-    out property <length> panel-height: root.any-flyout ? root.height - 46px : panel.height;
-    out property <length> hit-left: root.any-flyout ? panel.x - 2 * (FlyMetrics.fly-width + FlyMetrics.gap) : panel.x;
+    // tall it is below the top bar, and where it starts (`hit-x`) and how wide it is (`hit-w`),
+    // flyouts included.
+    out property <length> panel-height: root.any-flyout ? root.height - Shell.menu-top : panel.height;
+    out property <length> hit-x: Shell.mirror ? panel.x : panel.x - root.fly-reach;
+    out property <length> hit-w: panel.width + root.fly-reach;
+    // How far the open flyouts reach beside the card: two side by side at most (status, duration).
+    property <length> fly-reach: root.any-flyout ? 2 * (FlyMetrics.fly-width + FlyMetrics.gap) : 0px;
+    // Where the status flyout starts, beside the card; the duration flyout opens beside it.
+    property <length> status-fly-x: Shell.before(panel.x, panel.width, FlyMetrics.fly-width, FlyMetrics.gap);
     // Which of the "pause", "location" and "photo" flyouts is showing ("" for none); the status
     // flyout is SettingsStore.status-open and the duration one opens from it.
     property <string> flyout: "";
@@ -568,8 +575,8 @@ export component ProfileMenu inherits Rectangle {
             reject
         }
         panel := Rectangle {
-            x: root.width - self.width - 8px;
-            y: 46px;
+            x: Shell.end-x(root.width, Shell.profile-inset, self.width);
+            y: Shell.menu-top;
             width: 230px;
             // Never taller than the window: the rest scrolls.
             height: max(0px, min(col.preferred-height, root.height - 56px));
@@ -989,7 +996,7 @@ export component ProfileMenu inherits Rectangle {
 
         // The status picker, to the left of the card, level with the status row.
         if SettingsStore.status-open: FlyPanel {
-            x: panel.x - self.width - FlyMetrics.gap;
+            x: root.status-fly-x;
             y: root.status-fly-y;
             for st in [{v: "Available", l: @tr("Available")}, {v: "Busy", l: @tr("Busy")}, {v: "DoNotDisturb", l: @tr("Do not disturb")}, {v: "BeRightBack", l: @tr("Be right back")}, {v: "Away", l: @tr("Appear away")}, {v: "Offline", l: @tr("Appear offline")}]: StatusMenuRow {
                 height: FlyMetrics.row;
@@ -1024,7 +1031,7 @@ export component ProfileMenu inherits Rectangle {
         }
         // "Duration": how long the status you pick lasts, left of the status picker.
         if SettingsStore.status-open && root.duration-open: FlyPanel {
-            x: panel.x - self.width * 2 - FlyMetrics.gap * 2;
+            x: Shell.before(root.status-fly-x, FlyMetrics.fly-width, self.width, FlyMetrics.gap);
             y: root.fly-y(root.duration-y, self.height);
             Text { text: @tr("Reset status after"); color: Theme.fg-muted; font-size: Theme.font-small; horizontal-alignment: Theme.start-align; }
             for d in [{v: "never", l: @tr("Never")}, {v: "30m", l: @tr("30 minutes")}, {v: "1h", l: @tr("1 hour")}, {v: "2h", l: @tr("2 hours")}, {v: "today", l: @tr("Today")}, {v: "week", l: @tr("This week")}, {v: "custom", l: @tr("Custom")}]: SRadio {
@@ -1061,7 +1068,7 @@ export component ProfileMenu inherits Rectangle {
             }
         }
         if root.flyout == "pause": FlyPanel {
-            x: panel.x - self.width - FlyMetrics.gap;
+            x: Shell.before(panel.x, panel.width, self.width, FlyMetrics.gap);
             y: root.fly-y(pause-row.absolute-position.y, self.height);
             for p in [{v: "1h", l: @tr("1 hour")}, {v: "2h", l: @tr("2 hours")}, {v: "tomorrow", l: @tr("Until tomorrow")}, {v: "off", l: @tr("Turn off the pause")}]: StatusMenuRow {
                 height: FlyMetrics.row;
@@ -1071,7 +1078,7 @@ export component ProfileMenu inherits Rectangle {
             }
         }
         if root.flyout == "location": FlyPanel {
-            x: panel.x - self.width - FlyMetrics.gap;
+            x: Shell.before(panel.x, panel.width, self.width, FlyMetrics.gap);
             y: root.fly-y(location-row.absolute-position.y, self.height);
             for w in [{v: "office", l: @tr("In the office")}, {v: "remote", l: @tr("Remote")}, {v: "clear", l: @tr("Clear location")}]: StatusMenuRow {
                 height: FlyMetrics.row;
@@ -1081,7 +1088,7 @@ export component ProfileMenu inherits Rectangle {
             }
         }
         if root.flyout == "photo": FlyPanel {
-            x: panel.x - self.width - FlyMetrics.gap;
+            x: Shell.before(panel.x, panel.width, self.width, FlyMetrics.gap);
             y: root.fly-y(photo-button.absolute-position.y, self.height);
             StatusMenuRow {
                 height: FlyMetrics.row;

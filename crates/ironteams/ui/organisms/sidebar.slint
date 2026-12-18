@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Shell } from "../stores/shell.slint";
 import { ChannelRow, ChatRow, TeamRow } from "../tokens/types.slint";
 import { Icon, IconButton, SectionHeader } from "../atoms/widgets.slint";
 import { Pill } from "../atoms/chip.slint";
@@ -99,7 +100,7 @@ component TeamChannelLine inherits Rectangle {
         }
     }
     ch-menu := PopupWindow {
-        x: parent.width - 200px;
+        x: Shell.start-in(parent.width, parent.width - 200px, self.width);
         y: parent.height - 4px;
         width: 190px;
         height: cm.menu-height;
@@ -188,7 +189,7 @@ component MoreFilters inherits Rectangle {
         clicked => { menu.show(); }
     }
     menu := PopupWindow {
-        x: 0px;
+        x: Shell.start-in(parent.width, 0px, self.width);
         y: root.height + 4px;
         width: 190px;
         height: items.preferred-height + 2px;
@@ -507,7 +508,7 @@ component ChatItem inherits Rectangle {
     }
 
     item-menu := PopupWindow {
-        x: parent.width - 190px;
+        x: Shell.start-in(parent.width, parent.width - 190px, self.width);
         // Placed when it opens, so switching to the section list does not move it.
         y: root.menu-up > 0px ? 8px - root.menu-up : root.height - 8px;
         width: 180px;
@@ -1068,7 +1069,7 @@ export component Sidebar inherits Rectangle {
                                     }
                                     // The team menu of "Your teams and channels".
                                     team-menu := PopupWindow {
-                                        x: parent.width - 250px;
+                                        x: Shell.start-in(parent.width, parent.width - 250px, self.width);
                                         y: parent.height - 4px;
                                         width: 250px;
                                         height: team-items.preferred-height + 10px;
@@ -1156,7 +1157,7 @@ export component Sidebar inherits Rectangle {
     list-menu := PopupWindow {
         // Customize view unfolds inside the menu, so a click must not close it by itself.
         close-policy: close-on-click-outside;
-        x: parent.width - 240px;
+        x: Shell.start-in(parent.width, parent.width - 240px, self.width);
         y: 48px;
         width: 228px;
         height: list-items.preferred-height + 2px;

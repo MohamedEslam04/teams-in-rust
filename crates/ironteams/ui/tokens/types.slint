@@ -264,6 +264,20 @@ export struct ActivityRow {
     person: string,
 }
 
+// The layout choices of the style that are on or off (`Theme.layout`). Each is false in Classic,
+// the look of today; the pull request that adds a choice adds its readers and its Rust setter
+// (docs/designs/ui-presets-release2.md).
+export struct LayoutFlags {
+    // The message box floats over the conversation instead of sitting under it.
+    composer-floating: bool,
+    // The chat header is slim.
+    header-slim: bool,
+    // The chat list rows are cards.
+    list-cards: bool,
+    // The lines around surfaces take the region's `fg-subtle` instead of its `border`.
+    line-fg-subtle: bool,
+}
+
 // The colours of one region of the window (content area, nav, call screen): `Theme.content`,
 // `Theme.nav` and `Theme.call` hold one each (ui/README.md, "Theme regions"). The Rust side is
 // `backend::settings::Palette`, with the same fields in the same order.
