@@ -1,0 +1,24 @@
+[package]
+name = "hotkeys"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "IronTeams global shortcuts: call keys that work while another app is in front (RegisterHotKey, Carbon hot keys, XGrabKey, the XDG GlobalShortcuts portal)"
+publish = false
+
+[dependencies]
+# Windows RegisterHotKey, macOS Carbon RegisterEventHotKey (no Accessibility permission) and X11
+# XGrabKey behind one API. tauri-apps, MIT or Apache-2.0, released 2026. No default features; its
+# own dependencies (x11rb, objc2, windows-sys, keyboard-types) are the versions the tree has.
+global-hotkey = { version = "0.11.0", default-features = false }
+tracing = "0.1.44"
+
+# Wayland: the XDG GlobalShortcuts portal. The same ashpd and features as `calling` (tokio, zbus 6),
+# plus `global_shortcuts`, so no second copy is built. x11rb only asks whether an X server answers
+# (global-hotkey's X11 thread gives up silently without one).
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14.1", default-features = false, features = ["tokio", "global_shortcuts"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", features = ["rt", "sync", "macros"] }
+x11rb = { version = "0.13.2", default-features = false }

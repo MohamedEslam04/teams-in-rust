@@ -57,6 +57,7 @@ mod first_click;
 mod fix_ui;
 mod format;
 mod format_live;
+mod global_keys;
 mod global_search;
 mod inline_scale;
 mod jump_in_list;

@@ -460,6 +460,17 @@ pub fn display(id: &str) -> Option<String> {
     BINDINGS.with(|b| b.borrow().display(id))
 }
 
+/// Every chord the window uses now, as text: the customizable ones as bound, the reserved ones and
+/// the app bar's Ctrl+Shift+1 to 9. A global shortcut (`global_keys.rs`) on one of them would take
+/// it from the window.
+pub fn window_chords() -> Vec<String> {
+    let mut out: Vec<String> =
+        BINDINGS.with(|b| b.borrow().chords.iter().map(ToString::to_string).collect());
+    out.extend(RESERVED.iter().map(|r| (*r).to_owned()));
+    out.extend((1..=9).map(|d| format!("Ctrl+Shift+{d}")));
+    out
+}
+
 /// Shows the bindings to the Settings page and the shortcut list.
 fn push(window: &AppWindow) {
     let (rows, customized) = BINDINGS.with(|b| {
