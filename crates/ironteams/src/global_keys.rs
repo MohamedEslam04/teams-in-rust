@@ -355,8 +355,28 @@ fn retry_lock() {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// UI tests: native mode without grabbing anything (CI has no display to grab from).
+    static TEST_NO_BACKEND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// UI tests: the native route shows its rows without registering keys.
+#[cfg(test)]
+pub(crate) fn set_test_no_backend(on: bool) {
+    TEST_NO_BACKEND.with(|c| c.set(on));
+}
+
 /// IronTeams grabs the keys itself; `x11_only`: the portal was missing on Wayland.
 fn start_native(x11_only: bool) {
+    #[cfg(test)]
+    if TEST_NO_BACKEND.with(|c| c.get()) {
+        with(|st| {
+            st.mode = "native";
+            st.note = if x11_only { "x11-only" } else { "" };
+        });
+        return;
+    }
     let sink = |a: Action| {
         let _ = slint::invoke_from_event_loop(move || pressed(a));
     };
