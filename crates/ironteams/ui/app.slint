@@ -75,6 +75,7 @@ import { MediaStore, ImageViewer } from "organisms/media.slint";
 import { FileViewer } from "organisms/file_viewer.slint";
 import { ViewerStore } from "stores/viewer_store.slint";
 import { AppsStore, TasksStore } from "stores/apps_store.slint";
+import { Shell } from "stores/shell.slint";
 import { RailApps, AppsOverlays } from "organisms/apps_rail.slint";
 import { AppsHost } from "pages/apps_host.slint";
 import { RecapsChatPane } from "pages/apps_recaps.slint";
@@ -94,6 +95,7 @@ import { MessageToasts, MessageToastStore } from "organisms/message_toast.slint"
 export { MessageToastStore, ToastCard, CardHost } from "organisms/message_toast.slint";
 
 export { Theme } from "tokens/theme.slint";
+export { Shell } from "stores/shell.slint";
 export { Tokens, AccentChoice } from "tokens/types.slint";
 export { Fixed } from "tokens/fixed.slint";
 export { SettingsMetrics } from "molecules/settings_kit.slint";
@@ -387,7 +389,8 @@ export component AppWindow inherits Window {
     // ring. The row that opens the menu sets it each time.
     in-out property <bool> menu-keyboard <=> LinkStore.menu-keyboard;
     property <length> profile-h;
-    property <length> profile-left;
+    property <length> profile-hit-x;
+    property <length> profile-hit-w;
     // The same for the "…" menu's panel and a clicked profile card (window coordinates).
     property <length> more-h;
     property <length> card-left;
@@ -646,20 +649,29 @@ export component AppWindow inherits Window {
     // Narrow windows. Below 800px one pane shows at a time, as in Teams: an open chat takes the
     // window and its header's Back shows the list again. Above it the list gives way so the
     // conversation keeps 480px.
-    property <bool> single-pane: root.width < AppsStore.narrow-width;
+    property <bool> single-pane: Shell.single-pane(root.width);
     in-out property <bool> pane-list: false;
     property <bool> list-only: root.single-pane && (root.current-id == "" || root.pane-list || root.teams-no-channel);
     property <bool> chat-only: root.single-pane && !root.list-only;
-    property <length> list-width: min(root.sidebar-width, max(220px, root.width - AppsStore.rail-width - 5px - 480px));
+    property <length> list-width: Shell.list-width(root.width, root.sidebar-width);
     // Split view (`SplitStore`): a second chat right of the open one. It shows while the room
     // right of the list holds both, the open chat at least 360px and the pane at least 300px;
     // a narrower window hides it until it is wide enough again. Rust reads `split-fits`.
-    property <length> chat-room: root.width - AppsStore.rail-width - root.list-width - 5px;
+    property <length> chat-room: Shell.chat-room(root.width, root.list-width);
     // The left edge of the message pane in window coordinates (0 when the chat has the window or a page is over it).
-    property <length> pane-left: !root.single-pane && !root.page-shown && root.view != "search" ? AppsStore.rail-width + root.list-width + 5px : 0px;
-    out property <bool> split-fits: !root.single-pane && root.chat-room >= 360px + 5px + 300px;
+    property <length> pane-left: !root.single-pane && !root.page-shown && root.view != "search" ? Shell.win-x(root.width, root.conv-x, root.conv-w) : 0px;
+    out property <bool> split-fits: Shell.split-fits(root.width, root.list-width);
     property <bool> split-shown: SplitStore.open && root.split-fits && root.view != "search";
-    property <length> split-width: max(300px, min(SplitStore.width > 0px ? SplitStore.width : (root.chat-room - 5px) / 2, root.chat-room - 5px - 360px));
+    property <length> split-width: Shell.split-width(root.width, root.list-width, SplitStore.width);
+    // The panes right of the app bar, placed by `Shell` (stores/shell.slint) in content
+    // coordinates: the chat list (`list-w` wide, the whole area while it has it alone), the
+    // conversation from `conv-x`, `conv-w` wide, and the split pane at the end.
+    property <length> content-width: Shell.content-width(root.width);
+    property <length> list-w: root.view == "search" || root.chat-only ? 0px
+        : root.list-only ? root.content-width : root.list-width;
+    property <bool> list-divider-shown: root.view != "search" && !root.single-pane;
+    property <length> conv-x: root.list-w + (root.list-divider-shown ? Shell.divider : 0px);
+    property <length> conv-w: root.content-width - root.conv-x - (root.split-shown ? root.split-width + Shell.divider : 0px);
     in property <int> anchor-index: -1;
 
 
@@ -768,17 +780,19 @@ export component AppWindow inherits Window {
         if root.readers-open && (x < root.readers-left || x > root.readers-left + 280px || y < root.readers-y || y > root.readers-y + root.readers-h) {
             root.readers-open = false;
         }
-        // The profile card (230px wide, 8px from the right edge, 46px from the top) and the
-        // flyouts left of it: `profile-left` and `profile-h` say what the menu covers (settings.slint).
+        // The profile card (`Shell.profile-inset` from the window's end edge, `Shell.menu-top`
+        // from the top) and the flyouts beside it: `profile-hit-x`, `profile-hit-w` and
+        // `profile-h` say what the menu covers (settings.slint).
         root.profile-closed-by-press = false;
-        if SettingsStore.profile-open && (x < root.profile-left || x > root.width - 8px || y < 46px || y > 46px + root.profile-h) {
+        if SettingsStore.profile-open && (x < root.profile-hit-x || x > root.profile-hit-x + root.profile-hit-w || y < Shell.menu-top || y > Shell.menu-top + root.profile-h) {
             SettingsStore.profile-open = false;
             SettingsStore.confirm-sign-out = false;
             root.profile-closed-by-press = true;
         }
-        // The "…" menu's panel: 260px wide, 52px from the right edge, 46px from the top (topbar.slint).
+        // The "…" menu's panel: `Shell.more-width` wide, `Shell.more-inset` from the window's end
+        // edge, `Shell.menu-top` from the top (topbar.slint).
         TopBarStore.more-closed-by-press = false;
-        if TopBarStore.more-open && (x < root.width - 312px || x > root.width - 52px || y < 46px || y > 46px + root.more-h) {
+        if TopBarStore.more-open && (x < Shell.end-x(root.width, Shell.more-inset, Shell.more-width) || x > Shell.end-x(root.width, Shell.more-inset, Shell.more-width) + Shell.more-width || y < Shell.menu-top || y > Shell.menu-top + root.more-h) {
             TopBarStore.more-open = false;
             TopBarStore.more-closed-by-press = true;
         }
@@ -852,9 +866,15 @@ export component AppWindow inherits Window {
 
         if CalStore.join-text != "": JoinBanner { }
 
-        HorizontalLayout {
-            // Left rail
-            AppRail {
+        // The app bar and the area beside it, placed by `Shell`: one tree whatever the direction.
+        Rectangle {
+            // As tall as the app bar needs, as the layout they were in gave them.
+            min-height: rail.min-height;
+            // The app bar
+            rail := AppRail {
+                x: Shell.bar-x(root.width);
+                width: Shell.bar-size;
+                height: parent.height;
                 activity-unread: root.activity-unread;
                 chats-unread: root.chats-unread;
                 navigate(a0) => { root.navigate(a0); }
@@ -863,7 +883,9 @@ export component AppWindow inherits Window {
 
             // The area right of the rail: the chat list and the chat, with a page over them.
             area := Rectangle {
-                horizontal-stretch: 1;
+                x: Shell.content-x;
+                width: root.content-width;
+                height: parent.height;
                 // Under a page the list and the chat keep their size and place but are clipped to
                 // nothing. A clip that changes size hides them in one step; `visible: false` would
                 // make the renderer re-mark every row under it each time (docs/perf.md). While
@@ -875,7 +897,7 @@ export component AppWindow inherits Window {
                     width: parent.width + 200000px;
                     height: root.page-shown ? 0px : parent.height + 200000px;
                     clip: true;
-                    HorizontalLayout {
+                    Rectangle {
                         x: 100000px;
                         y: 100000px;
                         width: area.width;
@@ -883,9 +905,9 @@ export component AppWindow inherits Window {
                         // Sidebar
                         Sidebar {
                             visible: root.view != "search" && !root.chat-only;
-                            width: root.view == "search" || root.chat-only ? 0px
-                                : root.list-only ? root.width - AppsStore.rail-width : root.list-width;
-                            max-height: 100000px;
+                            x: Shell.list-x(root.width, self.width);
+                            width: root.list-w;
+                            height: parent.height;
                             // Under a page the list keeps what it showed (Chat unless Teams).
                             view: root.view == "teams" ? "teams" : "chat";
                             filter <=> root.filter;
@@ -919,21 +941,24 @@ export component AppWindow inherits Window {
                         }
 
                         // The divider: drag to resize the list, as in Teams.
-                        if root.view != "search" && !root.single-pane: Rectangle {
-                            width: 5px;
+                        if root.list-divider-shown: Rectangle {
+                            x: Shell.list-divider-x(root.width, root.list-w);
+                            width: Shell.divider;
+                            height: parent.height;
                             background: list-split.pressed || list-split.has-hover ? Theme.accent : Theme.border;
                             accessible-role: slider;
                             accessible-label: @tr("Chat list width");
-                            accessible-value: round(root.sidebar-width / 1px);
-                            accessible-value-minimum: 220;
-                            accessible-value-maximum: 600;
-                            accessible-action-increment => { root.sidebar-width = min(600px, root.sidebar-width + 20px); }
-                            accessible-action-decrement => { root.sidebar-width = max(220px, root.sidebar-width - 20px); }
+                            accessible-value: round(root.list-width / 1px);
+                            accessible-value-minimum: Shell.list-min / 1px;
+                            accessible-value-maximum: Shell.list-max / 1px;
+                            accessible-value-step: 20;
+                            accessible-action-increment => { root.sidebar-width = clamp(Shell.list-want(root.sidebar-width) + 20px, Shell.list-min, Shell.list-max); }
+                            accessible-action-decrement => { root.sidebar-width = clamp(Shell.list-want(root.sidebar-width) - 20px, Shell.list-min, Shell.list-max); }
                             list-split := TouchArea {
                                 mouse-cursor: col-resize;
                                 moved => {
                                     if self.pressed {
-                                        root.sidebar-width = max(220px, min(600px, root.sidebar-width + self.mouse-x - self.pressed-x));
+                                        root.sidebar-width = clamp(Shell.list-want(root.sidebar-width) + self.mouse-x - self.pressed-x, Shell.list-min, Shell.list-max);
                                     }
                                 }
                             }
@@ -941,6 +966,10 @@ export component AppWindow inherits Window {
 
                         // Conversation (in one-pane mode, not while the list has the window)
                         if !(root.list-only && root.view != "search"): Rectangle {
+                            x: Shell.place(root.width, root.conv-x, self.width);
+                            // At least as wide as its content needs, as the layout it was in gave it.
+                            width: max(root.conv-w, self.min-width);
+                            height: parent.height;
                             background: Theme.main;
                             if root.view == "search": SearchView {
                                 z: 40;
@@ -1237,7 +1266,7 @@ export component AppWindow inherits Window {
                             }
                             if root.current-id != "" && !root.teams-no-channel && FindStore.details-open && root.thread-root == "" && root.view != "activity": DetailsPane {
                                 z: 9;
-                                x: parent.width - self.width;
+                                x: Shell.start-in(parent.width, parent.width - self.width, self.width);
                                 y: 60px;
                                 height: parent.height - 60px;
                                 title: root.current-title;
@@ -1251,7 +1280,9 @@ export component AppWindow inherits Window {
 
                         // The split view: its divider drags the pane's width.
                         if root.split-shown: Rectangle {
-                            width: 5px;
+                            x: Shell.split-divider-x(root.width, root.split-width);
+                            width: Shell.divider;
+                            height: parent.height;
                             background: split-drag.pressed || split-drag.has-hover ? Theme.accent : Theme.border;
                             accessible-role: slider;
                             accessible-label: @tr("Split view width");
@@ -1270,7 +1301,9 @@ export component AppWindow inherits Window {
                         // The split pane: a second chat with the main composer, which writes to it
                         // while it is the box in use (`ComposeStore`).
                         if root.split-shown: ChatColumn {
+                            x: Shell.split-x(root.width, self.width);
                             width: root.split-width;
+                            height: parent.height;
                             chat-title: SplitStore.title;
                             avatar: SplitStore.avatar;
                             has-avatar: SplitStore.has-avatar;
@@ -1721,11 +1754,11 @@ export component AppWindow inherits Window {
     // Teams management: the "Your teams and channels" page covers the area right of the rail, and
     // its dialogs cover the window (see teams_page.slint and teams_dialogs.slint).
     if root.login-state == "ready" && TeamsStore.open: TeamsPage {
-        x: AppsStore.rail-width;
-        y: 48px;
+        x: Shell.content-x;
+        y: Shell.content-y;
         z: 40;
-        width: root.width - AppsStore.rail-width;
-        height: root.height - 48px;
+        width: root.content-width;
+        height: root.height - Shell.content-y;
         go(id, title) => {
             TeamsStore.open = false;
             root.view = "teams";
@@ -1734,11 +1767,11 @@ export component AppWindow inherits Window {
     }
     // Later: reminders and saved messages in one list, over the area right of the rail.
     if root.login-state == "ready" && RemindStore.later-open: LaterPage {
-        x: AppsStore.rail-width;
-        y: 48px;
+        x: Shell.content-x;
+        y: Shell.content-y;
         z: 40;
-        width: root.width - AppsStore.rail-width;
-        height: root.height - 48px;
+        width: root.content-width;
+        height: root.height - Shell.content-y;
     }
     // Viva Engage: a community's read-only feed covers the area right of the rail.
     if root.login-state == "ready" && EngageStore.open && (root.view == "chat" || root.view == "teams"): EngageView {
@@ -1758,9 +1791,9 @@ export component AppWindow inherits Window {
     // of the rail while the view is one of theirs; the overlays hold the app bar's flyout, its
     // right click menu and the install request dialog.
     if root.login-state == "ready" && AppsStore.owns(root.view): AppsHost {
-        x: AppsStore.rail-width;
-        y: 48px + (CalStore.join-text != "" ? 40px : 0px);
-        width: root.width - AppsStore.rail-width;
+        x: Shell.content-x;
+        y: Shell.content-y + (CalStore.join-text != "" ? 40px : 0px);
+        width: root.content-width;
         height: root.height - self.y;
         view: root.view;
     }
@@ -1772,11 +1805,11 @@ export component AppWindow inherits Window {
         height: root.height;
     }
     if root.login-state == "ready" && SettingsStore.open: SettingsPage {
-        x: AppsStore.rail-width;
-        y: 48px;
+        x: Shell.content-x;
+        y: Shell.content-y;
         z: 60;
-        width: root.width - AppsStore.rail-width;
-        height: root.height - 48px;
+        width: root.content-width;
+        height: root.height - Shell.content-y;
         enter-sends: root.enter-sends;
         set-enter-sends(on) => { root.enter-sends = on; root.set-enter-sends(on); }
         // Chats > Quick reactions: the reaction picker chooses for a slot instead of reacting.
@@ -1805,23 +1838,24 @@ export component AppWindow inherits Window {
         z: 70;
         width: root.width;
         height: root.height;
-        init => { root.profile-h = self.panel-height; root.profile-left = self.hit-left; }
+        init => { root.profile-h = self.panel-height; root.profile-hit-x = self.hit-x; root.profile-hit-w = self.hit-w; }
         changed panel-height => { root.profile-h = self.panel-height; }
-        changed hit-left => { root.profile-left = self.hit-left; }
+        changed hit-x => { root.profile-hit-x = self.hit-x; }
+        changed hit-w => { root.profile-hit-w = self.hit-w; }
     }
 
     // The search box's dropdown: a layer below the top bar that closes it, and the list itself.
     if root.login-state == "ready" && TopBarStore.search-open: Rectangle {
-        y: 48px;
+        y: Shell.top-band;
         z: 64;
         width: root.width;
-        height: root.height - 48px;
+        height: root.height - Shell.top-band;
         TouchArea { clicked => { TopBarStore.command("close", ""); } }
     }
     if root.login-state == "ready" && TopBarStore.search-open: SearchDropdown {
         z: 65;
         x: max(8px, min(TopBarStore.box-x, root.width - self.width - 8px));
-        y: 44px;
+        y: Shell.top-band - 4px;
     }
     // The "…" menu next to the avatar.
     if root.login-state == "ready" && TopBarStore.more-open: MoreMenu {
@@ -1835,15 +1869,15 @@ export component AppWindow inherits Window {
     }
 
     // The call window (pre-join, meeting, call ended) covers the area right of the rail; while the meeting chat is open it is a floating bar.
-    if root.login-state == "ready" && CallStore.phase != "" && !CallStore.minimized: CallWindow { x: CallStore.fullscreen ? 0px : AppsStore.rail-width; y: CallStore.fullscreen ? 0px : 48px; z: 45; width: CallStore.fullscreen ? root.width : root.width - AppsStore.rail-width; height: CallStore.fullscreen ? root.height : root.height - 48px; open-chat => { CallStore.minimized = true; root.view = "chat"; root.select-chat(CallStore.chat-id); } }
+    if root.login-state == "ready" && CallStore.phase != "" && !CallStore.minimized: CallWindow { x: CallStore.fullscreen ? 0px : Shell.content-x; y: CallStore.fullscreen ? 0px : Shell.content-y; z: 45; width: CallStore.fullscreen ? root.width : root.content-width; height: CallStore.fullscreen ? root.height : root.height - Shell.content-y; open-chat => { CallStore.minimized = true; root.view = "chat"; root.select-chat(CallStore.chat-id); } }
     // The call's chat beside the stage (the call's Chat button): over the place the call window
     // leaves for it, below its top bar. The split pane's path: its box is the main composer,
     // which writes to this chat while it is the box in use (`ComposeStore` "call").
     if root.login-state == "ready" && CallStore.in-call-phase() && !CallStore.minimized && CallStore.panel == "chat" && !VideoFxStore.open && CallChatStore.open: ChatColumn {
         // Same width and top as the place the call window leaves for it (`CallStore.side-*`).
-        width: max(320px, min(CallStore.side-width, root.width - AppsStore.rail-width - 360px));
-        x: root.width - self.width;
-        y: (CallStore.fullscreen ? 0px : 48px) + CallStore.side-top;
+        width: max(320px, min(CallStore.side-width, root.content-width - 360px));
+        x: Shell.win-x(root.width, root.content-width - self.width, self.width);
+        y: (CallStore.fullscreen ? 0px : Shell.content-y) + CallStore.side-top;
         z: 46;
         height: root.height - self.y;
         chat-title: CallChatStore.title;
@@ -1893,7 +1927,7 @@ export component AppWindow inherits Window {
             attach-cloud => { DriveStore.command("pick-begin", "attach"); }
         }
     }
-    if root.login-state == "ready" && CallStore.phase != "" && CallStore.minimized: CallMini { x: clamp(root.width - self.width - 16px + CallStore.mini-dx, AppsStore.rail-width, root.width - self.width); y: clamp(root.height - self.height - 16px + CallStore.mini-dy, 48px, root.height - self.height); z: 45; }
+    if root.login-state == "ready" && CallStore.phase != "" && CallStore.minimized: CallMini { x: clamp(Shell.end-x(root.width, 16px, self.width) + CallStore.mini-dx, Shell.content-x, Shell.content-x + root.content-width - self.width); y: clamp(root.height - self.height - 16px + CallStore.mini-dy, Shell.content-y, root.height - self.height); z: 45; }
 
     // The file viewer (PDFs, Office files, pictures, text) over the view that opened it.
     if root.login-state == "ready" && ViewerStore.open: FileViewer {
@@ -1926,10 +1960,10 @@ export component AppWindow inherits Window {
     }
     // 1:1 calls: the ringing screen of an outgoing call and the incoming-call toast, on top.
     if root.login-state == "ready" && DirectCallStore.outgoing-open: CallOutgoing { z: 80; width: root.width; height: root.height; }
-    if root.login-state == "ready" && DirectCallStore.incoming-open && DirectCallStore.incoming-shown: CallIncoming { z: 90; x: root.width - self.width - 20px; y: root.height - self.height - 20px; }
+    if root.login-state == "ready" && DirectCallStore.incoming-open && DirectCallStore.incoming-shown: CallIncoming { z: 90; x: Shell.end-x(root.width, Shell.corner-inset, self.width); y: root.height - self.height - 20px; }
     // Message cards (a new message while this window is the active one), above the call window and
     // the stage; an incoming-call toast keeps the corner and the cards sit above it.
-    if root.login-state == "ready" && MessageToastStore.toasts.length > 0: MessageToasts { z: 95; x: root.width - self.width - 20px; y: root.height - self.height - 20px - (DirectCallStore.incoming-open && DirectCallStore.incoming-shown ? 240px : 0px); }
+    if root.login-state == "ready" && MessageToastStore.toasts.length > 0: MessageToasts { z: 95; x: Shell.end-x(root.width, Shell.corner-inset, self.width); y: root.height - self.height - 20px - (DirectCallStore.incoming-open && DirectCallStore.incoming-shown ? 240px : 0px); }
     // The window's one tooltip (atoms/tooltip.slint), over everything; it takes no input.
     TipLayer { z: 1000; width: root.width; height: root.height; }
     // Over the call window (z 45), whose chat has links too, like the chat popups.
