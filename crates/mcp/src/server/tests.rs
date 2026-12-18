@@ -1417,6 +1417,8 @@ async fn untitled_group_chats_and_channels_are_titled_like_the_app_and_a_card_ha
         h.allow(id, Level::Read);
     }
     let mut card = msg(CHANNEL, OTHER, "", 5_000);
+    // Its own sender, so the name does not replace Sam's.
+    card.sender_mri = "28:workflows".into();
     card.sender_name = "Workflows".into();
     card.content = r#"<attachment id="1"></attachment>"#.into();
     let conv = |id: &str, kind, last| Conversation {
