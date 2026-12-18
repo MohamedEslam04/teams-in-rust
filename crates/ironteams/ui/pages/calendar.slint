@@ -737,7 +737,7 @@ export component CalendarView inherits Rectangle {
             toolbar := Rectangle {
                 property <bool> fold: !root.pills-fit;
                 // Little room: tighter gaps so the date title keeps its whole text.
-                property <bool> tight: root.room < 1000px * Theme.font-scale;
+                property <bool> tight: root.room < 820px * Theme.font-scale;
                 height: 48px;
                 background: Theme.panel;
                 HorizontalLayout {
