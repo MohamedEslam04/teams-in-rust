@@ -287,7 +287,7 @@ endpoints! {
         id: "message_list", method: Get, hosts: CHAT,
         path: "/v1/users/ME/conversations/{conversation}/messages",
         // `model::message_from_json` for a conversation's history, plus the page link the call
-        // history follows (`calling::history`). The system feeds (activity, saved, followed
+        // history follows (`calllog`). The system feeds (activity, saved, followed
         // threads) read more of `messages[].properties`; those paths vary by feed, so they are
         // not listed. `properties.*` of a plain history page is optional for the same reason.
         reads: &[
@@ -302,7 +302,7 @@ endpoints! {
         ],
         export: true,
         doc: "protocol.md#chat-service",
-        parser: &["crates/teams-proto/src/model.rs", "crates/calling/src/history.rs"],
+        parser: &["crates/teams-proto/src/model.rs", "crates/teams-proto/src/calllog.rs"],
     },
     /// `POST .../{conversation}/messages`: every kind of message we post (text, mentions, cards,
     /// quote replies, files, voice, video clips, typing indicators).
