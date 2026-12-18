@@ -1,0 +1,4 @@
+count atoms/x.slint 1 0 0 0 0
+count atoms/y.slint 1 0 0 0 0
+exit 1
+out atoms/y.slint has 1 radius literals, the base has 0
