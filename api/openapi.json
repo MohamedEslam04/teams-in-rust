@@ -6354,7 +6354,7 @@
         "x-observed": true,
         "x-parser": [
           "crates/teams-proto/src/model.rs",
-          "crates/calling/src/history.rs"
+          "crates/teams-proto/src/calllog.rs"
         ],
         "x-reads": [
           "messages",

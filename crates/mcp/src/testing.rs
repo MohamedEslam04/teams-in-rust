@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use stt::db::{Status, Stored, StoredSegment};
 use teams_proto::activity::{ActivityItem, ActivityKind};
+use teams_proto::calllog::{CallDirection, CallOutcome, CallRecord};
 use teams_proto::chatsvc::HistoryPage;
 use teams_proto::model::{Conversation, ConversationKind, FileRef, Message};
 use teams_proto::people::Person;
@@ -390,6 +391,8 @@ pub struct Fake {
     pub page: Mutex<Option<Vec<Message>>>,
     /// The user's scheduled messages, in every conversation.
     pub scheduled: Mutex<Vec<teams_proto::scheduled::ScheduledMessage>>,
+    /// The user's call log, as the backend hands it over (newest first is not required).
+    pub call_log: Mutex<Vec<CallRecord>>,
     /// When set, every page of messages fails with this.
     pub messages_error: Mutex<Option<ServiceError>>,
     /// The bytes of every `.mp4` or `.mov` file on SharePoint (one whose name holds `huge` is over
@@ -414,6 +417,33 @@ impl Fake {
 
     fn note(&self, s: String) {
         self.calls.lock().unwrap().push(s);
+    }
+}
+
+/// One entry of the call log: an answered call (`Accepted`, 60 s) unless `outcome` says
+/// otherwise. `thread` is the chat the log names (a meeting or group call), `other` the other
+/// side's MRI (a 1:1 call).
+pub fn call_record(
+    id: &str,
+    thread: Option<&str>,
+    other: Option<&str>,
+    group: bool,
+    outcome: CallOutcome,
+    start_ms: i64,
+) -> CallRecord {
+    CallRecord {
+        id: id.into(),
+        start_ms,
+        end_ms: Some(start_ms + 60_000),
+        duration_secs: (outcome == CallOutcome::Accepted).then_some(60),
+        direction: CallDirection::Outgoing,
+        outcome,
+        other_mri: other.map(str::to_string),
+        other_name: None,
+        is_group: group,
+        thread_id: thread.map(str::to_string),
+        participants: Vec::new(),
+        voicemail_message_id: None,
     }
 }
 
@@ -639,6 +669,11 @@ impl Backend for Fake {
             ]);
         }
         Ok(all)
+    }
+
+    async fn call_log(&self, since_ms: i64) -> BResult<Vec<CallRecord>> {
+        self.note(format!("call_log since={since_ms}"));
+        Ok(self.call_log.lock().unwrap().clone())
     }
 
     async fn messages(&self, id: &str, _before: Option<i64>, n: u32) -> BResult<HistoryPage> {
