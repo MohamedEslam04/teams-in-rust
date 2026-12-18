@@ -66,6 +66,8 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tray = { version = "0.0.0", path = "../tray" }
+# Global shortcuts: keys that work while another app is in front (`global_keys.rs`).
+hotkeys = { version = "0.0.0", path = "../hotkeys" }
 # The host of a link in a message (`markdown.rs`: the address shown after a link whose words are
 # not its address), the same version as `teams-proto`.
 url = "2.5.8"

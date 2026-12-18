@@ -21,6 +21,7 @@ mod external;
 mod file_hover;
 mod find_data;
 mod fresh_sign_in;
+mod global_keys;
 mod instance;
 mod key_layout;
 mod language;
@@ -1473,6 +1474,10 @@ fn main() -> anyhow::Result<()> {
     rt.spawn(backend::reports::crash::send_pending_at_start());
     #[cfg(debug_assertions)]
     crash_test::arm(rt.handle());
+    // Keys that work while another app is in front (Settings > Shortcuts). After the runtime:
+    // the Wayland portal session runs on it. On the UI thread: Windows delivers the keys to this
+    // thread's message loop, macOS to the main run loop.
+    global_keys::install(&window, rt.handle().clone());
     // SIGTERM and SIGINT quit like the tray's Quit, so the shutdown below and `log_exit` run.
     if let Err(e) = shutdown_signal::install(rt.handle(), |_| {
         let _ = slint::invoke_from_event_loop(|| {
