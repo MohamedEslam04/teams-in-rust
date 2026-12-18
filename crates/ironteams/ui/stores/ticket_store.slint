@@ -1,0 +1,21 @@
+// The ticket prefixes IronTeams learned from Linear links (Settings › Chats › Ticket links,
+// `pages/settings_tickets.slint`). `UiHandle::ticket_links` fills the rows; Remove goes to the
+// engine (`SettingsCmd::RemoveTicketLink`, `src/ui/tickets.rs`).
+export struct TicketLinkRow {
+    // The prefix of the ids, upper case: `AGH`.
+    prefix: string,
+    // The Linear workspace it was learned with: `acme` (linear.app/acme).
+    workspace: string,
+    // How many links taught the pair, as text.
+    seen: string,
+    // The prefix has two workspaces: its ids stay plain text until one is removed.
+    conflict: bool,
+}
+
+export global TicketLinkStore {
+    in property <[TicketLinkRow]> rows;
+    // Some prefix is in conflict.
+    in property <bool> conflicts;
+    // prefix, workspace
+    callback remove(string, string);
+}

@@ -259,6 +259,10 @@ fn link_note(text: &str, url: &str) -> Option<LinkNote> {
         if crate::teams_link::parse(url).is_some() {
             return None;
         }
+        // A ticket id that links to its Linear issue: the words say where it goes.
+        if render::is_ticket_link_text(text, url) {
+            return None;
+        }
         let host = web_host(url)?;
         if bare_address(text) == bare_address(url) {
             return None;
@@ -1125,22 +1129,44 @@ fn table_seg(table: &RichTable, dir: Dir) -> Option<TableSeg> {
 /// a color a `<font>` span). `r.markdown` is left alone for a plain message.
 #[cfg(test)]
 pub fn upgrade_rich(r: &mut Rendered, html: &str) {
-    upgrade_rich_people(r, html, &MentionPeople::new());
+    upgrade_rich_people(
+        r,
+        html,
+        &MentionPeople::new(),
+        &render::TicketMap::default(),
+    );
 }
 
 /// [`upgrade_rich`], with the mentions of `people` as links to their profile card
-/// ([`link_mentions`]).
-pub fn upgrade_rich_people(r: &mut Rendered, html: &str, people: &MentionPeople) {
-    upgrade(r, html, true, people);
+/// ([`link_mentions`]) and the ticket ids `tickets` knows as links to their Linear issue.
+pub fn upgrade_rich_people(
+    r: &mut Rendered,
+    html: &str,
+    people: &MentionPeople,
+    tickets: &render::TicketMap,
+) {
+    upgrade(r, html, true, people, tickets);
 }
 
 /// [`upgrade_rich`]; `linkify` false leaves a bare address as text, as Teams draws it (the
 /// composer's preview shows only the links the message really has).
 pub fn upgrade_rich_as(r: &mut Rendered, html: &str, linkify: bool) {
-    upgrade(r, html, linkify, &MentionPeople::new());
+    upgrade(
+        r,
+        html,
+        linkify,
+        &MentionPeople::new(),
+        &render::TicketMap::default(),
+    );
 }
 
-fn upgrade(r: &mut Rendered, html: &str, linkify: bool, people: &MentionPeople) {
+fn upgrade(
+    r: &mut Rendered,
+    html: &str,
+    linkify: bool,
+    people: &MentionPeople,
+    tickets: &render::TicketMap,
+) {
     let mut doc = render::parse_rich_html(html);
     if !needs_rich(&doc) {
         return;
@@ -1149,6 +1175,7 @@ fn upgrade(r: &mut Rendered, html: &str, linkify: bool, people: &MentionPeople) 
     if linkify {
         render::linkify_doc(&mut doc);
     }
+    render::linkify_tickets_doc(&mut doc, tickets);
     let mut md: Vec<Piece> = Vec::new();
     // The reply quotes are drawn as cards: leave out as many quote blocks as there are cards.
     let mut cards = r.quotes.len();
@@ -2522,6 +2549,7 @@ mod tests {
             &mut x,
             r#"<h2>For <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Sara</span></h2>"#,
             &people,
+            &render::TicketMap::default(),
         );
         assert!(
             x.markdown
@@ -2529,6 +2557,72 @@ mod tests {
             "{}",
             x.markdown
         );
+    }
+
+    fn learned(prefix: &str, workspace: &str) -> render::TicketMap {
+        let mut m = render::TicketMap::default();
+        m.learn(prefix, workspace);
+        m
+    }
+
+    #[test]
+    fn a_ticket_id_is_a_link_with_no_note_after_it() {
+        let tickets = learned("AGH", "acme");
+        let mut rich = render::parse_teams_html("<p>خلصت AGH-340 ومستني review</p>");
+        render::linkify(&mut rich);
+        render::linkify_tickets(&mut rich, &tickets);
+        let x = render_blocks(&rich);
+        assert!(
+            x.markdown
+                .contains("[AGH-340](https://linear.app/acme/issue/AGH-340)"),
+            "{}",
+            x.markdown
+        );
+        assert!(
+            !x.markdown.contains("linear.app\\)"),
+            "the words are the ticket: {}",
+            x.markdown
+        );
+        assert_eq!(x.plain, "خلصت AGH-340 ومستني review");
+        assert!(x.rtl);
+    }
+
+    #[test]
+    fn a_ticket_id_in_a_message_with_a_table_is_a_link_in_the_richer_body_too() {
+        let tickets = learned("AGH", "acme");
+        let html = "<p>done AGH-5</p><table><tr><td>AGH-6</td><td>x</td></tr></table>";
+        let mut x = render_blocks(&render::parse_teams_html(html));
+        upgrade_rich_people(&mut x, html, &MentionPeople::new(), &tickets);
+        let cells = x
+            .segments
+            .iter()
+            .filter_map(|s| match s {
+                Segment::Table(t) => Some(t),
+                _ => None,
+            })
+            .flat_map(|t| t.rows.iter().flatten())
+            .map(|c| c.md.clone())
+            .collect::<Vec<_>>();
+        assert!(
+            cells
+                .iter()
+                .any(|c| c.contains("[AGH-6](https://linear.app/acme/issue/AGH-6)")),
+            "{cells:?}"
+        );
+    }
+
+    #[test]
+    fn a_link_to_a_ticket_with_other_words_still_gets_its_note() {
+        let md = spans_md_with(
+            &[Span {
+                text: "the bug".into(),
+                style: Default::default(),
+                link: Some("https://linear.app/acme/issue/AGH-12".into()),
+                mention: None,
+            }],
+            Tints::default(),
+        );
+        assert!(md.contains("linear.app\\)"), "{md}");
     }
 
     #[test]

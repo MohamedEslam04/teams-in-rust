@@ -193,6 +193,14 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Unreads view (first row of the list's Quick views, `/unreads` in the top bar, Alt+Shift+U) lists
     every unread message IronTeams has stored, grouped by chat with Mark as read, Mark all as read,
     Up and Down or K and J to move, Enter to open the message and R to mark its chat read
+  - ticket links: a ticket id such as `AGH-123` in a message is a link that opens the Linear issue in
+    your browser; the text stays `AGH-123` (any case, also inside an Arabic sentence). IronTeams
+    learns the Linear workspace of each prefix from `linear.app/<workspace>/issue/<ID>` links that
+    you or people in your own organization sent (guests, external people and bots never teach), per
+    account, from new messages and once from the messages already stored. An id of a prefix it has
+    not learned stays plain text, and so does a prefix seen with two workspaces. Settings > Chats >
+    Ticket links lists what it learned and has Remove. No Linear key is needed and nothing changes
+    in Teams for anyone else
   - mute a chat for 1 hour, 8 hours, until tomorrow 8:00, 1 week or until you turn it off. Teams has no
     end time for a mute, so IronTeams keeps it on this computer and unmutes when it passes (at start
     and while it runs); the menu shows "Unmute (muted until 14:30)"

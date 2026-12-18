@@ -1,0 +1,42 @@
+// The Ticket links section of Settings › Chats: every prefix IronTeams learned from Linear links
+// (`AGH` on linear.app/acme) with how often it was seen and a Remove button. A prefix with two
+// workspaces is listed once for each, and its ids stay plain text until one is removed.
+// Read-only apart from Remove: nothing is typed here. Self-contained (it only reads
+// `TicketLinkStore`): one `TicketLinksSection { }` line on the page.
+import { Theme } from "../tokens/theme.slint";
+import { TicketLinkRow, TicketLinkStore } from "../stores/ticket_store.slint";
+import { SettingsBlock, SettingsNote, SettingsRow, SettingsSection } from "../molecules/settings_kit.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+
+// One learned pair: the prefix, its workspace and how often it was seen, and Remove.
+component TicketLinkEntry inherits SettingsRow {
+    in property <TicketLinkRow> r;
+    label: root.r.prefix;
+    description: root.r.conflict
+        ? "linear.app/" + root.r.workspace + "  ·  " + @tr("Seen: {}", root.r.seen) + "\n" + @tr("Conflict: links are off until one is removed")
+        : "linear.app/" + root.r.workspace + "  ·  " + @tr("Seen: {}", root.r.seen);
+    quiet-text: true;
+    accessible-role: groupbox;
+    accessible-label: root.r.prefix;
+    accessible-description: root.description;
+    Button { variant: ButtonVariant.settings;
+        label: @tr("Remove");
+        accessible-label: @tr("Remove {}", root.r.prefix + " linear.app/" + root.r.workspace);
+        clicked => { TicketLinkStore.remove(root.r.prefix, root.r.workspace); }
+    }
+}
+
+export component TicketLinksSection inherits SettingsSection {
+    title: @tr("Ticket links");
+    description: @tr("Linear ticket ids such as AGH-123 show as links. IronTeams learns each prefix from Linear links sent by you or by people in your organization.");
+    if TicketLinkStore.rows.length == 0: SettingsBlock {
+        SettingsNote { text: @tr("No ticket links yet. They appear after someone in your organization sends a Linear link."); }
+    }
+    if TicketLinkStore.conflicts: SettingsBlock {
+        SettingsNote {
+            text: @tr("A prefix with two workspaces has its links off until you remove one.");
+            color: Theme.warning;
+        }
+    }
+    for row in TicketLinkStore.rows: TicketLinkEntry { r: row; }
+}

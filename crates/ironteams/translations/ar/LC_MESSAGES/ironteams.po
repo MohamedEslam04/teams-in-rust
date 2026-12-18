@@ -8597,3 +8597,21 @@ msgstr "اختر «حفظ هذه الرسالة» من قائمة «…» الخ
 
 msgid "Follow a channel post from its \"…\" menu."
 msgstr "تابع منشور قناة من قائمة «…» الخاصة به."
+
+msgid "Ticket links"
+msgstr "روابط التذاكر"
+
+msgid "Linear ticket ids such as AGH-123 show as links. IronTeams learns each prefix from Linear links sent by you or by people in your organization."
+msgstr "أرقام تذاكر Linear زي AGH-123 بتبقى روابط. IronTeams بيتعلم كل بادئة من روابط Linear اللي بعتها انت أو حد من شركتك."
+
+msgid "No ticket links yet. They appear after someone in your organization sends a Linear link."
+msgstr "لسه مفيش روابط تذاكر. هتظهر لما حد من شركتك يبعت رابط Linear."
+
+msgid "A prefix with two workspaces has its links off until you remove one."
+msgstr "البادئة اللي ليها اتنين workspace روابطها متوقفة لحد ما تشيل واحد."
+
+msgid "Conflict: links are off until one is removed"
+msgstr "تعارض: الروابط متوقفة لحد ما تشيل واحد"
+
+msgid "Seen: {}"
+msgstr "اتشافت: {}"
