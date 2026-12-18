@@ -57,18 +57,18 @@ export component Field inherits Rectangle {
         : max(58px, lay.preferred-height);
 
     lay := VerticalLayout {
-        spacing: root.bare ? 0px : 4px;
+        spacing: root.bare ? 0px : Theme.gap-field;
         if !root.bare: Text {
             horizontal-alignment: root.settings ? Theme.start-align : TextHorizontalAlignment.left;
             text: root.label;
             color: !root.enabled ? root.c.fg-subtle : root.settings ? root.c.fg : root.c.fg-muted;
-            font-size: root.settings ? Theme.font-body : 12px * Theme.font-scale;
+            font-size: root.settings ? Theme.font-body : Theme.text-field-label;
             overflow: root.variant == FieldVariant.kit ? TextOverflow.elide : TextOverflow.clip;
         }
         box := Rectangle {
             height: root.bare ? root.bare-height : root.settings ? max(30px, input.preferred-height + 12px) : 32px;
             max-width: root.settings ? 360px : 100000px;
-            border-radius: 4px;
+            border-radius: Theme.radius-field;
             background: root.settings ? root.c.surface : root.c.panel;
             opacity: root.enabled ? 1.0 : 0.4;
             border-width: root.has-error ? 2px : 1px;
@@ -116,7 +116,7 @@ export component Field inherits Rectangle {
             horizontal-alignment: root.settings || root.bare ? Theme.start-align : TextHorizontalAlignment.left;
             text: root.error;
             color: root.c.danger-text;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-field-error;
             wrap: word-wrap;
             accessible-role: none;
         }

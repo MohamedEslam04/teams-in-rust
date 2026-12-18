@@ -148,12 +148,12 @@ export component TipLayer inherits Rectangle {
         y: max(root.margin, min(self.want-y, root.height - root.margin - self.h));
         width: self.w;
         height: self.h;
-        border-radius: 4px;
+        border-radius: Theme.radius-tooltip;
         border-width: 1px;
         border-color: root.c.border;
         background: root.c.surface;
-        drop-shadow-blur: 8px;
-        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: Theme.elev-tooltip;
+        drop-shadow-offset-y: Theme.elev-tooltip-y;
         drop-shadow-color: Fixed.black-60;
         accessible-role: none;
         label := Text {

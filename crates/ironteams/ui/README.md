@@ -138,11 +138,13 @@ The sizes of radius, text size, weight, padding and spacing, and shadow become n
 `Theme` (docs/designs/ui-presets-phase0.md). `SizeTokens` (`tokens/types.slint`) has one field per
 role, `Theme.sizes` holds them with today's exact values, and `Theme` has one `out` alias per role
 that components read (never `Theme.sizes`). A text role's alias multiplies by `Theme.font-scale`,
-so it follows the Text size setting; a role named `text-fixed-<role>` does not. So far there are
-the four text roles `text-body`, `text-small`, `text-title` and `text-heading`, and `Theme.font-body`,
-`font-small`, `font-title` and `font-heading` are aliases of them. A role is added in the pull
-request that first reads it: the field and its comment in `types.slint`, the default and the alias
-in `theme.slint`. No Rust code sets `sizes` yet.
+so it follows the Text size setting; a role named `text-fixed-<role>` does not. There are the
+four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`Theme.font-body`,
+`font-small`, `font-title` and `font-heading` are aliases of them), and the roles the atoms read
+(`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element). `atoms/`
+is in `token-clean.txt`, so an atom has no counted literal. A role is added in the pull request
+that first reads it: the field and its comment in `types.slint`, the default and the alias in
+`theme.slint`. No Rust code sets `sizes` yet.
 
 ## Atom catalog
 

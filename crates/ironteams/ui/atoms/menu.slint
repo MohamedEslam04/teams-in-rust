@@ -47,7 +47,7 @@ export enum MenuItemVariant {
 // Drawn here until `atoms/focus_ring.slint` is on dev; then this becomes that `FocusRing`.
 component RowFocusRing inherits Rectangle {
     in property <Tokens> c: Theme.content;
-    border-radius: 4px;
+    border-radius: Theme.radius-menu-item;
     border-width: 2px;
     border-color: root.c.accent;
 }
@@ -61,7 +61,7 @@ component MenuTrail inherits HorizontalLayout {
     in property <string> hint;
     in property <string> keys;
     in property <bool> chevron;
-    spacing: 8px;
+    spacing: Theme.gap-menu-trail;
     if root.mirrored && root.chevron: Icon {
         c: root.c;
         source: @image-url("../icons/chevron-left.svg");
@@ -69,7 +69,7 @@ component MenuTrail inherits HorizontalLayout {
         height: 14px;
         y: (parent.height - self.height) / 2;
     }
-    if root.mirrored && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+    if root.mirrored && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: Theme.text-menu-trail; vertical-alignment: center; accessible-role: none; }
     if root.check: Icon {
         c: root.c;
         source: @image-url("../icons/check.svg");
@@ -78,8 +78,8 @@ component MenuTrail inherits HorizontalLayout {
         height: 14px;
         y: (parent.height - self.height) / 2;
     }
-    if !root.check && root.hint != "": Text { text: root.hint; color: root.c.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
-    if !root.mirrored && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+    if !root.check && root.hint != "": Text { text: root.hint; color: root.c.fg-subtle; font-size: Theme.text-menu-trail; vertical-alignment: center; accessible-role: none; }
+    if !root.mirrored && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: Theme.text-menu-trail; vertical-alignment: center; accessible-role: none; }
     if !root.mirrored && root.chevron: Icon {
         c: root.c;
         source: @image-url("../icons/chevron-right.svg");
@@ -150,15 +150,15 @@ export component MenuItem inherits Rectangle {
     // Slint copy the whole row into every menu instead of sharing one (ui/README.md, "Shared
     // components").
     body := Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-menu-item;
         // Disabled: faded, no hover, the default pointer.
         opacity: root.enabled ? 1.0 : 0.4;
         background: root.enabled && (touch.has-hover || root.open || root.active) ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
         HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            spacing: 8px;
+            padding-left: Theme.pad-menu-item;
+            padding-right: Theme.pad-menu-item;
+            spacing: Theme.gap-menu-item;
             if root.mirrored && root.has-trail: MenuTrail {
                 c: root.c;
                 mirrored: true;
@@ -185,7 +185,7 @@ export component MenuItem inherits Rectangle {
                         : root.variant == MenuItemVariant.list && root.dim ? root.c.fg-subtle
                         : root.c.fg;
                     font-size: Theme.font-body;
-                    font-weight: root.variant == MenuItemVariant.spell && root.strong ? 700 : 400;
+                    font-weight: root.variant == MenuItemVariant.spell && root.strong ? Theme.weight-menu-item-strong : Theme.weight-menu-item;
                     horizontal-alignment: root.mirrored ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                     vertical-alignment: center;
                     overflow: elide;
@@ -194,7 +194,7 @@ export component MenuItem inherits Rectangle {
                 if root.variant == MenuItemVariant.parity && root.note != "": Text {
                     text: root.note;
                     color: root.c.fg-subtle;
-                    font-size: 11px * Theme.font-scale;
+                    font-size: Theme.text-menu-note;
                     horizontal-alignment: root.mirrored ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                     overflow: elide;
                     accessible-role: none;
@@ -249,12 +249,12 @@ export component MenuHeading inherits Rectangle {
     accessible-role: AccessibleRole.text;
     accessible-label: root.text;
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: Theme.pad-menu-heading;
+        padding-right: Theme.pad-menu-heading;
         Text {
             text: root.text;
             color: root.c.fg-subtle;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-menu-heading;
             horizontal-alignment: Theme.start-align;
             vertical-alignment: center;
             overflow: elide;
@@ -271,15 +271,15 @@ export enum MenuFrameVariant {
 }
 
 // The card a popup menu sits on; its content places itself. Every menu card has the same corners
-// (`Theme.radius`) and the same shadow; the variants are kept for their callers.
+// (`Theme.radius-menu`) and the same shadow; the variants are kept for their callers.
 export component MenuFrame inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <MenuFrameVariant> variant: MenuFrameVariant.parity;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-menu;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: 12px;
+    drop-shadow-blur: Theme.elev-menu;
     drop-shadow-color: Fixed.black-90;
     // It fades in and grows from 0.97 (150 ms) each time it opens.
     property <bool> shown: Theme.reduced-motion;
@@ -300,11 +300,11 @@ export component MenuColumn inherits Rectangle {
     in property <length> menu-width: 220px;
     width: root.menu-width;
     height: inner.preferred-height + 12px;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-menu;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: 12px;
+    drop-shadow-blur: Theme.elev-menu;
     drop-shadow-color: Fixed.black-90;
     // It fades in and grows from 0.97 (150 ms) each time it opens.
     property <bool> shown: Theme.reduced-motion;
@@ -318,7 +318,7 @@ export component MenuColumn inherits Rectangle {
     }
     TouchArea { }
     inner := VerticalLayout {
-        padding: 6px;
+        padding: Theme.pad-menu;
         @children
     }
 }

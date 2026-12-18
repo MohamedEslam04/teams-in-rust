@@ -35,7 +35,7 @@ export component CheckBox inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole box into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: root.round ? 9px : 3px;
+        border-radius: root.round ? Theme.radius-check-round : Theme.radius-check;
         border-width: root.round ? 1.5px : 1px;
         border-color: root.round ? (root.checked ? Fixed.badge-ok-fg : root.c.fg-subtle)
             : root.checked ? root.c.accent
@@ -55,8 +55,8 @@ export component CheckBox inherits Rectangle {
         from-scale: Motion.pop-small;
         Icon { c: root.c; source: @image-url("../icons/check.svg"); width: 14px; height: 14px; tint: root.c.on-accent; }
     }
-    if root.round: Text { text: root.checked ? "✓" : ""; color: Fixed.badge-ok-fg; font-size: 11px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-    if root.drive: Text { text: root.checked ? "✓" : ""; color: root.c.on-accent; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    if root.round: Text { text: root.checked ? "✓" : ""; color: Fixed.badge-ok-fg; font-size: Theme.text-check-mark-round; font-weight: Theme.weight-check-mark; horizontal-alignment: center; vertical-alignment: center; }
+    if root.drive: Text { text: root.checked ? "✓" : ""; color: root.c.on-accent; font-size: Theme.text-check-mark; font-weight: Theme.weight-check-mark; horizontal-alignment: center; vertical-alignment: center; }
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.toggled(!root.checked); }
@@ -105,7 +105,7 @@ export component Check inherits Rectangle {
         width: root.toolbar ? 16px : 18px;
         height: self.width;
         opacity: root.enabled ? 1.0 : 0.4;
-        border-radius: 3px;
+        border-radius: Theme.radius-check;
         border-width: 1px;
         // The empty box's edge is `fg-muted`: `border` is below the 3:1 a control's edge needs.
         border-color: root.checked ? (root.toolbar ? root.tone : root.c.accent) : root.c.fg-muted;
@@ -117,7 +117,7 @@ export component Check inherits Rectangle {
         }
         if root.checked && root.toolbar: PopIn {
             from-scale: Motion.pop-small;
-            Text { text: "✓"; color: Fixed.white; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: "✓"; color: Fixed.white; font-size: Theme.text-check-mark; horizontal-alignment: center; vertical-alignment: center; }
         }
     }
     col := VerticalLayout {
@@ -128,11 +128,11 @@ export component Check inherits Rectangle {
         lbl := Text {
             text: root.label;
             color: root.enabled ? root.c.fg : root.c.fg-subtle;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-check-label;
             vertical-alignment: center;
             overflow: root.toolbar ? TextOverflow.elide : TextOverflow.clip;
         }
-        if !root.toolbar && root.hint != "": Text { text: root.hint; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; }
+        if !root.toolbar && root.hint != "": Text { text: root.hint; color: root.c.fg-subtle; font-size: Theme.text-check-hint; }
     }
     TouchArea { mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default; clicked => { root.flip(); } }
     keys := FocusTarget {
@@ -181,7 +181,7 @@ export component Switch inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole switch into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: root.with-icon ? 6px : root.settings ? 0px : 4px;
+        border-radius: root.with-icon ? Theme.radius-switch-row-icon : root.settings ? 0px : Theme.radius-switch-row;
         background: !root.settings && touch.has-hover ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
@@ -228,7 +228,7 @@ export component Switch inherits Rectangle {
             horizontal-alignment: root.settings ? Theme.start-align : TextHorizontalAlignment.left;
             text: root.label;
             color: root.settings && !root.enabled ? root.c.fg-subtle : root.c.fg;
-            font-size: root.settings ? Theme.font-body : 13px * Theme.font-scale;
+            font-size: root.settings ? Theme.font-body : Theme.text-switch-label;
             wrap: root.settings ? TextWrap.word-wrap : TextWrap.no-wrap;
             overflow: root.variant == SwitchVariant.panel || root.variant == SwitchVariant.row ? TextOverflow.elide : TextOverflow.clip;
             vertical-alignment: root.variant == SwitchVariant.panel ? TextVerticalAlignment.top : TextVerticalAlignment.center;
@@ -237,7 +237,7 @@ export component Switch inherits Rectangle {
             horizontal-alignment: root.settings ? Theme.start-align : TextHorizontalAlignment.left;
             text: root.hint;
             color: root.c.fg-subtle;
-            font-size: root.settings ? Theme.font-small : 11px * Theme.font-scale;
+            font-size: root.settings ? Theme.font-small : Theme.text-switch-hint;
             wrap: word-wrap;
         }
     }
@@ -266,7 +266,7 @@ export component Switch inherits Rectangle {
             y: root.settings ? 4px : 3px;
             width: 12px;
             height: 12px;
-            border-radius: 6px;
+            border-radius: Theme.radius-switch-knob;
             background: root.settings && !root.checked ? root.c.fg-muted : root.c.on-accent;
             animate x { duration: Motion.fast; easing: ease-out-quart; }
         }
@@ -304,7 +304,7 @@ export component SwitchTrack inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 12px;
         height: 12px;
-        border-radius: 6px;
+        border-radius: Theme.radius-switch-knob;
         background: !root.enabled ? root.c.fg-subtle : root.checked ? root.c.on-accent : root.hovered ? root.c.fg : root.c.fg-muted;
         animate x { duration: Motion.fast; easing: ease-out-quart; }
         animate background { duration: Motion.fast; }

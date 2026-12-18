@@ -59,7 +59,7 @@ export component Pill inherits Rectangle {
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
-        spacing: root.has-icon ? 6px : 0px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+        spacing: root.has-icon ? Theme.gap-pill-icon : 0px;
         if root.has-icon: VerticalLayout {
             alignment: center;
             Image { source: root.icon; width: 14px; height: 14px; colorize: root.c.fg; image-fit: contain; accessible-role: none; }
@@ -68,7 +68,7 @@ export component Pill inherits Rectangle {
             text: root.label;
             color: root.c.fg;
             opacity: root.enabled ? 1.0 : 0.4;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-pill;
             // Centred: a pill stretched by its layout keeps its label in the middle (a pill at its
             // natural width looks the same either way).
             horizontal-alignment: TextHorizontalAlignment.center;
@@ -112,8 +112,8 @@ export component Badge inherits Rectangle {
         text: root.text;
         color: root.tag ? root.tag-color
             : root.tone == "ok" ? Fixed.badge-ok-fg : (root.tone == "bad" ? Fixed.badge-bad-fg : (root.tone == "warn" ? Fixed.badge-warn-fg : root.c.fg-muted));
-        font-size: (root.tag ? 10px : 11px) * Theme.font-scale;
-        font-weight: root.tag ? 400 : 600;
+        font-size: root.tag ? Theme.text-badge-tag : Theme.text-badge;
+        font-weight: root.tag ? Theme.weight-badge-tag : Theme.weight-badge;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -125,7 +125,7 @@ export component CountBadge inherits Rectangle {
     in property <int> count;
     height: 16px;
     width: max(16px, count-text.preferred-width + 8px);
-    border-radius: 8px;
+    border-radius: Theme.radius-count-badge;
     background: root.c.unread-badge;
     // It pops in when it appears (from 0.6, 150 ms), and pops once more when the count goes up.
     property <bool> shown: Theme.reduced-motion;
@@ -156,8 +156,8 @@ export component CountBadge inherits Rectangle {
     count-text := Text {
         text: root.count > 99 ? "99+" : root.count;
         color: root.c.on-badge;
-        font-size: 10px * Theme.font-scale;
-        font-weight: 700;
+        font-size: Theme.text-count-badge;
+        font-weight: Theme.weight-count-badge;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: none;

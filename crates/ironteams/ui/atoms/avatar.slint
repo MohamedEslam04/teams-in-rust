@@ -134,7 +134,7 @@ export component GroupAvatar inherits Rectangle {
             color: Fixed.white;
             // A whole circle's two letters as `Avatar` draws them; one letter in a split tile.
             font-size: (t.w < 1 || t.h < 1) ? min(parent.width, parent.height) * 0.55 : root.size * 0.38;
-            font-weight: 600;
+            font-weight: Theme.weight-avatar-initials;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
