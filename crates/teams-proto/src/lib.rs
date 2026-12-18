@@ -10,6 +10,7 @@ pub mod auth;
 pub mod breakout_rooms;
 pub mod broker;
 pub mod call_settings;
+pub mod calllog;
 pub mod card;
 pub mod card_invoke;
 pub mod card_send;
