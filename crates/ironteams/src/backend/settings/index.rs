@@ -262,16 +262,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "Reset all shortcuts",
         "default restore keys hotkey",
     ),
-    (
-        "shortcuts",
-        "Use global shortcuts",
-        "global system-wide hotkey background mute microphone camera answer decline call raise",
-    ),
-    (
-        "shortcuts",
-        "Reset all global shortcuts",
-        "default restore global hotkey",
-    ),
     ("devices", "Speaker", "audio output sound headphones"),
     ("devices", "Microphone", "audio input mic"),
     ("devices", "Camera", "video webcam"),
