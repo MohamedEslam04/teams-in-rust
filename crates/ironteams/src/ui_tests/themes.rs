@@ -805,6 +805,30 @@ fn a_short_preview_keeps_your_message_and_the_mention() {
     );
 }
 
+/// The text roles hold today's sizes, follow the Text size setting like the old `font-*` did, and
+/// `font-*` are aliases of them (docs/designs/ui-presets-phase0.md).
+#[test]
+fn text_roles_follow_the_text_size_setting() {
+    let ui = window(Home::new("text-roles"));
+    let t = ui.app.global::<Theme>();
+    for scale in [1.0_f32, 1.5] {
+        t.set_font_scale(scale);
+        let roles = [
+            (t.get_text_body(), t.get_font_body(), 13.),
+            (t.get_text_small(), t.get_font_small(), 11.),
+            (t.get_text_title(), t.get_font_title(), 20.),
+            (t.get_text_heading(), t.get_font_heading(), 15.),
+        ];
+        for (role, alias, size) in roles {
+            assert!(
+                (role - size * scale).abs() < 1e-4,
+                "{size}px at Text size {scale} is {role}"
+            );
+            assert_eq!(alias, role, "the font-* name reads the role");
+        }
+    }
+}
+
 #[test]
 fn the_caption_has_room_for_two_lines() {
     let ui = window(Home::new("theme-preview-caption"));

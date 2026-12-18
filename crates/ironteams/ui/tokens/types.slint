@@ -327,5 +327,23 @@ export struct Tokens {
     dark: bool,
 }
 
+// The sizes of the five kinds the style presets change (radius, text size, weight, padding and
+// spacing, shadow), one field per role: `Theme.sizes` holds them and `Theme` has one `out` alias
+// per role, which is what components read (docs/designs/ui-presets-phase0.md). A role names what a
+// value is for, not how big it is; its default is the exact value in use today. One kind of
+// element per role. A text role's alias multiplies by `Theme.font-scale` (the Text size setting);
+// one named `text-fixed-<role>` does not. A role is added in the pull request that first reads it.
+export struct SizeTokens {
+    // Text sizes, unscaled: the aliases on `Theme` multiply by the Text size setting.
+    // Body text, the default size of messages and rows.
+    text-body: length,
+    // Secondary text: captions, timestamps, hints.
+    text-small: length,
+    // The title of a page or a dialog.
+    text-title: length,
+    // A section heading.
+    text-heading: length,
+}
+
 // One fixed accent colour of Settings > Appearance: its value (`v`, "#rrggbb"), name and colour.
 export struct AccentChoice { v: string, l: string, c: color }
