@@ -11,15 +11,15 @@ import { WaitingRow, WaitingStore } from "../stores/waiting_store.slint";
 
 component WaitingItem inherits Rectangle {
     in property <Tokens> c: Theme.content;
-    in property <WaitingRow> row;
+    in property <WaitingRow> item;
     callback reply();
     callback done();
     height: lay.preferred-height;
     background: t.has-hover ? root.c.surface-hover : transparent;
     accessible-role: list-item;
-    accessible-label: root.row.sender + ", " + root.place + ", " + root.waited + ": " + root.row.text;
-    property <string> place: root.row.mention ? @tr("Mentioned you in {}", root.row.title) : @tr("1:1 chat");
-    property <string> waited: root.row.minutes == 0 ? @tr("waiting {}h", root.row.hours) : @tr("waiting {}h {}m", root.row.hours, root.row.minutes);
+    accessible-label: root.item.sender + ", " + root.place + ", " + root.waited + ": " + root.item.text;
+    property <string> place: root.item.mention ? @tr("Mentioned you in {}", root.item.title) : @tr("1:1 chat");
+    property <string> waited: root.item.minutes == 0 ? @tr("waiting {}h", root.item.hours) : @tr("waiting {}h {}m", root.item.hours, root.item.minutes);
     t := TouchArea { }
     lay := HorizontalLayout {
         padding-left: 14px;
@@ -29,18 +29,18 @@ component WaitingItem inherits Rectangle {
         spacing: 10px;
         VerticalLayout {
             alignment: start;
-            Avatar { c: root.c; size: 32px; initials: root.row.initials; tone: root.row.color; }
+            Avatar { c: root.c; size: 32px; initials: root.item.initials; tone: root.item.color; }
         }
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: 2px;
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: root.row.sender; color: root.c.fg; font-size: Theme.font-body; font-weight: 600; overflow: elide; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; }
+                Text { text: root.item.sender; color: root.c.fg; font-size: Theme.font-body; font-weight: 600; overflow: elide; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; }
                 Text { text: root.waited; color: root.c.warning; font-size: Theme.font-small; vertical-alignment: center; }
             }
             Text { text: root.place; color: root.c.fg-muted; font-size: Theme.font-small; overflow: elide; horizontal-alignment: Theme.start-align; }
-            Text { text: root.row.text; color: root.c.fg; font-size: Theme.font-body; overflow: elide; horizontal-alignment: Theme.start-align; }
+            Text { text: root.item.text; color: root.c.fg; font-size: Theme.font-body; overflow: elide; horizontal-alignment: Theme.start-align; }
             HorizontalLayout {
                 padding-top: 4px;
                 spacing: 6px;
@@ -108,7 +108,7 @@ export component WaitingPanel inherits Rectangle {
             rows := VerticalLayout {
                 for r in WaitingStore.items: WaitingItem {
                     c: root.c;
-                    row: r;
+                    item: r;
                     reply => { root.reply(r); }
                     done => { WaitingStore.command("done", r.conversation-id + "\u{9}" + r.message-id); }
                 }

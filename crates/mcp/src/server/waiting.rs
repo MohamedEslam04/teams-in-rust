@@ -13,11 +13,11 @@
 use super::Server;
 use super::text::{clip, iso_minute, one_line, plain};
 use crate::policy::{Need, Resource, canonical_key};
+use ::waiting::{Candidate, Item, LOOKBACK_MS, Source, Why};
 use rmcp::{tool, tool_router};
 use teams_proto::activity::ActivityKind;
 use teams_proto::model::ConversationKind;
 use teams_proto::time::now_ms;
-use waiting::{Candidate, Item, LOOKBACK_MS, Source, Why};
 
 /// How many conversations that could wait have their newest messages read, at most.
 const MAX_FETCHED: usize = 20;
@@ -105,7 +105,7 @@ impl Server {
             .filter_map(|c| {
                 let cand = Candidate::from_conversation(c, &me)?;
                 let text = c.last_message.as_ref()?.content.clone();
-                waiting::may_wait(&cand, &me, now, &clock)
+                ::waiting::may_wait(&cand, &me, now, &clock)
                     .then(|| (cand, title_of(c.topic.as_deref(), c.kind), text))
             })
             .collect();
@@ -141,7 +141,7 @@ impl Server {
                 message == &cand.message_id
                     && thread.split(";messageid=").next() == Some(cand.conversation_id.as_str())
             });
-            if let Some(item) = waiting::check(&cand, &me, now, &clock, false) {
+            if let Some(item) = ::waiting::check(&cand, &me, now, &clock, false) {
                 items.push((item, title, text, resource));
             }
         }

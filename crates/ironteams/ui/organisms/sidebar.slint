@@ -1140,12 +1140,12 @@ export component Sidebar inherits Rectangle {
         width: min(360px, root.width - 24px);
         x: Theme.rtl ? root.width - self.width - 12px : 12px;
         y: chip-row.y + chip-row.height;
-        reply(row) => {
+        reply(chat) => {
             WaitingStore.open = false;
-            if row.channel {
-                root.select-channel(row.conversation-id, row.title);
+            if chat.channel {
+                root.select-channel(chat.conversation-id, chat.title);
             } else {
-                root.select-chat(row.conversation-id);
+                root.select-chat(chat.conversation-id);
             }
         }
         close => { WaitingStore.open = false; }
