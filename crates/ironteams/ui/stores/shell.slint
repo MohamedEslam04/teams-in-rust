@@ -1,0 +1,127 @@
+// Where the shell's parts sit: the app bar, the chat list, the conversation, the split pane, their
+// dividers and the overlays of the main window (docs/designs/ui-presets-release2.md, Technical
+// Plan, section 3). Rust sets the `in` properties from the style; their defaults are Classic, the
+// look of today.
+//
+// Two coordinate systems: content coordinates are measured inside the content area (`area` in
+// app.slint), which sits at `content-x`; window coordinates are for the overlays at the root of
+// app.slint. A logical `x` is measured from the start edge: left in English, right in Arabic once
+// `mirror` follows `rtl`.
+//
+// What depends on the window's width takes it as `ww`: the window passes its own `width`, so the
+// places are right as soon as the window is resized (a copy in a global, as
+// `AppsStore.window-width`, is only updated by a `changed` handler, on the next event loop turn).
+import { Theme } from "../tokens/theme.slint";
+import { AppsStore } from "apps_store.slint";
+
+export global Shell {
+    // From Rust (the style). The app bar across the top instead of down the side; the chat list's
+    // width when the user never dragged it, and the range the divider drags it in.
+    in property <bool> bar-top: false;
+    in property <length> list-default: 320px;
+    in property <length> list-min: 220px;
+    in property <length> list-max: 600px;
+
+    // Named values, read by the places below and by the hit tests in app.slint `pointer-pressed`.
+    // The top bar's height.
+    out property <length> top-band: 48px;
+    // The width of a divider between two panes.
+    out property <length> divider: 5px;
+    // The least room the conversation keeps beside the chat list.
+    out property <length> room: 480px;
+    // The narrowest the chat list gets to leave the conversation its room.
+    out property <length> list-floor: 220px;
+    // Where the profile menu and the "…" menu start, and how far from the window's end edge.
+    out property <length> menu-top: 46px;
+    out property <length> profile-inset: 8px;
+    out property <length> more-inset: 52px;
+    out property <length> more-width: 260px;
+    // How far toasts and the incoming call card sit from the window's corner.
+    out property <length> corner-inset: 20px;
+    // The gap between the app bar and a flyout or menu it opens.
+    out property <length> fly-gap: 4px;
+
+    // Right-to-left interface language; the shell mirrors when `mirror` is on (not yet: B2).
+    out property <bool> rtl: Theme.rtl;
+    out property <bool> mirror: false;
+    // 1, or -1 while mirrored: a pointer delta times `dir` is a logical delta.
+    out property <int> dir: root.mirror ? -1 : 1;
+    // How much width the app bar takes at the side (none when it is across the top).
+    out property <length> bar-size: root.bar-top ? 0px : AppsStore.rail-width;
+    // The window x of the content area's left edge, and its window y.
+    out property <length> content-x: root.mirror ? 0px : root.bar-size;
+    out property <length> content-y: root.top-band;
+
+    // The physical x of a box `w` wide at logical `x` inside a box `box-w` wide.
+    public pure function start-in(box-w: length, x: length, w: length) -> length {
+        return root.mirror ? box-w - x - w : x;
+    }
+    // The content area's width in a window `ww` wide.
+    public pure function content-width(ww: length) -> length {
+        return ww - root.bar-size;
+    }
+    // The window x of the app bar.
+    public pure function bar-x(ww: length) -> length {
+        return root.mirror ? ww - root.bar-size : 0px;
+    }
+    // A box at logical `x`, `w` wide, in content coordinates.
+    public pure function place(ww: length, x: length, w: length) -> length {
+        return root.start-in(root.content-width(ww), x, w);
+    }
+    // The window x of a box at content-logical `x`.
+    public pure function win-x(ww: length, x: length, w: length) -> length {
+        return root.content-x + root.place(ww, x, w);
+    }
+    // The window x of a box `w` wide, `inset` from the window's logical end edge.
+    public pure function end-x(ww: length, inset: length, w: length) -> length {
+        return root.start-in(ww, ww - inset - w, w);
+    }
+    // A box `child-w` wide on the logical start side of a box at `x`, `w` wide, `gap` apart.
+    public pure function before(x: length, w: length, child-w: length, gap: length) -> length {
+        return root.mirror ? x + w + gap : x - child-w - gap;
+    }
+
+    // Below `AppsStore.narrow-width` one pane shows at a time.
+    public pure function single-pane(ww: length) -> bool {
+        return ww < AppsStore.narrow-width;
+    }
+    // The widest the chat list may be so the conversation keeps its room.
+    public pure function list-fit(ww: length) -> length {
+        return max(root.list-floor, root.content-width(ww) - root.divider - root.room);
+    }
+    // The width the user chose (`user-w`, 0 when never dragged), inside the style's range.
+    public pure function list-want(user-w: length) -> length {
+        return user-w > 0px ? clamp(user-w, root.list-min, root.list-max) : root.list-default;
+    }
+    // The chat list's width beside the conversation.
+    public pure function list-width(ww: length, user-w: length) -> length {
+        return min(root.list-want(user-w), root.list-fit(ww));
+    }
+    // The room right of the chat list (the conversation and the split pane).
+    public pure function chat-room(ww: length, list-w: length) -> length {
+        return root.content-width(ww) - list-w - root.divider;
+    }
+    // The split pane shows while the room holds the conversation (360px) and the pane (300px).
+    public pure function split-fits(ww: length, list-w: length) -> bool {
+        return !root.single-pane(ww) && root.chat-room(ww, list-w) >= 360px + root.divider + 300px;
+    }
+    // The split pane's width: the saved one (`saved`, 0 for half the room), leaving the
+    // conversation 360px.
+    public pure function split-width(ww: length, list-w: length, saved: length) -> length {
+        return max(300px, min(saved > 0px ? saved : (root.chat-room(ww, list-w) - root.divider) / 2, root.chat-room(ww, list-w) - root.divider - 360px));
+    }
+
+    // The panes, in content coordinates.
+    public pure function list-x(ww: length, list-w: length) -> length {
+        return root.place(ww, 0px, list-w);
+    }
+    public pure function list-divider-x(ww: length, list-w: length) -> length {
+        return root.place(ww, list-w, root.divider);
+    }
+    public pure function split-x(ww: length, split-w: length) -> length {
+        return root.place(ww, root.content-width(ww) - split-w, split-w);
+    }
+    public pure function split-divider-x(ww: length, split-w: length) -> length {
+        return root.place(ww, root.content-width(ww) - split-w - root.divider, root.divider);
+    }
+}

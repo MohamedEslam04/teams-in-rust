@@ -1,0 +1,320 @@
+//! The `Shell` global (ui/stores/shell.slint) places the app bar, the chat list, the conversation,
+//! the split pane, their dividers and the overlays of the main window. With its Classic defaults
+//! every rectangle is where it was before `Shell`: the app bar wide (68 px) or icons only (52 px),
+//! the list beside it, the conversation keeping 480 px, one pane below 800 px, and the menus a
+//! fixed distance from the window's right edge.
+
+use super::*;
+use crate::backend::MediaCmd;
+use crate::{AppsStore, MediaStore, SettingsStore, Shell, SplitStore, TopBarStore};
+use i_slint_backend_testing::AccessibleRole;
+
+const HEIGHT: f32 = 800.;
+const TOP: f32 = 48.;
+const DIVIDER: f32 = 5.;
+
+/// Lets the `changed` handlers of the window run.
+fn settle() {
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+}
+
+/// The window `width` wide, the app bar wide or icons only; returns the app bar's width.
+fn sized(app: &AppWindow, width: f32, icons: bool) -> f32 {
+    app.global::<AppsStore>().set_rail_collapsed(icons);
+    app.window().set_size(LogicalSize::new(width, HEIGHT));
+    settle();
+    let bar = app.global::<AppsStore>().get_rail_width();
+    assert_eq!(bar, if icons { 52. } else { 68. });
+    bar
+}
+
+/// x, y, width and height in window coordinates.
+fn rect(e: &ElementHandle) -> [f32; 4] {
+    let (p, s) = (e.absolute_position(), e.size());
+    [p.x, p.y, s.width, s.height]
+}
+
+fn assert_rect(what: &str, got: [f32; 4], want: [f32; 4]) {
+    assert!(
+        got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.5),
+        "{what}: at {got:?}, want {want:?}"
+    );
+}
+
+fn one(app: &AppWindow, type_name: &str) -> Option<ElementHandle> {
+    ElementHandle::find_by_element_type_name(app, type_name).find(|e| e.size().width > 0.)
+}
+
+fn labelled(app: &AppWindow, label: &str, role: AccessibleRole) -> Option<ElementHandle> {
+    ElementHandle::find_by_accessible_label(app, label).find(|e| e.accessible_role() == Some(role))
+}
+
+/// The list width of today's rule: the user's width, narrowed so the conversation keeps 480 px.
+fn classic_list(width: f32, bar: f32, user: f32) -> f32 {
+    user.min((width - bar - DIVIDER - 480.).max(220.))
+}
+
+#[test]
+fn the_app_bar_the_list_and_the_conversation_share_the_window() {
+    for width in [800., 1280.] {
+        for icons in [false, true] {
+            let h = Harness::new();
+            h.select(BACKEND);
+            let bar = sized(&h.app, width, icons);
+            let what = format!("{width}px, icons only {icons}");
+            let list = classic_list(width, bar, 320.);
+            let body = HEIGHT - TOP;
+            assert_rect(
+                &format!("app bar, {what}"),
+                rect(&one(&h.app, "AppRail").expect("the app bar")),
+                [0., TOP, bar, body],
+            );
+            assert_rect(
+                &format!("chat list, {what}"),
+                rect(&one(&h.app, "Sidebar").expect("the chat list")),
+                [bar, TOP, list, body],
+            );
+            assert_rect(
+                &format!("list divider, {what}"),
+                rect(
+                    &labelled(&h.app, "Chat list width", AccessibleRole::Slider)
+                        .expect("the divider"),
+                ),
+                [bar + list, TOP, DIVIDER, body],
+            );
+            let conv = one(&h.app, "ChatPaneHeader").expect("the conversation");
+            let [x, y, w, _] = rect(&conv);
+            assert_rect(
+                &format!("conversation, {what}"),
+                [x, y, w, 0.],
+                [bar + list + DIVIDER, TOP, width - bar - list - DIVIDER, 0.],
+            );
+            assert!(w >= 480. - 0.5, "{what}: the conversation is {w}px wide");
+        }
+    }
+}
+
+#[test]
+fn below_800px_one_pane_shows_and_fills_the_content_area() {
+    for width in [640., 799.] {
+        for icons in [false, true] {
+            let h = Harness::new();
+            let bar = sized(&h.app, width, icons);
+            let what = format!("{width}px, icons only {icons}");
+            let body = HEIGHT - TOP;
+            // No chat open: the list has the area alone, with no divider.
+            assert_rect(
+                &format!("chat list, {what}"),
+                rect(&one(&h.app, "Sidebar").expect("the chat list")),
+                [bar, TOP, width - bar, body],
+            );
+            assert!(labelled(&h.app, "Chat list width", AccessibleRole::Slider).is_none());
+            // An open chat takes the area.
+            h.select(BACKEND);
+            let [x, y, w, _] = rect(&one(&h.app, "ChatPaneHeader").expect("the conversation"));
+            assert_rect(
+                &format!("conversation, {what}"),
+                [x, y, w, 0.],
+                [bar, TOP, width - bar, 0.],
+            );
+            assert!(
+                one(&h.app, "Sidebar").is_none(),
+                "{what}: the list shows beside the chat"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_conversation_keeps_480px_for_every_list_width() {
+    // (default, min, max) of the list width, and the width the user dragged it to (0: never).
+    let values = [(320., 220., 600.), (260., 220., 360.), (400., 280., 600.)];
+    for width in [800., 1024.] {
+        for (default, min, max) in values {
+            for user in [0., min, max] {
+                let h = Harness::new();
+                h.select(BACKEND);
+                let shell = h.app.global::<Shell>();
+                shell.set_list_default(default);
+                shell.set_list_min(min);
+                shell.set_list_max(max);
+                h.app.set_sidebar_width(user);
+                let bar = sized(&h.app, width, false);
+                let what = format!("{width}px, list {default}/{min}/{max}, dragged to {user}");
+                let want = if user > 0. {
+                    user.clamp(min, max)
+                } else {
+                    default
+                };
+                let list = rect(&one(&h.app, "Sidebar").expect("the chat list"))[2];
+                assert!(
+                    (list - want.min((width - bar - DIVIDER - 480.).max(220.))).abs() < 0.5,
+                    "{what}: the list is {list}px wide"
+                );
+                let conv = rect(&one(&h.app, "ChatPaneHeader").expect("the conversation"))[2];
+                assert!(
+                    conv >= 480. - 0.5,
+                    "{what}: the conversation is {conv}px wide"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_split_pane_shows_only_when_it_fits_and_sits_at_the_end() {
+    for (width, fits) in [(960., false), (1280., true)] {
+        let h = Harness::new();
+        let run = h.runner();
+        h.app.global::<MediaStore>().on_command(move |n, a| {
+            if let Some(c) = MediaCmd::parse(&n, &a) {
+                run(Cmd::Media(c));
+            }
+        });
+        h.select(NOTES);
+        let bar = sized(&h.app, width, false);
+        h.app
+            .global::<MediaStore>()
+            .invoke_command("split".into(), BACKEND.into());
+        settle();
+        let list = classic_list(width, bar, 320.);
+        let room = width - bar - list - DIVIDER;
+        assert_eq!(h.app.get_split_fits(), fits, "{width}px");
+        assert_eq!(room >= 360. + DIVIDER + 300., fits, "{width}px");
+        let pane = one(&h.app, "ChatColumn");
+        if !fits {
+            assert!(pane.is_none(), "{width}px: the split pane shows");
+            continue;
+        }
+        let saved = h.app.global::<SplitStore>().get_width();
+        let split = 300f32.max(
+            (if saved > 0. {
+                saved
+            } else {
+                (room - DIVIDER) / 2.
+            })
+            .min(room - DIVIDER - 360.),
+        );
+        let body = HEIGHT - TOP;
+        assert_rect(
+            "split pane",
+            rect(&pane.expect("the split pane")),
+            [width - split, TOP, split, body],
+        );
+        assert_rect(
+            "split divider",
+            rect(
+                &labelled(&h.app, "Split view width", AccessibleRole::Slider).expect("the divider"),
+            ),
+            [width - split - DIVIDER, TOP, DIVIDER, body],
+        );
+        let conv = rect(&one(&h.app, "ChatPaneHeader").expect("the conversation"));
+        assert_rect(
+            "conversation beside the split pane",
+            [conv[0], conv[1], conv[2], 0.],
+            [bar + list + DIVIDER, TOP, room - DIVIDER - split, 0.],
+        );
+    }
+}
+
+#[test]
+fn settings_and_the_menus_sit_where_classic_had_them() {
+    for width in [800., 1280.] {
+        for icons in [false, true] {
+            let app = app_with_messages(vec![]);
+            let bar = sized(&app, width, icons);
+            let what = format!("{width}px, icons only {icons}");
+
+            app.global::<SettingsStore>().set_open(true);
+            settle();
+            assert_rect(
+                &format!("Settings, {what}"),
+                rect(&one(&app, "SettingsPage").expect("Settings")),
+                [bar, TOP, width - bar, HEIGHT - TOP],
+            );
+            app.global::<SettingsStore>().set_open(false);
+
+            app.global::<TopBarStore>().set_more_open(true);
+            settle();
+            let [x, y, w, _] = rect(
+                &labelled(&app, "Settings and more", AccessibleRole::Groupbox).expect("the … menu"),
+            );
+            assert_rect(
+                &format!("… menu, {what}"),
+                [x, y, w, 0.],
+                [width - 52. - 260., 46., 260., 0.],
+            );
+            app.global::<TopBarStore>().set_more_open(false);
+
+            app.global::<SettingsStore>().set_profile_open(true);
+            settle();
+            let [x, y, w, _] = rect(
+                &labelled(&app, "Your profile", AccessibleRole::Groupbox)
+                    .expect("the profile menu"),
+            );
+            assert_rect(
+                &format!("profile menu, {what}"),
+                [x, y, w, 0.],
+                [width - 8. - 230., 46., 230., 0.],
+            );
+            app.global::<SettingsStore>().set_profile_open(false);
+
+            // The app bar's right click menu opens beside the bar.
+            app.global::<AppsStore>().set_menu_fixed("chat".into());
+            settle();
+            assert!(
+                ElementHandle::find_by_element_type_name(&app, "MenuColumn").any(|m| (m
+                    .absolute_position()
+                    .x
+                    - (bar + 4.))
+                    .abs()
+                    < 0.5),
+                "{what}: no app bar menu {}px from the window's left edge",
+                bar + 4.
+            );
+        }
+    }
+}
+
+#[test]
+fn a_press_outside_a_menu_closes_it_and_one_inside_does_not() {
+    let app = app_with_messages(vec![]);
+    sized(&app, 1280., false);
+    let more = || app.global::<TopBarStore>().get_more_open();
+    let profile = || app.global::<SettingsStore>().get_profile_open();
+    let center = |r: [f32; 4]| LogicalPosition::new(r[0] + r[2] / 2., r[1] + r[3] / 2.);
+
+    app.global::<TopBarStore>().set_more_open(true);
+    settle();
+    let panel =
+        rect(&labelled(&app, "Settings and more", AccessibleRole::Groupbox).expect("the … menu"));
+    crate::pointer_pressed(&app, center(panel));
+    assert!(more(), "a press inside the … menu closed it");
+    crate::pointer_pressed(&app, LogicalPosition::new(panel[0] - 2., panel[1] + 10.));
+    assert!(!more(), "a press left of the … menu kept it open");
+    app.global::<TopBarStore>().set_more_open(true);
+    settle();
+    crate::pointer_pressed(
+        &app,
+        LogicalPosition::new(panel[0] + panel[2] + 2., panel[1] + 10.),
+    );
+    assert!(!more(), "a press right of the … menu kept it open");
+
+    app.global::<SettingsStore>().set_profile_open(true);
+    settle();
+    let panel =
+        rect(&labelled(&app, "Your profile", AccessibleRole::Groupbox).expect("the profile menu"));
+    crate::pointer_pressed(&app, center(panel));
+    assert!(profile(), "a press inside the profile menu closed it");
+    crate::pointer_pressed(&app, LogicalPosition::new(panel[0] - 2., panel[1] + 10.));
+    assert!(!profile(), "a press left of the profile menu kept it open");
+    app.global::<SettingsStore>().set_profile_open(true);
+    settle();
+    crate::pointer_pressed(
+        &app,
+        LogicalPosition::new(panel[0] + panel[2] + 2., panel[1] + 10.),
+    );
+    assert!(!profile(), "a press right of the profile menu kept it open");
+}
