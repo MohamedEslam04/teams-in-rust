@@ -9136,6 +9136,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "waiting"
+version = "0.0.0"
+dependencies = [
+ "calendar",
+ "iana-time-zone",
+ "teams-proto",
+]
+
+[[package]]
 name = "waitpid-any"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
