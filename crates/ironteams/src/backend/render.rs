@@ -210,6 +210,10 @@ impl Engine {
         if d.activity || d.chats || d.messages {
             self.render_activity(d.activity || d.chats, d.activity || d.messages);
         }
+        // "Waiting on me": a sync, a read, a reaction, a reply or the activity feed can change it.
+        if d.activity || d.chats || d.messages {
+            self.render_waiting();
+        }
         if d.messages {
             self.render_popout();
             self.render_split();

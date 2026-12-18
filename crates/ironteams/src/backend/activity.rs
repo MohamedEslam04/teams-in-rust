@@ -447,6 +447,21 @@ pub(crate) fn row_data(
 }
 
 impl Engine {
+    /// The messages the activity feed says @mention me by name ("Waiting on me": a mention in
+    /// a channel reply, or in a message the cache does not hold).
+    pub(super) fn activity_person_mentions(&self) -> std::collections::HashSet<String> {
+        self.activity
+            .lock()
+            .unwrap()
+            .items
+            .iter()
+            .filter(|i| i.kind == ActivityKind::Mention)
+            .map(|i| i.source_message_id.clone())
+            .collect()
+    }
+}
+
+impl Engine {
     pub(super) async fn activity_cmd(self: &Arc<Self>, cmd: ActivityCmd) -> anyhow::Result<()> {
         match cmd {
             ActivityCmd::Refresh => self.activity_refresh().await?,

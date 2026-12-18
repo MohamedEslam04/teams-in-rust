@@ -24,12 +24,15 @@ export component Pill inherits Rectangle {
     in property <string> a11y-label;
     in property <bool> active;
     in property <bool> enabled: true;
+    // A small icon before the label (the "Waiting on me" clock); none by default.
+    in property <image> icon;
     callback clicked();
     property <bool> toggle: root.variant == PillVariant.toggle;
     property <length> pad: root.toggle ? 12px : 10px;
     property <bool> hot: t.has-hover && root.enabled;
-    // The width the label asks for.
-    out property <length> natural-width: lbl.preferred-width + root.pad * 2;
+    property <bool> has-icon: root.icon.width > 0;
+    // The width the label (and icon) asks for.
+    out property <length> natural-width: lbl.preferred-width + root.pad * 2 + (root.has-icon ? 14px + 6px : 0px);
     // 26px, taller when the text is scaled up.
     height: max(26px, lbl.preferred-height + 8px);
     accessible-role: button;
@@ -56,6 +59,11 @@ export component Pill inherits Rectangle {
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
+        spacing: root.has-icon ? 6px : 0px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Image { source: root.icon; width: 14px; height: 14px; colorize: root.c.fg; image-fit: contain; accessible-role: none; }
+        }
         lbl := Text {
             text: root.label;
             color: root.c.fg;

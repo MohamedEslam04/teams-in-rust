@@ -21,6 +21,8 @@ import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { ShortcutApi } from "shortcuts.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
+import { WaitingStore } from "../stores/waiting_store.slint";
+import { WaitingPanel } from "waiting.slint";
 
 // A channel under a team in the Teams view; a hidden one is dimmed.
 component TeamChannelLine inherits Rectangle {
@@ -597,6 +599,10 @@ export component Sidebar inherits Rectangle {
     // Unread chats and how many of them mention me (the "Catch up" chip and the away card).
     in property <int> catch-chats;
     in property <int> catch-mentions;
+    // The chats waiting on my reply (read, not answered): the "Waiting on me" chip.
+    property <int> waiting-count: WaitingStore.items.length;
+    // The row of chips under the title: Catch up and Waiting on me, each only when it has a count.
+    property <bool> chips-shown: root.view == "chat" && (root.catch-chats > 0 || root.waiting-count > 0);
     in property <bool> away-visible;
     // The first sync has not finished and there is nothing to list yet: grey rows stand in.
     in property <bool> loading;
@@ -738,13 +744,6 @@ export component Sidebar inherits Rectangle {
             padding-right: 12px;
             Text { text: root.view == "chat" ? @tr("Chat") : @tr("Teams"); color: root.c.fg; font-size: 20px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; }
             Rectangle { horizontal-stretch: 1; }
-            if root.view == "chat" && root.catch-chats > 0: Pill {
-                c: root.c;
-                label: @tr("Catch up · {}", root.catch-chats);
-                active: root.catch-mentions > 0;
-                y: 15px;
-                clicked => { root.catch-up(); }
-            }
             if root.view == "teams": Pill {
                 c: root.c;
                 label: @tr("Your teams and channels");
@@ -763,6 +762,31 @@ export component Sidebar inherits Rectangle {
                 tooltip: @tr("Chat list options");
                 y: 12px;
                 clicked => { root.customize-open = false; list-menu.show(); }
+            }
+        }
+        // Catch up (unread chats, a mention first) and Waiting on me (read and not answered for two
+        // working hours, docs/designs/waiting-on-me.md): a row of their own under the title, so
+        // the title row keeps its room in a narrow list and in Arabic. A chip with nothing to
+        // count is not drawn; with neither the row takes no room.
+        chip-row := HorizontalLayout {
+            height: root.chips-shown ? self.preferred-height : 0px;
+            padding-left: 12px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            padding-right: 12px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            padding-bottom: root.chips-shown ? 8px : 0px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            spacing: 8px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            alignment: start;
+            if root.view == "chat" && root.catch-chats > 0: Pill {
+                c: root.c;
+                label: @tr("Catch up · {}", root.catch-chats);
+                active: root.catch-mentions > 0;
+                clicked => { root.catch-up(); }
+            }
+            if root.view == "chat" && root.waiting-count > 0: Pill {
+                c: root.c;
+                icon: @image-url("../icons/clock.svg");
+                label: @tr("Waiting on me · {}", root.waiting-count);
+                active: WaitingStore.open;
+                clicked => { WaitingStore.open = !WaitingStore.open; }
             }
         }
         // The filters, in one row: the three most used, then "More" with the rest in a menu. A
@@ -1100,6 +1124,32 @@ export component Sidebar inherits Rectangle {
     }
 
     if root.view == "chat": ChatTipLayer { c: Theme.content; x: 0px; y: 0px; width: root.width; height: root.height; }
+
+    // "Waiting on me": its list under the chips, over the chat list. A click elsewhere in the list
+    // closes it, and so do Escape, Reply and the chip. It stays inside the list's width (the chat
+    // pane is drawn after the list).
+    if root.view == "chat" && WaitingStore.open: TouchArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        clicked => { WaitingStore.open = false; }
+    }
+    if root.view == "chat" && WaitingStore.open: WaitingPanel {
+        c: Theme.content;
+        width: min(360px, root.width - 24px);
+        x: Theme.rtl ? root.width - self.width - 12px : 12px;
+        y: chip-row.y + chip-row.height;
+        reply(chat) => {
+            WaitingStore.open = false;
+            if chat.channel {
+                root.select-channel(chat.conversation-id, chat.title);
+            } else {
+                root.select-chat(chat.conversation-id);
+            }
+        }
+        close => { WaitingStore.open = false; }
+    }
 
     list-menu := PopupWindow {
         // Customize view unfolds inside the menu, so a click must not close it by itself.

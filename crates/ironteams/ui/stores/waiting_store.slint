@@ -1,0 +1,31 @@
+// "Waiting on me" (docs/designs/waiting-on-me.md): the chats whose last message I read and have
+// not answered for two working hours. Rust fills `WaitingStore` (backend/waiting.rs); the UI sends
+// `command(name, argument)` (two arguments are joined with a tab).
+
+export struct WaitingRow {
+    conversation-id: string,
+    message-id: string,
+    // A channel opens with `select-channel`, a chat with `select-chat`.
+    channel: bool,
+    // The chat's or channel's title ("Agent backend"); for a 1:1 chat the other person.
+    title: string,
+    // Who wrote the message, with the avatar's initials and colour.
+    sender: string,
+    initials: string,
+    color: color,
+    // It mentions me by name; otherwise it is a 1:1 chat.
+    mention: bool,
+    // The working time it has waited.
+    hours: int,
+    minutes: int,
+    // The start of the message, on one line.
+    text: string,
+}
+
+export global WaitingStore {
+    // The longest waiting first. Empty: the chip is hidden.
+    in property <[WaitingRow]> items;
+    in-out property <bool> open: false;
+    // Names: done (conversation id, message id).
+    callback command(string, string);
+}

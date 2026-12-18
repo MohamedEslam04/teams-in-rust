@@ -3781,6 +3781,7 @@ dependencies = [
  "url",
  "velopack",
  "voice",
+ "waiting",
  "webhost",
  "windows-sys 0.61.2",
  "winresource",
@@ -4270,6 +4271,7 @@ dependencies = [
  "tracing",
  "transcribe",
  "voice",
+ "waiting",
 ]
 
 [[package]]
@@ -9133,6 +9135,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "waiting"
+version = "0.0.0"
+dependencies = [
+ "calendar",
+ "iana-time-zone",
+ "teams-proto",
 ]
 
 [[package]]

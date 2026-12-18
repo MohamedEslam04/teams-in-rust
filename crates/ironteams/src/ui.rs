@@ -73,6 +73,7 @@ pub(crate) mod tickets;
 pub(crate) mod topbar;
 pub(crate) mod viewer;
 mod voice;
+mod waiting_on_me;
 
 thread_local! {
     static MESSAGES: RefCell<Option<Rc<VecModel<Msg>>>> = const { RefCell::new(None) };

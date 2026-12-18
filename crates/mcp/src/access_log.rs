@@ -17,11 +17,12 @@ const HASH_CHARS: usize = 12;
 /// The tools that return the content of conversations (an image or a voice message's transcript of
 /// a chat message too, a meeting recording's transcript, and a watch's polls). A refused call, a draft, and the calendar and people
 /// tools are not "reads" of a conversation.
-const READ_TOOLS: [&str; 9] = [
+const READ_TOOLS: [&str; 10] = [
     "list_chats",
     "read_chat",
     "read_meeting_transcript",
     "catch_up",
+    "waiting_on_me",
     "search_messages",
     "read_attachment",
     "transcribe_voice",
