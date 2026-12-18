@@ -1374,6 +1374,88 @@ fn the_chats_page_sets_the_mouse_wheel_speed_and_keeps_it() {
     assert_eq!(Local::load(&config).general.wheel_speed, 1.0);
 }
 
+/// Chats > Ticket links: the pairs the engine learned are listed with how often they were seen, a
+/// prefix with two workspaces says so, and Remove sends that pair to the engine.
+#[test]
+fn the_chats_page_lists_the_ticket_links_and_removes_a_pair() {
+    use crate::backend::settings::SettingsCmd;
+    const EMPTY: &str =
+        "No ticket links yet. They appear after someone in your organization sends a Linear link.";
+    const CONFLICT: &str = "A prefix with two workspaces has its links off until you remove one.";
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("ticket-links"), Some(tx.clone()), false);
+    let app = &ui.app;
+    crate::ui::tickets::install(app, tx);
+    tall_window(app);
+    open_page(app, "chats");
+    while rx.try_recv().is_ok() {}
+    let shown = |label: &str| {
+        for _ in 0..3 {
+            testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        }
+        ElementHandle::find_by_accessible_label(app, label).count()
+    };
+    assert_eq!(
+        shown(EMPTY),
+        1,
+        "nothing learned yet says when links appear"
+    );
+    assert_eq!(shown(CONFLICT), 0);
+
+    let row = |prefix: &str, workspace: &str, seen: u32, conflict: bool| render::TicketRow {
+        prefix: prefix.into(),
+        workspace: workspace.into(),
+        seen,
+        conflict,
+    };
+    UiHandle::new(app.as_weak()).ticket_links(vec![
+        row("AGH", "acme", 14, false),
+        row("OPS", "acme", 5, true),
+        row("OPS", "acme-labs", 1, true),
+    ]);
+    assert_eq!(shown(EMPTY), 0);
+    assert_eq!(shown(CONFLICT), 1);
+    let agh = control(app, "AGH");
+    assert_eq!(
+        agh.accessible_description().as_deref(),
+        Some("linear.app/acme  ·  Seen: 14")
+    );
+    let ops: Vec<ElementHandle> = ElementHandle::find_by_accessible_label(app, "OPS")
+        .filter(|e| e.accessible_role() != Some(AccessibleRole::Text))
+        .collect();
+    assert_eq!(ops.len(), 2, "one row for each workspace of OPS");
+    for (e, workspace) in ops.iter().zip(["acme", "acme-labs"]) {
+        let words = e.accessible_description().unwrap_or_default().to_string();
+        assert!(
+            words.starts_with(&format!("linear.app/{workspace}")),
+            "{words}"
+        );
+        assert!(
+            words.contains("Conflict: links are off until one is removed"),
+            "{words}"
+        );
+    }
+
+    press(app, "Remove AGH linear.app/acme");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Settings(SettingsCmd::RemoveTicketLink(p, w))) if p == "AGH" && w == "acme"
+    ));
+    press(app, "Remove OPS linear.app/acme-labs");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Settings(SettingsCmd::RemoveTicketLink(p, w))) if p == "OPS" && w == "acme-labs"
+    ));
+
+    // The engine's answer after the removals: the conflict is over.
+    UiHandle::new(app.as_weak()).ticket_links(vec![row("AGH", "acme", 14, false)]);
+    assert_eq!(shown(CONFLICT), 0);
+    assert_eq!(
+        control(app, "AGH").accessible_description().as_deref(),
+        Some("linear.app/acme  ·  Seen: 14")
+    );
+}
+
 /// Chats > Reactions: a slot opens the reaction picker above Settings, the reaction picked there
 /// replaces it (an empty slot adds one) and is kept, and Reset to default brings Teams' four back.
 #[test]

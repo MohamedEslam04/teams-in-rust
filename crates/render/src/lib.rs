@@ -13,6 +13,7 @@ mod markdown_out;
 mod parse;
 mod quotes;
 mod rich;
+mod tickets;
 
 pub use compose::{reply_html, reply_quote_html, text_to_teams_html};
 pub use composer_source::{composer_source, image_blocks};
@@ -25,6 +26,10 @@ pub use quotes::{QuoteSplit, split_quote_blocks};
 pub use rich::{
     ListItem, RichBlock, RichDoc, RichList, RichTable, TableCell, markdown_to_composer_html,
     markdown_to_rich, parse_rich_html,
+};
+pub use tickets::{
+    TicketMap, TicketParts, TicketRow, candidates as ticket_candidates, is_ticket_link_text,
+    linkify_ticket_spans, linkify_tickets, linkify_tickets_doc,
 };
 
 use unicode_bidi::BidiClass;

@@ -28,6 +28,9 @@ impl Engine {
                 self.push_storage().await;
             }
             SettingsCmd::DeleteUpdateBackups => self.delete_update_backups().await?,
+            SettingsCmd::RemoveTicketLink(prefix, workspace) => {
+                self.tickets_remove(&prefix, &workspace);
+            }
             SettingsCmd::RefreshLicense => {
                 let r = self.refresh_license().await.map_err(|e| e.to_string());
                 self.ui.settings_license(r);

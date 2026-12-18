@@ -1163,6 +1163,7 @@ fn main() -> anyhow::Result<()> {
     ui::message_toast::install(&window, tx.clone());
     ui::settings::install_system(&window, tx.clone());
     snippets::install_system(&window);
+    ui::tickets::install(&window, tx.clone());
     shortcut_keys::install_system(&window);
     ui::topbar::install(&window, session::Paths::new().ok().map(|p| p.config_dir));
     #[cfg(feature = "calls")]
