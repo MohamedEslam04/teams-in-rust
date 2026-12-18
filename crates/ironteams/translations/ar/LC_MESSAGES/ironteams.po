@@ -612,10 +612,10 @@ msgid "Whisper runs on this computer; no audio leaves it."
 msgstr "يعمل Whisper على هذا الكمبيوتر؛ ولا يغادره أي صوت."
 
 msgid "Whisper, on this computer"
-msgstr "Whisper، على هذا الكمبيوتر"
+msgstr "‏Whisper، على هذا الكمبيوتر"
 
 msgid "ElevenLabs, with your key"
-msgstr "ElevenLabs، بمفتاحك"
+msgstr "‏ElevenLabs، بمفتاحك"
 
 msgid "ElevenLabs key"
 msgstr "مفتاح ElevenLabs"
@@ -693,7 +693,7 @@ msgid "Delete transcripts"
 msgstr "حذف النصوص المفرّغة"
 
 msgid "IronTeams downloads new versions from its GitHub releases in the background and installs them when you restart or quit it. A stopped download goes on from where it stopped. Updates are required and cannot be turned off."
-msgstr "IronTeams بينزّل النسخ الجديدة من GitHub releases بتاعته في الخلفية، وبيسطّبها لما تعيد تشغيله أو تقفله. لو التحميل وقف، بيكمّل من مكان ما وقف. التحديثات إجبارية ومينفعش تتقفل."
+msgstr "‏IronTeams بينزّل النسخ الجديدة من GitHub releases بتاعته في الخلفية، وبيسطّبها لما تعيد تشغيله أو تقفله. لو التحميل وقف، بيكمّل من مكان ما وقف. التحديثات إجبارية ومينفعش تتقفل."
 
 msgid "IronTeams asks api.github.com for the latest release when it starts and cannot turn this off. The request has no cookies, no account and nothing about you. This copy cannot replace itself: update it the way you installed it (package manager, Flatpak, a new download)."
 msgstr "يسأل IronTeams موقع api.github.com عن أحدث إصدار عند بدء التشغيل، ولا يمكن إيقاف ذلك. لا يحتوي الطلب على ملفات تعريف ارتباط أو حساب أو أي معلومة عنك. لا تستطيع هذه النسخة استبدال نفسها: حدّثها بالطريقة التي ثبّتّها بها (مدير الحزم أو Flatpak أو تنزيل جديد)."
@@ -3826,7 +3826,7 @@ msgid "Accent colour"
 msgstr "لون التمييز"
 
 msgid "Now: {}."
-msgstr "الحالي: {}."
+msgstr "الحالي: {}.‎"
 
 msgid "Desktop accent"
 msgstr "لون سطح المكتب"
@@ -4994,10 +4994,10 @@ msgid "How each kind of activity reaches you: a banner and the Activity feed, th
 msgstr "كيف يصلك كل نوع من النشاط: إشعار منبثق وموجز النشاط، أو الموجز فقط، أو لا شيء."
 
 msgid "IronTeams Dark"
-msgstr "IronTeams داكن"
+msgstr "‏IronTeams داكن"
 
 msgid "IronTeams Light"
-msgstr "IronTeams فاتح"
+msgstr "‏IronTeams فاتح"
 
 msgid "Dusk"
 msgstr "الغسق"
@@ -5604,7 +5604,7 @@ msgid "Checking the download…"
 msgstr "بنتأكد من الملف اللي نزل…"
 
 msgid "IronTeams {} is ready. Restart to update."
-msgstr "IronTeams {} جاهز. أعد التشغيل عشان يتحدّث."
+msgstr "‏IronTeams {} جاهز. أعد التشغيل عشان يتحدّث."
 
 msgid "The download stopped: no connection to the update server. It goes on from where it stopped."
 msgstr "التحميل وقف: مفيش اتصال بسيرفر التحديثات. هيكمّل من مكان ما وقف."
@@ -5845,7 +5845,7 @@ msgid "Try again"
 msgstr "حاول مرة أخرى"
 
 msgid "Teams free"
-msgstr "Teams المجاني"
+msgstr "‏Teams المجاني"
 
 # Sign-in screen (ui/pages/login.slint).
 

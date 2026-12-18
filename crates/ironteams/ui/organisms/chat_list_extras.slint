@@ -23,6 +23,27 @@ export global ChatTipStore {
     in-out property <length> row-bottom;
 }
 
+// The count of a quick view: an accent pill for mentions, plain text otherwise.
+component QuickCount inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <int> count;
+    in property <bool> strong;
+    height: 18px;
+    width: root.count > 0 ? max(18px, badge.preferred-width + 10px) : 0px;
+    visible: root.count > 0;
+    border-radius: 9px;
+    background: root.strong ? root.c.accent : transparent;
+    badge := Text {
+        text: root.count > 99 ? "99+" : root.count;
+        color: root.strong ? root.c.on-accent : root.c.fg-subtle;
+        font-size: 11px * Theme.font-scale;
+        font-weight: root.strong ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
 component QuickRow inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     in property <string> label;
@@ -41,48 +62,53 @@ component QuickRow inherits Rectangle {
     accessible-label: root.a11y-label;
     accessible-value: root.count > 0 ? root.count : "";
     accessible-action-default => { root.clicked(); }
-    Rectangle {
-        x: 0px;
+    // The bar is on the start side: the left, or the right in a right to left language. The
+    // row's padding (12px) leaves it clear of the icon and the label.
+    bar := Rectangle {
+        x: Theme.rtl ? parent.width - self.width : 0px;
         y: 6px;
         width: 3px;
         height: parent.height - 12px;
         border-radius: 2px;
         background: root.active ? root.c.accent : transparent;
     }
-    HorizontalLayout {
-        // Lines up with the chat rows' pictures below.
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 10px;
-        Icon { c: root.c; source: root.icon; width: 16px; height: 16px; y: (parent.height - 16px) / 2; tint: root.active ? root.c.accent : root.c.fg-muted; }
-        Text {
-            text: root.label;
-            color: root.c.fg;
-            font-size: 13px * Theme.font-scale;
-            font-weight: root.strong && root.count > 0 ? 700 : 400;
-            vertical-alignment: center;
-            horizontal-alignment: Theme.start-align;
-            overflow: elide;
-            horizontal-stretch: 1;
-            accessible-role: none;
-        }
-        if root.count > 0: Rectangle {
-            y: (parent.height - 18px) / 2;
-            height: 18px;
-            width: max(18px, badge.preferred-width + 10px);
-            horizontal-stretch: 0;
-            border-radius: 9px;
-            background: root.strong ? root.c.accent : transparent;
-            badge := Text {
-                text: root.count > 99 ? "99+" : root.count;
-                color: root.strong ? root.c.on-accent : root.c.fg-subtle;
-                font-size: 11px * Theme.font-scale;
-                font-weight: root.strong ? 700 : 400;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-        }
+    // Slint does not mirror layouts, so the parts are placed by hand: in right to left the icon is
+    // on the right next to its label and the count on the left. 12px from the edges lines the
+    // icon up with the chat rows' pictures below.
+    property <length> edge: 12px;
+    property <length> icon-size: 16px;
+    property <length> gap: 10px;
+    icon-img := Icon {
+        c: root.c;
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: Theme.rtl ? root.width - root.edge - self.width : root.edge;
+        y: (root.height - self.height) / 2;
+        tint: root.active ? root.c.accent : root.c.fg-muted;
+    }
+    // The count, on the end side.
+    cnt := QuickCount {
+        c: root.c;
+        count: root.count;
+        strong: root.strong;
+        x: Theme.rtl ? root.edge : root.width - root.edge - self.width;
+        y: (root.height - self.height) / 2;
+    }
+    property <length> text-start: Theme.rtl ? root.edge + (root.count > 0 ? cnt.width + root.gap : 0px) : root.edge + root.icon-size + root.gap;
+    property <length> text-end: Theme.rtl ? root.width - root.edge - root.icon-size - root.gap : root.width - root.edge - (root.count > 0 ? cnt.width + root.gap : 0px);
+    Text {
+        x: root.text-start;
+        width: max(0px, root.text-end - root.text-start);
+        height: root.height;
+        text: root.label;
+        color: root.c.fg;
+        font-size: 13px * Theme.font-scale;
+        font-weight: root.strong && root.count > 0 ? 700 : 400;
+        vertical-alignment: center;
+        horizontal-alignment: Theme.start-align;
+        overflow: elide;
+        accessible-role: none;
     }
     t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }

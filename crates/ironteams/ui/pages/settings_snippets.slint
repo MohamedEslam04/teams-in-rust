@@ -21,7 +21,6 @@ component SnippetForm inherits VerticalLayout {
     Text { horizontal-alignment: Theme.start-align; text: @tr("Name (what you type after /)"); color: Theme.fg-muted; font-size: Theme.font-small; }
     Rectangle {
         height: max(30px, name-input.preferred-height + 12px);
-        max-width: 360px;
         border-radius: 4px;
         background: Theme.surface;
         border-width: 1px;
@@ -41,7 +40,6 @@ component SnippetForm inherits VerticalLayout {
     Text { horizontal-alignment: Theme.start-align; text: @tr("Text"); color: Theme.fg-muted; font-size: Theme.font-small; }
     Rectangle {
         height: max(80px, body-input.preferred-height + 16px);
-        max-width: 360px;
         border-radius: 4px;
         background: Theme.surface;
         border-width: 1px;
@@ -71,7 +69,7 @@ component SnippetForm inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        alignment: start;
+        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
         Button { variant: ButtonVariant.settings; label: @tr("Save snippet"); primary: true; clicked => { root.save(name-input.text, body-input.text); } }
         if root.editing: Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { root.cancel(); } }
     }
