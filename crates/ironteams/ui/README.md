@@ -8,7 +8,7 @@ layer, from the smallest pieces up:
 | Layer | Folder | Holds |
 |---|---|---|
 | tokens | `tokens/` | `Theme` (region colours, text sizes), `Fixed` (colours that do not follow the theme), `Motion`, shared structs (`types.slint`) |
-| stores | `stores/` | globals Rust fills and listens to (`CallStore`, `DriveStore`, `FindStore`, …) and their structs |
+| stores | `stores/` | globals Rust fills and listens to (`CallStore`, `DriveStore`, `FindStore`, `GlobalKeyStore`, …) and their structs |
 | atoms | `atoms/` | the building blocks: buttons, fields, checks, avatars, pills, menus, the search box |
 | molecules | `molecules/` | small composites of atoms (cards, pickers, a screen's own widgets) |
 | organisms | `organisms/` | the parts of a screen (chat list, composer, call stage, OneDrive items, …) |
