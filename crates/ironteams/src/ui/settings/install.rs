@@ -108,6 +108,7 @@ pub fn install(
         last_look: None,
         account,
         logged_fallbacks: HashSet::new(),
+        logged_clamps: HashSet::new(),
         schedule_timer: None,
         editor: None,
     }));

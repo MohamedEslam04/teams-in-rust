@@ -105,6 +105,245 @@ pub(super) fn ui_tokens(p: &appearance::Tokens) -> crate::Tokens {
     }
 }
 
+/// A role's value from the resolved sizes. A name `appearance::roles::ROLES` lacks panics on the
+/// first `apply_look`, which every UI test runs; the catalogue test (`ui_tests/style_roles.rs`)
+/// keeps `ROLES` and `SizeTokens` equal, so a release cannot reach it.
+fn num(s: &appearance::style_resolve::Sizes, name: &str) -> i32 {
+    s.px(name)
+        .unwrap_or_else(|| panic!("size role {name} is not in appearance::roles::ROLES"))
+}
+
+/// [`num`] for a `length` field, in logical pixels.
+fn px(s: &appearance::style_resolve::Sizes, name: &str) -> f32 {
+    num(s, name) as f32
+}
+
+/// The Slint `SizeTokens` of a style's sizes. A struct literal without `..`, one line per role,
+/// so a field added to `SizeTokens` without its line here fails to compile
+/// (`crates/ironteams/ui/README.md`, "Size roles").
+fn size_tokens(s: &appearance::style_resolve::Sizes) -> crate::SizeTokens {
+    crate::SizeTokens {
+        text_body: px(s, "text-body"),
+        text_small: px(s, "text-small"),
+        text_title: px(s, "text-title"),
+        text_heading: px(s, "text-heading"),
+        text_check_mark_round: px(s, "text-check-mark-round"),
+        text_check_mark: px(s, "text-check-mark"),
+        text_check_label: px(s, "text-check-label"),
+        text_check_hint: px(s, "text-check-hint"),
+        text_switch_label: px(s, "text-switch-label"),
+        text_switch_hint: px(s, "text-switch-hint"),
+        text_pill: px(s, "text-pill"),
+        text_badge: px(s, "text-badge"),
+        text_badge_tag: px(s, "text-badge-tag"),
+        text_count_badge: px(s, "text-count-badge"),
+        text_colour_caption: px(s, "text-colour-caption"),
+        text_dialog_title: px(s, "text-dialog-title"),
+        text_modal_title: px(s, "text-modal-title"),
+        text_modal_error: px(s, "text-modal-error"),
+        text_field_label: px(s, "text-field-label"),
+        text_field_error: px(s, "text-field-error"),
+        text_heading_section: px(s, "text-heading-section"),
+        text_heading_title: px(s, "text-heading-title"),
+        text_heading_caption: px(s, "text-heading-caption"),
+        text_heading_label: px(s, "text-heading-label"),
+        text_link_pill: px(s, "text-link-pill"),
+        text_link_row: px(s, "text-link-row"),
+        text_menu_trail: px(s, "text-menu-trail"),
+        text_menu_note: px(s, "text-menu-note"),
+        text_menu_heading: px(s, "text-menu-heading"),
+        text_radio_row: px(s, "text-radio-row"),
+        text_search_box: px(s, "text-search-box"),
+        text_section_header: px(s, "text-section-header"),
+        text_reaction_emoji: px(s, "text-reaction-emoji"),
+        text_reaction_count: px(s, "text-reaction-count"),
+        radius_button: px(s, "radius-button"),
+        radius_button_stacked: px(s, "radius-button-stacked"),
+        radius_check: px(s, "radius-check"),
+        radius_check_round: px(s, "radius-check-round"),
+        radius_switch_row: px(s, "radius-switch-row"),
+        radius_switch_row_icon: px(s, "radius-switch-row-icon"),
+        radius_switch_knob: px(s, "radius-switch-knob"),
+        radius_swatch: px(s, "radius-swatch"),
+        radius_dialog: px(s, "radius-dialog"),
+        radius_field: px(s, "radius-field"),
+        radius_kind_badge: px(s, "radius-kind-badge"),
+        radius_link_pill: px(s, "radius-link-pill"),
+        radius_link_row: px(s, "radius-link-row"),
+        radius_menu_item: px(s, "radius-menu-item"),
+        radius_menu: px(s, "radius-menu"),
+        radius_radio_row: px(s, "radius-radio-row"),
+        radius_radio: px(s, "radius-radio"),
+        radius_radio_dot: px(s, "radius-radio-dot"),
+        radius_slider_rail: px(s, "radius-slider-rail"),
+        radius_slider_knob: px(s, "radius-slider-knob"),
+        radius_search_box: px(s, "radius-search-box"),
+        radius_tooltip: px(s, "radius-tooltip"),
+        radius_icon_button: px(s, "radius-icon-button"),
+        radius_section_header: px(s, "radius-section-header"),
+        radius_reaction: px(s, "radius-reaction"),
+        radius_count_badge: px(s, "radius-count-badge"),
+        weight_avatar_initials: num(s, "weight-avatar-initials"),
+        weight_button_strong: num(s, "weight-button-strong"),
+        weight_button: num(s, "weight-button"),
+        weight_check_mark: num(s, "weight-check-mark"),
+        weight_badge_tag: num(s, "weight-badge-tag"),
+        weight_badge: num(s, "weight-badge"),
+        weight_count_badge: num(s, "weight-count-badge"),
+        weight_dialog_title: num(s, "weight-dialog-title"),
+        weight_kind_badge: num(s, "weight-kind-badge"),
+        weight_heading_caption: num(s, "weight-heading-caption"),
+        weight_heading: num(s, "weight-heading"),
+        weight_menu_item_strong: num(s, "weight-menu-item-strong"),
+        weight_menu_item: num(s, "weight-menu-item"),
+        weight_section_header: num(s, "weight-section-header"),
+        weight_reaction_count_mine: num(s, "weight-reaction-count-mine"),
+        weight_reaction_count: num(s, "weight-reaction-count"),
+        pad_dialog: px(s, "pad-dialog"),
+        pad_dialog_title_start: px(s, "pad-dialog-title-start"),
+        pad_dialog_title_end: px(s, "pad-dialog-title-end"),
+        pad_link_row: px(s, "pad-link-row"),
+        pad_menu_item: px(s, "pad-menu-item"),
+        pad_menu_heading: px(s, "pad-menu-heading"),
+        pad_menu: px(s, "pad-menu"),
+        pad_radio_row: px(s, "pad-radio-row"),
+        pad_search_box: px(s, "pad-search-box"),
+        pad_section_header: px(s, "pad-section-header"),
+        pad_reaction: px(s, "pad-reaction"),
+        gap_colour_caption: px(s, "gap-colour-caption"),
+        gap_colour_swatches: px(s, "gap-colour-swatches"),
+        gap_dialog_header: px(s, "gap-dialog-header"),
+        gap_field: px(s, "gap-field"),
+        gap_pill_icon: px(s, "gap-pill-icon"),
+        gap_link_row: px(s, "gap-link-row"),
+        gap_menu_trail: px(s, "gap-menu-trail"),
+        gap_menu_item: px(s, "gap-menu-item"),
+        gap_radio_row: px(s, "gap-radio-row"),
+        gap_search_box: px(s, "gap-search-box"),
+        gap_section_header: px(s, "gap-section-header"),
+        gap_reaction: px(s, "gap-reaction"),
+        elev_dialog: px(s, "elev-dialog"),
+        elev_link_pill: px(s, "elev-link-pill"),
+        elev_link_pill_y: px(s, "elev-link-pill-y"),
+        elev_menu: px(s, "elev-menu"),
+        elev_tooltip: px(s, "elev-tooltip"),
+        elev_tooltip_y: px(s, "elev-tooltip-y"),
+    }
+}
+
+/// Every field of a `SizeTokens` by its Slint name, for the catalogue and sentinel tests
+/// (`ui_tests/style_roles.rs`). One line per field: a role missing here fails the catalogue test.
+#[cfg(test)]
+pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)> {
+    vec![
+        ("text-body", t.text_body as i32),
+        ("text-small", t.text_small as i32),
+        ("text-title", t.text_title as i32),
+        ("text-heading", t.text_heading as i32),
+        ("text-check-mark-round", t.text_check_mark_round as i32),
+        ("text-check-mark", t.text_check_mark as i32),
+        ("text-check-label", t.text_check_label as i32),
+        ("text-check-hint", t.text_check_hint as i32),
+        ("text-switch-label", t.text_switch_label as i32),
+        ("text-switch-hint", t.text_switch_hint as i32),
+        ("text-pill", t.text_pill as i32),
+        ("text-badge", t.text_badge as i32),
+        ("text-badge-tag", t.text_badge_tag as i32),
+        ("text-count-badge", t.text_count_badge as i32),
+        ("text-colour-caption", t.text_colour_caption as i32),
+        ("text-dialog-title", t.text_dialog_title as i32),
+        ("text-modal-title", t.text_modal_title as i32),
+        ("text-modal-error", t.text_modal_error as i32),
+        ("text-field-label", t.text_field_label as i32),
+        ("text-field-error", t.text_field_error as i32),
+        ("text-heading-section", t.text_heading_section as i32),
+        ("text-heading-title", t.text_heading_title as i32),
+        ("text-heading-caption", t.text_heading_caption as i32),
+        ("text-heading-label", t.text_heading_label as i32),
+        ("text-link-pill", t.text_link_pill as i32),
+        ("text-link-row", t.text_link_row as i32),
+        ("text-menu-trail", t.text_menu_trail as i32),
+        ("text-menu-note", t.text_menu_note as i32),
+        ("text-menu-heading", t.text_menu_heading as i32),
+        ("text-radio-row", t.text_radio_row as i32),
+        ("text-search-box", t.text_search_box as i32),
+        ("text-section-header", t.text_section_header as i32),
+        ("text-reaction-emoji", t.text_reaction_emoji as i32),
+        ("text-reaction-count", t.text_reaction_count as i32),
+        ("radius-button", t.radius_button as i32),
+        ("radius-button-stacked", t.radius_button_stacked as i32),
+        ("radius-check", t.radius_check as i32),
+        ("radius-check-round", t.radius_check_round as i32),
+        ("radius-switch-row", t.radius_switch_row as i32),
+        ("radius-switch-row-icon", t.radius_switch_row_icon as i32),
+        ("radius-switch-knob", t.radius_switch_knob as i32),
+        ("radius-swatch", t.radius_swatch as i32),
+        ("radius-dialog", t.radius_dialog as i32),
+        ("radius-field", t.radius_field as i32),
+        ("radius-kind-badge", t.radius_kind_badge as i32),
+        ("radius-link-pill", t.radius_link_pill as i32),
+        ("radius-link-row", t.radius_link_row as i32),
+        ("radius-menu-item", t.radius_menu_item as i32),
+        ("radius-menu", t.radius_menu as i32),
+        ("radius-radio-row", t.radius_radio_row as i32),
+        ("radius-radio", t.radius_radio as i32),
+        ("radius-radio-dot", t.radius_radio_dot as i32),
+        ("radius-slider-rail", t.radius_slider_rail as i32),
+        ("radius-slider-knob", t.radius_slider_knob as i32),
+        ("radius-search-box", t.radius_search_box as i32),
+        ("radius-tooltip", t.radius_tooltip as i32),
+        ("radius-icon-button", t.radius_icon_button as i32),
+        ("radius-section-header", t.radius_section_header as i32),
+        ("radius-reaction", t.radius_reaction as i32),
+        ("radius-count-badge", t.radius_count_badge as i32),
+        ("weight-avatar-initials", t.weight_avatar_initials),
+        ("weight-button-strong", t.weight_button_strong),
+        ("weight-button", t.weight_button),
+        ("weight-check-mark", t.weight_check_mark),
+        ("weight-badge-tag", t.weight_badge_tag),
+        ("weight-badge", t.weight_badge),
+        ("weight-count-badge", t.weight_count_badge),
+        ("weight-dialog-title", t.weight_dialog_title),
+        ("weight-kind-badge", t.weight_kind_badge),
+        ("weight-heading-caption", t.weight_heading_caption),
+        ("weight-heading", t.weight_heading),
+        ("weight-menu-item-strong", t.weight_menu_item_strong),
+        ("weight-menu-item", t.weight_menu_item),
+        ("weight-section-header", t.weight_section_header),
+        ("weight-reaction-count-mine", t.weight_reaction_count_mine),
+        ("weight-reaction-count", t.weight_reaction_count),
+        ("pad-dialog", t.pad_dialog as i32),
+        ("pad-dialog-title-start", t.pad_dialog_title_start as i32),
+        ("pad-dialog-title-end", t.pad_dialog_title_end as i32),
+        ("pad-link-row", t.pad_link_row as i32),
+        ("pad-menu-item", t.pad_menu_item as i32),
+        ("pad-menu-heading", t.pad_menu_heading as i32),
+        ("pad-menu", t.pad_menu as i32),
+        ("pad-radio-row", t.pad_radio_row as i32),
+        ("pad-search-box", t.pad_search_box as i32),
+        ("pad-section-header", t.pad_section_header as i32),
+        ("pad-reaction", t.pad_reaction as i32),
+        ("gap-colour-caption", t.gap_colour_caption as i32),
+        ("gap-colour-swatches", t.gap_colour_swatches as i32),
+        ("gap-dialog-header", t.gap_dialog_header as i32),
+        ("gap-field", t.gap_field as i32),
+        ("gap-pill-icon", t.gap_pill_icon as i32),
+        ("gap-link-row", t.gap_link_row as i32),
+        ("gap-menu-trail", t.gap_menu_trail as i32),
+        ("gap-menu-item", t.gap_menu_item as i32),
+        ("gap-radio-row", t.gap_radio_row as i32),
+        ("gap-search-box", t.gap_search_box as i32),
+        ("gap-section-header", t.gap_section_header as i32),
+        ("gap-reaction", t.gap_reaction as i32),
+        ("elev-dialog", t.elev_dialog as i32),
+        ("elev-link-pill", t.elev_link_pill as i32),
+        ("elev-link-pill-y", t.elev_link_pill_y as i32),
+        ("elev-menu", t.elev_menu as i32),
+        ("elev-tooltip", t.elev_tooltip as i32),
+        ("elev-tooltip-y", t.elev_tooltip_y as i32),
+    ]
+}
+
 /// Sets every property of a window's `Theme` global from a look. The main window and each chat
 /// popout get it, so a new token needs no change in window code beyond `ui_tokens`.
 pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
@@ -119,6 +358,24 @@ pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
     let font = |f: &Option<String>| f.as_deref().filter(|f| fonts::installed(f)).map(s);
     t.set_font_code(font(&lk.font_code).unwrap_or_else(|| s("monospace")));
     t.set_font_ui(font(&lk.font_ui).unwrap_or_default());
+    t.set_sizes(size_tokens(&lk.style.sizes));
+    let layout = &lk.style.layout;
+    t.set_layout(crate::LayoutFlags {
+        composer_floating: layout.composer_floating,
+        header_slim: layout.header_slim,
+        list_cards: layout.list_cards,
+        line_fg_subtle: layout.line_colour == appearance::style_resolve::LineColour::FgSubtle,
+    });
+}
+
+/// The main window's `Shell` from the style's shell choices; Slint places the parts from them,
+/// the window size and the direction. Pop-outs and the share window have no shell.
+fn apply_shell(w: &AppWindow, frame: &appearance::style_resolve::ShellFrame) {
+    let sh = w.global::<crate::Shell>();
+    sh.set_bar_top(frame.bar == appearance::style_resolve::BarPlace::Top);
+    sh.set_list_default(frame.list_default as f32);
+    sh.set_list_min(frame.list_min as f32);
+    sh.set_list_max(frame.list_max as f32);
 }
 
 /// Works out the look from the preferences and the portal and, when it differs from the one
@@ -133,9 +390,28 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     );
     for f in &lk.fallbacks {
         if c.logged_fallbacks.insert(f.clone()) {
-            tracing::warn!(fallback = ?f, "settings: a theme was not found, another one is used");
+            match f {
+                appearance::Fallback::Style { id } => {
+                    tracing::warn!(style = %id, "settings: a style was not found, Classic is used");
+                }
+                _ => {
+                    tracing::warn!(fallback = ?f, "settings: a theme was not found, another one is used");
+                }
+            }
         }
     }
+    for cl in &lk.style.report {
+        if c.logged_clamps.insert((cl.role, cl.from, cl.to)) {
+            tracing::info!(
+                role = cl.role,
+                rule = ?cl.rule,
+                from = cl.from,
+                to = cl.to,
+                "settings: the style's value was clamped"
+            );
+        }
+    }
+    tracing::debug!(style = %lk.style_id, theme = %lk.theme_id, "settings: look worked out");
     // A schedule is checked once a minute (and so after a resume too) while it picks the theme.
     if !lk.schedule {
         c.schedule_timer = None;
@@ -161,6 +437,7 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
         return;
     }
     apply_look(&w.global::<Theme>(), &lk);
+    apply_shell(w, &lk.style.shell);
     crate::ui::popout::popout_apply_look(&lk);
     crate::ui::share_window::apply_look(&lk);
     crate::ui::desktop_call::apply_look(&lk);
