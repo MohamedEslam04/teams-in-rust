@@ -8,7 +8,8 @@
 //!
 //! Commands from `SettingsStore.command(name, argument)`:
 //! open, close, page, query, profile, theme, theme-pick, theme-mode, theme-slot, theme-time,
-//! reset-theme, look-pick, look-set, look-keep, look-revert, look-reset (`look.rs`), font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
+//! reset-theme, look-pick, look-set, look-keep, look-revert, look-reset, look-save-as, look-rename,
+//! look-delete, look-use-theme, look-sheet-close (`look.rs`), font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
 //! editor-hex, editor-lch, editor-name, editor-keep, editor-save, editor-cancel (`themes.rs`),
 //! accent, message-style, show-avatars, show-timestamps, show-reactions,
 //! font-step, font-scale, skin-tone,

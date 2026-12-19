@@ -304,7 +304,11 @@ fn calm_is_tried_from_its_tile_and_offers_its_theme_only_when_asked() {
     assert_eq!(store(app).get_look_status(), "Calm");
     assert_eq!(store(app).get_look_trial_seconds(), 15);
     assert_eq!(app.global::<Theme>().get_motion_pct(), 60, "Calm is calmer");
-    assert_eq!(store(app).get_theme_active(), theme, "the theme is not changed");
+    assert_eq!(
+        store(app).get_theme_active(),
+        theme,
+        "the theme is not changed"
+    );
     assert_eq!(store(app).get_look_suggest_theme(), "builtin:moss");
     press(app, "Use Moss too");
     assert_eq!(store(app).get_theme_active(), "builtin:moss");
@@ -322,7 +326,11 @@ fn another_look_over_unsaved_changes_asks_once() {
     press(app, "Corners: Square");
     press(app, "Look: Calm");
     assert_eq!(store(app).get_look_pick_ask(), "builtin:calm");
-    assert_eq!(store(app).get_look_status(), "Classic", "nothing is picked yet");
+    assert_eq!(
+        store(app).get_look_status(),
+        "Classic",
+        "nothing is picked yet"
+    );
     press(app, "Cancel");
     assert_eq!(store(app).get_look_pick_ask(), "");
     assert!(store(app).get_look_changed(), "the changes stay");
@@ -347,7 +355,11 @@ fn save_as_my_own_asks_for_a_name_and_keeps_names_unique() {
     assert_eq!(store(app).get_look_ask(), "");
     assert_eq!(store(app).get_look_status(), "Mine");
     assert!(!store(app).get_look_changed());
-    assert_eq!(store(app).get_look_trial_seconds(), 0, "saving keeps the look");
+    assert_eq!(
+        store(app).get_look_trial_seconds(),
+        0,
+        "saving keeps the look"
+    );
     assert!(store(app).get_look_custom());
     assert!(checked(app, "Look: Mine"));
     assert_eq!(custom(&ui), ["Mine"]);
@@ -380,7 +392,10 @@ fn a_custom_look_is_renamed_and_deleted() {
     command(app, "look-delete", &id);
     assert!(custom(&ui).is_empty());
     assert_eq!(store(app).get_look_status(), "Classic");
-    assert_eq!(saved(&ui).map(|c| c.id), Some(appearance::styles::CLASSIC_ID.into()));
+    assert_eq!(
+        saved(&ui).map(|c| c.id),
+        Some(appearance::styles::CLASSIC_ID.into())
+    );
 }
 
 #[test]
