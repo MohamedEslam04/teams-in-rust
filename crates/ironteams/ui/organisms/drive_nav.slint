@@ -11,18 +11,18 @@ export component NavEntry inherits Rectangle {
     in property <bool> compact;
     callback clicked();
     height: 34px;
-    border-radius: 4px;
+    border-radius: Theme.radius-drive-nav-entry;
     background: root.active ? Theme.selected : (touch.has-hover ? Theme.surface-hover : transparent);
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.active ? @tr("Current section") : "";
-    Rectangle { x: 0; y: 7px; width: 3px; height: 20px; border-radius: 2px; background: root.active ? Theme.accent : transparent; }
+    Rectangle { x: 0; y: 7px; width: 3px; height: 20px; border-radius: Theme.radius-drive-nav-entry-bar; background: root.active ? Theme.accent : transparent; }
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 8px;
-        spacing: 10px;
+        padding-left: Theme.pad-drive-nav-entry-start;
+        padding-right: Theme.pad-drive-nav-entry-end;
+        spacing: Theme.gap-drive-nav-entry;
         Icon { source: root.icon; width: 16px; height: 16px; y: 9px; tint: root.active ? Theme.accent : Theme.fg-muted; }
-        if !root.compact: Text { text: root.label; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: root.active ? 600 : 400; vertical-alignment: center; overflow: elide; }
+        if !root.compact: Text { text: root.label; color: Theme.fg; font-size: Theme.text-drive-nav-entry; font-weight: root.active ? Theme.weight-drive-nav-entry-active : Theme.weight-drive-nav-entry; vertical-alignment: center; overflow: elide; }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -35,12 +35,14 @@ export component NavEntry inherits Rectangle {
 export component Breadcrumbs inherits Rectangle {
     clip: true;
     HorizontalLayout {
-        spacing: 4px;
+        spacing: Theme.gap-drive-crumbs;
         alignment: start;
         for c[i] in DriveStore.crumbs: HorizontalLayout {
-            spacing: 4px;
-            if i > 0: Text { text: "›"; color: Theme.fg-subtle; font-size: 16px * Theme.font-scale; vertical-alignment: center; }
+            spacing: Theme.gap-drive-crumb;
+            if i > 0: Text { text: "›"; color: Theme.fg-subtle; font-size: Theme.text-drive-crumb-separator; vertical-alignment: center; }
             Rectangle {
+                // The current folder is the last crumb.
+                property <bool> last: i == DriveStore.crumbs.length - 1;
                 height: 30px;
                 // Sized from an unseen copy of the label (`cm`): `ct` itself is as wide as the crumb
                 // (so it can elide), and sizing the crumb from it would loop.
@@ -49,11 +51,11 @@ export component Breadcrumbs inherits Rectangle {
                 cm := Text {
                     visible: false;
                     text: c;
-                    font-size: (i == DriveStore.crumbs.length - 1 ? 18px : 15px) * Theme.font-scale;
-                    font-weight: i == DriveStore.crumbs.length - 1 ? 700 : 400;
+                    font-size: parent.last ? Theme.text-drive-crumb-current : Theme.text-drive-crumb;
+                    font-weight: parent.last ? Theme.weight-drive-crumb-current : Theme.weight-drive-crumb;
                     accessible-role: none;
                 }
-                border-radius: 4px;
+                border-radius: Theme.radius-drive-crumb;
                 background: crumb-touch.has-hover && i < DriveStore.crumbs.length - 1 ? Theme.surface-hover : transparent;
                 accessible-role: button;
                 accessible-label: @tr("Breadcrumb {}", c);
@@ -63,8 +65,8 @@ export component Breadcrumbs inherits Rectangle {
                     width: parent.width - 16px;
                     text: c;
                     color: i == DriveStore.crumbs.length - 1 ? Theme.fg : Theme.fg-muted;
-                    font-size: (i == DriveStore.crumbs.length - 1 ? 18px : 15px) * Theme.font-scale;
-                    font-weight: i == DriveStore.crumbs.length - 1 ? 700 : 400;
+                    font-size: parent.last ? Theme.text-drive-crumb-current : Theme.text-drive-crumb;
+                    font-weight: parent.last ? Theme.weight-drive-crumb-current : Theme.weight-drive-crumb;
                     vertical-alignment: center;
                     overflow: elide;
                 }
