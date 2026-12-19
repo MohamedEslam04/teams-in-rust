@@ -8857,6 +8857,14 @@ msgid "Spacing"
 msgstr "المسافات"
 
 msgctxt "look"
+msgid "Layout"
+msgstr "الترتيب"
+
+msgctxt "look"
+msgid "Message box"
+msgstr "خانة الرسالة"
+
+msgctxt "look"
 msgid "Motion"
 msgstr "الحركة"
 
@@ -8965,6 +8973,14 @@ msgid "Slim"
 msgstr "رفيع"
 
 msgctxt "look step"
+msgid "Bar"
+msgstr "شريط"
+
+msgctxt "look step"
+msgid "Floating"
+msgstr "عايمة"
+
+msgctxt "look step"
 msgid "Calmer"
 msgstr "أهدى"
 
@@ -9053,6 +9069,14 @@ msgid "A shorter chat header"
 msgstr "رأس شات أقصر"
 
 msgctxt "look step"
+msgid "The message box as today"
+msgstr "خانة الرسالة زي ما هي"
+
+msgctxt "look step"
+msgid "The message box as a card with a shadow"
+msgstr "خانة الرسالة ككارت عايم"
+
+msgctxt "look step"
 msgid "Shorter animations"
 msgstr "حركة أقصر"
 
@@ -9074,10 +9098,6 @@ msgstr "كل المقاسات على مقياس واحد منتظم"
 
 # The App bar row of the Customize sheet (UI presets, PR L1), in its Layout group. "شريط
 # التطبيقات" is masculine.
-msgctxt "look"
-msgid "Layout"
-msgstr "الترتيب"
-
 msgctxt "look"
 msgid "App bar"
 msgstr "شريط التطبيقات"
