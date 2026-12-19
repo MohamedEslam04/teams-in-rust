@@ -10,6 +10,9 @@ pub enum AppsCmd {
     Load,
     // -- app bar and flyout --
     RailCollapse,
+    /// Sets the icons-only state that `RailCollapse` flips: the style's App bar (Icons or not),
+    /// sent by `look_changed` on the first look and when that choice changes. Never saved here.
+    RailCollapsed(bool),
     /// Pin an installed app to the bar (kept here, and sent to Teams).
     Pin(String),
     Unpin(String),
