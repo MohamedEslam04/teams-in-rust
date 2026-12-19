@@ -281,21 +281,34 @@ component ChatItem inherits Rectangle {
     // The preview line shows when the previews are on and the rows are not compact.
     property <bool> two-line: ListStore.show-previews && !ListStore.compact;
     // The size of the avatar: small in a compact row (Settings > Chats > "Chat list rows").
-    property <length> av: ListStore.compact ? 20px : 32px;
-    // One line (the title) when the previews are off, as in Teams' compact list; a compact row is
-    // 32 px.
-    height: ListStore.compact ? 32px : (ListStore.show-previews ? 56px : 40px);
+    property <length> av: ListStore.compact ? Theme.size-row-avatar-compact : Theme.size-row-avatar;
+    // The style's chat list rows (Customize > Chat list): Lines, or each row on a card. Compact
+    // stays per account: under Cards it gives small cards, with compact's height and avatar.
+    property <bool> cards: Theme.layout.list-cards;
+    // A card's margin: the whole of it at the start and the end, half above and half below, so
+    // two cards are one margin apart. 0 under Lines.
+    property <length> margin: !root.cards ? 0px : (ListStore.compact ? Theme.pad-list-card-compact : Theme.pad-list-card);
+    property <length> margin-top: floor(root.margin / 2 / 1px) * 1px;
+    // One line (the title) when the previews are off, as in Teams' compact list.
+    height: root.cards
+        ? (ListStore.compact ? Theme.size-card-row-compact : (ListStore.show-previews ? Theme.size-card-row-preview : Theme.size-card-row))
+        : (ListStore.compact ? Theme.size-row-compact : (ListStore.show-previews ? Theme.size-row-preview : Theme.size-row));
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
-    // whole row into every list instead of sharing one (ui/README.md, "Shared components").
-    Rectangle {
-        border-radius: Theme.radius-chat-row;
+    // whole row into every list instead of sharing one (ui/README.md, "Shared components"). A
+    // card is this child inside the margin, on the surface colour with a line.
+    card := Rectangle {
+        x: root.margin;
+        y: root.margin-top;
+        width: root.width - 2 * root.margin;
+        height: root.height - root.margin;
+        border-radius: root.cards ? Theme.radius-list-card : Theme.radius-chat-row;
         // The open chat is an accent wash with a bar on its start edge (as the rail marks the
         // open app), so it reads as open even while the pointer rests on another row, whose
         // hover is only a grey.
-        background: root.selected ? root.c.accent-tint : (t.has-hover ? root.c.surface-hover : transparent);
+        background: root.selected ? root.c.accent-tint : (t.has-hover ? root.c.surface-hover : (root.cards ? root.c.surface : transparent));
         // The chat the arrow keys selected (Enter or Space opens it).
-        border-width: ListStore.cursor-id == root.data.id ? 2px : 0px;
-        border-color: root.c.accent;
+        border-width: ListStore.cursor-id == root.data.id ? 2px : (root.cards ? Theme.line-list-card : 0px);
+        border-color: ListStore.cursor-id == root.data.id ? root.c.accent : Theme.line(root.c);
         animate background { duration: Motion.quick; }
         Rectangle {
             x: 0px;
@@ -306,7 +319,12 @@ component ChatItem inherits Rectangle {
             background: root.selected ? root.c.accent : transparent;
         }
     }
+    // The content sits inside the card, so the hover buttons do too.
     Rectangle {
+        x: root.margin;
+        y: root.margin-top;
+        width: root.width - 2 * root.margin;
+        height: root.height - root.margin;
         visible: root.in-view;
         HorizontalLayout {
             padding-left: Theme.pad-chat-row-start;

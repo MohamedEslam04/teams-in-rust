@@ -8915,6 +8915,10 @@ msgid "Message box"
 msgstr "خانة الرسالة"
 
 msgctxt "look"
+msgid "Chat list"
+msgstr "قائمة الشات"
+
+msgctxt "look"
 msgid "Motion"
 msgstr "الحركة"
 
@@ -9001,6 +9005,15 @@ msgstr "ضيقة"
 msgctxt "look step"
 msgid "Roomy"
 msgstr "واسعة"
+
+# The chat list's Lines: rows ("سطور"), not the Edges step's lines ("خطوط").
+msgctxt "look step: chat list"
+msgid "Lines"
+msgstr "سطور"
+
+msgctxt "look step"
+msgid "Cards"
+msgstr "كروت"
 
 msgctxt "look step"
 msgid "Narrow"
@@ -9125,6 +9138,14 @@ msgstr "خانة الرسالة زي ما هي"
 msgctxt "look step"
 msgid "The message box as a card with a shadow"
 msgstr "خانة الرسالة ككارت عايم"
+
+msgctxt "look step"
+msgid "Chats in rows, as today"
+msgstr "الشاتات في صفوف زي ما هي"
+
+msgctxt "look step"
+msgid "Each chat on a card of its own"
+msgstr "كل شات في كارت لوحده"
 
 msgctxt "look step"
 msgid "Shorter animations"

@@ -192,6 +192,8 @@ export global Theme {
     // The style's layout choices that are on or off (`LayoutFlags`), Classic's values until Rust
     // sets them. `line(c)` reads `line-fg-subtle`; the conversations' `Composer` reads
     // `composer-floating`.
+    // sets them. `line(c)` reads `line-fg-subtle`, the chat headers `header-slim`, the chat list
+    // rows `list-cards`.
     in-out property <LayoutFlags> layout: {
         composer-floating: false,
         header-slim: false,
@@ -2728,11 +2730,23 @@ export global Theme {
         pad-composer-float: 12px,
         radius-composer-float: 8px,
         elev-composer-float: 12px,
+        size-row: 40px,
+        size-row-preview: 56px,
+        size-row-compact: 32px,
+        size-row-avatar: 32px,
+        size-row-avatar-compact: 20px,
+        size-card-row: 48px,
+        size-card-row-preview: 64px,
+        size-card-row-compact: 32px,
+        pad-list-card: 6px,
+        pad-list-card-compact: 3px,
+        radius-list-card: 8px,
         line-card: 1px,
         line-bubble: 0px,
         line-menu: 1px,
         line-dialog: 1px,
         line-composer: 1px,
+        line-list-card: 1px,
         radius-cal-event: 4px,
         pad-cal-event-start: 8px,
         pad-cal-event-end: 4px,
@@ -5512,11 +5526,23 @@ export global Theme {
     out property <length> pad-composer-float: sizes.pad-composer-float;
     out property <length> radius-composer-float: sizes.radius-composer-float;
     out property <length> elev-composer-float: sizes.elev-composer-float;
+    out property <length> size-row: sizes.size-row;
+    out property <length> size-row-preview: sizes.size-row-preview;
+    out property <length> size-row-compact: sizes.size-row-compact;
+    out property <length> size-row-avatar: sizes.size-row-avatar;
+    out property <length> size-row-avatar-compact: sizes.size-row-avatar-compact;
+    out property <length> size-card-row: sizes.size-card-row;
+    out property <length> size-card-row-preview: sizes.size-card-row-preview;
+    out property <length> size-card-row-compact: sizes.size-card-row-compact;
+    out property <length> pad-list-card: sizes.pad-list-card;
+    out property <length> pad-list-card-compact: sizes.pad-list-card-compact;
+    out property <length> radius-list-card: sizes.radius-list-card;
     out property <length> line-card: sizes.line-card;
     out property <length> line-bubble: sizes.line-bubble;
     out property <length> line-menu: sizes.line-menu;
     out property <length> line-dialog: sizes.line-dialog;
     out property <length> line-composer: sizes.line-composer;
+    out property <length> line-list-card: sizes.line-list-card;
     out property <length> radius-cal-event: sizes.radius-cal-event;
     out property <length> pad-cal-event-start: sizes.pad-cal-event-start;
     out property <length> pad-cal-event-end: sizes.pad-cal-event-end;

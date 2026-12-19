@@ -198,8 +198,9 @@ style the user picked; Classic gives the defaults.
 The surfaces the edges seed covers read a `line-*` role for `border-width` and `Theme.line(c)` for
 `border-color` (`c` is the region's `Tokens`): `line-card` (the message cards in
 `molecules/cards.slint`), `line-bubble` (the message bubbles, 0 px in Classic), `line-menu`
-(`MenuFrame`, `MenuColumn`, the file card's menu), `line-dialog` (`DialogFrame`, `ModalDialog`)
-and `line-composer` (the message box). `Theme.line(c)` is `c.border`, as today, unless the
+(`MenuFrame`, `MenuColumn`, the file card's menu), `line-dialog` (`DialogFrame`, `ModalDialog`),
+`line-composer` (the message box) and `line-list-card` (a chat list card under "Chat list:
+Cards", `organisms/sidebar.slint`). `Theme.line(c)` is `c.border`, as today, unless the
 style's edges are `Lines` (`Theme.layout.line-fg-subtle`), when it is `c.fg-subtle`. Other
 borders keep `border`.
 
