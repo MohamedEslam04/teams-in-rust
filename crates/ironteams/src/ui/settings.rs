@@ -8,7 +8,7 @@
 //!
 //! Commands from `SettingsStore.command(name, argument)`:
 //! open, close, page, query, profile, theme, theme-pick, theme-mode, theme-slot, theme-time,
-//! reset-theme, font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
+//! reset-theme, look-pick, look-set, look-keep, look-revert, look-reset (`look.rs`), font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
 //! editor-hex, editor-lch, editor-name, editor-keep, editor-save, editor-cancel (`themes.rs`),
 //! accent, message-style, show-avatars, show-timestamps, show-reactions,
 //! font-step, font-scale, skin-tone,
@@ -79,6 +79,7 @@ mod call_rules;
 use call_rules::*;
 mod add;
 mod fonts;
+mod look;
 mod switch;
 mod themes;
 pub use themes::route_theme_preview;
@@ -150,6 +151,8 @@ struct Ctl {
     schedule_timer: Option<slint::Timer>,
     /// The custom theme being edited or previewed (`themes.rs`).
     editor: Option<themes::Editor>,
+    /// The count of a look being tried (`look.rs`).
+    trial: look::Trial,
 }
 
 /// What the button of the banner does, for the banners Settings shows.

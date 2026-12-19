@@ -8759,3 +8759,58 @@ msgstr "تعارض: الروابط متوقفة لحد ما تشيل واحد"
 
 msgid "Seen: {}"
 msgstr "اتشافت: {}"
+
+# The Look section, the Keep/Revert bar and Reset look (UI presets, PR U1a). Context "look": each
+# string has its own entry, so a later "Keep" or "Classic" elsewhere can differ. "الشكل" is
+# masculine: the words that refer to it agree with it.
+msgctxt "look"
+msgid "Look"
+msgstr "الشكل"
+
+msgctxt "look"
+msgid "Classic"
+msgstr "كلاسيكي"
+
+msgctxt "look"
+msgid "Today's look, unchanged"
+msgstr "الشكل الحالي زي ما هو"
+
+msgctxt "look"
+msgid "Now: {}"
+msgstr "الحالي: {}"
+
+msgctxt "look"
+msgid "{} (changed)"
+msgstr "{} (متعدّل)"
+
+msgctxt "look"
+msgid "Look: {}"
+msgstr "الشكل: {}"
+
+msgctxt "look"
+msgid "Back to default"
+msgstr "رجوع للافتراضي"
+
+msgctxt "look"
+msgid "Keep this look?"
+msgstr "تحتفظ بالشكل ده؟"
+
+msgctxt "look"
+msgid "Keep this look? It goes back in"
+msgstr "تحتفظ بالشكل ده؟ هيرجع لوحده بعد"
+
+msgctxt "look"
+msgid "{} s"
+msgstr "{} ث"
+
+msgctxt "look"
+msgid "Keep"
+msgstr "احتفظ"
+
+msgctxt "look"
+msgid "Revert"
+msgstr "رجّع"
+
+msgctxt "look"
+msgid "Reset look"
+msgstr "إعادة ضبط الشكل"

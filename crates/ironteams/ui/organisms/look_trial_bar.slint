@@ -1,0 +1,71 @@
+// The Keep/Revert bar of a look being tried (docs/designs/ui-presets-release2.md, Technical Plan,
+// section 6): "Keep this look? It goes back in 15 s", Keep and Revert. app.slint shows it under the
+// top bar at the logical start, above Settings, while `SettingsStore.look-trial-seconds` is above
+// 0; Rust counts the seconds down and puts the saved look back at 0 (`ui/settings/look.rs`).
+// It reads the toast's roles: it is a floating notice of the same kind.
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
+
+export component LookTrialBar inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    property <length> pad: Theme.pad-toast;
+    property <length> gap: Theme.gap-toast;
+    property <length> row-h: max(keep.height, ask.preferred-height);
+    // The logical x of each part, from the start edge.
+    property <length> secs-x: root.pad + ask.width + root.gap;
+    property <length> keep-x: root.secs-x + secs.width + root.gap;
+    property <length> revert-x: root.keep-x + keep.width + root.gap;
+    width: root.revert-x + revert.width + root.pad;
+    height: root.row-h + 2 * root.pad;
+    border-radius: Theme.radius-toast;
+    background: root.c.accent-soft;
+    drop-shadow-blur: Theme.elev-toast;
+    drop-shadow-color: Fixed.black-80;
+    accessible-role: groupbox;
+    accessible-label: @tr("look" => "Keep this look?");
+    // The physical x of a part `w` wide at logical `x`.
+    pure function at(x: length, w: length) -> length {
+        return Theme.rtl ? root.width - x - w : x;
+    }
+    ask := Text {
+        x: root.at(root.pad, self.width);
+        y: root.pad;
+        width: self.preferred-width;
+        height: root.row-h;
+        text: @tr("look" => "Keep this look? It goes back in");
+        color: root.c.fg;
+        font-size: Theme.font-body;
+        vertical-alignment: center;
+    }
+    secs := Text {
+        x: root.at(root.secs-x, self.width);
+        y: root.pad;
+        width: self.preferred-width;
+        height: root.row-h;
+        text: @tr("look" => "{} s", SettingsStore.look-trial-seconds);
+        color: root.c.warning;
+        font-size: Theme.font-body;
+        font-weight: Theme.weight-toast-title;
+        vertical-alignment: center;
+    }
+    keep := Button {
+        x: root.at(root.keep-x, self.width);
+        y: root.pad + (root.row-h - self.height) / 2;
+        c: root.c;
+        variant: ButtonVariant.settings;
+        primary: true;
+        label: @tr("look" => "Keep");
+        clicked => { SettingsStore.command("look-keep", ""); }
+    }
+    revert := Button {
+        x: root.at(root.revert-x, self.width);
+        y: root.pad + (root.row-h - self.height) / 2;
+        c: root.c;
+        variant: ButtonVariant.settings;
+        label: @tr("look" => "Revert");
+        clicked => { SettingsStore.command("look-revert", ""); }
+    }
+}

@@ -27,6 +27,11 @@ export struct SFind { page: string, page-title: string, label: string }
 // A theme of the gallery: its id (`builtin:dusk`, `custom:<uuid>`), name, kind (light | dark) and
 // the colours its tile draws. `low-contrast`: the contrast check could not pass every pair.
 export struct STheme { id: string, name: string, kind: string, nav: color, content: color, accent: color, bubble: color, custom: bool, low-contrast: bool }
+// A look of the Look section (docs/designs/ui-presets-release2.md, Technical Plan, section 6): its
+// id (`builtin:classic`, `custom:<uuid>`), name and whether it is the one drawn, then what its tile
+// draws: corners of 2 px times `shape`, gaps of 4 px plus 2 px times `spacing`, lines or a shadow,
+// the app bar (`bar`: side | top | icons), a floating message box, and chat list rows as cards.
+export struct LookTile { id: string, name: string, active: bool, custom: bool, shape: int, spacing: int, lines: bool, bar: string, floating: bool, cards: bool }
 
 // The custom theme editor (`ui/settings/themes.rs`): one base colour with its hex and the picker's
 // slider positions (0 to 100 each: lightness, chroma, hue), a contrast pair that fails (names and
@@ -191,6 +196,13 @@ export global SettingsStore {
     in-out property <length> tile-menu-y;
     in-out property <bool> tile-menu-confirm: false;
     in-out property <bool> themes-full: false;
+    // The Look section (`ui/settings/look.rs`): the tiles, the name of the look drawn (a built-in
+    // in English, translated by `look-name`) and whether it has changes on top, and the seconds
+    // left of a look being tried (0 when none; the Keep/Revert bar shows while it is above 0).
+    in-out property <[LookTile]> look-tiles;
+    in-out property <string> look-status: "Classic";
+    in-out property <bool> look-changed: false;
+    in-out property <int> look-trial-seconds: 0;
     // The theme of the call screen and its menus: a theme id, or "" for the app's.
     in-out property <string> call-theme;
     in-out property <bool> accent-enabled: true;
@@ -549,6 +561,19 @@ export global SettingsStore {
             : id == "builtin:aubergine" ? @tr("Aubergine")
             : id == "builtin:aubergine-night" ? @tr("Aubergine Night")
             : name;
+    }
+    // The name a look shows: the built-in names are translated, a custom look keeps its own (a
+    // custom look cannot take a built-in's name).
+    pure public function look-name(name: string) -> string {
+        return name == "Classic" ? @tr("look" => "Classic") : name;
+    }
+    // The line under a look's name on its tile.
+    pure public function look-blurb(id: string) -> string {
+        return id == "builtin:classic" ? @tr("look" => "Today's look, unchanged") : "";
+    }
+    // "Now: Classic", or "Now: Classic (changed)".
+    pure public function look-now() -> string {
+        return @tr("look" => "Now: {}", root.look-changed ? @tr("look" => "{} (changed)", root.look-name(root.look-status)) : root.look-name(root.look-status));
     }
     // The sentence for a refused theme line or name (`appearance::share` codes), "" for no error.
     pure public function share-error(code: string) -> string {
