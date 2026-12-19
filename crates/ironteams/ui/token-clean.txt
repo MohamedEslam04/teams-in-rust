@@ -88,6 +88,16 @@ organisms/drive_items.slint
 organisms/drive_nav.slint
 organisms/drive_share_dialog.slint
 organisms/file_viewer.slint
+# Activity, Find, Later, Engage, the palette and their organisms (C5)
+pages/activity.slint
+pages/find.slint
+pages/later.slint
+pages/engage.slint
+pages/palette.slint
+organisms/shortcuts.slint
+organisms/waiting.slint
+organisms/notice_banner.slint
+
 # organisms/: the message box (PR 8)
 organisms/composer.slint
 organisms/composer_apps.slint
