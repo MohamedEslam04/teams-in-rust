@@ -3057,13 +3057,13 @@ mod tests {
                 "radius-store-toggle-knob",
                 "radius-drive-share-chip",
                 "radius-viewer-status",
+                "radius-login-step-number",
                 "radius-cal-today-marker",
                 "radius-cal-now-dot",
                 "radius-cal-month-today",
                 "radius-cal-month-dot",
                 "radius-cal-mini-day",
                 "radius-cal-response-dot",
-                "radius-login-step-number",
             ]
         );
     }
