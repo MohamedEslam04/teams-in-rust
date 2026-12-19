@@ -4,8 +4,8 @@
 
 use crate::roles::{self, ROLES, RoleKind, RoleSpec, cap_px, is_shape_in};
 use crate::styles::{
-    AppBar, Edges, Header, ListRows, ListWidth, MessageBox, Messages, StyleChanges, StyleDef,
-    classic,
+    AppBar, Choices, Edges, Header, ListRows, ListWidth, MessageBox, Messages, StyleChanges,
+    StyleDef, classic,
 };
 
 /// One whole value per [`ROLES`] row, in `ROLES` order.
@@ -136,8 +136,15 @@ pub fn resolve_style(
     let _ = font_scale;
     let style = changes.apply(def);
     let c = classic();
-    let is_classic =
-        style.seeds == c.seeds && style.normalize == c.normalize && style.choices == c.choices;
+    // Classic for the high-contrast rule: the message style does not count, so a Classic user's
+    // old Flat or Compact messages (a `messages` change) keep today's look (Goal 9).
+    let choices_but_messages = Choices {
+        messages: c.choices.messages,
+        ..style.choices
+    };
+    let is_classic = style.seeds == c.seeds
+        && style.normalize == c.normalize
+        && choices_but_messages == c.choices;
     let mut seeds = style.seeds;
     // High contrast forces lines on every style but Classic, which stays as today.
     if high_contrast && !is_classic {
@@ -662,12 +669,42 @@ mod tests {
             let got = resolve_style(def, changes, 1.0, true, false);
             assert_eq!(got.layout.line_colour, LineColour::FgSubtle, "{}", def.id);
         }
-        // A Classic changed only in a choice is not Classic either.
+        // A Classic changed in a layout choice other than the message style is not Classic either.
         let slim = StyleChanges {
             header: Some(Header::Slim),
             ..none()
         };
         let got = resolve_style(classic(), &slim, 1.0, true, false);
+        assert_eq!(got.layout.line_colour, LineColour::FgSubtle);
+    }
+
+    /// A Classic user's old message style (Flat, or Dense lines, the old Compact) is stored as a
+    /// `messages` change; under high contrast it still draws as today, so nothing changes on
+    /// update (Goal 9).
+    #[test]
+    fn high_contrast_classic_ignores_the_message_style() {
+        for &messages in Messages::ALL {
+            let changes = StyleChanges {
+                messages: Some(messages),
+                ..none()
+            };
+            let got = resolve_style(classic(), &changes, 1.0, true, false);
+            assert_eq!(got.layout.line_colour, LineColour::Border, "{messages:?}");
+            assert_eq!(got.sizes, classic_sizes(), "{messages:?}");
+            assert_eq!(got.layout.messages, messages);
+            assert_eq!(
+                got,
+                resolve_style(classic(), &changes, 1.0, false, false),
+                "{messages:?}"
+            );
+        }
+        // The seeds and normalize still count with a message style.
+        let flat_normalized = StyleChanges {
+            messages: Some(Messages::Flat),
+            normalize: Some(true),
+            ..none()
+        };
+        let got = resolve_style(classic(), &flat_normalized, 1.0, true, false);
         assert_eq!(got.layout.line_colour, LineColour::FgSubtle);
     }
 

@@ -554,8 +554,11 @@ token.
     `fg-subtle` is a property of the theme, checked by a test (below), not by the resolver.
 5.  **Accessibility and clamps.**
     *   High contrast forces `Lines` (and so `FgSubtle`) for every style except Classic; Classic
-        under high contrast stays as today (author, 2026-12-18). Reduce motion zeroes the
-        durations (`Motion` already does).
+        under high contrast stays as today (author, 2026-12-18). For this rule Classic is its
+        seeds, `normalize` and every layout choice but the message style: a Classic user's old
+        Flat or Compact messages (a `messages` change) stay Classic, so nothing changes on update
+        (Goal 9; C8, author, 2026-12-19). Reduce motion zeroes the durations (`Motion` already
+        does).
     *   Clamps apply only to roles whose value differs from Classic, so Classic is never
         clamped.
     *   Text roles stay unscaled (the Slint aliases multiply by the font scale). The clamp
