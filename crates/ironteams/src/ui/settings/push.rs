@@ -4327,10 +4327,7 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
         ("pad-tasks-board", t.pad_tasks_board as i32),
         ("gap-tasks-board", t.gap_tasks_board as i32),
         ("gap-tasks-column", t.gap_tasks_column as i32),
-        (
-            "weight-tasks-column-title",
-            t.weight_tasks_column_title as i32,
-        ),
+        ("weight-tasks-column-title", t.weight_tasks_column_title),
         ("text-tasks-column-title", t.text_tasks_column_title as i32),
         ("weight-notes-section", t.weight_notes_section),
         ("text-notes-section", t.text_notes_section as i32),
@@ -4343,7 +4340,7 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
         ("weight-notes-row-title", t.weight_notes_row_title),
         (
             "weight-notes-row-title-selected",
-            t.weight_notes_row_title_selected as i32,
+            t.weight_notes_row_title_selected,
         ),
         ("text-notes-row-title", t.text_notes_row_title as i32),
         ("text-notes-row-subtitle", t.text_notes_row_subtitle as i32),
@@ -4380,10 +4377,7 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
             "radius-flow-template-icon",
             t.radius_flow_template_icon as i32,
         ),
-        (
-            "weight-flow-template-title",
-            t.weight_flow_template_title as i32,
-        ),
+        ("weight-flow-template-title", t.weight_flow_template_title),
         (
             "text-flow-template-title",
             t.text_flow_template_title as i32,
@@ -4458,10 +4452,7 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
         ("weight-recap-date-day", t.weight_recap_date_day),
         ("text-recap-date-day", t.text_recap_date_day as i32),
         ("gap-recap-meeting-text", t.gap_recap_meeting_text as i32),
-        (
-            "weight-recap-meeting-title",
-            t.weight_recap_meeting_title as i32,
-        ),
+        ("weight-recap-meeting-title", t.weight_recap_meeting_title),
         (
             "text-recap-meeting-title",
             t.text_recap_meeting_title as i32,
@@ -4548,10 +4539,7 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
         ("gap-store-app-links", t.gap_store_app_links as i32),
         ("pad-store-manage", t.pad_store_manage as i32),
         ("gap-store-manage", t.gap_store_manage as i32),
-        (
-            "weight-store-manage-title",
-            t.weight_store_manage_title as i32,
-        ),
+        ("weight-store-manage-title", t.weight_store_manage_title),
         ("text-store-manage-title", t.text_store_manage_title as i32),
         ("text-store-manage-note", t.text_store_manage_note as i32),
         ("text-store-status", t.text_store_status as i32),
@@ -4561,10 +4549,7 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
             t.pad_store_manage_row_side as i32,
         ),
         ("gap-store-manage-row", t.gap_store_manage_row as i32),
-        (
-            "weight-store-manage-name",
-            t.weight_store_manage_name as i32,
-        ),
+        ("weight-store-manage-name", t.weight_store_manage_name),
         ("text-store-manage-name", t.text_store_manage_name as i32),
         (
             "text-store-manage-developer",
@@ -4572,10 +4557,7 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
         ),
         ("pad-store-settings", t.pad_store_settings as i32),
         ("gap-store-settings", t.gap_store_settings as i32),
-        (
-            "weight-store-settings-title",
-            t.weight_store_settings_title as i32,
-        ),
+        ("weight-store-settings-title", t.weight_store_settings_title),
         (
             "text-store-settings-title",
             t.text_store_settings_title as i32,
