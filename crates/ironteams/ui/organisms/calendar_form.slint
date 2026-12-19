@@ -26,7 +26,7 @@ component SchedulerGrid inherits Rectangle {
     property <int> sel-start: CalForm.sel-start;
     property <int> sel-end: CalForm.sel-end;
     height: 26px + CalForm.sched.length * root.row-h + 6px;
-    border-radius: 4px;
+    border-radius: Theme.radius-cal-scheduler;
     background: Theme.panel;
     border-width: 1px;
     border-color: Theme.border;
@@ -40,7 +40,7 @@ component SchedulerGrid inherits Rectangle {
         height: 24px;
         text: Math.mod(i * CalForm.sched-slot-min, 60) == 0 ? CalFmt.hhmm(CalForm.sched-first-min + i * CalForm.sched-slot-min) : "";
         color: Theme.fg-subtle;
-        font-size: 10px * Theme.font-scale;
+        font-size: Theme.text-cal-scheduler-hour;
         vertical-alignment: center;
         overflow: clip;
     }
@@ -53,20 +53,20 @@ component SchedulerGrid inherits Rectangle {
             x: 8px;
             width: root.label-w - 12px;
             alignment: center;
-            Text { text: r.name; color: Theme.fg; font-size: 12px * Theme.font-scale; overflow: elide; }
-            Text { text: r.error != "" ? r.error : (r.tz != "" ? r.tz : (r.kind == "room" ? @tr("Room") : "")); color: r.error != "" ? Theme.warning : Theme.fg-subtle; font-size: 9px * Theme.font-scale; overflow: elide; }
+            Text { text: r.name; color: Theme.fg; font-size: Theme.text-cal-scheduler-name; overflow: elide; }
+            Text { text: r.error != "" ? r.error : (r.tz != "" ? r.tz : (r.kind == "room" ? @tr("Room") : "")); color: r.error != "" ? Theme.warning : Theme.fg-subtle; font-size: Theme.text-cal-scheduler-note; overflow: elide; }
         }
         for c[ci] in r.cells: Rectangle {
             x: root.label-w + ci * root.cell-w;
             y: 3px;
             width: root.cell-w - 1px;
             height: root.row-h - 6px;
-            border-radius: 2px;
+            border-radius: Theme.radius-cal-scheduler-cell;
             background: CalFmt.slot-color(c);
             accessible-role: text;
             accessible-label: r.name + " " + CalFmt.hhmm(CalForm.sched-first-min + ci * CalForm.sched-slot-min) + " " + CalFmt.slot-name(c) + (r.work[ci] ? "" : @tr(", outside their work hours"));
             // Outside this person's own work hours
-            if !r.work[ci]: Rectangle { background: Fixed.black-80; border-radius: 2px; }
+            if !r.work[ci]: Rectangle { background: Fixed.black-80; border-radius: Theme.radius-cal-scheduler-cell; }
         }
     }
     // The slot the form holds
@@ -77,7 +77,7 @@ component SchedulerGrid inherits Rectangle {
         height: parent.height - 26px;
         border-width: 2px;
         border-color: Theme.accent;
-        border-radius: 3px;
+        border-radius: Theme.radius-cal-scheduler-pick;
         background: Theme.accent-wash;
     }
     for ci in root.slots: TouchArea {
@@ -94,8 +94,8 @@ component SchedulerGrid inherits Rectangle {
 
 component Labeled inherits VerticalLayout {
     in property <string> label;
-    spacing: 3px;
-    Text { text: root.label; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+    spacing: Theme.gap-cal-labeled;
+    Text { text: root.label; color: Theme.fg-muted; font-size: Theme.text-cal-form-label; horizontal-alignment: Theme.start-align; }
     @children
 }
 
@@ -120,7 +120,7 @@ global FormError {
 
 component FieldError inherits Text {
     color: Theme.danger-text;
-    font-size: 12px * Theme.font-scale;
+    font-size: Theme.text-cal-form-error;
     wrap: word-wrap;
     horizontal-alignment: Theme.start-align;
     accessible-role: text;
@@ -133,7 +133,7 @@ component Stepper inherits HorizontalLayout {
     in property <int> lowest: 1;
     in property <int> highest: 99;
     property <int> n: Math.round(root.value.to-float());
-    spacing: 4px;
+    spacing: Theme.gap-cal-stepper;
     alignment: start;
     IconButton {
         size: 28px;
@@ -145,7 +145,7 @@ component Stepper inherits HorizontalLayout {
         min-width: 28px;
         text: root.value;
         color: Theme.fg;
-        font-size: 13px * Theme.font-scale;
+        font-size: Theme.text-cal-stepper-value;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: spinbox;
@@ -165,8 +165,8 @@ component Stepper inherits HorizontalLayout {
 component RecurrencePicker inherits VerticalLayout {
     // The width the form's content may use.
     in property <length> room;
-    spacing: 6px;
-    Text { text: @tr("Repeat"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+    spacing: Theme.gap-cal-repeat;
+    Text { text: @tr("Repeat"); color: Theme.fg-muted; font-size: Theme.text-cal-form-label; horizontal-alignment: Theme.start-align; }
     PillGrid {
         room: root.room;
         keys: ["none", "daily", "weekdays", "weekly", "monthly", "monthly-nth", "yearly"];
@@ -177,26 +177,26 @@ component RecurrencePicker inherits VerticalLayout {
             if CalForm.interval == "" { CalForm.interval = "1"; }
         }
     }
-    if CalForm.repeat == "keep": Text { text: @tr("This event repeats. Pick a choice above to change the series."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; wrap: word-wrap; }
+    if CalForm.repeat == "keep": Text { text: @tr("This event repeats. Pick a choice above to change the series."); color: Theme.fg-subtle; font-size: Theme.text-cal-form-hint; horizontal-alignment: Theme.start-align; wrap: word-wrap; }
     if CalForm.repeat != "none" && CalForm.repeat != "keep": VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-cal-repeat;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-cal-repeat-row;
             alignment: start;
-            Text { text: @tr("Every"); color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            Text { text: @tr("Every"); color: Theme.fg; font-size: Theme.text-cal-repeat-label; vertical-alignment: center; }
             Stepper { label: @tr("Repeat every"); value <=> CalForm.interval; }
             Text {
                 text: CalForm.repeat == "daily" ? @tr("day(s)") : (CalForm.repeat == "weekdays" || CalForm.repeat == "weekly" ? @tr("week(s)") : (CalForm.repeat == "yearly" ? @tr("year(s)") : @tr("month(s)")));
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-cal-repeat-label;
                 vertical-alignment: center;
             }
         }
         if FormError.at("repeat-every") != "": FieldError { text: FormError.at("repeat-every"); }
         if CalForm.repeat == "weekly": HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.gap-cal-repeat-days;
             alignment: start;
-            Text { text: @tr("On"); color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            Text { text: @tr("On"); color: Theme.fg; font-size: Theme.text-cal-repeat-label; vertical-alignment: center; }
             for d[i] in [@tr("Sun"), @tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat")]: FlexButton { variant: ButtonVariant.toolbar;
                 label: d;
                 active: CalForm.repeat-days[i];
@@ -204,9 +204,9 @@ component RecurrencePicker inherits VerticalLayout {
             }
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-cal-repeat;
             alignment: start;
-            Text { text: @tr("Ends"); color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            Text { text: @tr("Ends"); color: Theme.fg; font-size: Theme.text-cal-repeat-label; vertical-alignment: center; }
             for k in [{key: "never", label: @tr("Never")}, {key: "on", label: @tr("On a day")}, {key: "after", label: @tr("After a number of times")}]: FlexButton { variant: ButtonVariant.toolbar;
                 label: k.label;
                 active: CalForm.end-kind == k.key;
@@ -226,10 +226,10 @@ component RecurrencePicker inherits VerticalLayout {
             date <=> CalForm.end-value;
         }
         if CalForm.end-kind == "after": HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-cal-repeat-row;
             alignment: start;
             Stepper { label: @tr("Number of times"); value <=> CalForm.end-value; highest: 999; }
-            Text { text: @tr("times"); color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            Text { text: @tr("times"); color: Theme.fg; font-size: Theme.text-cal-repeat-label; vertical-alignment: center; }
         }
         if FormError.at("repeat-end") != "": FieldError { text: FormError.at("repeat-end"); }
         if FormError.at("repeat-before") != "": FieldError { text: FormError.at("repeat-before"); }
@@ -239,20 +239,20 @@ component RecurrencePicker inherits VerticalLayout {
 
 component RoomPicker inherits Rectangle {
     height: 40px + max(1, min(CalForm.rooms.length, 6)) * 34px + 44px;
-    border-radius: 4px;
+    border-radius: Theme.radius-cal-rooms;
     background: Theme.panel;
     border-width: 1px;
     border-color: Theme.border;
     VerticalLayout {
-        padding: 8px;
-        spacing: 6px;
+        padding: Theme.pad-cal-rooms;
+        spacing: Theme.gap-cal-rooms;
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-cal-rooms-lists;
             alignment: start;
             height: 28px;
             for l in CalForm.room-lists: FlexButton { variant: ButtonVariant.toolbar; label: l.name; clicked => { CalStore.command("room-list", l.email); } }
-            if CalForm.room-lists.length == 0 && !CalForm.rooms-loading: Text { text: CalForm.rooms-note != "" ? CalForm.rooms-note : @tr("No room lists found."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-            if CalForm.rooms-loading: Text { text: @tr("Loading rooms…"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+            if CalForm.room-lists.length == 0 && !CalForm.rooms-loading: Text { text: CalForm.rooms-note != "" ? CalForm.rooms-note : @tr("No room lists found."); color: Theme.fg-subtle; font-size: Theme.text-cal-rooms-note; vertical-alignment: center; }
+            if CalForm.rooms-loading: Text { text: @tr("Loading rooms…"); color: Theme.fg-muted; font-size: Theme.text-cal-rooms-note; vertical-alignment: center; }
         }
         ScrollView {
             vertical-stretch: 1;
@@ -260,18 +260,18 @@ component RoomPicker inherits Rectangle {
                 width: parent.width - 10px;
             for r[i] in CalForm.rooms: Rectangle {
                 height: 30px;
-                border-radius: 4px;
+                border-radius: Theme.radius-cal-room-row;
                 background: rt.has-hover ? Theme.surface-hover : transparent;
                 accessible-role: button;
                 accessible-label: r.name + (r.status == 0 ? @tr(", free") : (r.status == 1 ? @tr(", busy") : ""));
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 10px;
-                    Text { text: r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    Text { text: r.capacity != "" ? @tr("{} seats", r.capacity) : ""; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                    Text { text: r.place; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                    Text { text: r.status == 0 ? @tr("Free") : (r.status == 1 ? @tr("Busy") : "?"); color: r.status == 0 ? Theme.success : (r.status == 1 ? Theme.danger-text : Theme.fg-subtle); font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                    padding-left: Theme.pad-cal-room-row-side;
+                    padding-right: Theme.pad-cal-room-row-side;
+                    spacing: Theme.gap-cal-room-row;
+                    Text { text: r.name; color: Theme.fg; font-size: Theme.text-cal-room-name; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: r.capacity != "" ? @tr("{} seats", r.capacity) : ""; color: Theme.fg-subtle; font-size: Theme.text-cal-room-detail; vertical-alignment: center; }
+                    Text { text: r.place; color: Theme.fg-subtle; font-size: Theme.text-cal-room-detail; vertical-alignment: center; overflow: elide; }
+                    Text { text: r.status == 0 ? @tr("Free") : (r.status == 1 ? @tr("Busy") : "?"); color: r.status == 0 ? Theme.success : (r.status == 1 ? Theme.danger-text : Theme.fg-subtle); font-size: Theme.text-cal-room-status; font-weight: Theme.weight-cal-room-status; vertical-alignment: center; }
                 }
                 rt := TouchArea { mouse-cursor: pointer; clicked => { CalForm.pick-room(i); } }
             }
@@ -290,36 +290,36 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
     accessible-role: groupbox;
     accessible-label: root.heading;
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: Theme.pad-cal-form;
+        spacing: Theme.gap-cal-form;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-cal-form-head;
             height: 32px;
             // Right to left mirrors the row: the buttons at the left, the heading at the right.
             if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Save"); primary: true; y: 2px; horizontal-stretch: 0; clicked => { CalForm.submit(); } }
             if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Discard"); y: 2px; horizontal-stretch: 0; clicked => { CalForm.cancel(); } }
-            Text { text: root.heading; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; overflow: elide; }
+            Text { text: root.heading; color: Theme.fg; font-size: Theme.text-cal-form-title; font-weight: Theme.weight-cal-form-title; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; overflow: elide; }
             if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Discard"); y: 2px; horizontal-stretch: 0; clicked => { CalForm.cancel(); } }
             if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Save"); primary: true; y: 2px; horizontal-stretch: 0; clicked => { CalForm.submit(); } }
         }
         // A refusal that is about no one part (saving failed): over the form.
         if CalForm.error != "" && CalForm.error-field == "": Rectangle {
             min-height: 28px;
-            border-radius: 4px;
+            border-radius: Theme.radius-cal-form-error;
             background: Theme.danger-soft;
             accessible-role: text;
             accessible-label: CalForm.error;
             HorizontalLayout {
-                padding: 6px;
-                padding-left: 10px;
-                padding-right: 10px;
-                Text { text: CalForm.error; color: Theme.danger-text; font-size: 13px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
+                padding: Theme.pad-cal-form-error;
+                padding-left: Theme.pad-cal-form-error-side;
+                padding-right: Theme.pad-cal-form-error-side;
+                Text { text: CalForm.error; color: Theme.danger-text; font-size: Theme.text-cal-form-error-banner; vertical-alignment: center; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
             }
         }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 10px;
+                spacing: Theme.gap-cal-form;
                 width: parent.width - 14px;
                 Labeled {
                     label: @tr("Title");
@@ -334,7 +334,7 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
                         active: CalForm.channel;
                         picked(c) => { CalForm.channel = c; }
                     }
-                    if CalForm.channels.length == 0: Text { text: @tr("You are not in any team yet."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; }
+                    if CalForm.channels.length == 0: Text { text: @tr("You are not in any team yet."); color: Theme.fg-subtle; font-size: Theme.text-cal-form-hint; }
                 }
                 PersonPicker {
                     box: "cal-required";
@@ -366,33 +366,33 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
                     changed(d, t) => { CalForm.times-edited(); }
                 }
                 HorizontalLayout {
-                    spacing: 16px;
+                    spacing: Theme.gap-cal-form-checks;
                     alignment: start;
                     Check { variant: CheckVariant.toolbar; label: @tr("All day"); checked <=> CalForm.all-day; }
                     Check { variant: CheckVariant.toolbar; label: @tr("Microsoft Teams meeting"); checked <=> CalForm.teams-meeting; }
                 }
-                Text { text: @tr("Times are in your time zone."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+                Text { text: @tr("Times are in your time zone."); color: Theme.fg-subtle; font-size: Theme.text-cal-form-hint; horizontal-alignment: Theme.start-align; }
                 RecurrencePicker { room: root.width - 62px; }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-cal-form-buttons;
                     alignment: start;
                     FlexButton { variant: ButtonVariant.toolbar; label: @tr("Scheduler"); active: CalForm.sched-open; clicked => { CalForm.sched-open = !CalForm.sched-open; if CalForm.sched-open { CalStore.command("sched", ""); } } }
                     FlexButton { variant: ButtonVariant.toolbar; label: @tr("Rooms"); active: CalForm.rooms-open; clicked => { CalForm.rooms-open = !CalForm.rooms-open; if CalForm.rooms-open { CalStore.command("rooms", ""); } } }
                 }
                 if CalForm.sched-open: VerticalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-cal-sched;
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.gap-cal-sched-row;
                         alignment: start;
-                        Text { text: CalForm.sched-loading ? @tr("Checking calendars…") : (CalForm.sched-note != "" ? CalForm.sched-note : @tr("Click a time to move the event there.")); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                        Text { text: CalForm.sched-loading ? @tr("Checking calendars…") : (CalForm.sched-note != "" ? CalForm.sched-note : @tr("Click a time to move the event there.")); color: Theme.fg-muted; font-size: Theme.text-cal-form-note; vertical-alignment: center; }
                         FlexButton { variant: ButtonVariant.toolbar; label: @tr("Refresh"); clicked => { CalStore.command("sched", ""); } }
                     }
                     SchedulerGrid { }
                     if CalForm.suggestions.length > 0: VerticalLayout {
-                        spacing: 4px;
-                        Text { text: @tr("Suggested times"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+                        spacing: Theme.gap-cal-sched-suggest;
+                        Text { text: @tr("Suggested times"); color: Theme.fg-muted; font-size: Theme.text-cal-form-note; horizontal-alignment: Theme.start-align; }
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-cal-form-buttons;
                             alignment: start;
                             for s[i] in CalForm.suggestions: FlexButton { variant: ButtonVariant.toolbar; label: s.label; clicked => { CalForm.apply-suggestion(i); } }
                         }
@@ -434,13 +434,13 @@ export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
                     }
                 }
                 HorizontalLayout {
-                    spacing: 16px;
+                    spacing: Theme.gap-cal-form-checks;
                     alignment: start;
                     Check { variant: CheckVariant.toolbar; label: @tr("Private"); checked <=> CalForm.private; }
                     Check { variant: CheckVariant.toolbar; label: @tr("Request responses"); checked <=> CalForm.response-requested; }
                 }
                 HorizontalLayout {
-                    spacing: 16px;
+                    spacing: Theme.gap-cal-form-checks;
                     alignment: start;
                     Check { variant: CheckVariant.toolbar; label: @tr("Allow new time proposals"); checked <=> CalForm.allow-proposals; }
                     Check { variant: CheckVariant.toolbar; label: @tr("Hide attendee list"); checked <=> CalForm.hide-attendees; }
