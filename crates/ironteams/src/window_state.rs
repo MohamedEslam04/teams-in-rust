@@ -293,20 +293,20 @@ fn with_shared<R>(f: impl FnOnce(&mut Shared) -> R) -> Option<R> {
     SHARED.lock().ok()?.as_mut().map(f)
 }
 
-/// The chat list's default width (as `app.slint` has it).
-const SIDEBAR_DEFAULT: f32 = 320.;
-/// The range the divider can drag it to.
+/// The range the divider can drag the chat list to: the union of every list width value's limits
+/// (docs/designs/ui-presets-release2.md, Technical Plan, section 4). No style value is read here.
 const SIDEBAR_MIN: f32 = 220.;
 const SIDEBAR_MAX: f32 = 600.;
 
-/// The width to remember: `None` while it is the default.
-fn sidebar_width_to_save(w: f32) -> Option<u32> {
-    let w = w.clamp(SIDEBAR_MIN, SIDEBAR_MAX).round();
-    ((w - SIDEBAR_DEFAULT).abs() >= 1.).then_some(w as u32)
+/// The width to remember: `None` while the user never dragged it (`sidebar-width` is 0, so the
+/// style's default shows), the dragged width within the range otherwise.
+pub(crate) fn sidebar_width_to_save(w: f32) -> Option<u32> {
+    (w > 0.).then(|| w.clamp(SIDEBAR_MIN, SIDEBAR_MAX).round() as u32)
 }
 
-/// A remembered width, kept within the range.
-fn sidebar_width_to_restore(w: Option<u32>) -> Option<f32> {
+/// A remembered width, kept within the range; `None` leaves the list at the style's default. A
+/// width saved by an older build is the user's width.
+pub(crate) fn sidebar_width_to_restore(w: Option<u32>) -> Option<f32> {
     w.map(|w| (w as f32).clamp(SIDEBAR_MIN, SIDEBAR_MAX))
 }
 
@@ -747,10 +747,12 @@ mod tests {
     #[test]
     fn the_chat_list_width_is_remembered_within_its_range() {
         assert_eq!(
-            sidebar_width_to_save(320.),
+            sidebar_width_to_save(0.),
             None,
-            "the default is not stored"
+            "a list never dragged is not stored"
         );
+        // A dragged 320 is the user's width, even where it equals a style's default.
+        assert_eq!(sidebar_width_to_save(320.), Some(320));
         assert_eq!(sidebar_width_to_save(410.4), Some(410));
         assert_eq!(sidebar_width_to_save(5000.), Some(600));
         assert_eq!(sidebar_width_to_restore(Some(100)), Some(220.));
