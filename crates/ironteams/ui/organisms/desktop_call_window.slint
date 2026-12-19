@@ -143,8 +143,8 @@ component LeaveAsk inherits Rectangle {
     accessible-label: @tr("Leave the meeting?");
     VerticalLayout {
         alignment: center;
-        padding: 6px;
-        spacing: 4px;
+        padding: Theme.pad-call-leave;
+        spacing: Theme.gap-call-leave;
         Text {
             text: @tr("Leave the meeting?");
             color: root.c.fg;
@@ -154,7 +154,7 @@ component LeaveAsk inherits Rectangle {
         }
         HorizontalLayout {
             alignment: center;
-            spacing: 8px;
+            spacing: Theme.gap-call-leave-buttons;
             Button {
                 c: root.c;
                 variant: ButtonVariant.action;

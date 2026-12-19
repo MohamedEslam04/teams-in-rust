@@ -82,6 +82,34 @@ organisms/chat_note.slint
 organisms/reader.slint
 organisms/shared_view.slint
 organisms/media.slint
+# Apps pages (C3)
+pages/apps_flows.slint
+pages/apps_host.slint
+pages/apps_notes.slint
+pages/apps_recaps.slint
+pages/apps_store_view.slint
+pages/apps_tasks.slint
+# Files (C4)
+pages/onedrive.slint
+organisms/drive_file_picker.slint
+organisms/drive_items.slint
+organisms/drive_nav.slint
+organisms/drive_share_dialog.slint
+organisms/file_viewer.slint
+# Sign-in and AI access (C6)
+pages/login.slint
+organisms/sign_in_brand.slint
+organisms/ai_access.slint
+# Activity, Find, Later, Engage, the palette and their organisms (C5)
+pages/activity.slint
+pages/find.slint
+pages/later.slint
+pages/engage.slint
+pages/palette.slint
+organisms/shortcuts.slint
+organisms/waiting.slint
+organisms/notice_banner.slint
+
 # organisms/: the message box (PR 8)
 organisms/composer.slint
 organisms/composer_apps.slint

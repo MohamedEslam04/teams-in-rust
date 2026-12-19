@@ -23,8 +23,8 @@ export component KeypadCard inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Keypad");
     card := VerticalLayout {
-        padding: 12px;
-        spacing: 10px;
+        padding: Theme.pad-call-popover;
+        spacing: Theme.gap-call-popover;
         Text {
             text: @tr("Keypad");
             color: root.c.fg;

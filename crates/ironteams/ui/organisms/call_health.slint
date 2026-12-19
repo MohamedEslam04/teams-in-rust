@@ -14,8 +14,8 @@ export component CallHealthPanel inherits Rectangle {
     in property <Tokens> c: Theme.call;
     background: root.c.panel;
     VerticalLayout {
-        padding: 12px;
-        spacing: 12px;
+        padding: Theme.pad-call-side-panel;
+        spacing: Theme.gap-call-side-panel;
         HorizontalLayout {
             height: 32px;
             Text {
@@ -47,11 +47,11 @@ export component CallHealthPanel inherits Rectangle {
             content-width: self.width;
             VerticalLayout {
                 width: parent.width;
-                spacing: 6px;
+                spacing: Theme.gap-call-health-rows;
                 alignment: start;
                 for row in CallHealthStore.rows: HorizontalLayout {
-                    padding-top: row.heading ? 10px : 0px;
-                    spacing: 8px;
+                    padding-top: row.heading ? Theme.pad-call-health-heading-top : 0px;
+                    spacing: Theme.gap-call-health-row;
                     // Both wrap: a long value ("1280x720 at 15 fps (limited by bandwidth)") used
                     // to push its label down to "…" and run out of the panel.
                     Text {
@@ -90,11 +90,11 @@ export component NetworkBanner inherits Rectangle {
     accessible-role: text;
     accessible-label: msg.text;
     row := HorizontalLayout {
-        padding-top: 7px;
-        padding-bottom: 7px;
-        padding-left: 14px;
-        padding-right: 8px;
-        spacing: 8px;
+        padding-top: Theme.pad-call-banner-y;
+        padding-bottom: Theme.pad-call-banner-y;
+        padding-left: Theme.pad-call-banner-start;
+        padding-right: Theme.pad-call-banner-end;
+        spacing: Theme.gap-call-banner;
         msg := Text {
             text: @tr("Your network is unstable. Others may not hear or see you well.");
             color: Fixed.white;

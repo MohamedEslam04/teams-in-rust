@@ -178,7 +178,18 @@ except the `call_*` files, the message box files of `organisms/` (`composer*`, `
 literal. So are the Teams page
 and Storyline (`pages/teams_page`, `pages/storyline`) and the side-pane organisms
 `channel_tabs`, `participants`, `new_chat`, `details_pane`, `chat_note`, `reader`, `shared_view`
-and `media` (C2). A width that sits in a padding expression is a `size-*` role
+and `media` (C2), the Apps pages (`pages/apps_flows`, `pages/apps_host`, `pages/apps_notes`,
+`pages/apps_recaps`, `pages/apps_store_view`, `pages/apps_tasks`, C3), the Files files
+(`pages/onedrive`, `organisms/drive_file_picker`, `drive_items`, `drive_nav`,
+`drive_share_dialog` and `file_viewer`, C4), the Activity, Find, Later, Engage and palette
+pages (`pages/activity`, `find`, `later`, `engage`, `palette`) with the organisms `shortcuts`,
+`waiting` and `notice_banner` (C5), and the sign-in and AI access files (`pages/login`,
+`organisms/sign_in_brand`, `organisms/ai_access`, C6). The call screen (`pages/call_window`, `pages/calls_page`, the
+`organisms/call_*` files, `desktop_call_window`, `ongoing_call_strip`, `video_clip`,
+`video_effects` and `video_preview`, C7) reads roles for radius, padding and spacing only; its text
+sizes and weights stay literals, so these files are not in `token-clean.txt` and the ratchet keeps
+the rest. A width that sits in a padding expression is a
+`size-*` role
 (`size-reader-column`). A radius of
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
 pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the

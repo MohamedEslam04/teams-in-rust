@@ -33,25 +33,25 @@ export component DriveFilePicker inherits Rectangle {
         close => { root.cancel(); }
         HorizontalLayout {
             height: 28px;
-            spacing: 2px;
+            spacing: Theme.gap-drive-picker-crumbs;
             alignment: start;
             for c[i] in root.crumbs: HorizontalLayout {
-                spacing: 2px;
-                if i > 0: Text { text: "›"; color: Theme.fg-subtle; font-size: 14px * Theme.font-scale; vertical-alignment: center; }
+                spacing: Theme.gap-drive-picker-crumb;
+                if i > 0: Text { text: "›"; color: Theme.fg-subtle; font-size: Theme.text-drive-picker-crumb-separator; vertical-alignment: center; }
                 Rectangle {
                     width: pc.preferred-width + 12px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-drive-picker-crumb;
                     background: pt.has-hover && i < root.crumbs.length - 1 ? Theme.surface-hover : transparent;
                     accessible-role: button;
                     accessible-label: @tr("Picker location {}", c);
-                    pc := Text { x: 6px; text: c; color: i == root.crumbs.length - 1 ? Theme.fg : Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                    pc := Text { x: 6px; text: c; color: i == root.crumbs.length - 1 ? Theme.fg : Theme.fg-muted; font-size: Theme.text-drive-picker-crumb; vertical-alignment: center; }
                     pt := TouchArea { enabled: i < root.crumbs.length - 1; mouse-cursor: pointer; clicked => { root.crumb(i); } }
                 }
             }
         }
         Rectangle {
             vertical-stretch: 1;
-            border-radius: 4px;
+            border-radius: Theme.radius-drive-picker-list;
             background: Theme.panel;
             clip: true;
             ListView {
@@ -62,11 +62,11 @@ export component DriveFilePicker inherits Rectangle {
                     accessible-label: r.is-folder ? @tr("Folder {}", r.name) : @tr("File {}", r.name);
                     accessible-item-selected: r.selected;
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 10px;
+                        padding-left: Theme.pad-drive-picker-row;
+                        padding-right: Theme.pad-drive-picker-row;
+                        spacing: Theme.gap-drive-picker-row;
                         KindBadge { kind: r.kind; size: 22px; y: 6px; }
-                        Text { text: r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: r.name; color: Theme.fg; font-size: Theme.text-drive-picker-row; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                         if r.is-folder: Icon { source: @image-url("../icons/chevron-right.svg"); width: 14px; height: 14px; y: 10px; }
                     }
                     pr := TouchArea {
@@ -76,11 +76,11 @@ export component DriveFilePicker inherits Rectangle {
                 }
             }
             if root.loading: SkeletonList { count: 6; avatar: 22px; row-height: 34px; label: @tr("Loading..."); }
-            if !root.loading && root.rows.length == 0: Text { text: @tr("Nothing here"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+            if !root.loading && root.rows.length == 0: Text { text: @tr("Nothing here"); color: Theme.fg-subtle; font-size: Theme.text-drive-picker-empty; horizontal-alignment: center; vertical-alignment: center; }
         }
         HorizontalLayout {
             height: 34px;
-            spacing: 8px;
+            spacing: Theme.gap-dialog-actions;
             alignment: end;
             Button { variant: ButtonVariant.flat; label: @tr("Cancel"); clicked => { root.cancel(); } }
             Button { variant: ButtonVariant.flat; label: root.choose-label; primary: true; enabled: root.can-choose; clicked => { root.choose(); } }

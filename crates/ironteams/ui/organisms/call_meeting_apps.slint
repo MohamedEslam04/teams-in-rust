@@ -14,7 +14,7 @@ import { MeetingAppsStore, MeetingAppRow } from "../stores/meeting_apps_store.sl
 component AppRow inherits HorizontalLayout {
     in property <Tokens> c: Theme.call;
     in property <MeetingAppRow> app;
-    spacing: 8px;
+    spacing: Theme.gap-call-app-row;
     alignment: stretch;
     VerticalLayout {
         horizontal-stretch: 1;
@@ -52,8 +52,8 @@ export component MeetingAppsPanel inherits Rectangle {
     in property <Tokens> c: Theme.call;
     background: root.c.panel;
     VerticalLayout {
-        padding: 12px;
-        spacing: 12px;
+        padding: Theme.pad-call-side-panel;
+        spacing: Theme.gap-call-side-panel;
         HorizontalLayout {
             height: 32px;
             Text {
@@ -87,7 +87,7 @@ export component MeetingAppsPanel inherits Rectangle {
             content-width: self.width;
             VerticalLayout {
                 width: parent.width;
-                spacing: 10px;
+                spacing: Theme.gap-call-app-list;
                 alignment: start;
                 for row in MeetingAppsStore.apps: AppRow { c: root.c; app: row; }
             }
