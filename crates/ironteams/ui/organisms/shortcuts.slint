@@ -44,12 +44,12 @@ component Row inherits Rectangle {
     in property <bool> link: false;
     callback activated();
     height: 28px;
-    border-radius: 4px;
+    border-radius: Theme.radius-shortcut-row;
     background: root.link && ta.has-hover ? Theme.surface-hover : transparent;
     HorizontalLayout {
-        spacing: 12px;
-        Text { text: root.keys; color: Theme.mention; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: 190px; overflow: elide; }
-        Text { text: root.what; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        spacing: Theme.gap-shortcut-row;
+        Text { text: root.keys; color: Theme.mention; font-size: Theme.text-shortcut-keys; font-weight: Theme.weight-shortcut-keys; vertical-alignment: center; width: 190px; overflow: elide; }
+        Text { text: root.what; color: Theme.fg; font-size: Theme.text-shortcut-what; vertical-alignment: center; overflow: elide; }
     }
     ta := TouchArea { enabled: root.link; mouse-cursor: root.link ? MouseCursor.pointer : MouseCursor.default; clicked => { root.activated(); } }
 }
@@ -72,7 +72,7 @@ export component ShortcutsDialog inherits Rectangle {
         y: max(20px, (parent.height - self.height) / 2);
         width: min(560px, parent.width - 40px);
         height: min(640px, parent.height - 40px);
-        border-radius: 8px;
+        border-radius: Theme.radius-dialog;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
@@ -82,18 +82,18 @@ export component ShortcutsDialog inherits Rectangle {
             Rectangle {
                 height: 52px;
                 HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 12px;
-                    Text { text: @tr("Keyboard shortcuts"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; vertical-alignment: center; accessible-role: text; }
+                    padding-left: Theme.pad-shortcuts-head-start;
+                    padding-right: Theme.pad-shortcuts-head-end;
+                    Text { text: @tr("Keyboard shortcuts"); color: Theme.fg; font-size: Theme.text-dialog-title; font-weight: Theme.weight-dialog-title; vertical-alignment: center; accessible-role: text; }
                     Rectangle { horizontal-stretch: 1; }
                     IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close shortcuts"); y: 10px; clicked => { root.close(); } }
                 }
             }
             ScrollView {
                 VerticalLayout {
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    padding-bottom: 16px;
+                    padding-left: Theme.pad-shortcuts-body-x;
+                    padding-right: Theme.pad-shortcuts-body-x;
+                    padding-bottom: Theme.pad-shortcuts-body-bottom;
                     spacing: 0px;
                     Heading { variant: HeadingVariant.group; text: @tr("General"); height: 28px; vertical-alignment: bottom; }
                     Row { keys: root.k("shortcuts"); what: @tr("Show keyboard shortcuts"); }
