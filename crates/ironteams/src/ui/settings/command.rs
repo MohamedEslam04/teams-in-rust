@@ -213,15 +213,12 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_accounts(w, &c);
             saved(w, r);
         }
-        "accent" | "font-step" | "font-scale" | "message-style" | "show-avatars"
-        | "show-timestamps" | "show-reactions" => {
+        "accent" | "font-step" | "font-scale" | "show-avatars" | "show-timestamps"
+        | "show-reactions" => {
             let mut c = shared.borrow_mut();
             let a = &mut c.local.appearance;
             match name {
                 "accent" => a.accent = Rgb::from_hex(arg),
-                "message-style" => {
-                    a.message_style = MessageStyle::from_slug(arg).unwrap_or_default();
-                }
                 "show-avatars" => a.show_avatars = bit(arg),
                 "show-timestamps" => a.show_timestamps = bit(arg),
                 "show-reactions" => a.show_reactions = bit(arg),
@@ -234,8 +231,6 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             let r = c.local.save_appearance();
             look_changed(w, &mut c);
             push_local(w, &c);
-            // Before a look is saved, the message style is a change on top of Classic.
-            super::look::push_look(w, &c);
             saved(w, r);
         }
         "skin-tone" => {

@@ -195,6 +195,16 @@ pub fn from_legacy(message_style: MessageStyle) -> StyleChoice {
     }
 }
 
+/// The `appearance.json` message style that stands for `messages` (Dense lines is still
+/// `compact` there), written back on every save so an older build shows the same messages.
+pub fn to_legacy(messages: Messages) -> MessageStyle {
+    match messages {
+        Messages::Bubbles => MessageStyle::Bubbles,
+        Messages::Flat => MessageStyle::Flat,
+        Messages::DenseLines => MessageStyle::Compact,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,5 +449,18 @@ mod tests {
             from_legacy(MessageStyle::Bubbles).changes.is_empty(),
             "Bubbles is plain Classic"
         );
+    }
+
+    #[test]
+    fn the_message_style_goes_back_to_appearance_json_unchanged() {
+        for legacy in [
+            MessageStyle::Bubbles,
+            MessageStyle::Flat,
+            MessageStyle::Compact,
+        ] {
+            let style = from_legacy(legacy).changes.apply(classic());
+            assert_eq!(to_legacy(style.choices.messages), legacy);
+        }
+        assert_eq!(to_legacy(Messages::DenseLines).slug(), "compact");
     }
 }

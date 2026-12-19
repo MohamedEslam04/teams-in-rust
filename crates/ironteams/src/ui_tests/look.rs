@@ -232,14 +232,19 @@ fn customize_opens_the_sheet_over_the_window_with_settings_closed() {
     open_sheet(app);
     assert!(!store(app).get_open(), "Settings closes");
     assert!(store(app).get_look_sheet_open());
-    // U1b's rows: Shape (corners, edges), Space (spacing), More (motion, tidy sizes).
+    // U1b's rows: Shape (corners, edges), Space (spacing), More (motion, tidy sizes); L5's Text
+    // (messages) before More.
     let keys: Vec<String> = store(app)
         .get_look_values()
         .iter()
         .map(|r| format!("{} {}", r.key, r.group))
         .collect();
-    assert_eq!(keys, ["sh Shape", "ed ", "sp Space", "mo More", "nz "]);
+    assert_eq!(
+        keys,
+        ["sh Shape", "ed ", "sp Space", "ms Text", "mo More", "nz "]
+    );
     assert!(checked(app, "Corners: Classic"));
+    assert!(checked(app, "Messages: Bubbles"));
     assert!(checked(app, "Edges: Classic"));
     assert!(checked(app, "Tidy sizes: Off"));
     assert!(checked(app, "Look: Classic"));
