@@ -5,8 +5,7 @@
 //
 // Two coordinate systems: content coordinates are measured inside the content area (`area` in
 // app.slint), which sits at `content-x`; window coordinates are for the overlays at the root of
-// app.slint. A logical `x` is measured from the start edge: left in English, right in Arabic once
-// `mirror` follows `rtl`.
+// app.slint. A logical `x` is measured from the start edge: left in English, right in Arabic.
 //
 // What depends on the window's width takes it as `ww`: the window passes its own `width`, so the
 // places are right as soon as the window is resized (a copy in a global, as
@@ -41,9 +40,10 @@ export global Shell {
     // The gap between the app bar and a flyout or menu it opens.
     out property <length> fly-gap: 4px;
 
-    // Right-to-left interface language; the shell mirrors when `mirror` is on (not yet: B2).
+    // Right-to-left interface language; the shell mirrors with it, so a live language change
+    // turns it with no Rust call.
     out property <bool> rtl: Theme.rtl;
-    out property <bool> mirror: false;
+    out property <bool> mirror: root.rtl;
     // 1, or -1 while mirrored: a pointer delta times `dir` is a logical delta.
     out property <int> dir: root.mirror ? -1 : 1;
     // How much width the app bar takes at the side (none when it is across the top).
