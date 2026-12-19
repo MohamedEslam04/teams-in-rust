@@ -68,6 +68,7 @@ import { FindStore } from "stores/find_store.slint";
 import { SearchView, QuickView } from "pages/find.slint";
 import { ChatFindBar } from "organisms/chat_find_bar.slint";
 import { LookTrialBar } from "organisms/look_trial_bar.slint";
+import { LookAskLayer, LookSheet } from "organisms/look_sheet.slint";
 import { SharedView } from "organisms/shared_view.slint";
 import { DetailsPane } from "organisms/details_pane.slint";
 import { ShortcutApi, ShortcutsDialog } from "organisms/shortcuts.slint";
@@ -166,7 +167,7 @@ import { DrivePickerLayer, SaveFormatLayer, SectionDialogLayer, RemindLayer, Mee
 import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, LookTile, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted, ReportSentRow } from "pages/settings.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, LookTile, LookRow, LookStep, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted, ReportSentRow } from "pages/settings.slint";
 export { TopBarStore, TopRow } from "organisms/topbar.slint";
 export { PersonPickStore, DatePick, PickPerson, PickDay } from "stores/pick_store.slint";
 
@@ -1825,6 +1826,23 @@ export component AppWindow inherits Window {
             root.picker-open = true;
             root.picker-search("");
         }
+    }
+    // The Customize sheet: at the logical end of the window, over the content area, above the Teams
+    // and Later pages (40), Engage (41), the call window (45) and the apps host; below Settings
+    // (60), the app bar flyouts (61) and the Keep/Revert bar (63). Opening Settings closes it.
+    if root.login-state == "ready" && SettingsStore.look-sheet-open: LookSheet {
+        width: min(Theme.size-look-sheet, Shell.content-width(root.width));
+        x: Shell.win-x(root.width, Shell.content-width(root.width) - self.width, self.width);
+        y: Shell.content-y;
+        z: 55;
+        height: root.height - Shell.content-y;
+    }
+    // The name dialog of a custom look (Save as my own, Rename, Delete), above the sheet, Settings
+    // and the Keep/Revert bar.
+    if root.login-state == "ready" && SettingsStore.look-ask != "": LookAskLayer {
+        z: 64;
+        width: root.width;
+        height: root.height;
     }
     // A look being tried: Keep or Revert, under the top bar at the logical start, above Settings
     // (z 60) and the app bar flyouts (61), so a trial started from Settings shows it.

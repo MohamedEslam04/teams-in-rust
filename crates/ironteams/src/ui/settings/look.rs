@@ -6,24 +6,36 @@
 //! trial as the choice (`Local::save_styles`). Reset look (the palette, `--reset-look`) saves
 //! Classic with no changes; the custom styles stay.
 //!
-//! Commands: look-pick (a style id), look-set (`key=value`, the share-line keys), look-keep,
-//! look-revert, look-reset.
+//!
+//! The Customize sheet (PR U1b) shows the seeds as rows (`look-values`): Shape (corners, edges),
+//! Space (spacing) and More (motion, tidy sizes); the layout rows come with their PRs. Calm's tile
+//! offers its theme ("Use Moss too"), applied only when asked, through the normal theme pick. A
+//! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
+//! renamed and deleted.
+//!
+//! Commands: look-pick (a style id; over unsaved changes, another look asks once first), look-set
+//! (`key=value`, the share-line keys), look-keep, look-revert, look-reset, look-save-as (a name),
+//! look-rename (`id`, name), look-delete (an id), look-use-theme, look-sheet-close (closes the
+//! sheet and, during a trial, reverts it).
 
 use super::*;
-use crate::LookTile;
+use crate::{LookRow, LookStep, LookTile};
 use appearance::share;
 use appearance::styles::{self, StyleChanges, StyleChoice, StyleDef};
+use appearance::styles_file::StyleError;
 use slint::{Timer, TimerMode};
 
 /// How long a look is tried before it goes back.
 const TRIAL_SECONDS: i32 = 15;
 
-/// The running count of a trial.
+/// The running count of a trial, and the look a pick over unsaved changes waits on.
 #[derive(Default)]
 pub(super) struct Trial {
     timer: Timer,
     /// Seconds left; 0 when no look is being tried.
     left: i32,
+    /// The id of the look picked over unsaved changes: picking it again goes ahead.
+    ask: String,
 }
 
 /// The choice drawn without a trial: the saved one, or what `appearance.json` stands for before a
@@ -115,8 +127,117 @@ fn tile(def: &StyleDef, active: bool) -> LookTile {
     }
 }
 
-/// Fills the Look section: the tiles (Classic only until Customize lands), the name of the look
-/// drawn and whether it has changes, and the seconds left of a trial.
+/// One step of a Customize row: (value, label, one-line description), in English; Slint
+/// translates them (`SettingsStore.look-step`).
+type Step = (&'static str, &'static str, &'static str);
+
+const SHAPE_STEPS: &[Step] = &[
+    ("0", "Square", "Square corners"),
+    ("1", "Slight", "Slightly rounded corners"),
+    ("2", "Classic", "Corners as today"),
+    ("3", "Soft", "Softer, rounder corners"),
+    ("4", "Round", "The roundest corners"),
+];
+const EDGE_STEPS: &[Step] = &[
+    ("mixed", "Classic", "Lines and shadows as today"),
+    ("lines", "Lines", "A thin line around every surface"),
+];
+const SPACING_STEPS: &[Step] = &[
+    ("0", "Tight", "Less room around things"),
+    ("1", "Classic", "Spacing as today"),
+    ("2", "Roomy", "More room around things"),
+];
+const MOTION_STEPS: &[Step] = &[
+    ("0", "Calmer", "Shorter animations"),
+    ("1", "Classic", "Animations as today"),
+    ("2", "Livelier", "Longer animations"),
+];
+const TIDY_STEPS: &[Step] = &[
+    ("0", "Off", "Each size as it is today"),
+    ("1", "On", "Every size on one even scale"),
+];
+
+/// A Customize row: its share-line key, the group it opens ("" for a row inside a group), its
+/// label, the value drawn, its steps and the sentence shown instead of them ("" for none).
+fn row(key: &str, group: &str, label: &str, value: String, steps: &[Step], note: &str) -> LookRow {
+    LookRow {
+        key: s(key),
+        group: s(group),
+        label: s(label),
+        value: s(value),
+        steps: model(
+            steps
+                .iter()
+                .map(|&(v, l, d)| LookStep {
+                    v: s(v),
+                    l: s(l),
+                    d: s(d),
+                })
+                .collect(),
+        ),
+        note: s(note),
+    }
+}
+
+/// The Customize rows of the style drawn. Under high contrast, Edges is a sentence (every look but
+/// Classic is drawn with lines); under Reduce motion, so is Motion.
+fn rows(def: &StyleDef, high_contrast: bool, reduced_motion: bool) -> Vec<LookRow> {
+    let seeds = def.seeds;
+    vec![
+        row(
+            "sh",
+            "Shape",
+            "Corners",
+            seeds.shape.to_string(),
+            SHAPE_STEPS,
+            "",
+        ),
+        row(
+            "ed",
+            "",
+            "Edges",
+            seeds.edges.slug().to_string(),
+            EDGE_STEPS,
+            if high_contrast {
+                "High contrast draws lines with every look except Classic"
+            } else {
+                ""
+            },
+        ),
+        row(
+            "sp",
+            "Space",
+            "Spacing",
+            seeds.spacing.to_string(),
+            SPACING_STEPS,
+            "",
+        ),
+        row(
+            "mo",
+            "More",
+            "Motion",
+            seeds.motion.to_string(),
+            MOTION_STEPS,
+            if reduced_motion {
+                "Animations are off in Accessibility"
+            } else {
+                ""
+            },
+        ),
+        row(
+            "nz",
+            "",
+            "Tidy sizes",
+            if def.normalize { "1" } else { "0" }.to_string(),
+            TIDY_STEPS,
+            "",
+        ),
+    ]
+}
+
+/// Fills the Look section and the Customize sheet: the tiles (the presets, then the custom
+/// looks), the name of the look drawn and whether it has changes, the seconds left of a trial,
+/// the rows, the theme the look suggests (when another is drawn) and a pick waiting on a yes.
 pub(super) fn push_look(w: &AppWindow, c: &Ctl) {
     let g = w.global::<SettingsStore>();
     let choice = current_choice(&c.local);
@@ -124,13 +245,32 @@ pub(super) fn push_look(w: &AppWindow, c: &Ctl) {
         Some(def) => (def, choice.changes),
         None => (styles::classic(), StyleChanges::default()),
     };
-    let classic = styles::classic();
-    g.set_look_tiles(model(vec![tile(
-        classic,
-        def.id == classic.id && changes.is_empty(),
-    )]));
+    g.set_look_tiles(model(
+        styles::builtins()
+            .iter()
+            .chain(&c.local.styles.custom)
+            .map(|t| tile(t, t.id == def.id && changes.is_empty()))
+            .collect(),
+    ));
     g.set_look_status(s(&def.name));
     g.set_look_changed(!changes.is_empty());
+    g.set_look_active_id(s(&def.id));
+    g.set_look_custom(def.id.starts_with("custom:"));
+    let (high_contrast, reduced_motion, theme) = match &c.last_look {
+        Some(l) => (l.high_contrast, l.reduced_motion, l.theme_id.as_str()),
+        None => (false, false, ""),
+    };
+    g.set_look_values(model(rows(
+        &changes.apply(def),
+        high_contrast,
+        reduced_motion,
+    )));
+    let suggest = def
+        .suggested_theme
+        .as_deref()
+        .filter(|id| *id != theme && appearance::themes::find(&c.local.themes, id).is_some());
+    g.set_look_suggest_theme(s(suggest.unwrap_or_default()));
+    g.set_look_pick_ask(s(&c.trial.ask));
     g.set_look_trial_seconds(if c.local.style_trial.is_some() {
         c.trial.left
     } else {
@@ -185,28 +325,97 @@ fn end_trial(c: &mut Ctl) {
     c.trial.timer.stop();
 }
 
+/// The style drawn now with its changes on top, as one style (a deleted custom look is Classic).
+fn drawn(local: &Local) -> (StyleChoice, StyleDef) {
+    let choice = current_choice(local);
+    let def = styles::find(&local.styles.custom, &choice.id)
+        .unwrap_or(styles::classic())
+        .clone();
+    (choice, def)
+}
+
+/// The code of a refused name, as `SettingsStore.look-ask-error` shows it.
+fn ask_error(w: &AppWindow, e: StyleError) {
+    let g = w.global::<SettingsStore>();
+    match e {
+        StyleError::Name(n) => g.set_look_ask_error(s(n.code())),
+        StyleError::Limit => g.set_look_ask_error(s("look-limit")),
+        StyleError::Unknown => g.set_look_ask(s("")),
+    }
+}
+
+/// Saves `choice` as the look drawn, with no trial, and closes the name dialog.
+fn save_choice(w: &AppWindow, c: &mut Ctl, choice: StyleChoice) {
+    c.local.styles.choice = Some(choice);
+    end_trial(c);
+    let r = c.local.save_styles();
+    let g = w.global::<SettingsStore>();
+    g.set_look_ask(s(""));
+    g.set_look_ask_error(s(""));
+    look_changed(w, c);
+    push_look(w, c);
+    saved(w, r);
+}
+
 /// Handles the Look commands; false for any other name.
 pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) -> bool {
     if !matches!(
         name,
-        "look-pick" | "look-set" | "look-keep" | "look-revert" | "look-reset"
+        "look-pick"
+            | "look-set"
+            | "look-keep"
+            | "look-revert"
+            | "look-reset"
+            | "look-save-as"
+            | "look-rename"
+            | "look-delete"
+            | "look-use-theme"
+            | "look-sheet-close"
     ) {
         return false;
     }
+    if name == "look-use-theme" {
+        // The theme the look suggests, through the normal theme pick (never by itself).
+        let theme = {
+            let c = shared.borrow();
+            let (_, def) = drawn(&c.local);
+            def.suggested_theme
+        };
+        if let Some(id) = theme {
+            super::command::command(shared, w, "theme-pick", &id);
+        }
+        return true;
+    }
     let mut c = shared.borrow_mut();
     let c = &mut *c;
+    // Any other step answers a pick that was waiting.
+    if name != "look-pick" {
+        c.trial.ask.clear();
+    }
     match name {
         "look-pick" => {
-            if styles::find(&c.local.styles.custom, arg).is_some() {
-                try_look(
-                    w,
-                    c,
-                    StyleChoice {
-                        id: arg.to_string(),
-                        changes: StyleChanges::default(),
-                    },
-                );
+            let current = current_choice(&c.local);
+            // An unknown id (Cancel sends "") picks nothing and answers a waiting pick.
+            if styles::find(&c.local.styles.custom, arg).is_none() {
+                c.trial.ask.clear();
+                push_look(w, c);
+                return true;
             }
+            // Another look over unsaved changes asks once: the same pick again goes ahead.
+            if !current.changes.is_empty() && current.id != arg && c.trial.ask != arg {
+                c.trial.ask = arg.to_string();
+                push_look(w, c);
+                return true;
+            }
+            c.trial.ask.clear();
+            try_look(
+                w,
+                c,
+                StyleChoice {
+                    id: arg.to_string(),
+                    changes: StyleChanges::default(),
+                },
+            );
         }
         "look-set" => {
             let base = current_choice(&c.local);
@@ -243,6 +452,58 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) -> 
             end_trial(c);
             look_changed(w, c);
             push_look(w, c);
+        }
+        "look-sheet-close" => {
+            w.global::<SettingsStore>().set_look_sheet_open(false);
+            if c.local.style_trial.is_some() {
+                end_trial(c);
+                look_changed(w, c);
+            }
+            push_look(w, c);
+        }
+        "look-save-as" => {
+            let (choice, def) = drawn(&c.local);
+            match c.local.styles.add(arg, &choice.changes.apply(&def)) {
+                Ok(id) => save_choice(
+                    w,
+                    c,
+                    StyleChoice {
+                        id,
+                        changes: StyleChanges::default(),
+                    },
+                ),
+                Err(e) => ask_error(w, e),
+            }
+        }
+        "look-rename" => {
+            let (id, wanted) = arg.split_once('\u{1f}').unwrap_or((arg, ""));
+            match c.local.styles.rename(id, wanted) {
+                Ok(_) => {
+                    let r = c.local.save_styles();
+                    let g = w.global::<SettingsStore>();
+                    g.set_look_ask(s(""));
+                    g.set_look_ask_error(s(""));
+                    push_look(w, c);
+                    saved(w, r);
+                }
+                Err(e) => ask_error(w, e),
+            }
+        }
+        "look-delete" => {
+            if c.local.styles.delete(arg) {
+                // The look drawn was this one: Classic takes its place.
+                let choice = if current_choice(&c.local).id == arg {
+                    StyleChoice {
+                        id: styles::CLASSIC_ID.to_string(),
+                        changes: StyleChanges::default(),
+                    }
+                } else {
+                    saved_choice(&c.local)
+                };
+                save_choice(w, c, choice);
+            } else {
+                w.global::<SettingsStore>().set_look_ask(s(""));
+            }
         }
         _ => {
             // look-reset

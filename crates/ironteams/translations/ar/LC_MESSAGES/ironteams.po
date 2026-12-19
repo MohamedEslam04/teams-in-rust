@@ -8814,3 +8814,210 @@ msgstr "رجّع"
 msgctxt "look"
 msgid "Reset look"
 msgstr "إعادة ضبط الشكل"
+
+# The Customize sheet, Calm's tile and the custom looks (UI presets, PR U1b). Context "look" as
+# above ("الشكل" is masculine: the words that refer to it agree with it); context "look step" is a
+# step of a Customize row, which agrees with its row (الزوايا, المسافات, الحركة are feminine).
+msgctxt "look"
+msgid "Calm"
+msgstr "هادئ"
+
+msgctxt "look"
+msgid "More space, softer corners, quiet lines"
+msgstr "مساحة أكتر، زوايا ناعمة، خطوط أهدى"
+
+msgctxt "look"
+msgid "Customize"
+msgstr "تخصيص"
+
+msgctxt "look"
+msgid "Go back to {}"
+msgstr "ارجع لـ {}"
+
+msgctxt "look"
+msgid "Save as my own"
+msgstr "احفظه باسمي"
+
+msgctxt "look"
+msgid "Use {} too"
+msgstr "استخدم {} كمان"
+
+msgctxt "look"
+msgid "Switch anyway"
+msgstr "غيّره برضه"
+
+msgctxt "look"
+msgid "Your changes are not saved as your own look."
+msgstr "تعديلاتك مش متسجلة كشكل خاص بيك."
+
+msgctxt "look"
+msgid "Shape"
+msgstr "الشكل"
+
+msgctxt "look"
+msgid "Space"
+msgstr "المسافات"
+
+msgctxt "look"
+msgid "More"
+msgstr "المزيد"
+
+msgctxt "look"
+msgid "Corners"
+msgstr "الزوايا"
+
+msgctxt "look"
+msgid "Edges"
+msgstr "الحواف"
+
+msgctxt "look"
+msgid "Spacing"
+msgstr "المسافات"
+
+msgctxt "look"
+msgid "Motion"
+msgstr "الحركة"
+
+msgctxt "look"
+msgid "Tidy sizes"
+msgstr "توحيد المقاسات"
+
+msgctxt "look"
+msgid "High contrast draws lines with every look except Classic"
+msgstr "التباين العالي بيرسم خطوط مع كل شكل ما عدا الكلاسيكي"
+
+msgctxt "look"
+msgid "Animations are off in Accessibility"
+msgstr "الحركة مقفولة من إمكانية الوصول"
+
+msgctxt "look"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgctxt "look"
+msgid "Rename look"
+msgstr "تغيير اسم الشكل"
+
+msgctxt "look"
+msgid "Delete look"
+msgstr "مسح الشكل"
+
+msgctxt "look"
+msgid "Delete “{}”? Classic takes its place."
+msgstr "تمسح «{}»؟ الكلاسيكي هياخد مكانه."
+
+msgctxt "look"
+msgid "The look has no name."
+msgstr "الشكل مالوش اسم."
+
+msgctxt "look"
+msgid "You have 50 custom looks, the most IronTeams keeps. Delete one first."
+msgstr "عندك 50 شكل خاص بيك، ودي أقصى حاجة IronTeams بيحتفظ بيها. امسح واحد الأول."
+
+msgctxt "look step"
+msgid "Square"
+msgstr "حادة"
+
+msgctxt "look step"
+msgid "Slight"
+msgstr "خفيفة"
+
+msgctxt "look step"
+msgid "Classic"
+msgstr "كلاسيك"
+
+msgctxt "look step"
+msgid "Soft"
+msgstr "ناعمة"
+
+msgctxt "look step"
+msgid "Round"
+msgstr "دائرية"
+
+msgctxt "look step"
+msgid "Lines"
+msgstr "خطوط"
+
+msgctxt "look step"
+msgid "Tight"
+msgstr "ضيقة"
+
+msgctxt "look step"
+msgid "Roomy"
+msgstr "واسعة"
+
+msgctxt "look step"
+msgid "Calmer"
+msgstr "أهدى"
+
+msgctxt "look step"
+msgid "Livelier"
+msgstr "أنشط"
+
+msgctxt "look step"
+msgid "Off"
+msgstr "لأ"
+
+msgctxt "look step"
+msgid "On"
+msgstr "أيوه"
+
+msgctxt "look step"
+msgid "Square corners"
+msgstr "زوايا حادة"
+
+msgctxt "look step"
+msgid "Slightly rounded corners"
+msgstr "زوايا مدورة شوية"
+
+msgctxt "look step"
+msgid "Corners as today"
+msgstr "الزوايا زي ما هي"
+
+msgctxt "look step"
+msgid "Softer, rounder corners"
+msgstr "زوايا أنعم ومدورة أكتر"
+
+msgctxt "look step"
+msgid "The roundest corners"
+msgstr "أكتر زوايا مدورة"
+
+msgctxt "look step"
+msgid "Lines and shadows as today"
+msgstr "الخطوط والظلال زي ما هي"
+
+msgctxt "look step"
+msgid "A thin line around every surface"
+msgstr "خط رفيع حوالين كل جزء"
+
+msgctxt "look step"
+msgid "Less room around things"
+msgstr "مسافات أقل حوالين العناصر"
+
+msgctxt "look step"
+msgid "Spacing as today"
+msgstr "المسافات زي ما هي"
+
+msgctxt "look step"
+msgid "More room around things"
+msgstr "مسافات أكتر حوالين العناصر"
+
+msgctxt "look step"
+msgid "Shorter animations"
+msgstr "حركة أقصر"
+
+msgctxt "look step"
+msgid "Animations as today"
+msgstr "الحركة زي ما هي"
+
+msgctxt "look step"
+msgid "Longer animations"
+msgstr "حركة أطول"
+
+msgctxt "look step"
+msgid "Each size as it is today"
+msgstr "كل مقاس زي ما هو"
+
+msgctxt "look step"
+msgid "Every size on one even scale"
+msgstr "كل المقاسات على مقياس واحد منتظم"
