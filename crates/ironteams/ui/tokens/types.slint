@@ -4159,6 +4159,496 @@ export struct SizeTokens {
     line-dialog: length,
     // The border width of the message box.
     line-composer: length,
+    // The corner radius of the cal event.
+    radius-cal-event: length,
+    // The padding of the cal event start.
+    pad-cal-event-start: length,
+    // The padding of the cal event end.
+    pad-cal-event-end: length,
+    // The padding of the cal event top.
+    pad-cal-event-top: length,
+    // The padding of the cal event top compact.
+    pad-cal-event-top-compact: length,
+    // The spacing of the cal event.
+    gap-cal-event: length,
+    // The text size of the cal event title.
+    text-cal-event-title: length,
+    // The font weight of the cal event title.
+    weight-cal-event-title: int,
+    // The text size of the cal event detail.
+    text-cal-event-detail: length,
+    // The spacing of the cal event icons.
+    gap-cal-event-icons: length,
+    // The padding of the cal event icons top.
+    pad-cal-event-icons-top: length,
+    // The padding of the cal event icons top compact.
+    pad-cal-event-icons-top-compact: length,
+    // The text size of the cal grid zone title.
+    text-cal-grid-zone-title: length,
+    // The spacing of the cal day head.
+    gap-cal-day-head: length,
+    // The text size of the cal day head name.
+    text-cal-day-head-name: length,
+    // The corner radius of the cal today marker.
+    radius-cal-today-marker: length,
+    // The font weight of the cal day head number.
+    weight-cal-day-head-number: int,
+    // The font weight of the cal day head today.
+    weight-cal-day-head-today: int,
+    // The text size of the cal day head number.
+    text-cal-day-head-number: length,
+    // The text size of the cal hour label.
+    text-cal-hour-label: length,
+    // The corner radius of the cal ghost.
+    radius-cal-ghost: length,
+    // The font weight of the cal ghost time.
+    weight-cal-ghost-time: int,
+    // The text size of the cal ghost time.
+    text-cal-ghost-time: length,
+    // The corner radius of the cal now dot.
+    radius-cal-now-dot: length,
+    // The corner radius of the cal empty.
+    radius-cal-empty: length,
+    // The text size of the cal month head day.
+    text-cal-month-head-day: length,
+    // The text size of the cal month week number.
+    text-cal-month-week-number: length,
+    // The padding of the cal month cell.
+    pad-cal-month-cell: length,
+    // The spacing of the cal month cell.
+    gap-cal-month-cell: length,
+    // The corner radius of the cal month today.
+    radius-cal-month-today: length,
+    // The font weight of the cal month day.
+    weight-cal-month-day: int,
+    // The font weight of the cal month today.
+    weight-cal-month-today: int,
+    // The text size of the cal month day number.
+    text-cal-month-day-number: length,
+    // The corner radius of the cal month dot.
+    radius-cal-month-dot: length,
+    // The text size of the cal month item.
+    text-cal-month-item: length,
+    // The font weight of the cal month more.
+    weight-cal-month-more: int,
+    // The text size of the cal month more.
+    text-cal-month-more: length,
+    // The padding of the cal mini.
+    pad-cal-mini: length,
+    // The spacing of the cal mini head.
+    gap-cal-mini-head: length,
+    // The font weight of the cal mini title.
+    weight-cal-mini-title: int,
+    // The text size of the cal mini title.
+    text-cal-mini-title: length,
+    // The text size of the cal mini weekday.
+    text-cal-mini-weekday: length,
+    // The text size of the cal mini week number.
+    text-cal-mini-week-number: length,
+    // The corner radius of the cal mini day.
+    radius-cal-mini-day: length,
+    // The text size of the cal mini day.
+    text-cal-mini-day: length,
+    // The padding of the cal pane side.
+    pad-cal-pane-side: length,
+    // The spacing of the cal list.
+    gap-cal-list: length,
+    // The spacing of the cal list head.
+    gap-cal-list-head: length,
+    // The text size of the cal list head.
+    text-cal-list-head: length,
+    // The text size of the cal list group.
+    text-cal-list-group: length,
+    // The padding of the cal pane top.
+    pad-cal-pane-top: length,
+    // The spacing of the cal pane.
+    gap-cal-pane: length,
+    // The spacing of the cal pane row.
+    gap-cal-pane-row: length,
+    // The text size of the cal pane label.
+    text-cal-pane-label: length,
+    // The spacing of the cal pane days.
+    gap-cal-pane-days: length,
+    // The text size of the cal pane days count.
+    text-cal-pane-days-count: length,
+    // The padding of the cal toolbar side.
+    pad-cal-toolbar-side: length,
+    // The padding of the cal toolbar side tight.
+    pad-cal-toolbar-side-tight: length,
+    // The spacing of the cal toolbar.
+    gap-cal-toolbar: length,
+    // The spacing of the cal toolbar tight.
+    gap-cal-toolbar-tight: length,
+    // The spacing of the cal title.
+    gap-cal-title: length,
+    // The font weight of the cal title.
+    weight-cal-title: int,
+    // The text size of the cal title.
+    text-cal-title: length,
+    // The text size of the cal title tight.
+    text-cal-title-tight: length,
+    // The text size of the cal title chevron.
+    text-cal-title-chevron: length,
+    // The text size of the cal status.
+    text-cal-status: length,
+    // The spacing of the cal toolbar views.
+    gap-cal-toolbar-views: length,
+    // The padding of the cal menu.
+    pad-cal-menu: length,
+    // The padding of the cal banner start.
+    pad-cal-banner-start: length,
+    // The padding of the cal banner end.
+    pad-cal-banner-end: length,
+    // The spacing of the cal banner.
+    gap-cal-banner: length,
+    // The font weight of the cal banner.
+    weight-cal-banner: int,
+    // The text size of the cal banner.
+    text-cal-banner: length,
+    // The corner radius of the cal banner join.
+    radius-cal-banner-join: length,
+    // The font weight of the cal banner join.
+    weight-cal-banner-join: int,
+    // The text size of the cal banner join.
+    text-cal-banner-join: length,
+    // The padding of the cal range.
+    pad-cal-range: length,
+    // The font weight of the cal range title.
+    weight-cal-range-title: int,
+    // The text size of the cal range title.
+    text-cal-range-title: length,
+    // The text size of the cal range weekday.
+    text-cal-range-weekday: length,
+    // The corner radius of the cal range day.
+    radius-cal-range-day: length,
+    // The text size of the cal range day.
+    text-cal-range-day: length,
+    // The text size of the cal range note.
+    text-cal-range-note: length,
+    // The padding of the cal filters.
+    pad-cal-filters: length,
+    // The spacing of the cal filters.
+    gap-cal-filters: length,
+    // The font weight of the cal filters title.
+    weight-cal-filters-title: int,
+    // The text size of the cal filters title.
+    text-cal-filters-title: length,
+    // The text size of the cal filters group.
+    text-cal-filters-group: length,
+    // The padding of the cal saved views.
+    pad-cal-saved-views: length,
+    // The spacing of the cal saved views.
+    gap-cal-saved-views: length,
+    // The text size of the cal saved views title.
+    text-cal-saved-views-title: length,
+    // The text size of the cal work location title.
+    text-cal-work-location-title: length,
+    // The spacing of the cal prompt.
+    gap-cal-prompt: length,
+    // The font weight of the cal dialog title.
+    weight-cal-dialog-title: int,
+    // The text size of the cal dialog title.
+    text-cal-dialog-title: length,
+    // The text size of the cal prompt message.
+    text-cal-prompt-message: length,
+    // The spacing of the cal prompt label.
+    gap-cal-prompt-label: length,
+    // The text size of the cal prompt label.
+    text-cal-prompt-label: length,
+    // The text size of the cal prompt error.
+    text-cal-prompt-error: length,
+    // The spacing of the cal prompt buttons.
+    gap-cal-prompt-buttons: length,
+    // The spacing of the cal meet link.
+    gap-cal-meet-link: length,
+    // The text size of the cal meet link.
+    text-cal-meet-link: length,
+    // The spacing of the cal meet link buttons.
+    gap-cal-meet-link-buttons: length,
+    // The padding of the cal settings.
+    pad-cal-settings: length,
+    // The spacing of the cal settings.
+    gap-cal-settings: length,
+    // The text size of the cal settings label.
+    text-cal-settings-label: length,
+    // The spacing of the cal settings days.
+    gap-cal-settings-days: length,
+    // The spacing of the cal settings hours.
+    gap-cal-settings-hours: length,
+    // The text size of the cal settings to.
+    text-cal-settings-to: length,
+    // The spacing of the cal settings zone.
+    gap-cal-settings-zone: length,
+    // The text size of the cal settings zone.
+    text-cal-settings-zone: length,
+    // The text size of the cal settings error.
+    text-cal-settings-error: length,
+    // The spacing of the cal settings buttons.
+    gap-cal-settings-buttons: length,
+    // The padding of the cal share.
+    pad-cal-share: length,
+    // The spacing of the cal share.
+    gap-cal-share: length,
+    // The text size of the cal share note.
+    text-cal-share-note: length,
+    // The spacing of the cal share list.
+    gap-cal-share-list: length,
+    // The spacing of the cal share person.
+    gap-cal-share-person: length,
+    // The spacing of the cal share person row.
+    gap-cal-share-person-row: length,
+    // The text size of the cal share person.
+    text-cal-share-person: length,
+    // The spacing of the cal share roles.
+    gap-cal-share-roles: length,
+    // The spacing of the cal actions.
+    gap-cal-actions: length,
+    // The spacing of the cal actions row.
+    gap-cal-actions-row: length,
+    // The spacing of the cal actions respond.
+    gap-cal-actions-respond: length,
+    // The spacing of the cal summary.
+    gap-cal-summary: length,
+    // The spacing of the cal summary when.
+    gap-cal-summary-when: length,
+    // The text size of the cal summary.
+    text-cal-summary: length,
+    // The spacing of the cal peek.
+    gap-cal-peek: length,
+    // The spacing of the cal peek title.
+    gap-cal-peek-title: length,
+    // The font weight of the cal peek title.
+    weight-cal-peek-title: int,
+    // The text size of the cal peek title.
+    text-cal-peek-title: length,
+    // The padding of the cal full.
+    pad-cal-full: length,
+    // The spacing of the cal full.
+    gap-cal-full: length,
+    // The font weight of the cal full title.
+    weight-cal-full-title: int,
+    // The text size of the cal full title.
+    text-cal-full-title: length,
+    // The spacing of the cal full body.
+    gap-cal-full-body: length,
+    // The text size of the cal full body.
+    text-cal-full-body: length,
+    // The spacing of the cal full section.
+    gap-cal-full-section: length,
+    // The font weight of the cal full heading.
+    weight-cal-full-heading: int,
+    // The text size of the cal full heading.
+    text-cal-full-heading: length,
+    // The spacing of the cal full list.
+    gap-cal-full-list: length,
+    // The spacing of the cal full row.
+    gap-cal-full-row: length,
+    // The corner radius of the cal response dot.
+    radius-cal-response-dot: length,
+    // The text size of the cal full note.
+    text-cal-full-note: length,
+    // The corner radius of the cal attachment.
+    radius-cal-attachment: length,
+    // The padding of the cal attachment start.
+    pad-cal-attachment-start: length,
+    // The spacing of the cal attachment.
+    gap-cal-attachment: length,
+    // The corner radius of the cal scheduler.
+    radius-cal-scheduler: length,
+    // The text size of the cal scheduler hour.
+    text-cal-scheduler-hour: length,
+    // The text size of the cal scheduler name.
+    text-cal-scheduler-name: length,
+    // The text size of the cal scheduler note.
+    text-cal-scheduler-note: length,
+    // The corner radius of the cal scheduler cell.
+    radius-cal-scheduler-cell: length,
+    // The corner radius of the cal scheduler pick.
+    radius-cal-scheduler-pick: length,
+    // The spacing of the cal labeled.
+    gap-cal-labeled: length,
+    // The text size of the cal form label.
+    text-cal-form-label: length,
+    // The text size of the cal form error.
+    text-cal-form-error: length,
+    // The spacing of the cal stepper.
+    gap-cal-stepper: length,
+    // The text size of the cal stepper value.
+    text-cal-stepper-value: length,
+    // The spacing of the cal repeat.
+    gap-cal-repeat: length,
+    // The text size of the cal form hint.
+    text-cal-form-hint: length,
+    // The spacing of the cal repeat row.
+    gap-cal-repeat-row: length,
+    // The text size of the cal repeat label.
+    text-cal-repeat-label: length,
+    // The spacing of the cal repeat days.
+    gap-cal-repeat-days: length,
+    // The corner radius of the cal rooms.
+    radius-cal-rooms: length,
+    // The padding of the cal rooms.
+    pad-cal-rooms: length,
+    // The spacing of the cal rooms.
+    gap-cal-rooms: length,
+    // The spacing of the cal rooms lists.
+    gap-cal-rooms-lists: length,
+    // The text size of the cal rooms note.
+    text-cal-rooms-note: length,
+    // The corner radius of the cal room row.
+    radius-cal-room-row: length,
+    // The padding of the cal room row side.
+    pad-cal-room-row-side: length,
+    // The spacing of the cal room row.
+    gap-cal-room-row: length,
+    // The text size of the cal room name.
+    text-cal-room-name: length,
+    // The text size of the cal room detail.
+    text-cal-room-detail: length,
+    // The font weight of the cal room status.
+    weight-cal-room-status: int,
+    // The text size of the cal room status.
+    text-cal-room-status: length,
+    // The padding of the cal form.
+    pad-cal-form: length,
+    // The spacing of the cal form.
+    gap-cal-form: length,
+    // The spacing of the cal form head.
+    gap-cal-form-head: length,
+    // The font weight of the cal form title.
+    weight-cal-form-title: int,
+    // The text size of the cal form title.
+    text-cal-form-title: length,
+    // The corner radius of the cal form error.
+    radius-cal-form-error: length,
+    // The padding of the cal form error.
+    pad-cal-form-error: length,
+    // The padding of the cal form error side.
+    pad-cal-form-error-side: length,
+    // The text size of the cal form error banner.
+    text-cal-form-error-banner: length,
+    // The spacing of the cal form checks.
+    gap-cal-form-checks: length,
+    // The spacing of the cal form buttons.
+    gap-cal-form-buttons: length,
+    // The spacing of the cal sched.
+    gap-cal-sched: length,
+    // The spacing of the cal sched row.
+    gap-cal-sched-row: length,
+    // The text size of the cal form note.
+    text-cal-form-note: length,
+    // The spacing of the cal sched suggest.
+    gap-cal-sched-suggest: length,
+    // The corner radius of the recording menu.
+    radius-recording-menu: length,
+    // The shadow blur of the recording menu.
+    elev-recording-menu: length,
+    // The text size of the recording menu item.
+    text-recording-menu-item: length,
+    // The corner radius of the meeting card.
+    radius-meeting-card: length,
+    // The padding of the meeting card.
+    pad-meeting-card: length,
+    // The padding of the meeting card slim.
+    pad-meeting-card-slim: length,
+    // The spacing of the meeting card.
+    gap-meeting-card: length,
+    // The spacing of the meeting card head.
+    gap-meeting-card-head: length,
+    // The corner radius of the meeting card icon.
+    radius-meeting-card-icon: length,
+    // The spacing of the meeting card text.
+    gap-meeting-card-text: length,
+    // The text size of the meeting card title.
+    text-meeting-card-title: length,
+    // The text size of the meeting card title slim.
+    text-meeting-card-title-slim: length,
+    // The font weight of the meeting card title.
+    weight-meeting-card-title: int,
+    // The text size of the meeting card detail.
+    text-meeting-card-detail: length,
+    // The spacing of the meeting card people.
+    gap-meeting-card-people: length,
+    // The text size of the meeting card more.
+    text-meeting-card-more: length,
+    // The spacing of the meeting options group.
+    gap-meeting-options-group: length,
+    // The text size of the meeting options heading.
+    text-meeting-options-heading: length,
+    // The font weight of the meeting options heading.
+    weight-meeting-options-heading: int,
+    // The spacing of the meeting options.
+    gap-meeting-options: length,
+    // The text size of the meeting options note.
+    text-meeting-options-note: length,
+    // The corner radius of the meeting options error.
+    radius-meeting-options-error: length,
+    // The text size of the meeting options error.
+    text-meeting-options-error: length,
+    // The text size of the meeting options hint.
+    text-meeting-options-hint: length,
+    // The spacing of the meeting options groups.
+    gap-meeting-options-groups: length,
+    // The spacing of the meeting options switches.
+    gap-meeting-options-switches: length,
+    // The spacing of the meeting options buttons.
+    gap-meeting-options-buttons: length,
+    // The padding of the jump date.
+    pad-jump-date: length,
+    // The spacing of the jump date.
+    gap-jump-date: length,
+    // The text size of the jump date error.
+    text-jump-date-error: length,
+    // The spacing of the jump date shortcuts.
+    gap-jump-date-shortcuts: length,
+    // The spacing of the jump date buttons.
+    gap-jump-date-buttons: length,
+    // The corner radius of the remind panel.
+    radius-remind-panel: length,
+    // The shadow blur of the remind panel.
+    elev-remind-panel: length,
+    // The padding of the remind.
+    pad-remind: length,
+    // The spacing of the remind.
+    gap-remind: length,
+    // The spacing of the remind head.
+    gap-remind-head: length,
+    // The font weight of the remind title.
+    weight-remind-title: int,
+    // The text size of the remind title.
+    text-remind-title: length,
+    // The spacing of the remind list.
+    gap-remind-list: length,
+    // The text size of the remind empty.
+    text-remind-empty: length,
+    // The corner radius of the remind row.
+    radius-remind-row: length,
+    // The padding of the remind row.
+    pad-remind-row: length,
+    // The spacing of the remind row.
+    gap-remind-row: length,
+    // The spacing of the remind row text.
+    gap-remind-row-text: length,
+    // The text size of the remind when.
+    text-remind-when: length,
+    // The text size of the remind text.
+    text-remind-text: length,
+    // The text size of the remind heading.
+    text-remind-heading: length,
+    // The font weight of the remind heading.
+    weight-remind-heading: int,
+    // The corner radius of the remind snoozed.
+    radius-remind-snoozed: length,
+    // The text size of the remind until.
+    text-remind-until: length,
+    // The padding of the no calendar.
+    pad-no-calendar: length,
+    // The spacing of the no calendar.
+    gap-no-calendar: length,
+    // The text size of the no calendar title.
+    text-no-calendar-title: length,
+    // The font weight of the no calendar title.
+    weight-no-calendar-title: int,
 }
 
 // One fixed accent colour of Settings > Appearance: its value (`v`, "#rrggbb"), name and colour.

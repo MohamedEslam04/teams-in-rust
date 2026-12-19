@@ -109,3 +109,13 @@ organisms/chat_window.slint
 organisms/channel_posts.slint
 organisms/reaction_card.slint
 organisms/message_toast.slint
+# the Calendar (C1)
+pages/calendar.slint
+pages/no_calendar.slint
+organisms/calendar_dialogs.slint
+organisms/calendar_event.slint
+organisms/calendar_form.slint
+organisms/meeting_card.slint
+organisms/meeting_options.slint
+organisms/jump_date.slint
+organisms/remind.slint
