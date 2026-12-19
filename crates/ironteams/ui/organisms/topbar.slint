@@ -487,7 +487,8 @@ export component MoreMenu inherits Rectangle {
         border-radius: Theme.radius-more-menu;
         background: Theme.surface;
         border-width: 1px;
-        border-color: Theme.border;
+        // `Theme.border` in Classic; `fg-subtle` under the Lines edges (Calm).
+        border-color: Theme.line(Theme.content);
         drop-shadow-blur: Theme.elev-more-menu;
         drop-shadow-color: Fixed.black-80;
         accessible-role: groupbox;
