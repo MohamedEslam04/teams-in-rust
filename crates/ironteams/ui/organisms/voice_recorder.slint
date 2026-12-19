@@ -37,7 +37,7 @@ export component VoiceRecorderBar inherits Rectangle {
     // Neither the clock nor the waveform means anything yet (opening) or any more (sending).
     property <bool> busy: root.starting || root.sending;
     height: 48px;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-voice-recorder;
     background: Theme.surface;
     forward-focus: keys;
     accessible-role: groupbox;
@@ -60,9 +60,9 @@ export component VoiceRecorderBar inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 6px;
-        spacing: 8px;
+        padding-left: Theme.pad-voice-recorder-side;
+        padding-right: Theme.pad-voice-recorder-side;
+        spacing: Theme.gap-voice-recorder;
         alignment: stretch;
         VerticalLayout {
             alignment: center;
@@ -82,14 +82,14 @@ export component VoiceRecorderBar inherits Rectangle {
             }
         }
         if root.busy: HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-voice-recorder-status;
             horizontal-stretch: 1;
             VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: 10px;
                     height: 10px;
-                    border-radius: 5px;
+                    border-radius: Theme.radius-voice-recorder-dot;
                     background: Theme.fg-subtle;
                     // Pulses while it works (still with reduced motion).
                     opacity: Theme.reduced-motion ? 1 : (mod(animation-tick() / 1ms, 1000) < 500 ? 1 : 0.3);
@@ -98,7 +98,7 @@ export component VoiceRecorderBar inherits Rectangle {
             Text {
                 text: root.sending ? @tr("Sending…") : @tr("Starting microphone…");
                 color: Theme.fg-muted;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-voice-recorder-status;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 accessible-role: text;
@@ -106,14 +106,14 @@ export component VoiceRecorderBar inherits Rectangle {
             }
         }
         if !root.paused && !root.busy: HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-voice-recorder-clock;
             horizontal-stretch: 1;
             VerticalLayout {
                 alignment: center;
                 dot := Rectangle {
                     width: 10px;
                     height: 10px;
-                    border-radius: 5px;
+                    border-radius: Theme.radius-voice-recorder-dot;
                     background: Theme.danger;
                     // Blinks while recording (still with reduced motion).
                     opacity: Theme.reduced-motion ? 1 : (mod(animation-tick() / 1ms, 1000) < 600 ? 1 : 0.25);
@@ -122,7 +122,7 @@ export component VoiceRecorderBar inherits Rectangle {
             Text {
                 text: VoiceStore.clock(VoiceRecStore.elapsed-ms);
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-voice-recorder-clock;
                 vertical-alignment: center;
                 min-width: 38px;
                 accessible-role: text;
@@ -137,7 +137,7 @@ export component VoiceRecorderBar inherits Rectangle {
             }
         }
         if root.paused: HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-voice-recorder-preview;
             horizontal-stretch: 1;
             VerticalLayout {
                 alignment: center;
@@ -159,7 +159,7 @@ export component VoiceRecorderBar inherits Rectangle {
             Text {
                 text: VoiceStore.clock(VoiceRecStore.preview-ms) + " / " + VoiceStore.clock(VoiceRecStore.elapsed-ms);
                 color: Theme.fg-subtle;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-voice-recorder-position;
                 vertical-alignment: center;
             }
         }
@@ -186,7 +186,7 @@ export component VoiceRecorderBar inherits Rectangle {
             send := Rectangle {
                 width: 36px;
                 height: 36px;
-                border-radius: 18px;
+                border-radius: Theme.radius-voice-recorder-send;
                 background: root.busy ? Theme.surface-hover : send-touch.has-hover ? Theme.accent : Theme.accent-strong;
                 accessible-role: button;
                 accessible-label: @tr("Send voice message");
