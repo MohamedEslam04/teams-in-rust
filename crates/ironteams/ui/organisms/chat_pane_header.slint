@@ -132,7 +132,11 @@ export component ChatPaneHeader inherits Rectangle {
         root.tab-y = top;
         root.tab-w = wide;
     }
-    height: 60px;
+    // Tall (60 px) or slim (44 px, "Header: slim"); every button stays in both.
+    height: Theme.size-header-pane;
+    // How far the items move from where a tall header has them: none when tall, up by half the
+    // difference when slim, so they stay centred.
+    property <length> shift: (root.height - 60px) / 2;
     background: Theme.panel;
     HorizontalLayout {
         padding-left: Theme.pad-pane-header-start;
@@ -140,13 +144,13 @@ export component ChatPaneHeader inherits Rectangle {
         spacing: Theme.gap-pane-header;
         if root.single-pane && root.thread-root == "": IconButton {
             icon: @image-url("../icons/back.svg");
-            y: 14px;
+            y: 14px + root.shift;
             tooltip: @tr("Back to the chat list");
             clicked => { root.pane-list = true; }
         }
-        if root.thread-root != "": IconButton { icon: @image-url("../icons/back.svg"); y: 14px; tooltip: @tr("Back"); clicked => { root.close-thread(); } }
+        if root.thread-root != "": IconButton { icon: @image-url("../icons/back.svg"); y: 14px + root.shift; tooltip: @tr("Back"); clicked => { root.close-thread(); } }
         if root.header-glyph == "meeting": GlyphAvatar {
-            y: 12px;
+            y: 12px + root.shift;
             size: 36px;
             icon: @image-url("../icons/calendar.svg");
             tone: Theme.accent.transparentize(0.8);
@@ -154,13 +158,13 @@ export component ChatPaneHeader inherits Rectangle {
             accessible-label: @tr("Meeting chat");
         }
         if root.header-glyph == "tiles": GroupAvatar {
-            y: 12px;
+            y: 12px + root.shift;
             size: 36px;
             tiles: root.current-tiles;
             accessible-label: @tr("Group chat");
         }
         if root.header-glyph == "group": GlyphAvatar {
-            y: 12px;
+            y: 12px + root.shift;
             size: 36px;
             icon: @image-url("../icons/people.svg");
             tone: Theme.surface-hover;
@@ -168,7 +172,7 @@ export component ChatPaneHeader inherits Rectangle {
             accessible-label: @tr("Group chat");
         }
         if root.header-glyph == "": Avatar {
-            y: 12px;
+            y: 12px + root.shift;
             initials: root.current-initials;
             tone: root.current-color;
             img: root.current-avatar;
@@ -221,7 +225,7 @@ export component ChatPaneHeader inherits Rectangle {
             }
         }
         if root.renaming && root.thread-root == "": Rectangle {
-            y: 14px;
+            y: 14px + root.shift;
             height: 32px;
             width: 260px;
             horizontal-stretch: 0;
@@ -260,7 +264,7 @@ export component ChatPaneHeader inherits Rectangle {
             icon: @image-url("../icons/edit.svg");
             tooltip: @tr("Rename chat");
             size: 28px;
-            y: 16px;
+            y: 16px + root.shift;
             clicked => {
                 root.rename-text = root.current-title;
                 root.renaming = true;
@@ -350,7 +354,7 @@ export component ChatPaneHeader inherits Rectangle {
         for ct in FindStore.channel-tabs: ChannelTabButton { tab: ct; }
         if root.thread-root == "": IconButton {
             icon: @image-url("../icons/plus.svg");
-            y: 14px;
+            y: 14px + root.shift;
             tooltip: @tr("Add a tab");
             clicked => {
                 FindStore.tab-for-chat = !root.current-is-channel;
@@ -359,39 +363,39 @@ export component ChatPaneHeader inherits Rectangle {
         }
         if root.thread-root == "" && !root.current-is-channel && !root.compact && !AccountStore.personal: IconButton {
             icon: @image-url("../icons/calendar.svg");
-            y: 14px;
+            y: 14px + root.shift;
             tooltip: @tr("Schedule a meeting");
             clicked => { root.schedule-meeting(root.current-id); }
         }
         // While the live-call strip shows, its Join is the meeting's.
         if root.thread-root == "" && CallStore.is-meeting-chat(root.current-id) && !root.call-strip: MeetingJoinButton {
-            y: 14px;
+            y: 14px + root.shift;
             live: root.current-meeting-live;
             clicked => { CallStore.command("join-chat", root.current-id); }
         }
         Rectangle { horizontal-stretch: 1; }
         // A call going on here: live dot, how long, who is in it, Join.
-        if root.thread-root == "" && root.call-strip: OngoingCallStrip { chat-id: root.current-id; y: 14px; }
+        if root.thread-root == "" && root.call-strip: OngoingCallStrip { chat-id: root.current-id; y: 14px + root.shift; }
         // AI access for this chat or channel (only where the build has it); a channel gets the
         // notes for a channel.
         if root.thread-root == "" && AiAccessStore.available: AiAccessHeaderChip {
-            y: 12px;
+            y: 12px + root.shift;
             channel: root.current-is-channel;
             short: root.chip-short;
         }
         if root.thread-root == "" && root.current-is-channel && !root.compact: ChannelMeetButton {
-            y: 14px;
+            y: 14px + root.shift;
             meet-now => { root.channel-meet-now(root.current-id); }
             schedule-meeting => { root.schedule-meeting(root.current-id); }
         }
-        if root.thread-root == "" && !root.current-is-channel: CallHeaderButtons { chat-id: root.current-id; y: 14px; height: 32px; }
+        if root.thread-root == "" && !root.current-is-channel: CallHeaderButtons { chat-id: root.current-id; y: 14px + root.shift; height: 32px; }
         // "View and add participants": group chats only. A 1:1 chat has no people list or Add
         // people (the user, 2026-12-02): a group with a third person comes from adding them to
         // a call, which makes the group chat itself.
         if PeopleStore.header-group && !root.current-is-channel && root.thread-root == "" && !root.compact: people-btn := Rectangle {
             width: people-count.preferred-width + 40px;
             height: 32px;
-            y: 14px;
+            y: 14px + root.shift;
             horizontal-stretch: 0;
             border-radius: Theme.radius-people-button;
             background: people-touch.has-hover || PeopleStore.participants-open ? Theme.surface-hover : transparent;
@@ -414,7 +418,7 @@ export component ChatPaneHeader inherits Rectangle {
         }
         if root.thread-root == "" && !root.compact: IconButton {
             icon: @image-url("../icons/search.svg");
-            y: 14px;
+            y: 14px + root.shift;
             tooltip: root.current-is-channel ? @tr("Find in channel") : @tr("Find in chat");
             active: FindStore.chat-find-open;
             clicked => {
@@ -426,7 +430,7 @@ export component ChatPaneHeader inherits Rectangle {
         // A private note exists on this chat (it is edited in the details pane): the icon opens it.
         if root.thread-root == "" && ChatNoteStore.text != "": note-btn := IconButton {
             icon: @image-url("../icons/note.svg");
-            y: 14px;
+            y: 14px + root.shift;
             tooltip: @tr("This chat has a private note");
             tint: Theme.accent;
             active: FindStore.details-open;
@@ -437,7 +441,7 @@ export component ChatPaneHeader inherits Rectangle {
         }
         if root.thread-root == "" && !root.compact: IconButton {
             icon: @image-url("../icons/info.svg");
-            y: 14px;
+            y: 14px + root.shift;
             tooltip: @tr("Open chat details");
             active: FindStore.details-open;
             clicked => {
@@ -446,7 +450,7 @@ export component ChatPaneHeader inherits Rectangle {
             }
         }
         if root.thread-root == "": HeaderMoreButton {
-            y: 14px;
+            y: 14px + root.shift;
             chat-id: root.current-id;
             muted: root.current-muted;
             channel: root.current-is-channel;

@@ -13,10 +13,11 @@
 //! messages, so they are one place to change): `rail-wide` (the chat view: the rail at its wide
 //! width, the top bar, a group chat header, the chat list with previews, message bubbles),
 //! `header-1to1` (a 1:1 chat header), `message-menu`, `dialog-forward`, `call`, `call-panel` (the
-//! call's People side panel), `more-menu` and `settings-appearance`. Four are made here, from the
-//! same chat view: `rail-icons` (the rail icons only), `list-no-previews`, `messages-flat` and
-//! `format-toolbar` (the message box with the format toolbar open). `composer-floating` is the
-//! chat view under "Message box: Floating" (PR L2), with a draft in the box.
+//! call's People side panel), `more-menu` and `settings-appearance`. Five are made here, from the
+//! same chat view: `rail-icons` (the rail icons only), `list-no-previews`, `header-slim` (the
+//! chat header under "Header: slim", PR L3), `messages-flat` and `format-toolbar` (the message box
+//! with the format toolbar open). `composer-floating` is the chat view under "Message box:
+//! Floating" (PR L2), with a draft in the box.
 //!
 //! The pictures must not depend on the day, the machine or the network: nothing here goes through
 //! the engine, the models are filled by hand, animations run on the mocked clock (which is per
@@ -85,6 +86,16 @@ fn style_scenes() -> Vec<(&'static str, Scene)> {
         ),
         header,
         (
+            "header-slim",
+            scene("header-slim", true, |s: &S| {
+                open_chat(s.app);
+                // Kept, so no Keep/Revert bar is drawn over the window.
+                let g = s.app.global::<SettingsStore>();
+                g.invoke_command("look-set".into(), "hd=slim".into());
+                g.invoke_command("look-keep".into(), "".into());
+            }),
+        ),
+        (
             "messages-flat",
             scene("messages-flat", true, |s: &S| {
                 open_chat(s.app);
@@ -132,6 +143,11 @@ fn undo(app: &AppWindow) {
     app.global::<ListStore>().set_show_previews(true);
     app.global::<SettingsStore>()
         .set_message_style("bubbles".into());
+    if app.global::<Theme>().get_layout().header_slim {
+        let g = app.global::<SettingsStore>();
+        g.invoke_command("look-reset".into(), "".into());
+        g.set_notice("".into());
+    }
     if app.global::<Theme>().get_layout().composer_floating {
         let g = app.global::<SettingsStore>();
         g.invoke_command("look-reset".into(), "".into());

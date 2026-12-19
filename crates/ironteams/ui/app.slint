@@ -646,8 +646,9 @@ export component AppWindow inherits Window {
     in-out property <length> msg-view-y;
     // How far above the view's top the anchor row sits once the older messages are in.
     in property <length> anchor-off;
-    // Width of the chat and teams list (the divider next to it drags it; Rust remembers it).
-    in-out property <length> sidebar-width: 320px;
+    // The width the user dragged the chat and teams list to (Rust remembers it); 0 while they
+    // never did, so the style's default shows (`Shell.list-width`).
+    in-out property <length> sidebar-width: 0px;
     // Narrow windows. Below 800px one pane shows at a time, as in Teams: an open chat takes the
     // window and its header's Back shows the list again. Above it the list gives way so the
     // conversation keeps 480px.
@@ -1251,29 +1252,29 @@ export component AppWindow inherits Window {
                             }
                             if root.current-id != "" && FindStore.chat-tab == "storyline" && root.view != "activity": StorylineView {
                                 z: 8;
-                                y: 60px;
+                                y: Theme.size-header-pane;
                                 width: parent.width;
-                                height: parent.height - 60px;
+                                height: parent.height - Theme.size-header-pane;
                             }
-                            // The Shared (Files) tab and the details pane sit below the 60px header.
+                            // The Shared (Files) tab and the details pane sit below the header.
                             if root.current-id != "" && !root.teams-no-channel && FindStore.chat-tab == "shared" && root.view != "activity": SharedView {
                                 z: 8;
-                                y: 60px;
+                                y: Theme.size-header-pane;
                                 width: parent.width;
-                                height: parent.height - 60px;
+                                height: parent.height - Theme.size-header-pane;
                             }
                             // A meeting chat's Recap tab (the Meeting Recaps recap page).
                             if root.current-id != "" && !root.teams-no-channel && FindStore.chat-tab == "recap" && root.view != "activity": RecapsChatPane {
                                 z: 8;
-                                y: 60px;
+                                y: Theme.size-header-pane;
                                 width: parent.width;
-                                height: parent.height - 60px;
+                                height: parent.height - Theme.size-header-pane;
                             }
                             if root.current-id != "" && !root.teams-no-channel && FindStore.details-open && root.thread-root == "" && root.view != "activity": DetailsPane {
                                 z: 9;
                                 x: Shell.start-in(parent.width, parent.width - self.width, self.width);
-                                y: 60px;
-                                height: parent.height - 60px;
+                                y: Theme.size-header-pane;
+                                height: parent.height - Theme.size-header-pane;
                                 title: root.current-title;
                             }
                             if root.file-hover && root.accepts-files: DropZone {
@@ -1924,6 +1925,8 @@ export component AppWindow inherits Window {
         messages: CallChatStore.messages;
         scroll-tick: CallChatStore.scroll-tick;
         closable: true;
+        // The call's chat keeps today's 60 px header under "Header: slim".
+        slim-header: false;
         sel-list: "call";
         close-tip: @tr("Hide chat");
         react(id, k) => { root.react(id, k); }

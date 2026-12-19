@@ -3102,6 +3102,10 @@ pub static ROLES: &[RoleSpec] = &[
     gap("gap-call-fx-filters", 6, 6),
     gap("gap-call-fx-note", 8, 8),
     gap("gap-call-fx-note-buttons", 8, 8),
+    // The chat headers: tall today, 44 px under "Header: slim" (`apply_look`).
+    size("size-header-pane", 60),
+    size("size-header-column", 60),
+    size("size-header-column-plain", 52),
     // The floating message box (`Composer.floating`, PR L2): its margin, its corners (Classic's
     // `radius-card`; the box follows its content) and its shadow (Classic's `elev-menu`). No
     // surface: the box floats, so `Lines` keeps its shadow.
