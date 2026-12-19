@@ -55,6 +55,15 @@ Rule 5 is a ratchet on the `px` and weight literals.
    - Use a size role of `Theme` (`tokens/theme.slint`) instead of a literal.
    - `scripts/test-check-ui-layers.sh` is the self-test of the counter, over the cases in
      `scripts/fixtures/ui-literals/`. CI runs it before the check.
+   - Two more kinds are counted only in listed files (`line_files` and `size_files` in the
+     script; docs/designs/ui-presets-release2.md, Technical Plan, section 7): `border-width`
+     (line) in `atoms/menu.slint`, `atoms/dialog_frame.slint`, `molecules/cards.slint` and
+     `organisms/` `message_row`, `composer` and `sidebar`, the files that draw a surface the edges
+     seed covers; and `height`, `width`, `min-height` or `min-width` (size) in `organisms/`
+     `chat_pane_header`, `chat_column`, `sidebar`, `app_rail` and `composer`. For these two kinds
+     rule 5 is a ratchet only: a listed file's count may go down, never up; `token-clean.txt`
+     keeps meaning the five kinds above, so a token-clean file may still have them; other files
+     are not counted for them.
 
 A length used in many places becomes a token when it earns it.
 
@@ -93,6 +102,16 @@ The root keeps the size, the public properties and callbacks, and the `accessibl
 The child gets no `width`, `height`, `x` or `y`: it fills the root, and the root's preferred, min
 and max sizes still come from the content. A caller that set a built-in colour on the root gets an
 `in` property instead (`Tile`'s `fill`).
+
+A layout choice of the style (`Theme.layout`: the floating message box, the slim header, list
+cards) is a property on one organism, drawn on a child as above, never a second copy of the
+organism or a binding on a widely used root.
+
+**`Shell`** (`stores/shell.slint`) places the shell's parts and the main window's overlays. Only
+the shell files and the overlays read it: `app.slint`, the rail, top bar and chat list organisms
+(`app_rail`, `apps_rail`, `app_top_bar`, `topbar`, `sidebar`) and the profile menu overlay in
+`pages/settings.slint`. Pop-outs and the share window have no shell, and other components get
+their places from their parent.
 
 ## Theme regions
 
@@ -157,6 +176,14 @@ except the `call_*` files, the message box files of `organisms/` (`composer*`, `
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
 pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
 style the user picked; Classic gives the defaults.
+
+The surfaces the edges seed covers read a `line-*` role for `border-width` and `Theme.line(c)` for
+`border-color` (`c` is the region's `Tokens`): `line-card` (the message cards in
+`molecules/cards.slint`), `line-bubble` (the message bubbles, 0 px in Classic), `line-menu`
+(`MenuFrame`, `MenuColumn`, the file card's menu), `line-dialog` (`DialogFrame`, `ModalDialog`)
+and `line-composer` (the message box). `Theme.line(c)` is `c.border`, as today, unless the
+style's edges are `Lines` (`Theme.layout.line-fg-subtle`), when it is `c.fg-subtle`. Other
+borders keep `border`.
 
 A role is added in the pull request that first reads it, in five edits:
 
