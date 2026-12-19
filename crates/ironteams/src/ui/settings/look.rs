@@ -8,12 +8,12 @@
 //!
 //!
 //! The Customize sheet (PR U1b) shows the seeds as rows (`look-values`): Shape (corners, edges),
-//! Space (spacing, list width, header: PR L3), Text (messages, PR L5) and More (motion, tidy
-//! sizes); the other layout rows come with their PRs. From L5 the look owns the message style:
-//! Keep writes it back to `appearance.json` (`Local::save_styles`) for older builds. Calm's tile
-//! offers its theme ("Use Moss too"), applied only when asked, through the normal theme pick. A
-//! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
-//! renamed and deleted.
+//! Space (spacing, list width, header: PR L3), Layout (message box, PR L2), Text (messages, PR L5)
+//! and More (motion, tidy sizes); the other layout rows come with their PRs. From L5 the look owns
+//! the message style: Keep writes it back to `appearance.json` (`Local::save_styles`) for older
+//! builds. Calm's tile offers its theme ("Use Moss too"), applied only when asked, through the
+//! normal theme pick. A look with changes can be saved as a custom look (unique name, at most 50);
+//! a custom look can be renamed and deleted.
 //!
 //! Sharing (PR U2): "Copy look" puts the share line of the look drawn on the clipboard. A look
 //! line from the Import dialog or a chat chip's Preview is tried like a tile: Classic with the
@@ -175,6 +175,14 @@ const HEADER_STEPS: &[Step] = &[
     ("tall", "Tall", "The chat header as today"),
     ("slim", "Slim", "A shorter chat header"),
 ];
+const MESSAGE_BOX_STEPS: &[Step] = &[
+    ("bar", "Bar", "The message box as today"),
+    (
+        "float",
+        "Floating",
+        "The message box as a card with a shadow",
+    ),
+];
 const MOTION_STEPS: &[Step] = &[
     ("0", "Calmer", "Shorter animations"),
     ("1", "Classic", "Animations as today"),
@@ -263,6 +271,14 @@ fn rows(def: &StyleDef, high_contrast: bool, reduced_motion: bool) -> Vec<LookRo
             "Header",
             def.choices.header.slug().to_string(),
             HEADER_STEPS,
+            "",
+        ),
+        row(
+            "mb",
+            "Layout",
+            "Message box",
+            def.choices.message_box.slug().to_string(),
+            MESSAGE_BOX_STEPS,
             "",
         ),
         row(

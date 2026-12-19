@@ -190,7 +190,8 @@ export global Theme {
     // Slint does not mirror layouts, so only text alignment follows it (`start-align`).
     in-out property <bool> rtl: @tr("text direction" => "ltr") == "rtl";
     // The style's layout choices that are on or off (`LayoutFlags`), Classic's values until Rust
-    // sets them. `line(c)` reads `line-fg-subtle`; nothing reads the others yet.
+    // sets them. `line(c)` reads `line-fg-subtle`; the conversations' `Composer` reads
+    // `composer-floating`.
     in-out property <LayoutFlags> layout: {
         composer-floating: false,
         header-slim: false,
@@ -2724,6 +2725,9 @@ export global Theme {
         size-header-pane: 60px,
         size-header-column: 60px,
         size-header-column-plain: 52px,
+        pad-composer-float: 12px,
+        radius-composer-float: 8px,
+        elev-composer-float: 12px,
         line-card: 1px,
         line-bubble: 0px,
         line-menu: 1px,
@@ -5505,6 +5509,9 @@ export global Theme {
     out property <length> size-header-pane: sizes.size-header-pane;
     out property <length> size-header-column: sizes.size-header-column;
     out property <length> size-header-column-plain: sizes.size-header-column-plain;
+    out property <length> pad-composer-float: sizes.pad-composer-float;
+    out property <length> radius-composer-float: sizes.radius-composer-float;
+    out property <length> elev-composer-float: sizes.elev-composer-float;
     out property <length> line-card: sizes.line-card;
     out property <length> line-bubble: sizes.line-bubble;
     out property <length> line-menu: sizes.line-menu;

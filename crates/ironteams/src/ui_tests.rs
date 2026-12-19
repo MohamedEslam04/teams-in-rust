@@ -41,6 +41,7 @@ mod chat_navigation;
 mod chat_note;
 mod chat_titles;
 mod clip_loop;
+mod composer;
 mod composer_apps;
 mod composer_gaps;
 mod composer_inline_images;

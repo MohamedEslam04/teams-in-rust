@@ -1,6 +1,7 @@
 import { VoiceRecStore, VoiceRecorderBar } from "voice_recorder.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Fixed } from "../tokens/fixed.slint";
 import { Edited, ComposerEmoji, PendingAttachment } from "../tokens/types.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { PeopleStore } from "../molecules/people.slint";
@@ -70,6 +71,14 @@ export component Composer inherits Rectangle {
     // and video clip recorders, the Loop editor, the schedule banner, the @mention picker and the
     // images in the text), so a second box never shows the first one's recording or choices.
     in property <bool> in-use: true;
+    // "Message box: Floating" of the look (`Theme.layout.composer-floating`): the box is a card
+    // with its own margin, corners and shadow (docs/designs/ui-presets-release2.md, Technical
+    // Plan, section 4). Drawn on the box, a child, never on the root; off: the bar as today. The
+    // conversations' boxes pass it (main, split, pop-out, channel thread); the call's chat and the
+    // inline edit keep the bar.
+    in property <bool> floating: false;
+    property <bool> float-box: root.floating && !root.inline-edit;
+    property <length> box-radius: root.float-box ? Theme.radius-composer-float : Theme.radius-composer-box;
     in-out property <string> draft;
     in-out property <string> post-subject;
     in-out property <int> focus-tick;
@@ -341,14 +350,17 @@ export component Composer inherits Rectangle {
     max-height: body.max-height;
 
     body := HorizontalLayout {
-        padding-left: root.inline-edit ? 0px : Theme.pad-composer-side;
-        padding-right: root.inline-edit ? 0px : Theme.pad-composer-side;
-        padding-bottom: root.inline-edit ? 0px : Theme.pad-composer-bottom;
-        padding-top: root.inline-edit ? 0px : Theme.pad-composer-top;
+        padding-left: root.inline-edit ? 0px : root.float-box ? Theme.pad-composer-float : Theme.pad-composer-side;
+        padding-right: root.inline-edit ? 0px : root.float-box ? Theme.pad-composer-float : Theme.pad-composer-side;
+        padding-bottom: root.inline-edit ? 0px : root.float-box ? Theme.pad-composer-float : Theme.pad-composer-bottom;
+        padding-top: root.inline-edit ? 0px : root.float-box ? Theme.pad-composer-float : Theme.pad-composer-top;
         Rectangle {
-            border-radius: Theme.radius-composer-box;
+            border-radius: root.box-radius;
             background: Theme.surface;
             border-width: Theme.line-composer;
+            drop-shadow-blur: root.float-box ? Theme.elev-composer-float : 0px;
+            // No shadow at all on the bar, so Classic draws as before.
+            drop-shadow-color: root.float-box ? Fixed.black-80 : transparent;
             // The focus is the box's own border: a bar along the bottom edge stuck out of its
             // rounded corners.
             border-color: composer-input.focused ? Theme.accent : Theme.line(Theme.content);
@@ -601,7 +613,7 @@ export component Composer inherits Rectangle {
             // message it replies to.
             if VoiceRecStore.state != "idle" && !root.inline-edit && root.in-use: Rectangle {
                 background: Theme.surface;
-                border-radius: Theme.radius-composer-box;
+                border-radius: root.box-radius;
                 VerticalLayout {
                     if root.reply-preview != "" && root.editing-id == "": ReplyBar {
                         author: root.reply-author;
