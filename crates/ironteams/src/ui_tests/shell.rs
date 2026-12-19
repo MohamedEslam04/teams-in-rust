@@ -2,7 +2,8 @@
 //! the split pane, their dividers and the overlays of the main window. With its Classic defaults
 //! every rectangle is where it was before `Shell`: the app bar wide (68 px) or icons only (52 px),
 //! the list beside it, the conversation keeping 480 px, one pane below 800 px, and the menus a
-//! fixed distance from the window's right edge.
+//! fixed distance from the window's right edge. In Arabic every one of them is the English one
+//! mirrored (`x' = width - x - w`), and the dividers drag the same way toward the conversation.
 
 use super::*;
 use crate::backend::MediaCmd;
@@ -317,4 +318,320 @@ fn a_press_outside_a_menu_closes_it_and_one_inside_does_not() {
         LogicalPosition::new(panel[0] + panel[2] + 2., panel[1] + 10.),
     );
     assert!(!profile(), "a press right of the profile menu kept it open");
+}
+
+// ---- Arabic: the shell mirrored -----------------------------------------------------------
+
+/// The rectangle `r` mirrored in a window `width` wide.
+fn mirrored(r: [f32; 4], width: f32) -> [f32; 4] {
+    [width - r[0] - r[2], r[1], r[2], r[3]]
+}
+
+fn set_arabic(app: &AppWindow, on: bool) {
+    app.global::<crate::Theme>().set_rtl(on);
+    settle();
+}
+
+/// The panes, the dividers and the top bar's items: what mirrors in Arabic.
+fn shell_rects(app: &AppWindow) -> Vec<(&'static str, [f32; 4])> {
+    let button = |label: &str| {
+        rect(&labelled(app, label, AccessibleRole::Button).unwrap_or_else(|| panic!("{label}")))
+    };
+    let [x, y, w, _] = rect(&one(app, "ChatPaneHeader").expect("the conversation"));
+    vec![
+        ("app bar", rect(&one(app, "AppRail").expect("the app bar"))),
+        (
+            "chat list",
+            rect(&one(app, "Sidebar").expect("the chat list")),
+        ),
+        (
+            "list divider",
+            rect(&labelled(app, "Chat list width", AccessibleRole::Slider).expect("the divider")),
+        ),
+        // Its header: the conversation's x and width (its height follows its content).
+        ("conversation", [x, y, w, 0.]),
+        (
+            "Back and Forward",
+            rect(&one(app, "NavButtons").expect("Back and Forward")),
+        ),
+        (
+            "search box",
+            rect(&one(app, "TopSearch").expect("the search box")),
+        ),
+        (
+            "… button",
+            rect(&one(app, "MoreButton").expect("the … button")),
+        ),
+        ("my photo", button("Profile menu")),
+    ]
+}
+
+#[test]
+fn in_arabic_every_pane_and_the_top_bar_are_the_english_ones_mirrored() {
+    for width in [800., 1280.] {
+        for icons in [false, true] {
+            let h = Harness::new();
+            h.select(BACKEND);
+            sized(&h.app, width, icons);
+            let english = shell_rects(&h.app);
+            set_arabic(&h.app, true);
+            let arabic = shell_rects(&h.app);
+            for ((what, en), (_, ar)) in english.iter().zip(arabic) {
+                assert_rect(
+                    &format!("{what}, {width}px, icons only {icons}"),
+                    ar,
+                    mirrored(*en, width),
+                );
+            }
+            // Back and Forward swap inside their box, so Back is the mirror of Back.
+            let back = || rect(&labelled(&h.app, "Go back", AccessibleRole::Button).expect("Back"));
+            let back_ar = back();
+            set_arabic(&h.app, false);
+            assert_rect("Back", back_ar, mirrored(back(), width));
+        }
+    }
+}
+
+/// The top bar's items in the order they show: by x, from the left.
+fn top_bar_order(app: &AppWindow) -> Vec<&'static str> {
+    let mut items: Vec<(f32, &'static str)> = shell_rects(app)
+        .into_iter()
+        .filter(|(_, r)| r[1] < TOP)
+        .map(|(what, r)| (r[0], what))
+        .collect();
+    items.sort_by(|a, b| a.0.total_cmp(&b.0));
+    items.into_iter().map(|(_, what)| what).collect()
+}
+
+#[test]
+fn in_arabic_the_top_bar_runs_from_the_right() {
+    let h = Harness::new();
+    h.select(BACKEND);
+    sized(&h.app, 1280., false);
+    let english = top_bar_order(&h.app);
+    assert_eq!(
+        english,
+        ["Back and Forward", "search box", "… button", "my photo"]
+    );
+    set_arabic(&h.app, true);
+    let mut reversed = english.clone();
+    reversed.reverse();
+    assert_eq!(top_bar_order(&h.app), reversed);
+    // The dropdown opens under the box where it now is.
+    let search = rect(&one(&h.app, "TopSearch").expect("the search box"));
+    assert!(
+        (h.app.global::<TopBarStore>().get_box_x() - search[0]).abs() < 0.5,
+        "the dropdown's x {} is not the box's {}",
+        h.app.global::<TopBarStore>().get_box_x(),
+        search[0]
+    );
+}
+
+#[test]
+fn in_arabic_the_split_pane_and_its_divider_are_the_english_ones_mirrored() {
+    let width = 1280.;
+    let h = Harness::new();
+    let run = h.runner();
+    h.app.global::<MediaStore>().on_command(move |n, a| {
+        if let Some(c) = MediaCmd::parse(&n, &a) {
+            run(Cmd::Media(c));
+        }
+    });
+    h.select(NOTES);
+    sized(&h.app, width, false);
+    h.app
+        .global::<MediaStore>()
+        .invoke_command("split".into(), BACKEND.into());
+    settle();
+    let split = |app: &AppWindow| {
+        [
+            rect(&one(app, "ChatColumn").expect("the split pane")),
+            rect(
+                &labelled(app, "Split view width", AccessibleRole::Slider)
+                    .expect("the split divider"),
+            ),
+        ]
+    };
+    let english = split(&h.app);
+    set_arabic(&h.app, true);
+    for (what, ar, en) in [
+        ("split pane", split(&h.app)[0], english[0]),
+        ("split divider", split(&h.app)[1], english[1]),
+    ] {
+        assert_rect(what, ar, mirrored(en, width));
+    }
+}
+
+/// Presses the middle of `e`, moves the pointer `dx` across and lets go.
+fn drag(app: &AppWindow, e: &ElementHandle, dx: f32) {
+    let [x, y, w, hgt] = rect(e);
+    let at = LogicalPosition::new(x + w / 2., y + hgt / 2.);
+    let to = LogicalPosition::new(at.x + dx, at.y);
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position: at });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: at,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerMoved { position: to });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: to,
+        button: PointerEventButton::Left,
+    });
+    settle();
+}
+
+#[test]
+fn dragging_the_list_divider_toward_the_conversation_widens_the_list_in_both_directions() {
+    for rtl in [false, true] {
+        let h = Harness::new();
+        h.select(BACKEND);
+        sized(&h.app, 1280., false);
+        set_arabic(&h.app, rtl);
+        let list = || rect(&one(&h.app, "Sidebar").expect("the chat list"))[2];
+        let before = list();
+        let divider =
+            labelled(&h.app, "Chat list width", AccessibleRole::Slider).expect("the divider");
+        // The conversation is right of the divider in English, left of it in Arabic.
+        drag(&h.app, &divider, if rtl { -40. } else { 40. });
+        let after = list();
+        assert!(
+            (after - (before + 40.)).abs() < 1.,
+            "right to left {rtl}: the list went from {before} to {after}px"
+        );
+    }
+}
+
+#[test]
+fn dragging_the_split_divider_toward_the_conversation_widens_the_pane_in_both_directions() {
+    for rtl in [false, true] {
+        let h = Harness::new();
+        let run = h.runner();
+        h.app.global::<MediaStore>().on_command(move |n, a| {
+            if let Some(c) = MediaCmd::parse(&n, &a) {
+                run(Cmd::Media(c));
+            }
+        });
+        h.select(NOTES);
+        sized(&h.app, 1280., false);
+        h.app
+            .global::<MediaStore>()
+            .invoke_command("split".into(), BACKEND.into());
+        settle();
+        set_arabic(&h.app, rtl);
+        let pane = || rect(&one(&h.app, "ChatColumn").expect("the split pane"))[2];
+        let before = pane();
+        let divider =
+            labelled(&h.app, "Split view width", AccessibleRole::Slider).expect("the divider");
+        // The conversation is left of the divider in English, right of it in Arabic.
+        drag(&h.app, &divider, if rtl { 30. } else { -30. });
+        let after = pane();
+        assert!(
+            (after - (before + 30.)).abs() < 1.,
+            "right to left {rtl}: the split pane went from {before} to {after}px"
+        );
+    }
+}
+
+#[test]
+fn in_arabic_settings_and_the_menus_are_the_english_ones_mirrored() {
+    for width in [800., 1280.] {
+        for icons in [false, true] {
+            let app = app_with_messages(vec![]);
+            let bar = sized(&app, width, icons);
+            let what = format!("{width}px, icons only {icons}");
+            // Each overlay, opened and measured in English then in Arabic.
+            let both = |open: &dyn Fn(bool), find: &dyn Fn() -> [f32; 4]| {
+                let mut r = Vec::new();
+                for rtl in [false, true] {
+                    set_arabic(&app, rtl);
+                    open(true);
+                    settle();
+                    r.push(find());
+                    open(false);
+                }
+                (r[0], r[1])
+            };
+            let (en, ar) = both(
+                &|on: bool| app.global::<SettingsStore>().set_open(on),
+                &|| rect(&one(&app, "SettingsPage").expect("Settings")),
+            );
+            assert_rect(&format!("Settings, {what}"), ar, mirrored(en, width));
+            let (en, ar) = both(
+                &|on: bool| app.global::<TopBarStore>().set_more_open(on),
+                &|| {
+                    let [x, y, w, _] = rect(
+                        &labelled(&app, "Settings and more", AccessibleRole::Groupbox)
+                            .expect("the … menu"),
+                    );
+                    [x, y, w, 0.]
+                },
+            );
+            assert_rect(&format!("… menu, {what}"), ar, mirrored(en, width));
+            let (en, ar) = both(
+                &|on: bool| app.global::<SettingsStore>().set_profile_open(on),
+                &|| {
+                    let [x, y, w, _] = rect(
+                        &labelled(&app, "Your profile", AccessibleRole::Groupbox)
+                            .expect("the profile menu"),
+                    );
+                    [x, y, w, 0.]
+                },
+            );
+            assert_rect(&format!("profile menu, {what}"), ar, mirrored(en, width));
+
+            // The app bar's right click menu opens beside the bar, left of it in Arabic.
+            set_arabic(&app, true);
+            app.global::<AppsStore>().set_menu_fixed("chat".into());
+            settle();
+            assert!(
+                ElementHandle::find_by_element_type_name(&app, "MenuColumn").any(|m| (m
+                    .absolute_position()
+                    .x
+                    + m.size().width
+                    - (width - bar - 4.))
+                    .abs()
+                    < 0.5),
+                "{what}: no app bar menu ending {}px from the window's right edge",
+                bar + 4.
+            );
+            app.global::<AppsStore>().set_menu_fixed("".into());
+            set_arabic(&app, false);
+        }
+    }
+}
+
+#[test]
+fn in_arabic_a_press_outside_a_menu_closes_it_and_one_inside_does_not() {
+    let app = app_with_messages(vec![]);
+    sized(&app, 1280., false);
+    set_arabic(&app, true);
+    let center = |r: [f32; 4]| LogicalPosition::new(r[0] + r[2] / 2., r[1] + r[3] / 2.);
+    let check = |name: &str, open: &dyn Fn(), is_open: &dyn Fn() -> bool| {
+        open();
+        settle();
+        let panel = rect(&labelled(&app, name, AccessibleRole::Groupbox).expect(name));
+        assert!(panel[0] < 640., "{name}: at {panel:?}, not on the left");
+        crate::pointer_pressed(&app, center(panel));
+        assert!(is_open(), "{name}: a press inside closed it");
+        crate::pointer_pressed(
+            &app,
+            LogicalPosition::new(panel[0] + panel[2] + 2., panel[1] + 10.),
+        );
+        assert!(!is_open(), "{name}: a press right of it kept it open");
+        open();
+        settle();
+        crate::pointer_pressed(&app, LogicalPosition::new(panel[0] - 2., panel[1] + 10.));
+        assert!(!is_open(), "{name}: a press left of it kept it open");
+    };
+    check(
+        "Settings and more",
+        &|| app.global::<TopBarStore>().set_more_open(true),
+        &|| app.global::<TopBarStore>().get_more_open(),
+    );
+    check(
+        "Your profile",
+        &|| app.global::<SettingsStore>().set_profile_open(true),
+        &|| app.global::<SettingsStore>().get_profile_open(),
+    );
 }
