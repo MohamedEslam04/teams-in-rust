@@ -22,7 +22,7 @@ component RatingChoice inherits Rectangle {
     min-width: 96px;
     preferred-width: 96px;
     horizontal-stretch: 1;
-    border-radius: 8px;
+    border-radius: Theme.radius-call-rating-choice;
     border-width: root.picked ? 2px : 1px;
     border-color: root.picked ? root.c.accent : root.c.border;
     background: root.picked ? root.c.selected : touch.has-hover ? root.c.surface-hover : root.c.surface;
@@ -33,7 +33,7 @@ component RatingChoice inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     VerticalLayout {
         alignment: center;
-        spacing: 4px;
+        spacing: Theme.gap-call-rating-choice;
         Text {
             text: root.emoji;
             font-size: 28px * Theme.font-scale;
@@ -91,7 +91,7 @@ component IssueRow inherits Rectangle {
     in property <bool> on;
     callback toggled();
     height: 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-feedback-check-row;
     background: touch.has-hover ? root.c.surface-hover : transparent;
     accessible-role: checkbox;
     accessible-label: root.text;
@@ -99,14 +99,14 @@ component IssueRow inherits Rectangle {
     accessible-checked: root.on;
     accessible-action-default => { root.toggled(); }
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 10px;
+        padding-left: Theme.pad-call-feedback-check-side;
+        padding-right: Theme.pad-call-feedback-check-side;
+        spacing: Theme.gap-call-feedback-check;
         Rectangle {
             width: 18px;
             height: 18px;
             y: (parent.height - self.height) / 2;
-            border-radius: 3px;
+            border-radius: Theme.radius-call-feedback-check-box;
             border-width: 1px;
             border-color: root.on ? root.c.accent-strong : root.c.fg-subtle;
             background: root.on ? root.c.accent-strong : transparent;
@@ -141,7 +141,7 @@ component FeedbackButton inherits Rectangle {
     callback clicked();
     height: 34px;
     width: max(88px, txt.preferred-width + 28px);
-    border-radius: 4px;
+    border-radius: Theme.radius-call-feedback-button;
     border-width: root.primary ? 0px : 1px;
     border-color: root.c.border;
     background: root.primary ? (touch.has-hover && root.enabled ? root.c.accent : root.c.accent-strong)
@@ -219,15 +219,15 @@ export component CallFeedback inherits Rectangle {
         height: content.preferred-height;
         x: (parent.width - self.width) / 2;
         y: max(8px, (parent.height - self.height) / 2);
-        border-radius: 8px;
+        border-radius: Theme.radius-call-feedback;
         border-width: 1px;
         border-color: root.c.border;
         background: root.c.bg;
         drop-shadow-blur: 16px;
         drop-shadow-color: Fixed.black-80;
         content := VerticalLayout {
-            padding: 20px;
-            spacing: 14px;
+            padding: Theme.pad-call-feedback;
+            spacing: Theme.gap-call-feedback;
             Text {
                 text: @tr("How was the call quality?");
                 color: root.c.fg;
@@ -237,7 +237,7 @@ export component CallFeedback inherits Rectangle {
                 wrap: word-wrap;
             }
             HorizontalLayout {
-                spacing: 12px;
+                spacing: Theme.gap-call-feedback-ratings;
                 RatingChoice {
                     c: root.c;
                     emoji: "👎";
@@ -254,7 +254,7 @@ export component CallFeedback inherits Rectangle {
                 }
             }
             if root.rating == "issues": VerticalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-call-feedback-issues;
                 HorizontalLayout {
                     alignment: start;
                     CategoryTab {
@@ -300,7 +300,7 @@ export component CallFeedback inherits Rectangle {
             }
             HorizontalLayout {
                 alignment: end;
-                spacing: 8px;
+                spacing: Theme.gap-call-feedback-buttons;
                 FeedbackButton {
                     c: root.c;
                     label: @tr("Dismiss");

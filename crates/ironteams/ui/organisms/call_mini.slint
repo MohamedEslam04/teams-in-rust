@@ -35,7 +35,7 @@ component MiniStage inherits Rectangle {
         y: 6px;
         width: more.preferred-width + 12px;
         height: 20px;
-        border-radius: 10px;
+        border-radius: self.height / 2;
         background: root.c.surface;
         more := Text {
             text: "+" + (CallStore.mini-more + CallStore.mini-people.length - root.count);
@@ -59,7 +59,7 @@ export component MiniButton inherits Rectangle {
     callback clicked();
     width: 30px;
     height: 30px;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-mini-button;
     background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -87,7 +87,7 @@ export component CallMini inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 360px;
     height: 280px;
-    border-radius: 8px;
+    border-radius: Theme.radius-call-mini;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -104,9 +104,9 @@ export component CallMini inherits Rectangle {
         }
     }
     VerticalLayout {
-        padding: 6px;
-        padding-top: 2px;
-        spacing: 4px;
+        padding: Theme.pad-call-mini;
+        padding-top: Theme.pad-call-mini-top;
+        spacing: Theme.gap-call-mini;
         Text {
             text: "⠿";
             color: root.c.fg-muted;
@@ -115,8 +115,8 @@ export component CallMini inherits Rectangle {
             accessible-role: none;
         }
         HorizontalLayout {
-            padding-left: 6px;
-            spacing: 4px;
+            padding-left: Theme.pad-call-mini-row-start;
+            spacing: Theme.gap-call-mini-row;
             Text {
                 text: CallStore.title;
                 color: root.c.fg;
@@ -142,8 +142,8 @@ export component CallMini inherits Rectangle {
             }
         }
         HorizontalLayout {
-            padding-left: 6px;
-            spacing: 2px;
+            padding-left: Theme.pad-call-mini-row-start;
+            spacing: Theme.gap-call-mini-controls;
             Text {
                 text: CallStore.phase == "ended" ? CallStore.ended : CallStore.timer;
                 color: root.c.fg-muted;
