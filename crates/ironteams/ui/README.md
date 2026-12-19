@@ -142,13 +142,14 @@ so it follows the Text size setting; a role named `text-fixed-<role>` does not. 
 four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`Theme.font-body`,
 `font-small`, `font-title` and `font-heading` are aliases of them), and the roles the atoms read
 (`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element) and the
-roles the molecules, the message box, the chat header and messages and the Settings area read.
-`atoms/`, every molecule except the `call_*` files, the message box files of `organisms/`
-(`composer*`, `dictation`, `voice_recorder`), the chat header and message organisms
-(`chat_header`, `chat_pane_header`, `chat_find_bar`, `message_pane`, `message_row`, `chat_column`,
-`chat_window`, `channel_posts`, `reaction_card`, `message_toast`) and the Settings files
-(`pages/settings*.slint`, `organisms/theme_editor.slint`) are in `token-clean.txt`, so they have no
-counted literal. A radius of
+roles the molecules, the message box, the chat header and messages, the Settings area, and the
+rail, top bar and chat list read. `atoms/`, every molecule except the `call_*` files, the message
+box files of `organisms/` (`composer*`, `dictation`, `voice_recorder`), the chat header and message
+organisms (`chat_header`, `chat_pane_header`, `chat_find_bar`, `message_pane`, `message_row`,
+`chat_column`, `chat_window`, `channel_posts`, `reaction_card`, `message_toast`), the Settings
+files (`pages/settings*.slint`, `organisms/theme_editor.slint`) and the organisms `app_rail`,
+`apps_rail`, `app_top_bar`, `topbar`, `sidebar`, `lists`, `chat_list_extras`,
+`communities_section` and `web_parity` are in `token-clean.txt`, so they have no counted literal. A radius of
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
 pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
 style the user picked; Classic gives the defaults.

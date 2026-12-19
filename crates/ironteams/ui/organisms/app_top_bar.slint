@@ -36,7 +36,7 @@ component UpdateChipBody inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     // The pill clips the progress bar to its rounded corners; the tooltip below must not be clipped.
     Rectangle {
-        border-radius: 14px;
+        border-radius: Theme.radius-update-chip;
         clip: true;
         // "Restart to update" is a filled button: the strong accent under white text (the light
         // accent is too pale for it), the light one while the pointer is on it.
@@ -46,7 +46,7 @@ component UpdateChipBody inherits Rectangle {
         HorizontalLayout {
             padding-left: root.pad;
             padding-right: root.pad;
-            spacing: root.narrow ? 0px : 6px;
+            spacing: root.narrow ? 0px : Theme.gap-update-chip;
             Image {
                 source: root.downloading ? @image-url("../icons/download.svg") : @image-url("../icons/sync.svg");
                 colorize: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.accent;
@@ -60,8 +60,8 @@ component UpdateChipBody inherits Rectangle {
                 max-width: root.narrow ? 0px : 10000px;
                 text: root.words;
                 color: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.fg;
-                font-size: 12px * Theme.font-scale;
-                font-weight: 600;
+                font-size: Theme.text-update-chip;
+                font-weight: Theme.weight-update-chip;
                 vertical-alignment: center;
             }
         }
@@ -84,14 +84,14 @@ component UpdateChipBody inherits Rectangle {
         z: 100;
         width: tip.preferred-width + 16px;
         height: tip.preferred-height + 10px;
-        border-radius: 4px;
+        border-radius: Theme.radius-tooltip;
         border-width: 1px;
         border-color: Theme.content.border;
         background: Theme.content.surface;
         tip := Text {
             text: root.words;
             color: Theme.content.fg;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-update-chip-tip;
         }
     }
 }
@@ -141,18 +141,18 @@ export component AppTopBar inherits Rectangle {
     // Its start (the logo, Back and Forward, the search box), a stretch, and its end (the notices,
     // the update chip, More and my photo).
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 12px;
+        padding-left: Theme.pad-app-top-bar;
+        padding-right: Theme.pad-app-top-bar;
+        spacing: Theme.gap-app-top-bar;
         HorizontalLayout {
             layout-order: root.flip(1);
             // Narrow windows give the room to the search box: the logo alone.
             width: root.window-width < 1000px ? 30px : 260px;
-            spacing: 8px;
+            spacing: Theme.gap-app-top-bar-title;
             Image { layout-order: root.flip(1); source: @image-url("../icons/logo.svg"); colorize: Theme.accent; width: 22px; height: 22px; y: (parent.height - self.height) / 2; }
             // Beside the logo in Arabic too, where the name's own direction would put it at the
             // other end of the room.
-            if root.window-width >= 1000px: Text { layout-order: root.flip(2); text: "IronTeams"; color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Shell.mirror ? TextHorizontalAlignment.right : TextHorizontalAlignment.start; }
+            if root.window-width >= 1000px: Text { layout-order: root.flip(2); text: "IronTeams"; color: Theme.fg; font-size: Theme.text-app-top-bar-title; font-weight: Theme.weight-app-top-bar-title; vertical-alignment: center; horizontal-alignment: Shell.mirror ? TextHorizontalAlignment.right : TextHorizontalAlignment.start; }
         }
         NavButtons { layout-order: root.flip(2); }
         top-search := TopSearch {
@@ -162,7 +162,7 @@ export component AppTopBar inherits Rectangle {
             changed x => { TopBarStore.box-x = self.absolute-position.x; }
         }
         Rectangle { layout-order: root.flip(4); horizontal-stretch: 1; }
-        if !root.connected: Text { layout-order: root.flip(5); text: @tr("Reconnecting…"); color: Theme.warning; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+        if !root.connected: Text { layout-order: root.flip(5); text: @tr("Reconnecting…"); color: Theme.warning; font-size: Theme.text-app-top-bar-status; vertical-alignment: center; }
         // Focus mode (banners held back, this device only): click to turn it off.
         if SettingsStore.focus-on: Pill {
             layout-order: root.flip(6);
@@ -194,7 +194,7 @@ export component AppTopBar inherits Rectangle {
                 y: -1px;
                 width: 10px;
                 height: 10px;
-                border-radius: 5px;
+                border-radius: Theme.radius-others-dot;
                 background: Theme.unread-badge;
                 border-width: 1.5px;
                 border-color: Theme.topbar;

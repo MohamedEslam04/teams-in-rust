@@ -10,17 +10,17 @@ export component CommunitiesSection inherits VerticalLayout {
     callback open(string);
     for comm in TeamsStore.communities: Rectangle {
         height: 40px;
-        border-radius: 4px;
+        border-radius: Theme.radius-community-row;
         background: ct.has-hover ? root.c.surface-hover : transparent;
         accessible-role: list-item;
         accessible-label: comm.name;
         accessible-action-default => { root.open(comm.id); }
         HorizontalLayout {
-            padding-left: 12px;
-            spacing: 10px;
+            padding-left: Theme.pad-community-row;
+            spacing: Theme.gap-community-row;
             // The community's letters on a tone of its own, as the chat rows' pictures have.
             Avatar { c: root.c; size: 24px; y: 8px; initials: comm.initials; tone: comm.color; text-size: 10px * Theme.font-scale; text-weight: 700; }
-            Text { text: comm.name; color: root.c.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; }
+            Text { text: comm.name; color: root.c.fg; font-size: Theme.text-community-row; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; }
         }
         ct := TouchArea { mouse-cursor: pointer; clicked => { root.open(comm.id); } }
     }
