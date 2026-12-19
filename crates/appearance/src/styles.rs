@@ -237,7 +237,8 @@ static BUILTINS: LazyLock<Vec<StyleDef>> = LazyLock::new(|| {
             },
             suggested_theme: None,
         },
-        // Starting values, to be confirmed at the picture review (U3).
+        // Final values (U3): the Calm of the approved mockup (StylePresets), drawn by the
+        // `style-calm-*` pictures of `ui_tests/style_shots.rs`.
         StyleDef {
             id: CALM_ID.to_owned(),
             name: "Calm".to_owned(),
@@ -327,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn classic_and_calm_have_their_starting_values() {
+    fn classic_and_calm_have_their_final_values() {
         let classic = classic();
         assert_eq!(classic.id, CLASSIC_ID);
         assert_eq!(

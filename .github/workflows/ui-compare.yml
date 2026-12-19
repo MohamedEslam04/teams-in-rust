@@ -11,8 +11,9 @@
 # 14 minutes; one after the other they made the run 17-24 minutes), and a third job compares them.
 #
 # Each picture set is drawn by a test process of its own: Slint's mocked clock is process-wide, and
-# the picture tests would move each other's animations (style_shots is two tests, light and dark,
-# so each fits the 10-minute limit).
+# the picture tests would move each other's animations (style_shots is four tests, light and dark
+# in Classic and in Calm, so each fits the 10-minute limit). A base without the Calm tests runs
+# none for those two lines (0 tests, a pass), and its Calm pictures count as differences.
 #
 # Fonts are pinned: SLINT_FONT_PATH names the DejaVu files of the runner's fonts-dejavu-core, so the
 # pictures do not depend on what fontconfig answers on the runner image.
@@ -115,6 +116,8 @@ jobs:
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_light_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_dark_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_calm_light_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_calm_dark_to_png
       - uses: actions/upload-artifact@v7
         with:
           name: ui-shots-head
@@ -192,6 +195,8 @@ jobs:
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_light_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_dark_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_calm_light_to_png
+          timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::style_shots::style_calm_dark_to_png
       - uses: actions/upload-artifact@v7
         if: steps.base.outputs.present == 'true'
         with:
