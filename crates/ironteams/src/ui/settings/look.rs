@@ -8,7 +8,8 @@
 //!
 //!
 //! The Customize sheet (PR U1b) shows the seeds as rows (`look-values`): Shape (corners, edges),
-//! Space (spacing) and More (motion, tidy sizes); the layout rows come with their PRs. Calm's tile
+//! Space (spacing, list width, header: PR L3) and More (motion, tidy sizes); the other layout rows
+//! come with their PRs. Calm's tile
 //! offers its theme ("Use Moss too"), applied only when asked, through the normal theme pick. A
 //! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
 //! renamed and deleted.
@@ -147,6 +148,15 @@ const SPACING_STEPS: &[Step] = &[
     ("1", "Classic", "Spacing as today"),
     ("2", "Roomy", "More room around things"),
 ];
+const LIST_WIDTH_STEPS: &[Step] = &[
+    ("narrow", "Narrow", "A narrower chat list"),
+    ("medium", "Medium", "The chat list as wide as today"),
+    ("wide", "Wide", "A wider chat list"),
+];
+const HEADER_STEPS: &[Step] = &[
+    ("tall", "Tall", "The chat header as today"),
+    ("slim", "Slim", "A shorter chat header"),
+];
 const MOTION_STEPS: &[Step] = &[
     ("0", "Calmer", "Shorter animations"),
     ("1", "Classic", "Animations as today"),
@@ -210,6 +220,22 @@ fn rows(def: &StyleDef, high_contrast: bool, reduced_motion: bool) -> Vec<LookRo
             "Spacing",
             seeds.spacing.to_string(),
             SPACING_STEPS,
+            "",
+        ),
+        row(
+            "lw",
+            "",
+            "List width",
+            def.choices.list_width.slug().to_string(),
+            LIST_WIDTH_STEPS,
+            "",
+        ),
+        row(
+            "hd",
+            "",
+            "Header",
+            def.choices.header.slug().to_string(),
+            HEADER_STEPS,
             "",
         ),
         row(
