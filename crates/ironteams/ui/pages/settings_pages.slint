@@ -372,7 +372,7 @@ export component ChatsPage inherits SettingsSections {
                     property <EmojiItem> item: SettingsStore.quick-reactions[i];
                     width: 36px;
                     height: 36px;
-                    border-radius: Theme.radius-quick-reaction;
+                    border-radius: Theme.radius-settings-quick-reaction;
                     border-width: 1px;
                     border-color: slot.has-hover ? Theme.accent : Theme.border;
                     background: slot.has-hover ? Theme.surface-hover : transparent;
@@ -382,7 +382,7 @@ export component ChatsPage inherits SettingsSections {
                     Text {
                         text: parent.filled ? parent.item.emoji : "+";
                         color: parent.filled ? Theme.fg : Theme.fg-subtle;
-                        font-size: parent.filled ? Theme.text-quick-reaction : Theme.font-heading;
+                        font-size: parent.filled ? Theme.text-settings-quick-reaction : Theme.font-heading;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-role: none;

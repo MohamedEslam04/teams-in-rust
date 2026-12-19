@@ -43,13 +43,13 @@ export component HeaderMenu inherits Rectangle {
     property <string> view: "main";
     out property <length> menu-height: lay.preferred-height + 2px;
     background: Theme.surface;
-    border-radius: 6px;
+    border-radius: Theme.radius-header-menu;
     border-width: 1px;
     border-color: Theme.border;
     accessible-role: groupbox;
     accessible-label: root.channel ? @tr("More channel options") : @tr("More chat options");
     lay := VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-header-menu;
         if root.view == "main" && root.extras: VerticalLayout {
             if root.can-people: MenuItem { variant: MenuItemVariant.header;
                 label: @tr("View and add participants");
@@ -219,17 +219,17 @@ export component RemoveHistoryConfirm inherits DialogFrame {
     title: @tr("Remove chat history?");
     close => { root.cancel(); }
     body := VerticalLayout {
-        spacing: 12px;
+        spacing: Theme.gap-remove-history;
         Text {
             text: @tr("The messages so far will be removed for you only. The other people in the chat keep them.");
             color: root.c.fg-muted;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-remove-history;
             wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
+            spacing: Theme.gap-remove-history-buttons;
             // The keys: Esc and Enter, from the moment the dialog opens.
             FocusScope {
                 width: 0px;

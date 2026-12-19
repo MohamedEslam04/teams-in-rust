@@ -683,20 +683,20 @@ export component MessagePane inherits Rectangle {
         height: root.bar-height;
         HorizontalLayout {
             alignment: center;
-            spacing: 8px;
-            padding-top: 6px;
-            padding-bottom: 6px;
+            spacing: Theme.gap-jump-bar;
+            padding-top: Theme.pad-jump-bar-y;
+            padding-bottom: Theme.pad-jump-bar-y;
             if root.unread-above: Rectangle {
                 width: unread-text.preferred-width + 28px;
-                border-radius: 16px;
+                border-radius: Theme.radius-jump-pill;
                 background: unread-touch.has-hover ? Theme.surface-hover : Theme.surface;
                 border-width: 1px;
                 border-color: Theme.accent;
                 unread-text := Text {
                     text: @tr("↑ New messages · {}", root.unread-count);
                     color: Theme.fg;
-                    font-size: 12px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-jump-pill;
+                    font-weight: Theme.weight-jump-pill;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -710,15 +710,15 @@ export component MessagePane inherits Rectangle {
             }
             if root.show-first: Rectangle {
                 width: first-text.preferred-width + 28px;
-                border-radius: 16px;
+                border-radius: Theme.radius-jump-pill;
                 background: first-touch.has-hover ? Theme.surface-hover : Theme.surface;
                 border-width: 1px;
                 border-color: Theme.border;
                 first-text := Text {
                     text: @tr("↑ Jump to first");
                     color: Theme.fg;
-                    font-size: 12px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-jump-pill;
+                    font-weight: Theme.weight-jump-pill;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -744,7 +744,7 @@ export component MessagePane inherits Rectangle {
             }
             if root.show-newest: Rectangle {
                 width: jump-text.preferred-width + 28px;
-                border-radius: 16px;
+                border-radius: Theme.radius-jump-pill;
                 // White on `accent` is 3.2:1; `accent-strong` is the fill that reads.
                 background: Theme.accent-strong;
                 border-width: 1px;
@@ -752,8 +752,8 @@ export component MessagePane inherits Rectangle {
                 jump-text := Text {
                     text: root.new-count > 0 ? @tr("↓ Jump to newest · {}", root.new-count) : @tr("↓ Jump to newest");
                     color: Theme.on-accent;
-                    font-size: 12px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-jump-pill;
+                    font-weight: Theme.weight-jump-pill;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -778,14 +778,14 @@ export component MessagePane inherits Rectangle {
         background: Theme.main;
         VerticalLayout {
             alignment: center;
-            spacing: 12px;
-            padding-left: 24px;
-            padding-right: 24px;
+            spacing: Theme.gap-chat-unavailable;
+            padding-left: Theme.pad-chat-unavailable-x;
+            padding-right: Theme.pad-chat-unavailable-x;
             Image { source: @image-url("../icons/chat.svg"); colorize: Theme.border; width: 72px; height: 72px; }
             Text {
                 text: root.unavailable-text;
                 color: Theme.fg-subtle;
-                font-size: 14px * Theme.font-scale;
+                font-size: Theme.text-chat-unavailable;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
@@ -803,12 +803,12 @@ export component MessagePane inherits Rectangle {
         height: 24px;
         width: max(200px, older-row.preferred-width);
         x: (parent.width - self.width) / 2;
-        border-radius: 12px;
+        border-radius: Theme.radius-history-pill;
         background: Theme.surface;
         older-row := HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 8px;
+            padding-left: Theme.pad-history-pill-x;
+            padding-right: Theme.pad-history-pill-x;
+            spacing: Theme.gap-history-pill;
             alignment: center;
             if !older-pill.failed: VerticalLayout {
                 alignment: center;
@@ -821,7 +821,7 @@ export component MessagePane inherits Rectangle {
                     : (older-pill.failed ? @tr("Couldn't read older messages ({} read)", root.nav-error)
                         : (root.loading-progress > 0 ? @tr("Loading older messages… ({} read)", root.loading-progress) : @tr("Loading older messages…")));
                 color: older-pill.failed ? Theme.danger-text : Theme.fg-muted;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-history-pill;
                 vertical-alignment: center;
             }
             if older-pill.failed: Rectangle {
@@ -829,8 +829,8 @@ export component MessagePane inherits Rectangle {
                 retry-text := Text {
                     text: @tr("Retry");
                     color: retry-touch.has-hover ? Theme.accent-strong : Theme.accent;
-                    font-size: 12px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-history-pill-action;
+                    font-weight: Theme.weight-history-pill-action;
                     vertical-alignment: center;
                 }
                 retry-touch := TouchArea {
@@ -846,8 +846,8 @@ export component MessagePane inherits Rectangle {
                 stop-text := Text {
                     text: older-pill.failed ? @tr("Dismiss") : @tr("Stop");
                     color: stop-touch.has-hover ? Theme.accent-strong : Theme.accent;
-                    font-size: 12px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-history-pill-action;
+                    font-weight: Theme.weight-history-pill-action;
                     vertical-alignment: center;
                 }
                 stop-touch := TouchArea {
@@ -870,9 +870,9 @@ export component MessagePane inherits Rectangle {
         accessible-label: root.current-title != "" ? @tr("Say hello to {}", root.current-title) : @tr("No messages yet");
         VerticalLayout {
             alignment: center;
-            spacing: 12px;
-            padding-left: 24px;
-            padding-right: 24px;
+            spacing: Theme.gap-chat-empty;
+            padding-left: Theme.pad-chat-empty-x;
+            padding-right: Theme.pad-chat-empty-x;
             HorizontalLayout {
                 alignment: center;
                 Image { source: @image-url("../icons/chat.svg"); colorize: Theme.border; width: 56px; height: 56px; accessible-role: none; }
@@ -880,7 +880,7 @@ export component MessagePane inherits Rectangle {
             Text {
                 text: root.current-title != "" ? @tr("Say hello to {}", root.current-title) : @tr("No messages yet");
                 color: Theme.fg-muted;
-                font-size: 14px * Theme.font-scale;
+                font-size: Theme.text-chat-empty;
                 horizontal-alignment: center;
                 wrap: word-wrap;
                 accessible-role: none;
@@ -900,7 +900,7 @@ export component MessagePane inherits Rectangle {
         height: 24px;
         width: latest-text.preferred-width + 52px;
         x: (parent.width - self.width) / 2;
-        border-radius: 12px;
+        border-radius: Theme.radius-history-pill;
         background: Theme.surface;
         Spinner { x: 12px; y: 5px; }
         latest-text := Text {
@@ -908,7 +908,7 @@ export component MessagePane inherits Rectangle {
             width: parent.width - 42px;
             text: root.posts-mode ? @tr("Loading new posts…") : @tr("Loading new messages…");
             color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-history-pill;
             horizontal-alignment: center;
             vertical-alignment: center;
         }

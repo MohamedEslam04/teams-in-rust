@@ -61,3 +61,14 @@ organisms/composer_send.slint
 organisms/composer_toolbar.slint
 organisms/dictation.slint
 organisms/voice_recorder.slint
+# organisms/: the chat header and messages (PR 7)
+organisms/chat_header.slint
+organisms/chat_pane_header.slint
+organisms/chat_find_bar.slint
+organisms/message_pane.slint
+organisms/message_row.slint
+organisms/chat_column.slint
+organisms/chat_window.slint
+organisms/channel_posts.slint
+organisms/reaction_card.slint
+organisms/message_toast.slint

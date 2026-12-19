@@ -41,16 +41,16 @@ export component RecapTab inherits Rectangle {
     Rectangle {
         y: 8px;
         height: parent.height - 16px;
-        border-radius: 4px;
+        border-radius: Theme.radius-header-tab;
         background: touch.has-hover && !root.active ? Theme.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
     VerticalLayout {
         alignment: center;
-        padding-left: 8px;
-        padding-right: 8px;
-        tab-label := Text { text: @tr("Recap"); color: root.active || touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: 14px * Theme.font-scale; font-weight: root.active ? 600 : 400; overflow: elide; accessible-role: none; }
-        Rectangle { height: 3px; border-radius: 1px; background: root.active ? Theme.accent : transparent; }
+        padding-left: Theme.pad-header-tab;
+        padding-right: Theme.pad-header-tab;
+        tab-label := Text { text: @tr("Recap"); color: root.active || touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: Theme.text-header-tab; font-weight: root.active ? Theme.weight-header-tab-active : Theme.weight-header-tab; overflow: elide; accessible-role: none; }
+        Rectangle { height: 3px; border-radius: Theme.radius-header-tab-line; background: root.active ? Theme.accent : transparent; }
     }
     keys := FocusScope {
         width: 0px;
@@ -69,7 +69,7 @@ export component RecapTab inherits Rectangle {
     if root.focus-visible: Rectangle {
         y: 6px;
         height: parent.height - 12px;
-        border-radius: 6px;
+        border-radius: Theme.radius-header-tab-focus;
         border-width: 2px;
         border-color: Theme.accent;
     }
@@ -135,9 +135,9 @@ export component ChatPaneHeader inherits Rectangle {
     height: 60px;
     background: Theme.panel;
     HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 16px;
-        spacing: 12px;
+        padding-left: Theme.pad-pane-header-start;
+        padding-right: Theme.pad-pane-header-end;
+        spacing: Theme.gap-pane-header;
         if root.single-pane && root.thread-root == "": IconButton {
             icon: @image-url("../icons/back.svg");
             y: 14px;
@@ -225,7 +225,7 @@ export component ChatPaneHeader inherits Rectangle {
             height: 32px;
             width: 260px;
             horizontal-stretch: 0;
-            border-radius: 4px;
+            border-radius: Theme.radius-rename-box;
             background: Theme.panel;
             border-width: 1px;
             border-color: Theme.accent;
@@ -247,7 +247,7 @@ export component ChatPaneHeader inherits Rectangle {
                     width: parent.width - 20px;
                     text <=> root.rename-text;
                     color: Theme.fg;
-                    font-size: 15px * Theme.font-scale;
+                    font-size: Theme.text-rename-input;
                     single-line: true;
                     vertical-alignment: center;
                     accessible-role: text-input;
@@ -304,15 +304,15 @@ export component ChatPaneHeader inherits Rectangle {
             Rectangle {
                 y: 8px;
                 height: parent.height - 16px;
-                border-radius: 4px;
+                border-radius: Theme.radius-header-tab;
                 background: tab-touch.has-hover && !tab-item.active ? Theme.surface-hover : transparent;
                 animate background { duration: Motion.quick; }
             }
             VerticalLayout {
                 alignment: center;
-                padding-left: 8px;
-                padding-right: 8px;
-                tab-label := Text { text: tab.l; color: tab-item.active || tab-touch.has-hover ? Theme.fg : Theme.fg-muted; animate color { duration: Motion.quick; } font-size: 14px * Theme.font-scale; font-weight: tab-item.active ? 600 : 400; overflow: elide; accessible-role: none; }
+                padding-left: Theme.pad-header-tab;
+                padding-right: Theme.pad-header-tab;
+                tab-label := Text { text: tab.l; color: tab-item.active || tab-touch.has-hover ? Theme.fg : Theme.fg-muted; animate color { duration: Motion.quick; } font-size: Theme.text-header-tab; font-weight: tab-item.active ? Theme.weight-header-tab-active : Theme.weight-header-tab; overflow: elide; accessible-role: none; }
                 // Where the underline goes; the bar itself is drawn by the header.
                 tab-line := Rectangle { height: 3px; }
             }
@@ -339,7 +339,7 @@ export component ChatPaneHeader inherits Rectangle {
             if tab-item.focus-visible: Rectangle {
                 y: 6px;
                 height: parent.height - 12px;
-                border-radius: 6px;
+                border-radius: Theme.radius-header-tab-focus;
                 border-width: 2px;
                 border-color: Theme.accent;
             }
@@ -393,7 +393,7 @@ export component ChatPaneHeader inherits Rectangle {
             height: 32px;
             y: 14px;
             horizontal-stretch: 0;
-            border-radius: 4px;
+            border-radius: Theme.radius-people-button;
             background: people-touch.has-hover || PeopleStore.participants-open ? Theme.surface-hover : transparent;
             accessible-role: button;
             accessible-label: @tr("View and add participants");
@@ -403,7 +403,7 @@ export component ChatPaneHeader inherits Rectangle {
                 PeopleStore.command("participants-open", "");
             }
             Icon { source: @image-url("../icons/people.svg"); x: 8px; y: 8px; width: 16px; height: 16px; tint: Theme.fg-muted; }
-            people-count := Text { x: 30px; text: PeopleStore.member-count; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            people-count := Text { x: 30px; text: PeopleStore.member-count; color: Theme.fg-muted; font-size: Theme.text-people-count; vertical-alignment: center; }
             people-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => {
@@ -470,7 +470,7 @@ export component ChatPaneHeader inherits Rectangle {
         y: root.tab-y;
         width: root.tab-w;
         height: 3px;
-        border-radius: 1px;
+        border-radius: Theme.radius-header-tab-line;
         background: Theme.accent;
         animate x, width { duration: Motion.normal; easing: ease-out-quart; }
     }
