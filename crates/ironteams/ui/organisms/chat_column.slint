@@ -88,9 +88,9 @@ export component ChatColumn inherits Rectangle {
                 clicked => { root.activated(); }
             }
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: root.closable ? 12px : 16px;
-                spacing: 10px;
+                padding-left: Theme.pad-chat-column-start;
+                padding-right: root.closable ? Theme.pad-chat-column-end-closable : Theme.pad-chat-column-end;
+                spacing: Theme.gap-chat-column;
                 if root.glyph == "meeting": GlyphAvatar {
                     y: (parent.height - self.height) / 2;
                     size: 32px;
@@ -126,8 +126,8 @@ export component ChatColumn inherits Rectangle {
                 Text {
                     text: root.chat-title;
                     color: Theme.fg;
-                    font-size: (root.closable ? 17px : 16px) * Theme.font-scale;
-                    font-weight: 700;
+                    font-size: root.closable ? Theme.text-chat-column-title-closable : Theme.text-chat-column-title;
+                    font-weight: Theme.weight-chat-column-title;
                     vertical-alignment: center;
                     overflow: elide;
                     accessible-role: text;

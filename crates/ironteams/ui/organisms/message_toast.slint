@@ -90,7 +90,7 @@ component CardButton inherits Rectangle {
     callback clicked();
     height: 32px;
     horizontal-stretch: 1;
-    border-radius: MessageToastStore.square ? 0px : 4px;
+    border-radius: MessageToastStore.square ? 0px : Theme.radius-toast-button;
     background: touch.has-hover ? root.tone.brighter(0.25) : root.tone;
     accessible-role: button;
     accessible-label: root.label;
@@ -98,8 +98,8 @@ component CardButton inherits Rectangle {
     Text {
         text: root.text != "" ? root.text : root.label;
         color: root.fg;
-        font-size: 13px * Theme.font-scale;
-        font-weight: 600;
+        font-size: Theme.text-toast-button;
+        font-weight: Theme.weight-toast-button;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -118,7 +118,7 @@ component HeaderButton inherits Rectangle {
     callback clicked();
     width: 26px;
     height: 26px;
-    border-radius: 13px;
+    border-radius: Theme.radius-toast-header-button;
     background: touch.has-hover ? Fixed.white-33 : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -145,7 +145,7 @@ component QuickReaction inherits Rectangle {
     callback picked();
     width: 28px;
     height: 28px;
-    border-radius: 6px;
+    border-radius: Theme.radius-toast-reaction;
     border-width: touch.has-hover ? 1px : 0px;
     border-color: Fixed.white;
     accessible-role: button;
@@ -153,7 +153,7 @@ component QuickReaction inherits Rectangle {
     accessible-action-default => { root.picked(); }
     Text {
         text: root.emoji;
-        font-size: 16px;
+        font-size: Theme.text-fixed-toast-reaction;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: none;
@@ -191,9 +191,9 @@ export component MessageToast inherits Rectangle {
         running: !root.shown;
         triggered => { root.shown = true; }
     }
-    border-radius: MessageToastStore.square ? 0px : 8px;
+    border-radius: MessageToastStore.square ? 0px : Theme.radius-toast;
     background: Theme.accent-strong;
-    drop-shadow-blur: MessageToastStore.square ? 0px : 24px;
+    drop-shadow-blur: MessageToastStore.square ? 0px : Theme.elev-toast;
     drop-shadow-color: Fixed.black-b0;
     accessible-role: groupbox;
     accessible-label: (root.is-call ? @tr("Incoming call") : root.is-calendar ? @tr("Reminder") : @tr("New message")) + ": " + root.card.title;
@@ -219,12 +219,12 @@ export component MessageToast inherits Rectangle {
         }
 
         col := VerticalLayout {
-            padding: 12px;
-            spacing: 10px;
+            padding: Theme.pad-toast;
+            spacing: Theme.gap-toast;
 
             // The app and the card's buttons.
             HorizontalLayout {
-                spacing: 4px;
+                spacing: Theme.gap-toast-header;
                 height: 26px;
                 Rectangle {
                     width: 16px;
@@ -239,8 +239,8 @@ export component MessageToast inherits Rectangle {
                 Text {
                     text: "IronTeams";
                     color: Fixed.white;
-                    font-size: 12px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-toast-app;
+                    font-weight: Theme.weight-toast-app;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     accessible-role: none;
@@ -270,7 +270,7 @@ export component MessageToast inherits Rectangle {
             msg := Rectangle {
                 height: row.preferred-height;
                 row := HorizontalLayout {
-                    spacing: 10px;
+                    spacing: Theme.gap-toast-message;
                     VerticalLayout {
                         alignment: start;
                         if !root.card.meeting && !root.is-calendar: Avatar {
@@ -283,7 +283,7 @@ export component MessageToast inherits Rectangle {
                         if root.card.meeting || root.is-calendar: Rectangle {
                             width: 40px;
                             height: 40px;
-                            border-radius: 20px;
+                            border-radius: Theme.radius-toast-icon;
                             background: Fixed.toast-light;
                             accessible-role: none;
                             Icon {
@@ -299,12 +299,12 @@ export component MessageToast inherits Rectangle {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: start;
-                        spacing: 2px;
+                        spacing: Theme.gap-toast-text;
                         Text {
                             text: root.card.title;
                             color: Fixed.white;
-                            font-size: 14px * Theme.font-scale;
-                            font-weight: 700;
+                            font-size: Theme.text-toast-title;
+                            font-weight: Theme.weight-toast-title;
                             overflow: elide;
                             horizontal-alignment: root.card.rtl-title ? right : left;
                             accessible-role: text;
@@ -313,7 +313,7 @@ export component MessageToast inherits Rectangle {
                         if root.card.sender != "": Text {
                             text: root.card.sender;
                             color: Fixed.white;
-                            font-size: 13px * Theme.font-scale;
+                            font-size: Theme.text-toast-sender;
                             overflow: elide;
                             horizontal-alignment: root.card.rtl-text ? right : left;
                             accessible-role: text;
@@ -335,7 +335,7 @@ export component MessageToast inherits Rectangle {
                                     width: parent.width;
                                     text: root.card.text;
                                     color: Fixed.white;
-                                    font-size: 13px * Theme.font-scale;
+                                    font-size: Theme.text-toast-body;
                                     wrap: word-wrap;
                                     horizontal-alignment: root.card.rtl-text ? right : left;
                                     accessible-role: text;
@@ -348,7 +348,7 @@ export component MessageToast inherits Rectangle {
                                 y: (parent.height - self.height) * (-body-scroll.viewport-y) / (body.preferred-height - parent.height);
                                 width: 3px;
                                 height: max(16px, parent.height * parent.height / body.preferred-height);
-                                border-radius: 1.5px;
+                                border-radius: self.width / 2;
                                 background: Fixed.white-b3;
                             }
                         }
@@ -381,14 +381,14 @@ export component MessageToast inherits Rectangle {
                     y: -4px;
                     width: pill-row.preferred-width + 8px;
                     height: 34px;
-                    border-radius: 8px;
+                    border-radius: Theme.radius-toast-reactions;
                     background: Fixed.toast-panel;
-                    drop-shadow-blur: 8px;
+                    drop-shadow-blur: Theme.elev-toast-reactions;
                     drop-shadow-color: Fixed.black-80;
                     pill-touch := TouchArea { }
                     pill-row := HorizontalLayout {
-                        padding: 3px;
-                        spacing: 2px;
+                        padding: Theme.pad-toast-reactions;
+                        spacing: Theme.gap-toast-reactions;
                         r-like := QuickReaction {
                             emoji: "\u{1f44d}";
                             label: @tr("Like");
@@ -415,7 +415,7 @@ export component MessageToast inherits Rectangle {
 
             // A reminder: Join (a Teams meeting), Snooze and Dismiss; Snooze offers the minutes.
             if root.is-calendar && !root.snooze-open: HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-toast-actions;
                 if root.card.can-join: CardButton {
                     label: @tr("Join");
                     tone: Fixed.white;
@@ -433,7 +433,7 @@ export component MessageToast inherits Rectangle {
                 }
             }
             if root.is-calendar && root.snooze-open: HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-toast-actions;
                 CardButton {
                     label: @tr("Snooze for 5 minutes");
                     text: @tr("5 min");
@@ -453,7 +453,7 @@ export component MessageToast inherits Rectangle {
 
             // A call: Accept and Decline.
             if root.is-call: HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-toast-actions;
                 CardButton {
                     label: @tr("Accept");
                     tone: Fixed.call-accept;
@@ -469,14 +469,14 @@ export component MessageToast inherits Rectangle {
             // Answer without opening the chat.
             if root.is-message && root.card.can-reply: reply-box := Rectangle {
                 height: 36px;
-                border-radius: 6px;
+                border-radius: Theme.radius-toast-reply;
                 background: Fixed.white-2e;
                 border-width: reply-input.has-focus ? 1px : 0px;
                 border-color: Fixed.white;
                 HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 4px;
-                    spacing: 6px;
+                    padding-left: Theme.pad-toast-reply-start;
+                    padding-right: Theme.pad-toast-reply-end;
+                    spacing: Theme.gap-toast-reply;
                     // @mentions: the people of the card's chat (a channel message: the channel).
                     reply-input := MentionInput {
                         horizontal-stretch: 1;
@@ -494,7 +494,7 @@ export component MessageToast inherits Rectangle {
                     }
                     Rectangle {
                         width: 32px;
-                        border-radius: 6px;
+                        border-radius: Theme.radius-toast-reply-send;
                         background: send-touch.has-hover ? Fixed.white-33 : transparent;
                         accessible-role: button;
                         accessible-label: @tr("Send reply");
@@ -519,7 +519,7 @@ export component MessageToast inherits Rectangle {
                     height: parent.height;
                     text: @tr("Send a quick reply");
                     color: Fixed.white-b3;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-toast-reply-hint;
                     vertical-alignment: center;
                     overflow: elide;
                     accessible-role: none;
@@ -553,11 +553,11 @@ export component MessageToast inherits Rectangle {
         y: 42px;
         width: 250px;
         height: 34px;
-        border-radius: 6px;
+        border-radius: Theme.radius-toast-menu;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
-        drop-shadow-blur: 12px;
+        drop-shadow-blur: Theme.elev-toast-menu;
         drop-shadow-color: Fixed.black-90;
         accessible-role: button;
         accessible-label: @tr("Turn off notifications for this chat");
@@ -567,7 +567,7 @@ export component MessageToast inherits Rectangle {
             width: parent.width - 24px;
             text: @tr("Turn off notifications for this chat");
             color: Theme.fg;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-toast-menu;
             vertical-alignment: center;
             overflow: elide;
             accessible-role: none;
@@ -597,7 +597,7 @@ export component MessageToasts inherits Rectangle {
     width: 340px;
     height: stack.preferred-height;
     stack := VerticalLayout {
-        spacing: MessageToastStore.square ? 1px : 8px;
+        spacing: MessageToastStore.square ? Theme.gap-toasts-square : Theme.gap-toasts;
         for card in MessageToastStore.toasts: MessageToast {
             card: card;
         }
