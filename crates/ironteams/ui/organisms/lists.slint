@@ -123,14 +123,14 @@ export component MenuBackRow inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole row into every menu instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-menu-back-row;
         background: touch.has-hover ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
+        padding-left: Theme.pad-menu-back-row;
+        padding-right: Theme.pad-menu-back-row;
+        spacing: Theme.gap-menu-back-row;
         Icon {
             c: root.c;
             // Two icons, not one turned: the software renderer does not draw `transform-rotation`.
@@ -143,7 +143,7 @@ export component MenuBackRow inherits Rectangle {
         Text {
             text: root.label;
             color: root.c.fg-subtle;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-menu-back-row;
             vertical-alignment: center;
             horizontal-alignment: Theme.start-align;
             overflow: elide;
@@ -172,8 +172,8 @@ component SortChoices inherits VerticalLayout {
     callback done();
     HorizontalLayout {
         height: 24px;
-        padding-left: 10px;
-        Text { text: @tr("Sort by"); color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: bottom; }
+        padding-left: Theme.pad-sort-choices;
+        Text { text: @tr("Sort by"); color: root.c.fg-subtle; font-size: Theme.text-sort-choices; vertical-alignment: bottom; }
     }
     MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Recent activity"); checked: root.sort == "recent"; clicked => { ListStore.command("sort", root.target + "\u{9}recent"); root.done(); } }
     MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("A to Z"); checked: root.sort == "alpha"; clicked => { ListStore.command("sort", root.target + "\u{9}alpha"); root.done(); } }
@@ -206,11 +206,11 @@ export component SortHeader inherits Rectangle {
         height: sort-items.preferred-height + 2px;
         Rectangle {
             background: root.c.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-menu;
             border-width: 1px;
             border-color: root.c.border;
             sort-items := VerticalLayout {
-                padding: 4px;
+                padding: Theme.pad-popup-menu;
                 SortChoices { c: root.c; target: root.target; sort: root.sort; done => { sort-menu.close(); } }
             }
         }
@@ -235,7 +235,7 @@ export component ItemMenu inherits Rectangle {
     property <string> view: "main";
 
     background: root.c.surface;
-    border-radius: 6px;
+    border-radius: Theme.radius-menu;
     border-width: 1px;
     border-color: root.c.border;
     // The menu fades in and grows from 0.97 (150 ms) each time it opens.
@@ -251,7 +251,7 @@ export component ItemMenu inherits Rectangle {
     }
 
     lay := VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-popup-menu;
         if root.view == "main": VerticalLayout {
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Mark as unread"); clicked => { root.mark-unread(); root.done(); } }
             // New Teams keeps pinned chats in Favorites (`migratedPinnedToFavorites`): one list.
@@ -372,11 +372,11 @@ export component ChannelMenu inherits Rectangle {
     out property <length> menu-height: lay.preferred-height + 2px;
     property <string> view: "main";
     background: root.c.surface;
-    border-radius: 6px;
+    border-radius: Theme.radius-menu;
     border-width: 1px;
     border-color: root.c.border;
     lay := VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-popup-menu;
         if root.view == "main": VerticalLayout {
             MenuItem { c: root.c; variant: MenuItemVariant.list; label: @tr("Manage notifications"); chevron: true; clicked => { root.view = "notify"; } }
             MenuItem { c: root.c; variant: MenuItemVariant.list;
@@ -417,14 +417,14 @@ export component SectionHead inherits Rectangle {
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole header into every list instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-section-head;
         background: head-touch.has-hover ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
+        padding-left: Theme.pad-section-head;
+        padding-right: Theme.pad-section-head;
+        spacing: Theme.gap-section-head;
         Icon {
             c: root.c;
             source: root.section.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
@@ -436,8 +436,8 @@ export component SectionHead inherits Rectangle {
         Text {
             text: root.section.name;
             color: head-touch.has-hover ? root.c.fg : root.c.fg-muted;
-            font-size: 12px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-section-head;
+            font-weight: Theme.weight-section-head;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
@@ -446,7 +446,7 @@ export component SectionHead inherits Rectangle {
             width: 8px;
             height: 8px;
             y: (parent.height - 8px) / 2;
-            border-radius: 4px;
+            border-radius: Theme.radius-section-head-dot;
             background: root.c.accent;
             accessible-role: text;
             accessible-label: @tr("{} unread", root.section.unread);
@@ -478,11 +478,11 @@ export component SectionHead inherits Rectangle {
         height: head-items.preferred-height + 2px;
         Rectangle {
             background: root.c.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-menu;
             border-width: 1px;
             border-color: root.c.border;
             head-items := VerticalLayout {
-                padding: 4px;
+                padding: Theme.pad-popup-menu;
                 if root.section.local: MenuItem { c: root.c; variant: MenuItemVariant.list;
                     label: @tr("Rename section");
                     clicked => {
@@ -510,7 +510,7 @@ export component SectionDialog inherits DialogFrame {
     title: ListStore.dialog == "rename-section" ? @tr("Rename section") : @tr("New section");
     close => { root.cancel(); }
     body := VerticalLayout {
-        spacing: 12px;
+        spacing: Theme.gap-section-dialog;
         FocusScope {
             height: 58px;
             capture-key-pressed(event) => {
@@ -528,7 +528,7 @@ export component SectionDialog inherits DialogFrame {
             }
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-section-dialog-buttons;
             alignment: end;
             if Theme.rtl: Button {
                 c: root.c;
@@ -558,16 +558,16 @@ export component LeaveChannelDialog inherits DialogFrame {
     title: @tr("Leave this channel?");
     close => { root.cancel(); }
     body := VerticalLayout {
-        spacing: 12px;
+        spacing: Theme.gap-leave-channel;
         Text {
             text: @tr("You will lose access to its posts and files until someone adds you again.");
             color: root.c.fg-muted;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-leave-channel;
             wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-leave-channel-buttons;
             alignment: end;
             // The keys: Esc and Enter, from the moment the dialog opens.
             FocusScope {

@@ -41,6 +41,16 @@ molecules/snippet_picker.slint
 molecules/spelling.slint
 molecules/teams_widgets.slint
 molecules/voice_player.slint
+# organisms/: the rail, the top bar and the chat list (the rest still to sweep)
+organisms/app_rail.slint
+organisms/apps_rail.slint
+organisms/app_top_bar.slint
+organisms/topbar.slint
+organisms/sidebar.slint
+organisms/lists.slint
+organisms/chat_list_extras.slint
+organisms/communities_section.slint
+organisms/web_parity.slint
 # the Settings area
 molecules/settings_kit.slint
 molecules/settings_widgets.slint

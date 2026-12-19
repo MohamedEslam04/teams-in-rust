@@ -31,13 +31,13 @@ component QuickCount inherits Rectangle {
     height: 18px;
     width: root.count > 0 ? max(18px, badge.preferred-width + 10px) : 0px;
     visible: root.count > 0;
-    border-radius: 9px;
+    border-radius: Theme.radius-quick-count;
     background: root.strong ? root.c.accent : transparent;
     badge := Text {
         text: root.count > 99 ? "99+" : root.count;
         color: root.strong ? root.c.on-accent : root.c.fg-subtle;
-        font-size: 11px * Theme.font-scale;
-        font-weight: root.strong ? 700 : 400;
+        font-size: Theme.text-quick-count;
+        font-weight: root.strong ? Theme.weight-quick-count-strong : Theme.weight-quick-count;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: none;
@@ -55,7 +55,9 @@ component QuickRow inherits Rectangle {
     in property <bool> active;
     callback clicked();
     height: 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-quick-row;
+    // The label is bold for a mention count that is not zero.
+    property <bool> emphasised: root.strong && root.count > 0;
     // The open view is an accent wash with a bar on its start edge, as the open chat is.
     background: root.active ? root.c.accent-tint : (t.has-hover ? root.c.surface-hover : transparent);
     accessible-role: button;
@@ -69,7 +71,7 @@ component QuickRow inherits Rectangle {
         y: 6px;
         width: 3px;
         height: parent.height - 12px;
-        border-radius: 2px;
+        border-radius: Theme.radius-list-mark;
         background: root.active ? root.c.accent : transparent;
     }
     // Slint does not mirror layouts, so the parts are placed by hand: in right to left the icon is
@@ -103,8 +105,8 @@ component QuickRow inherits Rectangle {
         height: root.height;
         text: root.label;
         color: root.c.fg;
-        font-size: 13px * Theme.font-scale;
-        font-weight: root.strong && root.count > 0 ? 700 : 400;
+        font-size: Theme.text-quick-row;
+        font-weight: root.emphasised ? Theme.weight-quick-row-strong : Theme.weight-quick-row;
         vertical-alignment: center;
         horizontal-alignment: Theme.start-align;
         overflow: elide;
@@ -188,24 +190,24 @@ export component ChatTipLayer inherits Rectangle {
         y: self.below + self.height > root.height ? self.below - 56px - self.height - 4px : self.below;
         width: min(root.width - 64px, max(120px, lay.preferred-width));
         height: lay.preferred-height;
-        border-radius: 4px;
+        border-radius: Theme.radius-chat-tip;
         background: root.c.panel;
         border-width: 1px;
         border-color: root.c.border;
-        drop-shadow-blur: 8px;
+        drop-shadow-blur: Theme.elev-chat-tip;
         drop-shadow-color: Fixed.black-60;
         accessible-role: text;
         accessible-label: ChatTipStore.title;
         accessible-description: ChatTipStore.private ? @tr("Private") : @tr("Standard");
         lay := VerticalLayout {
-            padding: 8px;
-            spacing: 2px;
-            Text { text: ChatTipStore.title; color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+            padding: Theme.pad-chat-tip;
+            spacing: Theme.gap-chat-tip;
+            Text { text: ChatTipStore.title; color: root.c.fg; font-size: Theme.text-chat-tip-title; font-weight: Theme.weight-chat-tip-title; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
             HorizontalLayout {
-                spacing: 4px;
+                spacing: Theme.gap-chat-tip-row;
                 alignment: start;
                 if ChatTipStore.private: Icon { c: root.c; source: @image-url("../icons/lock.svg"); width: 12px; height: 12px; y: 2px; tint: root.c.fg-subtle; }
-                Text { text: ChatTipStore.private ? @tr("Private") : @tr("Standard"); color: root.c.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
+                Text { text: ChatTipStore.private ? @tr("Private") : @tr("Standard"); color: root.c.fg-muted; font-size: Theme.text-chat-tip-kind; overflow: elide; accessible-role: none; }
             }
         }
     }
