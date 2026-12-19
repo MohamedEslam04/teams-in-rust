@@ -1,9 +1,13 @@
 //! Window state restore (plan 9.10) through Slint's testing backend: the saved size and the
 //! maximized flag land on the window, and the last chat is found in the sidebar models.
 
+use super::settings::{Home, Ui, store, window};
+use super::themes::restart;
 use super::*;
+use crate::Shell;
 use crate::window_state::{
-    RestorePlan, apply_restore, restore_command, restore_plan, start_page_restore,
+    RestorePlan, apply_restore, restore_command, restore_plan, sidebar_width_to_restore,
+    sidebar_width_to_save, start_page_restore,
 };
 use crate::{ChannelRow, ChatRow, TeamRow};
 use session::window_state::WindowState;
@@ -183,4 +187,94 @@ fn the_start_page_does_not_pull_the_user_away_from_a_page_they_opened() {
     let _timer = start_page_restore(&app, "calendar");
     testing::mock_elapsed_time(std::time::Duration::from_millis(400));
     assert_eq!(app.get_view(), "activity");
+}
+
+// ---- the chat list's width under the style's list width (PR L3) -------------------------------
+
+/// What the regular save (`capture`) would write for the window's chat list.
+fn list_saved(app: &AppWindow) -> Option<u32> {
+    sidebar_width_to_save(app.get_sidebar_width())
+}
+
+/// The chat list's width shown in a 1280 px window (wide enough that the conversation's 480 px
+/// never narrows it).
+fn list_shown(app: &AppWindow) -> f32 {
+    app.global::<Shell>()
+        .invoke_list_width(1280., app.get_sidebar_width())
+}
+
+/// Tries the list width `value` from the Customize sheet's row, and keeps it when `keep`.
+fn list_width(ui: &Ui, value: &str, keep: bool) {
+    let s = store(&ui.app);
+    s.invoke_command("look-set".into(), format!("lw={value}").into());
+    if keep {
+        s.invoke_command("look-keep".into(), "".into());
+    }
+}
+
+/// Starts the window again from what was saved, as `install` restores it.
+fn restarted(ui: &Ui, saved: Option<u32>) -> AppWindow {
+    let app = restart(ui);
+    if let Some(w) = sidebar_width_to_restore(saved) {
+        app.set_sidebar_width(w);
+    }
+    app
+}
+
+#[test]
+fn a_list_never_dragged_saves_nothing_under_any_list_width() {
+    let ui = window(Home::new("list-width-undragged"));
+    let app = &ui.app;
+    assert_eq!(app.get_sidebar_width(), 0., "never dragged");
+    assert_eq!((list_saved(app), list_shown(app)), (None, 320.));
+    for (value, default) in [("narrow", 260.), ("wide", 400.), ("medium", 320.)] {
+        list_width(&ui, value, true);
+        assert_eq!(
+            (list_saved(app), list_shown(app)),
+            (None, default),
+            "{value}: the style's default shows and nothing is saved"
+        );
+    }
+    // A trial of Narrow changes what shows, never what is saved.
+    list_width(&ui, "narrow", false);
+    assert_eq!(store(app).get_look_trial_seconds(), 15);
+    assert_eq!((list_saved(app), list_shown(app)), (None, 260.));
+    store(app).invoke_command("look-revert".into(), "".into());
+    assert_eq!((list_saved(app), list_shown(app)), (None, 320.));
+    // A restart with nothing saved keeps the style's default.
+    let again = restarted(&ui, list_saved(app));
+    assert_eq!((list_saved(&again), list_shown(&again)), (None, 320.));
+}
+
+#[test]
+fn a_dragged_width_survives_a_style_change_and_a_restart() {
+    let ui = window(Home::new("list-width-dragged"));
+    let app = &ui.app;
+    // The divider's drag sets the width the user chose.
+    app.set_sidebar_width(500.);
+    assert_eq!((list_saved(app), list_shown(app)), (Some(500), 500.));
+    // Narrow shows it within its limits but keeps it as dragged, during a trial and once kept.
+    list_width(&ui, "narrow", false);
+    assert_eq!((list_saved(app), list_shown(app)), (Some(500), 360.));
+    store(app).invoke_command("look-keep".into(), "".into());
+    assert_eq!((list_saved(app), list_shown(app)), (Some(500), 360.));
+    list_width(&ui, "wide", true);
+    assert_eq!((list_saved(app), list_shown(app)), (Some(500), 500.));
+    // A dragged 320 is the user's too, not "the default".
+    app.set_sidebar_width(320.);
+    assert_eq!(list_saved(app), Some(320));
+    let again = restarted(&ui, list_saved(app));
+    assert_eq!(again.get_sidebar_width(), 320.);
+    assert_eq!((list_saved(&again), list_shown(&again)), (Some(320), 320.));
+}
+
+#[test]
+fn a_width_saved_by_an_older_build_loads_as_the_users_width() {
+    // An older build saved the width whenever it was not 320 px, and nothing for 320 px.
+    let ui = window(Home::new("list-width-older"));
+    let app = restarted(&ui, Some(250));
+    assert_eq!(app.get_sidebar_width(), 250.);
+    assert_eq!((list_saved(&app), list_shown(&app)), (Some(250), 250.));
+    let app = restarted(&ui, Some(5000));
+    assert_eq!(list_saved(&app), Some(600), "kept within 220-600 px");
 }

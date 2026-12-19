@@ -232,8 +232,8 @@ fn customize_opens_the_sheet_over_the_window_with_settings_closed() {
     open_sheet(app);
     assert!(!store(app).get_open(), "Settings closes");
     assert!(store(app).get_look_sheet_open());
-    // U1b's rows: Shape (corners, edges), Space (spacing), More (motion, tidy sizes); L1's
-    // Layout (app bar).
+    // U1b's rows: Shape (corners, edges), Space (spacing, and L3's list width and header), L1's
+    // Layout (app bar), More (motion, tidy sizes).
     let keys: Vec<String> = store(app)
         .get_look_values()
         .iter()
@@ -241,7 +241,16 @@ fn customize_opens_the_sheet_over_the_window_with_settings_closed() {
         .collect();
     assert_eq!(
         keys,
-        ["sh Shape", "ed ", "sp Space", "ab Layout", "mo More", "nz "]
+        [
+            "sh Shape",
+            "ed ",
+            "sp Space",
+            "lw ",
+            "hd ",
+            "ab Layout",
+            "mo More",
+            "nz "
+        ]
     );
     assert!(checked(app, "Corners: Classic"));
     assert!(checked(app, "Edges: Classic"));
@@ -489,4 +498,135 @@ fn the_trial_bar_never_covers_the_customize_sheet() {
             command(app, "look-revert", "");
         }
     }
+}
+
+/// PR L3's rows: List width sets the shell's default width and drag limits, Header slims the chat
+/// headers; both are tried, and kept with Keep.
+#[test]
+fn list_width_and_header_are_tried_from_the_sheet_and_kept() {
+    let ui = window(Home::new("look-list-header"));
+    let app = &ui.app;
+    let shell = || {
+        let sh = app.global::<crate::Shell>();
+        (sh.get_list_default(), sh.get_list_min(), sh.get_list_max())
+    };
+    let headers = || {
+        let s = sizes(app);
+        (
+            s.size_header_pane,
+            s.size_header_column,
+            s.size_header_column_plain,
+        )
+    };
+    open_sheet(app);
+    assert!(checked(app, "List width: Medium"));
+    assert!(checked(app, "Header: Tall"));
+    assert_eq!(shell(), (320., 220., 600.));
+    assert_eq!(headers(), (60., 60., 52.));
+
+    press(app, "List width: Narrow");
+    assert_eq!(store(app).get_look_trial_seconds(), 15);
+    assert_eq!(shell(), (260., 220., 360.));
+    press(app, "List width: Wide");
+    assert_eq!(shell(), (400., 300., 600.));
+    press(app, "Header: Slim");
+    assert!(checked(app, "Header: Slim"));
+    assert!(app.global::<Theme>().get_layout().header_slim);
+    assert_eq!(headers(), (44., 44., 44.));
+    press(app, "Keep");
+    let kept = saved(&ui).expect("a kept look");
+    assert_eq!(
+        (kept.changes.list_width, kept.changes.header),
+        (
+            Some(appearance::styles::ListWidth::Wide),
+            Some(appearance::styles::Header::Slim)
+        )
+    );
+
+    // Back to today's values.
+    press(app, "Header: Tall");
+    press(app, "List width: Medium");
+    assert_eq!(shell(), (320., 220., 600.));
+    assert_eq!(headers(), (60., 60., 52.));
+    assert!(!app.global::<Theme>().get_layout().header_slim);
+}
+
+/// The sheet's tiles and rows scroll in the shortest window (560 px high) while a look is tried:
+/// the last row comes into view, inside the sheet, and the title, the Keep/Revert bar and the foot
+/// stay where they are.
+#[test]
+fn the_sheet_scrolls_to_its_last_row_in_the_shortest_window() {
+    let ui = window(Home::new("look-sheet-scroll"));
+    let app = &ui.app;
+    type Rect = (f32, f32, f32, f32);
+    let rect = |e: &ElementHandle| -> Rect {
+        let (p, s) = (e.absolute_position(), e.size());
+        (p.x, p.y, p.x + s.width, p.y + s.height)
+    };
+    let frames = || {
+        for _ in 0..10 {
+            testing::mock_elapsed_time(Duration::from_millis(16));
+        }
+    };
+    app.window().set_size(LogicalSize::new(1280., 560.));
+    open_sheet(app);
+    // Roomy makes every row taller, and the trial adds the bar under the title.
+    press(app, "Spacing: Roomy");
+    frames();
+    let last = store(app).get_look_values().iter().last().expect("rows");
+    let step = last.steps.iter().last().expect("steps");
+    let label = format!("{}: {}", last.label, step.l);
+    // Controls scrolled out of the body are not found.
+    let found = || {
+        ElementHandle::find_by_accessible_label(app, &label)
+            .find(|e| e.size().height > 0.)
+            .map(|e| rect(&e))
+    };
+    let sheet = rect(
+        &ElementHandle::find_by_element_type_name(app, "LookSheet")
+            .next()
+            .expect("the sheet"),
+    );
+    let body = rect(
+        &ElementHandle::find_by_element_id(app, "LookSheet::body")
+            .next()
+            .expect("the sheet's body"),
+    );
+    // The tops of the title's close button, the bar's Keep and the foot's link (the bar's count
+    // goes on, so only where things are is compared).
+    let pinned = || {
+        let close = ElementHandle::find_by_accessible_label(app, "Close")
+            .map(|e| rect(&e))
+            .find(|r| r.0 >= sheet.0 && r.2 <= sheet.2)
+            .expect("the sheet's close button");
+        let keep = rect(&control(app, "Keep"));
+        let foot = rect(&control(app, "Back to default"));
+        (close.1, keep.1, foot.1, foot.3)
+    };
+    let before = pinned();
+    assert!(sheet.3 <= 560.5, "the sheet ends at the window's bottom");
+    assert!(before.1 < body.1, "the bar is above the body");
+    assert!(body.3 <= before.2, "the foot is under the body");
+    assert!(before.3 <= sheet.3 + 0.5, "the foot is inside the sheet");
+    assert!(
+        found().is_none_or(|r| r.3 > body.3 + 0.5),
+        "{label} starts out of sight, past {body:?}: {:?}",
+        found()
+    );
+
+    let middle = LogicalPosition::new((body.0 + body.2) / 2., (body.1 + body.3) / 2.);
+    for _ in 0..5 {
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: middle,
+            delta_x: 0.,
+            delta_y: -400.,
+        });
+        frames();
+    }
+    let row = found().unwrap_or_else(|| panic!("{label} is reachable"));
+    assert!(
+        row.1 >= body.1 - 0.5 && row.3 <= body.3 + 0.5,
+        "{label} {row:?} is inside the body {body:?}"
+    );
+    assert_eq!(pinned(), before, "the title, the bar and the foot stay");
 }

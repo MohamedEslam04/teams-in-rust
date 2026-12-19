@@ -212,6 +212,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "appearance",
+        "List width",
+        "look style customize chat list sidebar width narrow medium wide عرض القائمة ضيق متوسط عريض",
+    ),
+    (
+        "appearance",
+        "Header",
+        "look style customize chat header height tall slim رأس الشات عالي رفيع",
+    ),
+    (
+        "appearance",
         "Back to default",
         "look style classic reset look default رجوع للافتراضي إعادة ضبط الشكل",
     ),

@@ -8873,6 +8873,14 @@ msgid "Motion"
 msgstr "الحركة"
 
 msgctxt "look"
+msgid "List width"
+msgstr "عرض القائمة"
+
+msgctxt "look"
+msgid "Header"
+msgstr "رأس الشات"
+
+msgctxt "look"
 msgid "Tidy sizes"
 msgstr "توحيد المقاسات"
 
@@ -8941,6 +8949,26 @@ msgid "Roomy"
 msgstr "واسعة"
 
 msgctxt "look step"
+msgid "Narrow"
+msgstr "ضيق"
+
+msgctxt "look step"
+msgid "Medium"
+msgstr "متوسط"
+
+msgctxt "look step"
+msgid "Wide"
+msgstr "عريض"
+
+msgctxt "look step"
+msgid "Tall"
+msgstr "عالي"
+
+msgctxt "look step"
+msgid "Slim"
+msgstr "رفيع"
+
+msgctxt "look step"
 msgid "Calmer"
 msgstr "أهدى"
 
@@ -8995,6 +9023,26 @@ msgstr "المسافات زي ما هي"
 msgctxt "look step"
 msgid "More room around things"
 msgstr "مسافات أكتر حوالين العناصر"
+
+msgctxt "look step"
+msgid "A narrower chat list"
+msgstr "قائمة شات أضيق"
+
+msgctxt "look step"
+msgid "The chat list as wide as today"
+msgstr "عرض القائمة زي ما هو"
+
+msgctxt "look step"
+msgid "A wider chat list"
+msgstr "قائمة شات أعرض"
+
+msgctxt "look step"
+msgid "The chat header as today"
+msgstr "رأس الشات زي ما هو"
+
+msgctxt "look step"
+msgid "A shorter chat header"
+msgstr "رأس شات أقصر"
 
 msgctxt "look step"
 msgid "Shorter animations"
