@@ -1195,6 +1195,7 @@ export component AppWindow inherits Window {
                                 // Composer
                                 if (!root.posts-mode || ChannelStore.compose-open) && !root.unavailable && !root.opening: Composer {
                                     vertical-stretch: 0;
+                                    floating: Theme.layout.composer-floating;
                                     // The split pane takes its share of the window from the composer.
                                     window-width: root.split-shown ? root.width - root.split-width - 5px : root.width;
                                     current-is-channel: root.current-is-channel;
@@ -1335,6 +1336,7 @@ export component AppWindow inherits Window {
                             close => { root.close-split(); }
                             Composer {
                                 vertical-stretch: 0;
+                                floating: Theme.layout.composer-floating;
                                 // The pane's own width: a narrow pane folds GIF and Loop into "…".
                                 window-width: root.split-width;
                                 in-use: ComposeStore.in-use == "split";

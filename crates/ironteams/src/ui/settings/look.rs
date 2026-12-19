@@ -8,10 +8,10 @@
 //!
 //!
 //! The Customize sheet (PR U1b) shows the seeds as rows (`look-values`): Shape (corners, edges),
-//! Space (spacing) and More (motion, tidy sizes); the layout rows come with their PRs. Calm's tile
-//! offers its theme ("Use Moss too"), applied only when asked, through the normal theme pick. A
-//! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
-//! renamed and deleted.
+//! Space (spacing), Layout (message box, PR L2) and More (motion, tidy sizes); the other layout
+//! rows come with their PRs. Calm's tile offers its theme ("Use Moss too"), applied only when
+//! asked, through the normal theme pick. A look with changes can be saved as a custom look (unique
+//! name, at most 50); a custom look can be renamed and deleted.
 //!
 //! Commands: look-pick (a style id; over unsaved changes, another look asks once first), look-set
 //! (`key=value`, the share-line keys), look-keep, look-revert, look-reset, look-save-as (a name),
@@ -147,6 +147,14 @@ const SPACING_STEPS: &[Step] = &[
     ("1", "Classic", "Spacing as today"),
     ("2", "Roomy", "More room around things"),
 ];
+const MESSAGE_BOX_STEPS: &[Step] = &[
+    ("bar", "Bar", "The message box as today"),
+    (
+        "float",
+        "Floating",
+        "The message box as a card with a shadow",
+    ),
+];
 const MOTION_STEPS: &[Step] = &[
     ("0", "Calmer", "Shorter animations"),
     ("1", "Classic", "Animations as today"),
@@ -210,6 +218,14 @@ fn rows(def: &StyleDef, high_contrast: bool, reduced_motion: bool) -> Vec<LookRo
             "Spacing",
             seeds.spacing.to_string(),
             SPACING_STEPS,
+            "",
+        ),
+        row(
+            "mb",
+            "Layout",
+            "Message box",
+            def.choices.message_box.slug().to_string(),
+            MESSAGE_BOX_STEPS,
             "",
         ),
         row(

@@ -211,6 +211,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "appearance",
+        "Message box",
+        "look style customize composer bar floating card shadow خانة الرسالة شريط عايمة",
+    ),
+    (
+        "appearance",
         "Back to default",
         "look style classic reset look default رجوع للافتراضي إعادة ضبط الشكل",
     ),
