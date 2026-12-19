@@ -697,6 +697,138 @@ export struct SizeTokens {
     text-scheduled-label: length,
     // The text size of the text of a scheduled message.
     text-scheduled-text: length,
+    // The text of the Remove chat history dialog.
+    text-remove-history: length,
+    // What is typed in the Find in chat box, and its hint.
+    text-find-input: length,
+    // The result count of the Find in chat bar.
+    text-find-count: length,
+    // The label of a tab of the chat header.
+    text-header-tab: length,
+    // What is typed in the rename box of the chat header.
+    text-rename-input: length,
+    // The member count on the people button of the chat header.
+    text-people-count: length,
+    // The title of a chat column.
+    text-chat-column-title: length,
+    // The title of a chat column that has a close button.
+    text-chat-column-title-closable: length,
+    // The label of a jump button under the messages.
+    text-jump-pill: length,
+    // The text of the notice of a chat that cannot be opened.
+    text-chat-unavailable: length,
+    // The text of the loading pill.
+    text-history-pill: length,
+    // The Retry, Stop and Dismiss links of the loading pill.
+    text-history-pill-action: length,
+    // The text of the notice of a chat with no messages.
+    text-chat-empty: length,
+    // The sender's name in a post's header.
+    text-post-sender: length,
+    // The time in a post's header.
+    text-post-time: length,
+    // The Edited mark in a post's header.
+    text-post-edited: length,
+    // The +N count on the last picture of a picture grid.
+    text-image-overflow: length,
+    // The marker of a list item in a post.
+    text-post-item: length,
+    // The day in the day line.
+    text-day-line: length,
+    // The label of the New messages line.
+    text-new-line: length,
+    // A line of the chat's history, such as who joined.
+    text-system-line: length,
+    // The time beside a flat line, in tight spacing.
+    text-flat-time-tight: length,
+    // The time beside a flat line.
+    text-flat-time: length,
+    // The sender's name above a message.
+    text-bubble-sender: length,
+    // The time above a message.
+    text-bubble-time: length,
+    // The Edited mark above a message.
+    text-bubble-edited: length,
+    // The URGENT or IMPORTANT label of a message.
+    text-importance: length,
+    // The subject of a post.
+    text-post-subject: length,
+    // The subject of a message.
+    text-bubble-subject: length,
+    // The time of a quoted message.
+    text-quote-time: length,
+    // The author of a quoted message.
+    text-quote-author: length,
+    // The text of a quoted message.
+    text-quote-text: length,
+    // The note of a deleted message.
+    text-deleted: length,
+    // The Undo link of a deleted message.
+    text-undo: length,
+    // The note of the Translate line of a message.
+    text-translate-note: length,
+    // The Translate and See original links of a message.
+    text-translate-link: length,
+    // The Failed to send line of a message.
+    text-failed-line: length,
+    // The Retry and Delete links of the Failed to send line.
+    text-failed-action: length,
+    // The reply count under a channel message.
+    text-reply-count: length,
+    // The emoji of a quick reaction on the bar over a message.
+    text-quick-reaction: length,
+    // The Sent, Sending and Seen line under a message.
+    text-receipt: length,
+    // The Acknowledged by line under an urgent message.
+    text-acked-by: length,
+    // The count of the compact Seen line.
+    text-receipt-count: length,
+    // A text link in the Posts tab.
+    text-posts-link: length,
+    // The label of the Announcement switch.
+    text-announcement-chip: length,
+    // What is typed in the headline box, and its hint.
+    text-announcement-headline: length,
+    // The label of the day and reply count line.
+    text-divider: length,
+    // The arrow of the Reply line of a post card.
+    text-post-reply-arrow: length,
+    // The label of the Reply line of a post card.
+    text-post-reply: length,
+    // The title of the thread panel.
+    text-thread-title: length,
+    // The channel name in the thread panel.
+    text-thread-channel: length,
+    // The name and the tick of a row of the author filter menu.
+    text-filter-row: length,
+    // The label of the author filter chip.
+    text-filter-chip: length,
+    // The arrow of the author filter chip.
+    text-filter-chip-arrow: length,
+    // The cross of the button that clears the author filter.
+    text-filter-chip-clear: length,
+    // The text of the notice of a filter with no posts.
+    text-posts-empty: length,
+    // The name of a person on the hover card of a reaction.
+    text-reactor-name: length,
+    // The title of the hover card of a reaction.
+    text-reaction-card-title: length,
+    // The label of a button of a notification card.
+    text-toast-button: length,
+    // The emoji of a quick reaction of a notification card.
+    text-fixed-toast-reaction: length,
+    // The app name in the header of a notification card.
+    text-toast-app: length,
+    // The title of a notification card.
+    text-toast-title: length,
+    // The sender line of a notification card.
+    text-toast-sender: length,
+    // The message text of a notification card.
+    text-toast-body: length,
+    // The hint of the quick reply box of a notification card.
+    text-toast-reply-hint: length,
+    // The item of the menu of a notification card.
+    text-toast-menu: length,
     // Corner radii.
     // Buttons: every variant's corners.
     radius-button: length,
@@ -940,6 +1072,78 @@ export struct SizeTokens {
     radius-schedule-day-cell: length,
     // The corner radius of a scheduled message.
     radius-scheduled-bubble: length,
+    // The card of the chat header's More menu.
+    radius-header-menu: length,
+    // The box of the Find in chat bar.
+    radius-find-box: length,
+    // The hover fill of a tab of the chat header.
+    radius-header-tab: length,
+    // The line under the open tab of the chat header.
+    radius-header-tab-line: length,
+    // The keyboard focus ring of a tab of the chat header.
+    radius-header-tab-focus: length,
+    // The box that renames a chat in its header.
+    radius-rename-box: length,
+    // The people button of the chat header.
+    radius-people-button: length,
+    // A jump button under the messages.
+    radius-jump-pill: length,
+    // The pill that says older or new messages are loading.
+    radius-history-pill: length,
+    // A picture in a message's picture grid.
+    radius-image-cell: length,
+    // A message bubble.
+    radius-message-bubble: length,
+    // The corner of a bubble that continues the one above it.
+    radius-message-bubble-tight: length,
+    // The box of a quoted message.
+    radius-quote: length,
+    // The bar of buttons that shows over a message.
+    radius-message-actions: length,
+    // A quick reaction on the bar over a message.
+    radius-quick-reaction: length,
+    // The keyboard focus ring of a message row.
+    radius-row-focus: length,
+    // A text link in the Posts tab.
+    radius-posts-link: length,
+    // The Announcement switch of a new post.
+    radius-announcement-chip: length,
+    // The headline box of an announcement.
+    radius-announcement-headline: length,
+    // A colour of an announcement.
+    radius-announcement-colour: length,
+    // A post card of the Posts tab.
+    radius-post-card: length,
+    // A row of the author filter menu.
+    radius-filter-row: length,
+    // The author filter chip above the posts.
+    radius-filter-chip: length,
+    // The button that clears the author filter.
+    radius-filter-chip-clear: length,
+    // The card of the author filter menu.
+    radius-filter-menu: length,
+    // A person on the hover card of a reaction.
+    radius-reactor-row: length,
+    // The hover card of a reaction.
+    radius-reaction-card: length,
+    // A button of a notification card.
+    radius-toast-button: length,
+    // A round button in the header of a notification card.
+    radius-toast-header-button: length,
+    // A quick reaction of a notification card.
+    radius-toast-reaction: length,
+    // A notification card.
+    radius-toast: length,
+    // The calendar icon of a notification card.
+    radius-toast-icon: length,
+    // The quick reactions bar of a notification card.
+    radius-toast-reactions: length,
+    // The quick reply box of a notification card.
+    radius-toast-reply: length,
+    // The send button of the quick reply box of a notification card.
+    radius-toast-reply-send: length,
+    // The menu of a notification card.
+    radius-toast-menu: length,
     // Font weights.
     // The initials in a group avatar tile.
     weight-avatar-initials: int,
@@ -1063,6 +1267,54 @@ export struct SizeTokens {
     weight-schedule-continue: int,
     // The font weight of the month title of the calendar.
     weight-schedule-month: int,
+    // The label of the open tab of the chat header.
+    weight-header-tab-active: int,
+    // The label of a tab of the chat header.
+    weight-header-tab: int,
+    // The title of a chat column.
+    weight-chat-column-title: int,
+    // The label of a jump button under the messages.
+    weight-jump-pill: int,
+    // The Retry, Stop and Dismiss links of the loading pill.
+    weight-history-pill-action: int,
+    // The sender's name in a post's header.
+    weight-post-sender: int,
+    // The +N count on the last picture of a picture grid.
+    weight-image-overflow: int,
+    // The label of the New messages line.
+    weight-new-line: int,
+    // The sender's name above a message.
+    weight-bubble-sender: int,
+    // The URGENT or IMPORTANT label of a message.
+    weight-importance: int,
+    // The subject of a message or a post.
+    weight-subject: int,
+    // The author of a quoted message.
+    weight-quote-author: int,
+    // The Undo link of a deleted message.
+    weight-undo: int,
+    // The Translate and See original links of a message.
+    weight-translate-link: int,
+    // The Retry and Delete links of the Failed to send line.
+    weight-failed-action: int,
+    // A text link in the Posts tab that is on.
+    weight-posts-link-bold: int,
+    // A text link in the Posts tab.
+    weight-posts-link: int,
+    // The label of the Reply line of a post card.
+    weight-post-reply: int,
+    // The title of the thread panel.
+    weight-thread-title: int,
+    // The label of the author filter chip while a filter is on.
+    weight-filter-chip-active: int,
+    // The label of the author filter chip.
+    weight-filter-chip: int,
+    // The label of a button of a notification card.
+    weight-toast-button: int,
+    // The app name in the header of a notification card.
+    weight-toast-app: int,
+    // The title of a notification card.
+    weight-toast-title: int,
     // Padding: the edge a container keeps free around its content.
     // The inside edge of a dialog card.
     pad-dialog: length,
@@ -1230,6 +1482,122 @@ export struct SizeTokens {
     pad-scheduled-bubble: length,
     // The inside edge of a scheduled message on its start side.
     pad-scheduled-bubble-start: length,
+    // Inside the chat header's More menu.
+    pad-header-menu: length,
+    // The start of the Find in chat bar.
+    pad-find-bar-start: length,
+    // The end of the Find in chat bar.
+    pad-find-bar-end: length,
+    // The sides of a tab of the chat header.
+    pad-header-tab: length,
+    // The start of the chat header.
+    pad-pane-header-start: length,
+    // The end of the chat header.
+    pad-pane-header-end: length,
+    // The start of the title bar of a chat column.
+    pad-chat-column-start: length,
+    // The end of the title bar of a chat column.
+    pad-chat-column-end: length,
+    // The end of the title bar of a chat column that has a close button.
+    pad-chat-column-end-closable: length,
+    // Above and below the jump buttons under the messages.
+    pad-jump-bar-y: length,
+    // The sides of the notice of a chat that cannot be opened.
+    pad-chat-unavailable-x: length,
+    // The sides of the loading pill.
+    pad-history-pill-x: length,
+    // The sides of the notice of a chat with no messages.
+    pad-chat-empty-x: length,
+    // Above a heading in a post.
+    pad-post-heading-top: length,
+    // Above a list item that follows another item in a post.
+    pad-post-item-top: length,
+    // Above a paragraph or the first item in a post.
+    pad-post-block-top: length,
+    // Before the marker of a list item in a post.
+    pad-post-item-start: length,
+    // How far each level of a list in a post is moved in.
+    pad-post-item-indent: length,
+    // The start of a message row while messages are being selected.
+    pad-message-row-select: length,
+    // The sides of a post row.
+    pad-message-row-post-x: length,
+    // The sides of a message row.
+    pad-message-row-x: length,
+    // Above a message row that starts a group, in tight spacing.
+    pad-message-row-head-tight: length,
+    // Above a message row that starts a group.
+    pad-message-row-head: length,
+    // Above a message row that continues a group.
+    pad-message-row-top: length,
+    // Above and below the day line between messages.
+    pad-day-line-y: length,
+    // Above and below the New messages line.
+    pad-new-line-y: length,
+    // The sides of a flat message.
+    pad-bubble-x-flat: length,
+    // The sides of a message bubble.
+    pad-bubble-x: length,
+    // Above a flat message.
+    pad-bubble-top-flat: length,
+    // Above the content of a message bubble.
+    pad-bubble-top: length,
+    // Below a flat message.
+    pad-bubble-bottom-flat: length,
+    // Below the content of a message bubble.
+    pad-bubble-bottom: length,
+    // Inside the box of a quoted message.
+    pad-quote: length,
+    // The sides of the bar of buttons over a message.
+    pad-message-actions: length,
+    // The sides of the announcement bar of a new post.
+    pad-announcement-bar-x: length,
+    // Above the day and reply count line of the posts.
+    pad-divider-top: length,
+    // Below the day and reply count line of the posts.
+    pad-divider-bottom: length,
+    // Above a post card.
+    pad-post-card-top: length,
+    // Below a post card.
+    pad-post-card-bottom: length,
+    // Above the message in a post card.
+    pad-post-card-body-top: length,
+    // The sides of the replies line of a post card.
+    pad-post-replies-x: length,
+    // Above the replies line of a post card.
+    pad-post-replies-top: length,
+    // The start of the Reply line of a post card.
+    pad-post-reply-start: length,
+    // The start of the reactions under a post card.
+    pad-post-reactions-start: length,
+    // The start of the header of the thread panel.
+    pad-thread-header-start: length,
+    // The end of the header of the thread panel.
+    pad-thread-header-end: length,
+    // Below the post in the thread panel.
+    pad-thread-bottom: length,
+    // The sides of the reply count line of the thread panel.
+    pad-thread-divider-x: length,
+    // The sides of a row of the author filter menu.
+    pad-filter-row-x: length,
+    // The sides of the bar above the posts.
+    pad-posts-bar-x: length,
+    // Inside the author filter menu.
+    pad-filter-menu: length,
+    // Inside the post order menu.
+    pad-order-menu: length,
+    // The sides of a person on the hover card of a reaction.
+    pad-reactor-row-x: length,
+    // Inside the hover card of a reaction.
+    pad-reaction-card: length,
+    // Inside a notification card.
+    pad-toast: length,
+    // Inside the quick reactions bar of a notification card.
+    pad-toast-reactions: length,
+    // The start of the quick reply box of a notification card.
+    pad-toast-reply-start: length,
+    // The end of the quick reply box of a notification card.
+    pad-toast-reply-end: length,
     // Spacing between the children of a layout.
     // Between a colour picker's caption and its swatches.
     gap-colour-caption: length,
@@ -1435,6 +1803,112 @@ export struct SizeTokens {
     gap-scheduled-bubble: length,
     // The space between the children of the heading row of a scheduled message.
     gap-scheduled-head: length,
+    // Between the text and the buttons of the Remove chat history dialog.
+    gap-remove-history: length,
+    // Between the buttons of the Remove chat history dialog.
+    gap-remove-history-buttons: length,
+    // Between the box and the count of the Find in chat bar.
+    gap-find-bar: length,
+    // Between the parts of the chat header.
+    gap-pane-header: length,
+    // Between the parts of the title bar of a chat column.
+    gap-chat-column: length,
+    // Between the jump buttons under the messages.
+    gap-jump-bar: length,
+    // Between the parts of the notice of a chat that cannot be opened.
+    gap-chat-unavailable: length,
+    // Between the parts of the loading pill.
+    gap-history-pill: length,
+    // Between the parts of the notice of a chat with no messages.
+    gap-chat-empty: length,
+    // Between the parts of a post's header.
+    gap-post-header: length,
+    // Between the marker and the text of a list item in a post.
+    gap-post-item: length,
+    // Between the parts of a message row, in tight spacing.
+    gap-message-row-tight: length,
+    // Between the parts of a message row.
+    gap-message-row: length,
+    // Between the lines and the day in the day line.
+    gap-day-line: length,
+    // Between the lines and the label in the New messages line.
+    gap-new-line: length,
+    // Between the photo and the bubble of a message.
+    gap-message-line: length,
+    // Between the parts of a post.
+    gap-bubble-post: length,
+    // Between the parts of a message, in tight spacing.
+    gap-bubble-tight: length,
+    // Between the parts of a flat message.
+    gap-bubble-flat: length,
+    // Between the parts of a message bubble.
+    gap-bubble: length,
+    // Between the name and the time above a message.
+    gap-bubble-header: length,
+    // Between the lines of the box of a quoted message.
+    gap-quote: length,
+    // Between the note of a deleted message and its Undo.
+    gap-deleted-line: length,
+    // Between the text, code and tables of a message.
+    gap-message-parts: length,
+    // Between the parts of the Translate line of a message.
+    gap-translate-line: length,
+    // Between the reactions under a message.
+    gap-reaction-row: length,
+    // Between the parts of the Failed to send line of a message.
+    gap-failed-line: length,
+    // Between the icon and the label of a message's reply count.
+    gap-reply-link: length,
+    // Between the parts of a message's Seen line.
+    gap-receipt: length,
+    // How far the readers' photos in the Seen line overlap.
+    gap-receipt-overlap: length,
+    // Between the eye and the count of the compact Seen line.
+    gap-receipt-compact: length,
+    // Between the parts of the announcement bar of a new post.
+    gap-announcement-bar: length,
+    // Between the colours of an announcement.
+    gap-announcement-colours: length,
+    // Between the lines and the label of the day and reply count line.
+    gap-divider: length,
+    // Between a post card and what is above and below it.
+    gap-post-card: length,
+    // Between the parts of the replies line of a post card.
+    gap-post-replies: length,
+    // Between the arrow and the label of the Reply line.
+    gap-post-reply: length,
+    // Between the reactions under a post card.
+    gap-post-reactions: length,
+    // Between the parts of the header of the thread panel.
+    gap-thread-header: length,
+    // Between the title and the channel name in the thread panel.
+    gap-thread-title: length,
+    // Between the name and the tick of a row of the author filter menu.
+    gap-filter-row: length,
+    // Between the parts of the bar above the posts.
+    gap-posts-bar: length,
+    // Between the parts of the notice of a filter with no posts.
+    gap-posts-empty: length,
+    // Between the photo and the name of a person on the hover card.
+    gap-reactor-row: length,
+    // Between the parts of a notification card.
+    gap-toast: length,
+    // Between the parts of the header of a notification card.
+    gap-toast-header: length,
+    // Between the photo and the text of a notification card.
+    gap-toast-message: length,
+    // Between the lines of the text of a notification card.
+    gap-toast-text: length,
+    // Between the quick reactions of a notification card.
+    gap-toast-reactions: length,
+    // Between the buttons of a notification card.
+    gap-toast-actions: length,
+    // Between the parts of the quick reply box of a notification card.
+    gap-toast-reply: length,
+    // Between the notification cards when they are square.
+    gap-toasts-square: length,
+    // Between the notification cards.
+    gap-toasts: length,
     // Shadow blur and offset.
     // The shadow of a dialog card.
     elev-dialog: length,
@@ -1458,6 +1932,16 @@ export struct SizeTokens {
     elev-spell-menu: length,
     // The shadow of the apps picker panel.
     elev-apps-panel: length,
+    // The shadow of the thread panel.
+    elev-thread-panel: length,
+    // The shadow of the hover card of a reaction.
+    elev-reaction-card: length,
+    // The shadow of a notification card.
+    elev-toast: length,
+    // The shadow of the quick reactions bar of a notification card.
+    elev-toast-reactions: length,
+    // The shadow of the menu of a notification card.
+    elev-toast-menu: length,
 }
 
 // One fixed accent colour of Settings > Appearance: its value (`v`, "#rrggbb"), name and colour.
