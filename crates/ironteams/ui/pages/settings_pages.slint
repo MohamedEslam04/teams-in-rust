@@ -5,7 +5,6 @@
 // Every page is built from the Settings kit (molecules/settings_kit.slint): sections with a
 // heading over a card, one setting per row, the control on the end side of its row.
 import { Theme } from "../tokens/theme.slint";
-import { Space } from "../tokens/space.slint";
 import { SettingsStore, SOption, SNotify } from "../stores/settings_store.slint";
 import { AccountStore } from "../stores/account_store.slint";
 import { EmojiItem } from "../tokens/types.slint";
@@ -34,7 +33,7 @@ component DryRuns inherits SettingsSection {
         if SettingsStore.dry-runs.length == 0: SettingsNote { text: @tr("None yet."); }
         for d[i] in SettingsStore.dry-runs: Rectangle {
             height: dr.preferred-height + 12px;
-            border-radius: 4px;
+            border-radius: Theme.radius-dry-run-row;
             background: Theme.surface;
             accessible-role: text;
             accessible-label: @tr("Planned request {}", i + 1);
@@ -56,8 +55,8 @@ component DryRuns inherits SettingsSection {
 // A status line under a page's sections (what the last change answered).
 component PageNote inherits HorizontalLayout {
     in property <string> text;
-    padding-left: Space.xxs;
-    padding-right: Space.xxs;
+    padding-left: Theme.pad-page-note;
+    padding-right: Theme.pad-page-note;
     SettingsNote { text: root.text; }
 }
 
@@ -77,7 +76,7 @@ component ZonePicker inherits SettingsBlock {
             : @tr("Now: {}. Chat times, the calendar, OneDrive and Store dates use it.", root.now-label != "" ? root.now-label : SettingsStore.time-zone);
     }
     HorizontalLayout {
-        spacing: Space.s;
+        spacing: Theme.gap-zone-picker;
         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
         zone-box := Field {
             variant: FieldVariant.bare;
@@ -366,14 +365,14 @@ export component ChatsPage inherits SettingsSections {
             description: @tr("The reactions shown when you point at a message. Choose one to replace it with any reaction Teams offers; an empty slot adds one.");
             stacked: true;
             HorizontalLayout {
-                spacing: Space.xs;
+                spacing: Theme.gap-quick-reactions;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 for i in 6: Rectangle {
                     property <bool> filled: i < SettingsStore.quick-reactions.length;
                     property <EmojiItem> item: SettingsStore.quick-reactions[i];
                     width: 36px;
                     height: 36px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-settings-quick-reaction;
                     border-width: 1px;
                     border-color: slot.has-hover ? Theme.accent : Theme.border;
                     background: slot.has-hover ? Theme.surface-hover : transparent;
@@ -383,7 +382,7 @@ export component ChatsPage inherits SettingsSections {
                     Text {
                         text: parent.filled ? parent.item.emoji : "+";
                         color: parent.filled ? Theme.fg : Theme.fg-subtle;
-                        font-size: parent.filled ? 18px * Theme.font-scale : Theme.font-heading;
+                        font-size: parent.filled ? Theme.text-settings-quick-reaction : Theme.font-heading;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-role: none;
@@ -458,15 +457,15 @@ export component AccountsPage inherits SettingsSections {
         description: @tr("Each account with the organizations it belongs to. Picking one switches to it (IronTeams restarts), or open it in a window of its own to use both at once. Each account keeps its own chats on this computer.");
         SettingsBlock {
             for e[i] in SettingsStore.entries: VerticalLayout {
-                spacing: 2px;
+                spacing: Theme.gap-accounts-group;
                 if i == 0 || SettingsStore.entries[i - 1].label != e.label: VerticalLayout {
-                    padding-top: i == 0 ? 0px : Space.s;
+                    padding-top: i == 0 ? 0px : Theme.pad-accounts-group;
                     Text {
                         horizontal-alignment: Theme.start-align;
                         text: e.name != "" ? e.name : e.label;
                         color: Theme.fg;
                         font-size: Theme.font-body;
-                        font-weight: 700;
+                        font-weight: Theme.weight-accounts-org;
                         wrap: word-wrap;
                         accessible-role: text;
                         accessible-label: @tr("Account");
@@ -482,7 +481,7 @@ export component AccountsPage inherits SettingsSections {
                     }
                 }
                 HorizontalLayout {
-                    spacing: Space.s;
+                    spacing: Theme.gap-accounts-entry;
                     SRadio {
                         horizontal-stretch: 1;
                         group: @tr("Account");
@@ -507,7 +506,7 @@ export component AccountsPage inherits SettingsSections {
         description: SettingsStore.add-state == "" ? @tr("Pick the kind of account to sign in to. The accounts stay separate; switch between them from your picture in the top bar.") : "";
         SettingsBlock {
             if SettingsStore.add-state == "": VerticalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-accounts-add;
                 alignment: start;
                 HorizontalLayout {
                     alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
@@ -533,7 +532,7 @@ export component AccountsPage inherits SettingsSections {
                 text: SettingsStore.add-state == "saving" ? @tr("Signed in. Saving the account…") : @tr("Contacting Microsoft…");
             }
             if SettingsStore.add-state == "code": VerticalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-accounts-add;
                 alignment: start;
                 SettingsNote { text: @tr("Open this page and enter the code to sign in:"); }
                 Text {
@@ -547,8 +546,8 @@ export component AccountsPage inherits SettingsSections {
                 Text {
                     text: SettingsStore.add-code;
                     color: Theme.fg;
-                    font-size: 24px * Theme.font-scale;
-                    font-weight: 700;
+                    font-size: Theme.text-accounts-code;
+                    font-weight: Theme.weight-accounts-code;
                     letter-spacing: 3px;
                     overflow: elide;
                     horizontal-alignment: Theme.start-align;
@@ -559,18 +558,18 @@ export component AccountsPage inherits SettingsSections {
                 SettingsNote { text: @tr("Waiting for you to finish signing in…"); }
             }
             if SettingsStore.add-state == "browser": VerticalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-accounts-add;
                 alignment: start;
                 SettingsNote { text: @tr("Finish signing in in the browser window. IronTeams goes on by itself."); }
             }
             if SettingsStore.add-state == "done": VerticalLayout {
-                spacing: Space.xxs;
+                spacing: Theme.gap-accounts-added;
                 alignment: start;
                 Text {
                     text: SettingsStore.add-existed ? @tr("{} is already in IronTeams.", SettingsStore.add-name) : @tr("Added {}.", SettingsStore.add-name);
                     color: Theme.fg;
                     font-size: Theme.font-body;
-                    font-weight: 600;
+                    font-weight: Theme.weight-accounts-added;
                     wrap: word-wrap;
                     horizontal-alignment: Theme.start-align;
                     accessible-role: text;
@@ -595,7 +594,7 @@ export component AccountsPage inherits SettingsSections {
                 accessible-value: self.text;
             }
             if SettingsStore.add-state != "": HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-accounts-actions;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 if SettingsStore.add-state == "done" && !SettingsStore.add-existed: Button {
                     variant: ButtonVariant.settings;
@@ -639,7 +638,7 @@ export component AccountsPage inherits SettingsSections {
         if SettingsStore.confirm-remove != "": SettingsBlock {
             SettingsNote { text: @tr("Remove \"{}\" from IronTeams on this computer? Its saved sign-in is deleted.", SettingsStore.confirm-remove); }
             HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-accounts-actions;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button { variant: ButtonVariant.settings; label: @tr("Cancel removal"); clicked => { SettingsStore.confirm-remove = ""; } }
                 Button { variant: ButtonVariant.settings; label: @tr("Yes, remove the account"); danger: true; clicked => { SettingsStore.command("remove-account", SettingsStore.confirm-remove); SettingsStore.confirm-remove = ""; } }
@@ -802,13 +801,13 @@ component DayChip inherits Rectangle {
 
 // A text box with an Add button; the box empties after a word is added.
 component KeywordAdd inherits HorizontalLayout {
-    spacing: Space.s;
+    spacing: Theme.gap-keyword-add;
     alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
     callback add(string);
     Rectangle {
         width: 260px;
         height: max(30px, kw.preferred-height + 12px);
-        border-radius: 4px;
+        border-radius: Theme.radius-field;
         background: Theme.surface;
         border-width: 1px;
         border-color: kw.has-focus ? Theme.accent : Theme.border;
@@ -858,7 +857,7 @@ component NotifyTypeRow inherits Rectangle {
                 text: root.n.group;
                 color: Theme.fg;
                 font-size: Theme.font-body;
-                font-weight: 600;
+                font-weight: Theme.weight-notify-type-group;
             }
         }
         SettingsChoiceRow {
@@ -946,7 +945,7 @@ export component NotificationsPage inherits SettingsSections {
         }
         if SettingsStore.quiet-on: SettingsBlock {
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-quiet-hours;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 for d[i] in [@tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat"), @tr("Sun")]: DayChip {
                     label: d;
@@ -955,7 +954,7 @@ export component NotificationsPage inherits SettingsSections {
                 }
             }
             HorizontalLayout {
-                spacing: Space.m;
+                spacing: Theme.gap-quiet-hours-fields;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 DateTimeField { label: @tr("From"); a11y-label: @tr("Quiet hours from"); show-date: false; time: SettingsStore.quiet-start; changed(d, t) => { SettingsStore.command("quiet-start", t); } }
                 DateTimeField { label: @tr("To"); a11y-label: @tr("Quiet hours to"); show-date: false; time: SettingsStore.quiet-end; changed(d, t) => { SettingsStore.command("quiet-end", t); } }
@@ -1021,7 +1020,7 @@ export component NotificationsPage inherits SettingsSections {
             }
             if SettingsStore.message-sound-file != "": SettingsNote { text: SettingsStore.message-sound-file; }
             HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-sound-row;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button { variant: ButtonVariant.settings; label: @tr("Play message sound"); clicked => { SettingsStore.command("message-sound-preview", SettingsStore.message-sound); } }
                 Button { variant: ButtonVariant.settings; label: @tr("Choose a file…"); clicked => { SettingsStore.command("message-sound-file", ""); } }
@@ -1117,9 +1116,9 @@ export component AppearancePage inherits SettingsSections {
         // New and imported themes. Both stop at 50 custom themes.
         SettingsBlock {
             VerticalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-theme-actions;
                 HorizontalLayout {
-                    spacing: Space.m;
+                    spacing: Theme.gap-theme-buttons;
                     alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                     Button { variant: ButtonVariant.settings; label: @tr("New custom theme"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.command("theme-new", ""); } }
                     Button { variant: ButtonVariant.settings; label: @tr("Import"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.editor-error = ""; SettingsStore.import-open = true; } }
@@ -1147,7 +1146,7 @@ export component AppearancePage inherits SettingsSections {
         }
         if SettingsStore.theme-mode == "schedule": SettingsBlock {
             HorizontalLayout {
-                spacing: Space.m;
+                spacing: Theme.gap-theme-schedule;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 DateTimeField { label: @tr("Light from"); show-date: false; time: SettingsStore.theme-light-from; changed(d, t) => { SettingsStore.command("theme-time", SettingsStore.j2("light", t)); } }
                 DateTimeField { label: @tr("Dark from"); show-date: false; time: SettingsStore.theme-dark-from; changed(d, t) => { SettingsStore.command("theme-time", SettingsStore.j2("dark", t)); } }
@@ -1160,12 +1159,12 @@ export component AppearancePage inherits SettingsSections {
             enabled: SettingsStore.accent-enabled;
             stacked: true;
             HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-accent-swatches;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 for a in [{v: "", l: @tr("Desktop accent"), c: Theme.accent}]: Rectangle {
                     width: 32px;
                     height: 32px;
-                    border-radius: 16px;
+                    border-radius: Theme.radius-accent-swatch;
                     opacity: SettingsStore.accent-enabled ? 1 : 0.4;
                     border-width: SettingsStore.accent == a.v ? 3px : 1px;
                     border-color: SettingsStore.accent == a.v ? Theme.fg : Theme.border;
@@ -1175,13 +1174,13 @@ export component AppearancePage inherits SettingsSections {
                     accessible-checked: SettingsStore.accent == a.v;
                     accessible-enabled: SettingsStore.accent-enabled;
                     accessible-action-default => { if SettingsStore.accent-enabled { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
-                    if a.v == "": Text { text: "A"; color: Theme.accent; font-size: Theme.font-body; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    if a.v == "": Text { text: "A"; color: Theme.accent; font-size: Theme.font-body; font-weight: Theme.weight-accent-swatch-glyph; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { enabled: SettingsStore.accent-enabled; mouse-cursor: pointer; clicked => { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
                 }
                 for a in Fixed.accent-choices: Rectangle {
                     width: 32px;
                     height: 32px;
-                    border-radius: 16px;
+                    border-radius: Theme.radius-accent-swatch;
                     opacity: SettingsStore.accent-enabled ? 1 : 0.4;
                     border-width: SettingsStore.accent == a.v ? 3px : 1px;
                     border-color: SettingsStore.accent == a.v ? Theme.fg : Theme.border;
@@ -1191,7 +1190,7 @@ export component AppearancePage inherits SettingsSections {
                     accessible-checked: SettingsStore.accent == a.v;
                     accessible-enabled: SettingsStore.accent-enabled;
                     accessible-action-default => { if SettingsStore.accent-enabled { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
-                    if a.v == "": Text { text: "A"; color: Theme.accent; font-size: Theme.font-body; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    if a.v == "": Text { text: "A"; color: Theme.accent; font-size: Theme.font-body; font-weight: Theme.weight-accent-swatch-glyph; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { enabled: SettingsStore.accent-enabled; mouse-cursor: pointer; clicked => { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
                 }
             }
@@ -1212,7 +1211,7 @@ export component AppearancePage inherits SettingsSections {
             description: @tr("Larger text in Accessibility adds to this.");
             stacked: true;
             HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-text-size;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button { variant: ButtonVariant.settings; label: @tr("Smaller font"); clicked => { SettingsStore.command("font-step", "-1"); } }
                 Rectangle {
@@ -1363,7 +1362,7 @@ export component DevicesPage inherits SettingsSections {
             SRadio { group: @tr("Speaker"); label: @tr("System default"); checked: SettingsStore.speaker == ""; picked => { SettingsStore.command("speaker", ""); } }
             for d in SettingsStore.speakers: SRadio { group: @tr("Speaker"); label: d.name; checked: SettingsStore.speaker == d.id; picked => { SettingsStore.command("speaker", d.id); } }
             HorizontalLayout {
-                spacing: Space.m;
+                spacing: Theme.gap-test-meter;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button {
                     variant: ButtonVariant.settings;
@@ -1374,7 +1373,7 @@ export component DevicesPage inherits SettingsSections {
                     width: 200px;
                     height: 8px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-test-meter;
                     background: Theme.surface;
                     accessible-role: progress-indicator;
                     accessible-label: @tr("Speaker level");
@@ -1383,7 +1382,7 @@ export component DevicesPage inherits SettingsSections {
                         x: 0;
                         // The test sound peaks at a quarter of full scale: show that as most of the bar.
                         width: parent.width * clamp(SettingsStore.speaker-level * 3.5, 0, 1);
-                        border-radius: 4px;
+                        border-radius: Theme.radius-test-meter;
                         background: Theme.accent;
                     }
                 }
@@ -1396,7 +1395,7 @@ export component DevicesPage inherits SettingsSections {
             SRadio { group: @tr("Microphone"); label: @tr("System default"); checked: SettingsStore.mic == ""; picked => { SettingsStore.command("mic", ""); } }
             for d in SettingsStore.mics: SRadio { group: @tr("Microphone"); label: d.name; checked: SettingsStore.mic == d.id; picked => { SettingsStore.command("mic", d.id); } }
             HorizontalLayout {
-                spacing: Space.m;
+                spacing: Theme.gap-test-meter;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button {
                     variant: ButtonVariant.settings;
@@ -1407,7 +1406,7 @@ export component DevicesPage inherits SettingsSections {
                     width: 200px;
                     height: 8px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-test-meter;
                     background: Theme.surface;
                     accessible-role: progress-indicator;
                     accessible-label: @tr("Microphone level");
@@ -1415,7 +1414,7 @@ export component DevicesPage inherits SettingsSections {
                     Rectangle {
                         x: 0;
                         width: parent.width * clamp(SettingsStore.mic-level, 0, 1);
-                        border-radius: 4px;
+                        border-radius: Theme.radius-test-meter;
                         background: Theme.accent;
                     }
                 }
@@ -1484,7 +1483,7 @@ component CallTargetRow inherits SettingsRow {
     callback set(string);
     stacked: true;
     HorizontalLayout {
-        spacing: Space.s;
+        spacing: Theme.gap-call-target-row;
         // The box fills the row and the button is on its end side: in right to left, first.
         if Theme.rtl: Button {
             variant: ButtonVariant.settings;
@@ -1582,7 +1581,7 @@ export component CallsSettingsPage inherits SettingsSections {
             }
             if SettingsStore.ringtone-file != "": SettingsNote { text: SettingsStore.ringtone-file; }
             HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-ringtone;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button { variant: ButtonVariant.settings; label: @tr("Play ringtone"); clicked => { SettingsStore.command("ringtone-preview", SettingsStore.ringtone); } }
                 Button { variant: ButtonVariant.settings; label: @tr("Choose a file…"); clicked => { SettingsStore.command("ringtone-file", ""); } }
@@ -1838,7 +1837,7 @@ component StorageRow inherits SettingsRow {
         text: root.shown;
         color: root.bold ? Theme.fg : Theme.fg-muted;
         font-size: Theme.font-body;
-        font-weight: root.bold ? 600 : 400;
+        font-weight: root.bold ? Theme.weight-storage-row-bold : Theme.weight-storage-row;
         vertical-alignment: center;
         accessible-role: none;
     }
@@ -1889,7 +1888,7 @@ export component StoragePage inherits SettingsSections {
         if SettingsStore.confirm-clear-all: SettingsBlock {
             SettingsNote { text: @tr("Clear all saved messages and media from this computer? They download again when needed."); }
             HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-storage-actions;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button { variant: ButtonVariant.settings; label: @tr("Cancel clearing"); clicked => { SettingsStore.confirm-clear-all = false; } }
                 Button { variant: ButtonVariant.settings; label: @tr("Yes, clear all cached data"); danger: true; clicked => { SettingsStore.confirm-clear-all = false; SettingsStore.command("clear-all-cache", ""); } }
@@ -1933,7 +1932,7 @@ export component SpeechPage inherits SettingsSections {
                 }
             }
             HorizontalLayout {
-                spacing: Space.s;
+                spacing: Theme.gap-speech-actions;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button {
                     variant: ButtonVariant.settings;
@@ -1973,7 +1972,7 @@ export component SpeechPage inherits SettingsSections {
                 text: SettingsStore.speech-status;
                 color: Theme.fg;
                 font-size: Theme.font-body;
-                font-weight: 600;
+                font-weight: Theme.weight-speech-status;
                 wrap: word-wrap;
                 horizontal-alignment: Theme.start-align;
                 accessible-role: text;
@@ -1983,7 +1982,7 @@ export component SpeechPage inherits SettingsSections {
             if SettingsStore.speech-detail != "": SettingsNote { text: SettingsStore.speech-detail; }
             if SettingsStore.speech-progress >= 0: Rectangle {
                 height: 8px;
-                border-radius: 4px;
+                border-radius: Theme.radius-settings-progress;
                 background: Theme.surface;
                 accessible-role: progress-indicator;
                 accessible-label: @tr("Download progress");
@@ -1991,7 +1990,7 @@ export component SpeechPage inherits SettingsSections {
                 Rectangle {
                     x: 0;
                     width: parent.width * clamp(SettingsStore.speech-progress, 0, 100) / 100;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-settings-progress;
                     background: Theme.accent;
                 }
             }
@@ -2109,7 +2108,7 @@ export component AboutPage inherits SettingsSections {
         if SettingsStore.update-state == "downloading" || SettingsStore.update-state == "waiting" || SettingsStore.update-state == "verifying": SettingsBlock {
             Rectangle {
                 height: 8px;
-                border-radius: 4px;
+                border-radius: Theme.radius-settings-progress;
                 background: Theme.surface;
                 accessible-role: progress-indicator;
                 accessible-label: @tr("Update download");
@@ -2119,7 +2118,7 @@ export component AboutPage inherits SettingsSections {
                 Rectangle {
                     width: parent.width * clamp(SettingsStore.update-fraction, 0, 1);
                     x: Theme.rtl ? parent.width - self.width : 0px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-settings-progress;
                     background: SettingsStore.update-state == "waiting" ? Theme.fg-muted : Theme.accent;
                 }
             }

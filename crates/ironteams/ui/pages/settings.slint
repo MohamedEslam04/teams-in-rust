@@ -11,7 +11,6 @@ import { SettingsStore, SFind } from "../stores/settings_store.slint";
 import { AccountStore } from "../stores/account_store.slint";
 import { SNavItem, SRadio } from "../molecules/settings_widgets.slint";
 import { SettingsLinkRow, SettingsMetrics, SettingsNote, SettingsSection } from "../molecules/settings_kit.slint";
-import { Space } from "../tokens/space.slint";
 import { ShortcutsPage } from "settings_shortcuts.slint";
 import { ReportsSentPage } from "settings_reports_sent.slint";
 import { AboutPage, AccessibilityPage, AccountsPage, AppearancePage, CallsSettingsPage, ChatsPage, DevicesPage, FilesPage, GeneralPage, NotificationsPage, PermissionsPage, PrivacyPage, SpeechPage, StoragePage } from "settings_pages.slint";
@@ -87,10 +86,10 @@ export component SettingsPage inherits Rectangle {
                 width: root.nav-width;
                 background: Theme.panel;
                 VerticalLayout {
-                    padding: 12px;
-                    spacing: 4px;
+                    padding: Theme.pad-settings-nav;
+                    spacing: Theme.gap-settings-nav;
                     HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Theme.gap-settings-nav-header;
                         height: 40px;
                         IconButton {
                             icon: @image-url("../icons/back.svg");
@@ -98,12 +97,12 @@ export component SettingsPage inherits Rectangle {
                             y: 4px;
                             clicked => { SettingsStore.close(); }
                         }
-                        Text { text: @tr("Settings"); color: Theme.fg; font-size: Theme.font-title; font-weight: 700; vertical-alignment: center; }
+                        Text { text: @tr("Settings"); color: Theme.fg; font-size: Theme.font-title; font-weight: Theme.weight-settings-nav-title; vertical-alignment: center; }
                     }
                     // Find in Settings.
                     Rectangle {
                         height: max(32px, find-input.preferred-height + 12px);
-                        border-radius: 4px;
+                        border-radius: Theme.radius-field;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: find-input.has-focus ? Theme.accent : Theme.border;
@@ -188,9 +187,9 @@ export component SettingsPage inherits Rectangle {
                         VerticalLayout {
                             max-width: SettingsMetrics.content-max;
                             horizontal-stretch: 1000;
-                            spacing: Space.xl;
+                            spacing: Theme.gap-settings-page;
                             alignment: start;
-                            if SettingsStore.query != "": Text { horizontal-alignment: Theme.start-align; text: @tr("Results for \"{}\"", SettingsStore.query); color: Theme.fg; font-size: Theme.font-title; font-weight: 700; }
+                            if SettingsStore.query != "": Text { horizontal-alignment: Theme.start-align; text: @tr("Results for \"{}\"", SettingsStore.query); color: Theme.fg; font-size: Theme.font-title; font-weight: Theme.weight-settings-page-title; }
                             if SettingsStore.query != "" && SettingsStore.found.length == 0: SettingsNote { text: @tr("No setting matches."); font-size: Theme.font-body; }
                             // One card of results: each row is the setting and the page it is on;
                             // it opens that page and scrolls the setting into view.
@@ -207,7 +206,7 @@ export component SettingsPage inherits Rectangle {
                                 text: SettingsStore.page == "general" ? @tr("General") : SettingsStore.page == "chats" ? @tr("Chats and channels") : SettingsStore.page == "accounts" ? @tr("Accounts and orgs") : SettingsStore.page == "privacy" ? @tr("Privacy") : SettingsStore.page == "reports-sent" ? @tr("Reports sent") : SettingsStore.page == "notifications" ? @tr("Notifications and activity") : SettingsStore.page == "appearance" ? @tr("Appearance") : SettingsStore.page == "accessibility" ? @tr("Accessibility") : SettingsStore.page == "shortcuts" ? @tr("Keyboard shortcuts") : SettingsStore.page == "devices" ? @tr("Devices") : SettingsStore.page == "calls" ? @tr("Calls") : SettingsStore.page == "files" ? @tr("Files and links") : SettingsStore.page == "storage" ? @tr("Storage") : SettingsStore.page == "speech" ? @tr("Speech to text") : SettingsStore.page == "permissions" ? @tr("App permissions") : @tr("About");
                                 color: Theme.fg;
                                 font-size: Theme.font-title;
-                                font-weight: 700;
+                                font-weight: Theme.weight-settings-page-title;
                                 accessible-role: text;
                                 accessible-label: @tr("Settings page");
                                 accessible-value: self.text;
@@ -251,11 +250,11 @@ export component SettingsPage inherits Rectangle {
         triggered => { root.notice-gone = true; }
     }
     if SettingsStore.notice != "" && !root.notice-gone: Rectangle {
-        width: min(SettingsMetrics.content-max / 2, root.width - root.nav-width - 2 * Space.l);
-        height: max(36px, nt.preferred-height + 2 * Space.m);
+        width: min(SettingsMetrics.content-max / 2, root.width - root.nav-width - 2 * Theme.pad-settings-notice-edge);
+        height: max(36px, nt.preferred-height + 2 * Theme.pad-settings-notice-y);
         x: root.nav-width + (root.width - root.nav-width - self.width) / 2;
-        y: root.height - self.height - Space.l;
-        border-radius: Theme.radius;
+        y: root.height - self.height - Theme.pad-settings-notice-edge;
+        border-radius: Theme.radius-settings-notice;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
@@ -263,8 +262,8 @@ export component SettingsPage inherits Rectangle {
         accessible-label: @tr("Settings notice");
         accessible-value: SettingsStore.notice;
         nt := Text {
-            x: Space.m;
-            width: parent.width - 2 * Space.m;
+            x: Theme.pad-settings-notice-x;
+            width: parent.width - 2 * Theme.pad-settings-notice-x;
             text: SettingsStore.notice;
             color: Theme.fg;
             font-size: Theme.font-small;
@@ -355,7 +354,7 @@ global FlyMetrics {
     out property <length> fly-width: 215px;
     out property <length> row: 34px;
     out property <length> separator: 9px;
-    out property <length> padding: 4px;
+    out property <length> padding: Theme.pad-fly-panel;
     out property <length> gap: 4px;
 }
 
@@ -372,7 +371,7 @@ component StatusMenuRow inherits Rectangle {
     in property <bool> current: false;
     callback clicked();
     height: 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-status-menu-row;
     background: t.has-hover || root.open ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -387,9 +386,9 @@ component StatusMenuRow inherits Rectangle {
     }
     t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: Theme.pad-status-menu-row-start;
+        padding-right: Theme.pad-status-menu-row-end;
+        spacing: Theme.gap-status-menu-row;
         alignment: stretch;
         if root.status != "": PresenceIcon { status: root.status; size: 16px; y: (parent.height - self.height) / 2; }
         if root.status == "": Icon { source: root.icon; tint: Theme.fg; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
@@ -397,7 +396,7 @@ component StatusMenuRow inherits Rectangle {
         if root.chevron: Icon { source: @image-url("../icons/chevron-right.svg"); width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
     }
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-status-menu-row;
         border-width: focus.has-focus ? 1px : 0px;
         border-color: Theme.fg;
     }
@@ -413,11 +412,11 @@ component FlySeparator inherits Rectangle {
 component FlyPanel inherits Rectangle {
     width: FlyMetrics.fly-width;
     height: lay.preferred-height;
-    border-radius: 8px;
+    border-radius: Theme.radius-fly-panel;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 8px;
+    drop-shadow-blur: Theme.elev-fly-panel;
     drop-shadow-color: Fixed.black-80;
     // Keeps clicks on the flyout from closing the menu.
     TouchArea { }
@@ -449,7 +448,7 @@ component AccountEntryRow inherits Rectangle {
     callback clicked();
     callback open-window();
     min-height: 44px;
-    border-radius: 4px;
+    border-radius: Theme.radius-account-entry;
     background: t.has-hover && root.enabled && !root.active ? Theme.surface-hover : transparent;
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
@@ -468,11 +467,11 @@ component AccountEntryRow inherits Rectangle {
     }
     t := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 6px;
-        padding-top: 6px;
-        padding-bottom: 6px;
-        spacing: 10px;
+        padding-left: Theme.pad-account-entry-start;
+        padding-right: Theme.pad-account-entry-end;
+        padding-top: Theme.pad-account-entry-y;
+        padding-bottom: Theme.pad-account-entry-y;
+        spacing: Theme.gap-account-entry;
         if root.personal: Avatar {
             initials: root.initials;
             img: root.img;
@@ -484,14 +483,14 @@ component AccountEntryRow inherits Rectangle {
             width: 28px;
             height: 28px;
             y: (parent.height - self.height) / 2;
-            border-radius: 4px;
+            border-radius: Theme.radius-account-entry-icon;
             background: Theme.surface-hover;
             Icon { source: @image-url("../icons/building.svg"); tint: Theme.fg-muted; width: 16px; height: 16px; }
         }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.title; color: Theme.fg; font-size: Theme.font-body; font-weight: root.active ? 700 : 400; wrap: word-wrap; overflow: elide; max-height: Theme.font-body * 2.8; accessible-role: none; }
+            Text { text: root.title; color: Theme.fg; font-size: Theme.font-body; font-weight: root.active ? Theme.weight-account-entry-active : Theme.weight-account-entry; wrap: word-wrap; overflow: elide; max-height: Theme.font-body * 2.8; accessible-role: none; }
             if root.detail != "": Text { text: root.detail; color: Theme.fg-muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
             if root.elsewhere: Text { text: @tr("Open in another window"); color: Theme.accent; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
         }
@@ -506,7 +505,7 @@ component AccountEntryRow inherits Rectangle {
         }
     }
     Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-account-entry;
         border-width: focus.has-focus ? 1px : 0px;
         border-color: Theme.fg;
     }
@@ -580,11 +579,11 @@ export component ProfileMenu inherits Rectangle {
             width: 230px;
             // Never taller than the window: the rest scrolls.
             height: max(0px, min(col.preferred-height, root.height - 56px));
-            border-radius: 8px;
+            border-radius: Theme.radius-profile-menu;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            drop-shadow-blur: 8px;
+            drop-shadow-blur: Theme.elev-profile-menu;
             drop-shadow-color: Fixed.black-80;
             accessible-role: groupbox;
             accessible-label: @tr("Your profile");
@@ -596,20 +595,20 @@ export component ProfileMenu inherits Rectangle {
                 // The whole card can be scrolled to, whatever the layout's minimum height says.
                 content-height: max(self.visible-height, col.preferred-height);
                 col := VerticalLayout {
-                    padding-top: 10px;
-                    padding-bottom: 6px;
-                    spacing: 4px;
+                    padding-top: Theme.pad-profile-menu-top;
+                    padding-bottom: Theme.pad-profile-menu-bottom;
+                    spacing: Theme.gap-profile-menu;
                     // Teams' first line: the organisation, and Sign out.
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
+                        spacing: Theme.gap-profile-menu-org;
                         for o in SettingsStore.orgs: HorizontalLayout {
                             if o.active: Text {
                                 text: o.name;
                                 color: Theme.fg;
                                 font-size: Theme.font-small;
-                                font-weight: 700;
+                                font-weight: Theme.weight-profile-menu-org;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 accessible-role: text;
@@ -629,11 +628,11 @@ export component ProfileMenu inherits Rectangle {
                     }
                     // The photo (a camera on hover), the name, the email and View account.
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        padding-top: 4px;
-                        padding-bottom: 8px;
-                        spacing: 12px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
+                        padding-top: Theme.pad-profile-menu-card-top;
+                        padding-bottom: Theme.pad-profile-menu-card-bottom;
+                        spacing: Theme.gap-profile-menu-card;
                         photo-button := Rectangle {
                             width: 48px;
                             height: 48px;
@@ -650,7 +649,7 @@ export component ProfileMenu inherits Rectangle {
                             Rectangle {
                                 width: 48px;
                                 height: 48px;
-                                border-radius: 24px;
+                                border-radius: Theme.radius-profile-menu-photo;
                                 background: Fixed.black-99;
                                 opacity: photo-touch.has-hover || root.flyout == "photo" ? 1 : 0;
                                 Icon { source: @image-url("../icons/camera.svg"); tint: Fixed.white; width: 20px; height: 20px; x: 14px; y: 14px; }
@@ -659,8 +658,8 @@ export component ProfileMenu inherits Rectangle {
                         }
                         VerticalLayout {
                             alignment: center;
-                            spacing: 1px;
-                            Text { text: SettingsStore.me-name; color: Theme.fg; font-size: Theme.font-heading; font-weight: 700; overflow: elide; accessible-role: text; accessible-label: @tr("Name"); accessible-value: self.text; }
+                            spacing: Theme.gap-profile-menu-name;
+                            Text { text: SettingsStore.me-name; color: Theme.fg; font-size: Theme.font-heading; font-weight: Theme.weight-profile-menu-name; overflow: elide; accessible-role: text; accessible-label: @tr("Name"); accessible-value: self.text; }
                             Text { text: SettingsStore.me-email; color: Theme.fg-muted; font-size: Theme.font-small; overflow: elide; accessible-role: text; accessible-label: @tr("Email"); accessible-value: self.text; }
                             if SettingsStore.me-work-location != "": Text {
                                 text: SettingsStore.me-work-location == "office" ? @tr("In the office today") : @tr("Working remotely today");
@@ -678,7 +677,7 @@ export component ProfileMenu inherits Rectangle {
                                 accessible-action-default => { SettingsStore.command("view-account", ""); }
                                 view-account-line := HorizontalLayout {
                                     alignment: start;
-                                    spacing: 3px;
+                                    spacing: Theme.gap-profile-menu-link;
                                     Text { text: @tr("View account"); color: Theme.accent; font-size: Theme.font-small; vertical-alignment: center; accessible-role: none; }
                                     Icon { source: @image-url("../icons/open.svg"); tint: Theme.accent; width: 10px; height: 10px; y: (parent.height - self.height) / 2; }
                                 }
@@ -698,8 +697,8 @@ export component ProfileMenu inherits Rectangle {
                     }
                     // When a status picked with "Duration" ends.
                     if SettingsStore.me-presence-until != "": HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
                         Text {
                             text: SettingsStore.me-presence-until;
                             color: Theme.fg-subtle;
@@ -712,9 +711,9 @@ export component ProfileMenu inherits Rectangle {
                     }
                     // While my automatic replies are on: when, and the reply that goes out.
                     if SettingsStore.me-oof != "": VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 2px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
+                        spacing: Theme.gap-profile-menu-oof;
                         Text {
                             text: SettingsStore.me-oof;
                             color: Theme.fg-subtle;
@@ -765,10 +764,10 @@ export component ProfileMenu inherits Rectangle {
                     }
                     // The status message editor, under the rows.
                     if SettingsStore.message-open: VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        padding-top: 4px;
-                        spacing: 6px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
+                        padding-top: Theme.pad-profile-menu-editor-top;
+                        spacing: Theme.gap-profile-menu-editor;
                         Text { text: SettingsStore.me-status != "" ? SettingsStore.me-status : @tr("No status message"); color: SettingsStore.me-status != "" ? Theme.fg : Theme.fg-subtle; font-size: Theme.font-body; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Status message"); accessible-value: SettingsStore.me-status; }
                         if SettingsStore.me-status != "" && SettingsStore.me-status-ends != "": Text {
                             text: @tr("Clears at {}", SettingsStore.me-status-ends);
@@ -782,7 +781,7 @@ export component ProfileMenu inherits Rectangle {
                         // The emoji goes first in the text: the button opens the picker under the field
                         // and puts the pick at the start.
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-profile-menu-editor-row;
                             note := Field { variant: FieldVariant.settings; label: @tr("New status message"); text: SettingsStore.me-status; horizontal-stretch: 1; }
                             VerticalLayout {
                                 alignment: end;
@@ -818,7 +817,7 @@ export component ProfileMenu inherits Rectangle {
                             toggled(on) => { SettingsStore.note-show-when-messaged = on; }
                         }
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-profile-menu-editor-row;
                             Button { variant: ButtonVariant.settings; label: @tr("Save message"); clicked => { SettingsStore.command("status-note", note.text); } }
                             Button { variant: ButtonVariant.settings; label: @tr("Clear message"); clicked => { SettingsStore.command("status-note", ""); } }
                         }
@@ -834,10 +833,10 @@ export component ProfileMenu inherits Rectangle {
                         clicked => { SettingsStore.oof-open = !SettingsStore.oof-open; }
                     }
                     if SettingsStore.oof-open && !SettingsStore.oof-absent: VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        padding-top: 4px;
-                        spacing: 6px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
+                        padding-top: Theme.pad-profile-menu-editor-top;
+                        spacing: Theme.gap-profile-menu-editor;
                         if SettingsStore.oof-blocked: Text {
                             text: SettingsStore.oof-error;
                             color: Theme.fg-muted;
@@ -848,21 +847,21 @@ export component ProfileMenu inherits Rectangle {
                             accessible-value: self.text;
                         }
                         if !SettingsStore.oof-blocked: VerticalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-profile-menu-editor;
                             Switch { variant: SwitchVariant.settings;
                                 label: @tr("Turn on automatic replies");
                                 checked: SettingsStore.oof-mode != "off";
                                 toggled(on) => { SettingsStore.oof-mode = on ? "on" : "off"; }
                             }
                             if SettingsStore.oof-mode != "off": VerticalLayout {
-                                spacing: 6px;
+                                spacing: Theme.gap-profile-menu-editor;
                                 Switch { variant: SwitchVariant.settings;
                                     label: @tr("Send replies only during a time period");
                                     checked: SettingsStore.oof-mode == "scheduled";
                                     toggled(on) => { SettingsStore.oof-mode = on ? "scheduled" : "on"; }
                                 }
                                 if SettingsStore.oof-mode == "scheduled": VerticalLayout {
-                                    spacing: 6px;
+                                    spacing: Theme.gap-profile-menu-editor;
                                     DateTimeField {
                                         label: @tr("Start");
                                         a11y-label: @tr("Out of office start");
@@ -909,7 +908,7 @@ export component ProfileMenu inherits Rectangle {
                                 accessible-value: self.text;
                             }
                             HorizontalLayout {
-                                spacing: 6px;
+                                spacing: Theme.gap-profile-menu-editor-row;
                                 Button { variant: ButtonVariant.settings; label: @tr("Save out of office"); primary: true; enabled: !SettingsStore.oof-busy; clicked => { SettingsStore.command("oof-save", ""); } }
                                 Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.oof-open = false; } }
                             }
@@ -923,9 +922,9 @@ export component ProfileMenu inherits Rectangle {
                     // Settings > Accounts.
                     FlySeparator { }
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        Text { text: @tr("Accounts and orgs"); color: Theme.fg-muted; font-size: Theme.font-small; font-weight: 700; horizontal-stretch: 1; accessible-role: none; }
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
+                        Text { text: @tr("Accounts and orgs"); color: Theme.fg-muted; font-size: Theme.font-small; font-weight: Theme.weight-profile-menu-accounts; horizontal-stretch: 1; accessible-role: none; }
                         if SettingsStore.switch-busy: Text {
                             text: @tr("Switching…");
                             color: Theme.fg-muted;
@@ -965,12 +964,12 @@ export component ProfileMenu inherits Rectangle {
                         clicked => { SettingsStore.show("accounts"); }
                     }
                     if SettingsStore.confirm-sign-out: VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 6px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
+                        spacing: Theme.gap-profile-menu-confirm;
                         Text { text: @tr("Sign out of IronTeams on this computer? IronTeams closes; open it again to sign in."); color: Theme.fg; font-size: Theme.font-small; wrap: word-wrap; }
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.gap-profile-menu-confirm-actions;
                             alignment: end;
                             Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.confirm-sign-out = false; } }
                             Button { variant: ButtonVariant.settings; label: @tr("Yes, sign out"); danger: true; clicked => { SettingsStore.confirm-sign-out = false; SettingsStore.command("sign-out", ""); } }
@@ -978,8 +977,8 @@ export component ProfileMenu inherits Rectangle {
                     }
                     // What the photo, the status or a refused change answered.
                     if SettingsStore.notice != "": HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
+                        padding-left: Theme.pad-profile-menu-x;
+                        padding-right: Theme.pad-profile-menu-x;
                         Text {
                             text: SettingsStore.notice;
                             color: Theme.fg-muted;
@@ -1047,7 +1046,7 @@ export component ProfileMenu inherits Rectangle {
                 }
             }
             if SettingsStore.status-duration == "custom": VerticalLayout {
-                spacing: 4px;
+                spacing: Theme.gap-profile-menu-custom;
                 status-day := DateTimeField {
                     label: @tr("Reset at");
                     a11y-label: @tr("Reset status on");
@@ -1123,20 +1122,20 @@ export component SttNoticeLayer inherits Rectangle {
         y: max(8px, (root.height - self.height) / 2);
         width: min(440px, root.width - 32px);
         height: box.preferred-height;
-        border-radius: 8px;
+        border-radius: Theme.radius-dialog;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
-        drop-shadow-blur: 16px;
+        drop-shadow-blur: Theme.elev-dialog;
         drop-shadow-color: Theme.scrim;
         accessible-role: groupbox;
         accessible-label: @tr("Send audio to ElevenLabs?");
         // Keeps clicks on the dialog from reaching the scrim.
         TouchArea { }
         box := VerticalLayout {
-            padding: 16px;
-            spacing: 8px;
-            Text { text: @tr("Send audio to ElevenLabs?"); color: Theme.fg; font-size: Theme.font-heading; font-weight: 700; wrap: word-wrap; accessible-role: none; }
+            padding: Theme.pad-dialog;
+            spacing: Theme.gap-confirm-dialog;
+            Text { text: @tr("Send audio to ElevenLabs?"); color: Theme.fg; font-size: Theme.font-heading; font-weight: Theme.weight-dialog-title; wrap: word-wrap; accessible-role: none; }
             Text {
                 text: @tr("The audio of every voice message you transcribe, other people's included, and of every dictation goes to ElevenLabs under your own key. ElevenLabs keeps it under your account settings.");
                 color: Theme.fg;
@@ -1147,9 +1146,9 @@ export component SttNoticeLayer inherits Rectangle {
                 accessible-value: self.text;
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: end;
-                padding-top: 4px;
+                padding-top: Theme.pad-dialog-actions-top;
                 Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.command("stt-engine", "whisper"); } }
                 Button { variant: ButtonVariant.settings; label: @tr("Accept"); primary: true; clicked => { SettingsStore.command("stt-notice-accept", ""); } }
             }
@@ -1174,20 +1173,20 @@ export component SwitchConfirmLayer inherits Rectangle {
         y: max(8px, (root.height - self.height) / 2);
         width: min(400px, root.width - 32px);
         height: box.preferred-height;
-        border-radius: 8px;
+        border-radius: Theme.radius-dialog;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
-        drop-shadow-blur: 16px;
+        drop-shadow-blur: Theme.elev-dialog;
         drop-shadow-color: Theme.scrim;
         accessible-role: groupbox;
         accessible-label: @tr("Switch account?");
         // Keeps clicks on the dialog from reaching the scrim.
         TouchArea { }
         box := VerticalLayout {
-            padding: 16px;
-            spacing: 8px;
-            Text { text: @tr("Switch account?"); color: Theme.fg; font-size: Theme.font-heading; font-weight: 700; accessible-role: none; }
+            padding: Theme.pad-dialog;
+            spacing: Theme.gap-confirm-dialog;
+            Text { text: @tr("Switch account?"); color: Theme.fg; font-size: Theme.font-heading; font-weight: Theme.weight-dialog-title; accessible-role: none; }
             Text { text: @tr("IronTeams restarts on the other account. Your drafts are saved."); color: Theme.fg-muted; font-size: Theme.font-small; wrap: word-wrap; accessible-role: none; }
             for line in SettingsStore.switch-confirm-lines: Text {
                 text: "• " + line;
@@ -1199,9 +1198,9 @@ export component SwitchConfirmLayer inherits Rectangle {
                 accessible-value: line;
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: end;
-                padding-top: 4px;
+                padding-top: Theme.pad-dialog-actions-top;
                 Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.command("switch-cancel", ""); } }
                 Button { variant: ButtonVariant.settings; label: @tr("Switch"); primary: true; clicked => { SettingsStore.command("switch-confirm", ""); } }
             }

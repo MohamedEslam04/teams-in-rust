@@ -2,7 +2,6 @@
 // and high-contrast palettes, and their text follows `Theme.font-scale`.
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
-import { Space } from "../tokens/space.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Badge, BadgeVariant } from "../atoms/chip.slint";
 import { SOption, STheme, SettingsStore } from "../stores/settings_store.slint";
@@ -15,7 +14,7 @@ component ZoomButton inherits Rectangle {
     callback clicked();
     width: 28px;
     height: 28px;
-    border-radius: 4px;
+    border-radius: Theme.radius-zoom-button;
     border-width: 1px;
     border-color: root.c.border;
     background: zt.has-hover ? root.c.surface-hover : transparent;
@@ -34,9 +33,9 @@ export component ZoomRow inherits Rectangle {
     // Slint does not mirror layouts: in right to left the label is on the right, like the labels of
     // the other rows, and the stepper on the left.
     HorizontalLayout {
-        padding-left: Theme.rtl ? Space.xs + Space.xxs : Space.m;
-        padding-right: Theme.rtl ? Space.m : Space.xs + Space.xxs;
-        spacing: Space.xs + Space.xxs;
+        padding-left: Theme.rtl ? Theme.pad-zoom-row-stepper : Theme.pad-zoom-row-label;
+        padding-right: Theme.rtl ? Theme.pad-zoom-row-label : Theme.pad-zoom-row-stepper;
+        spacing: Theme.gap-zoom-row;
         if !Theme.rtl: Text { text: @tr("Zoom"); color: root.c.fg; font-size: Theme.font-body; vertical-alignment: center; horizontal-stretch: 1; }
         ZoomButton { c: root.c; y: 4px; label: "−"; hint: @tr("Zoom out"); clicked => { SettingsStore.command("font-step", "-1"); } }
         Rectangle {
@@ -124,7 +123,7 @@ component SChoiceRadio inherits Rectangle {
     in property <bool> on;
     in property <bool> enabled: true;
     callback picked();
-    border-radius: 4px;
+    border-radius: Theme.radius-choice-radio;
     background: rr.has-hover && root.enabled ? root.c.surface-hover : transparent;
     accessible-role: radio-button;
     accessible-label: root.group + ": " + root.o.l;
@@ -136,10 +135,10 @@ component SChoiceRadio inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 16px;
         height: 16px;
-        border-radius: 8px;
+        border-radius: Theme.radius-radio;
         border-width: 2px;
         border-color: root.on ? root.c.accent : (root.enabled ? root.c.fg-muted : root.c.fg-subtle);
-        if root.on: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.c.accent; }
+        if root.on: Rectangle { width: 8px; height: 8px; border-radius: Theme.radius-radio-dot; background: root.c.accent; }
     }
     Text {
         x: Theme.rtl ? 0px : 30px;
@@ -180,7 +179,7 @@ component SChoiceRadio inherits Rectangle {
         }
     }
     if root.focus-visible: Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-settings-widget-ring;
         border-width: 2px;
         border-color: root.c.accent;
     }
@@ -205,7 +204,7 @@ export component SChoice inherits Rectangle {
     min-width: 0px;
     height: root.fits ? root.pill-height + 2px : root.options.length * root.pill-height;
     if root.fits: HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-choice-pill-row;
         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
         for i in root.options.length: SChoicePill {
             c: root.c;
@@ -227,10 +226,10 @@ export component SChoice inherits Rectangle {
         height: 0px;
         visible: false;
         measure := HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-choice-pill-row;
             for o in root.options: HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
+                padding-left: Theme.pad-settings-choice-pill;
+                padding-right: Theme.pad-settings-choice-pill;
                 Text {
                     text: o.l;
                     font-size: Theme.font-body;
@@ -271,7 +270,7 @@ export component SRadio inherits Rectangle {
     // label follows it (both mirrored in a right to left language).
     property <length> label-x: 16px + 10px;
     min-height: max(32px, rcol.preferred-height + 8px);
-    border-radius: 4px;
+    border-radius: Theme.radius-radio-row;
     background: rt.has-hover ? root.c.surface-hover : transparent;
     accessible-role: radio-button;
     accessible-label: root.group + ": " + root.label;
@@ -282,10 +281,10 @@ export component SRadio inherits Rectangle {
         width: 16px;
         height: 16px;
         y: (parent.height - self.height) / 2;
-        border-radius: 8px;
+        border-radius: Theme.radius-radio;
         border-width: 2px;
         border-color: root.checked ? root.c.accent : root.c.fg-muted;
-        if root.checked: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.c.accent; }
+        if root.checked: Rectangle { width: 8px; height: 8px; border-radius: Theme.radius-radio-dot; background: root.c.accent; }
     }
     rcol := VerticalLayout {
         x: Theme.rtl ? 0px : root.label-x;
@@ -321,7 +320,7 @@ export component SRadio inherits Rectangle {
     if root.focus-visible: focus-ring := Rectangle {
         x: -6px;
         width: parent.width + 12px;
-        border-radius: 4px;
+        border-radius: Theme.radius-settings-widget-ring;
         border-width: 2px;
         border-color: root.c.accent;
     }
@@ -357,7 +356,7 @@ export component SNavItem inherits Rectangle {
     in property <bool> active;
     callback clicked();
     height: max(36px, nl.preferred-height + 14px);
-    border-radius: 4px;
+    border-radius: Theme.radius-settings-nav-item;
     background: root.active ? root.c.selected : (nt.has-hover ? root.c.surface-hover : transparent);
     accessible-role: tab;
     accessible-label: root.label;
@@ -386,7 +385,7 @@ export component SNavItem inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 3px;
         height: 18px;
-        border-radius: 2px;
+        border-radius: Theme.radius-settings-nav-mark;
         background: root.active ? root.c.accent : transparent;
     }
     // Slint does not mirror layouts, so the icon and the label are placed by hand: in right to
@@ -412,7 +411,7 @@ export component SNavItem inherits Rectangle {
         text: root.label;
         color: root.active ? root.c.fg : root.c.fg-muted;
         font-size: Theme.font-body;
-        font-weight: root.active ? 600 : 400;
+        font-weight: root.active ? Theme.weight-settings-nav-item-active : Theme.weight-settings-nav-item;
         vertical-alignment: center;
         wrap: word-wrap;
     }
@@ -425,7 +424,7 @@ export component SNavItem inherits Rectangle {
         }
     }
     if root.focus-visible: Rectangle {
-        border-radius: 4px;
+        border-radius: Theme.radius-settings-widget-ring;
         border-width: 2px;
         border-color: root.c.accent;
     }
@@ -460,7 +459,7 @@ export component ThemeTile inherits Rectangle {
         y: 0px;
         width: root.width;
         height: ThemeTileMetrics.drawing;
-        border-radius: 6px;
+        border-radius: Theme.radius-theme-tile;
         clip: true;
         background: root.t.content;
         Rectangle {
@@ -474,7 +473,7 @@ export component ThemeTile inherits Rectangle {
                 y: 10px;
                 width: 12px;
                 height: 12px;
-                border-radius: 6px;
+                border-radius: Theme.radius-theme-tile-dot;
                 background: root.t.accent;
             }
         }
@@ -484,7 +483,7 @@ export component ThemeTile inherits Rectangle {
             y: 22px;
             width: 64px;
             height: 18px;
-            border-radius: 6px;
+            border-radius: Theme.radius-theme-tile-bar;
             background: root.c.surface;
         }
         Rectangle {
@@ -492,7 +491,7 @@ export component ThemeTile inherits Rectangle {
             y: 50px;
             width: 64px;
             height: 18px;
-            border-radius: 6px;
+            border-radius: Theme.radius-theme-tile-bar;
             background: root.t.bubble;
         }
         if root.t.low-contrast: Badge {
@@ -520,7 +519,7 @@ export component ThemeTile inherits Rectangle {
         text: root.name;
         color: root.c.fg;
         font-size: Theme.font-small;
-        font-weight: root.checked ? 600 : 400;
+        font-weight: root.checked ? Theme.weight-theme-tile-name-checked : Theme.weight-theme-tile-name;
         horizontal-alignment: Theme.start-align;
         overflow: elide;
         accessible-role: none;
@@ -553,7 +552,7 @@ export component ThemeTile inherits Rectangle {
         y: -3px;
         width: drawing.width + 6px;
         height: drawing.height + 6px;
-        border-radius: drawing.border-radius + 3px;
+        border-radius: Theme.radius-theme-tile-ring;
         border-width: 2px;
         border-color: root.c.accent;
     }
@@ -567,7 +566,7 @@ component ThemeOption inherits Rectangle {
     in property <bool> on;
     callback picked();
     height: 30px * max(1, Theme.font-scale);
-    border-radius: 4px;
+    border-radius: Theme.radius-settings-select-option;
     background: root.on ? root.c.selected : (ot.has-hover ? root.c.surface-hover : transparent);
     accessible-role: radio-button;
     accessible-label: root.group + ": " + root.label;
@@ -599,14 +598,14 @@ export component ThemeSelect inherits VerticalLayout {
     property <bool> open: false;
     // A Tab put the focus on the button: the ring shows (a click does not show it).
     property <bool> focus-visible: false;
-    spacing: 4px;
+    spacing: Theme.gap-settings-select;
     alignment: start;
     HorizontalLayout {
         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
         Rectangle {
             width: 240px;
             height: 30px * max(1, Theme.font-scale);
-            border-radius: 4px;
+            border-radius: Theme.radius-settings-select-button;
             border-width: 1px;
             border-color: root.open ? root.c.accent : root.c.border;
             background: head.has-hover ? root.c.surface-hover : root.c.surface;
@@ -678,14 +677,14 @@ export component ThemeSelect inherits VerticalLayout {
                 }
             }
             if root.focus-visible: Rectangle {
-                border-radius: 4px;
+                border-radius: Theme.radius-settings-widget-ring;
                 border-width: 2px;
                 border-color: root.c.accent;
             }
         }
     }
     if root.open: VerticalLayout {
-        spacing: 2px;
+        spacing: Theme.gap-settings-select-list;
         if root.with-same: ThemeOption {
             c: root.c;
             group: root.group;
@@ -718,14 +717,14 @@ export component FontSelect inherits VerticalLayout {
     // A Tab put the focus on the button: the ring shows (a click does not show it).
     property <bool> focus-visible: false;
     property <length> item-height: 30px * max(1, Theme.font-scale);
-    spacing: 4px;
+    spacing: Theme.gap-settings-select;
     alignment: start;
     HorizontalLayout {
         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
         Rectangle {
             width: 240px;
             height: root.item-height;
-            border-radius: 4px;
+            border-radius: Theme.radius-settings-select-button;
             border-width: 1px;
             border-color: root.open ? root.c.accent : root.c.border;
             background: head.has-hover ? root.c.surface-hover : root.c.surface;
@@ -783,7 +782,7 @@ export component FontSelect inherits VerticalLayout {
                 }
             }
             if root.focus-visible: Rectangle {
-                border-radius: 4px;
+                border-radius: Theme.radius-settings-widget-ring;
                 border-width: 2px;
                 border-color: root.c.accent;
             }
@@ -794,7 +793,7 @@ export component FontSelect inherits VerticalLayout {
         content-height: list.preferred-height;
         list := VerticalLayout {
             width: root.width;
-            spacing: 2px;
+            spacing: Theme.gap-settings-select-list;
             ThemeOption {
                 c: root.c;
                 group: root.group;
