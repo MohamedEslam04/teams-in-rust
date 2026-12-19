@@ -785,9 +785,12 @@ fn under_top_the_entries_that_do_not_fit_open_from_more_apps() {
     let bar = rect(&one(&h.app, "AppBarTop").expect("the app bar across the top"));
     assert_eq!(bar[2], 200.);
     let more = rect(&top_entry(&h.app, "More apps"));
+    // An entry with no room is not drawn (and not offered to a screen reader) on the bar.
     let in_view = |label: &str| {
-        let r = rect(&top_entry(&h.app, label));
-        r[0] >= bar[0] && r[0] + r[2] <= more[0] + 0.5
+        ElementHandle::find_by_accessible_label(&h.app, label)
+            .filter(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .map(|e| rect(&e))
+            .any(|r| r[1] < TOP && r[2] > 0. && r[0] >= bar[0] && r[0] + r[2] <= more[0] + 0.5)
     };
     for label in ["Activity", "Chat", "Teams", "Calendar"] {
         assert!(in_view(label), "{label} is on the bar");
