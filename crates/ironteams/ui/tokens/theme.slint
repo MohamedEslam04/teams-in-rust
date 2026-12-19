@@ -179,6 +179,10 @@ export global Theme {
     in-out property <float> font-scale: 1.0;
     in-out property <bool> high-contrast: false;
     in-out property <bool> reduced-motion: false;
+    // The look's Motion as a percentage of today's animation durations (Customize > More >
+    // Motion: 60, 100 or 130; `MotionScale` in appearance::style_resolve). `Motion` multiplies
+    // its five durations by it.
+    in-out property <int> motion-pct: 100;
     // 24-hour clock (Settings > General > Time format); the time labels drawn here follow it.
     in-out property <bool> h24: false;
     // Right-to-left interface language. It follows the selected translation: the Arabic catalogue
@@ -1845,6 +1849,22 @@ export global Theme {
         radius-media-viewer-arrow: 24px,
         radius-media-viewer-status: 16px,
         text-media-viewer-status: 12px,
+        size-look-sheet: 430px,
+        pad-look-sheet: 18px,
+        gap-look-sheet: 10px,
+        elev-look-sheet: 30px,
+        text-look-sheet-title: 18px,
+        weight-look-sheet-title: 700,
+        gap-look-status: 10px,
+        gap-look-group: 5px,
+        text-look-group: 11px,
+        weight-look-group: 700,
+        size-look-row-label: 96px,
+        gap-look-row: 8px,
+        text-look-row-label: 12px,
+        radius-look-segment: 6px,
+        pad-look-segment: 5px,
+        text-look-segment: 11px,
         line-card: 1px,
         line-bubble: 0px,
         line-menu: 1px,
@@ -3751,6 +3771,22 @@ export global Theme {
     out property <length> radius-media-viewer-status: sizes.radius-media-viewer-status;
     out property <length> text-media-viewer-status: sizes.text-media-viewer-status * font-scale;
     // Border widths of the surfaces the edges seed covers; their colour is `line(c)`.
+    out property <length> size-look-sheet: sizes.size-look-sheet;
+    out property <length> pad-look-sheet: sizes.pad-look-sheet;
+    out property <length> gap-look-sheet: sizes.gap-look-sheet;
+    out property <length> elev-look-sheet: sizes.elev-look-sheet;
+    out property <length> text-look-sheet-title: sizes.text-look-sheet-title * font-scale;
+    out property <int> weight-look-sheet-title: sizes.weight-look-sheet-title;
+    out property <length> gap-look-status: sizes.gap-look-status;
+    out property <length> gap-look-group: sizes.gap-look-group;
+    out property <length> text-look-group: sizes.text-look-group * font-scale;
+    out property <int> weight-look-group: sizes.weight-look-group;
+    out property <length> size-look-row-label: sizes.size-look-row-label;
+    out property <length> gap-look-row: sizes.gap-look-row;
+    out property <length> text-look-row-label: sizes.text-look-row-label * font-scale;
+    out property <length> radius-look-segment: sizes.radius-look-segment;
+    out property <length> pad-look-segment: sizes.pad-look-segment;
+    out property <length> text-look-segment: sizes.text-look-segment * font-scale;
     out property <length> line-card: sizes.line-card;
     out property <length> line-bubble: sizes.line-bubble;
     out property <length> line-menu: sizes.line-menu;

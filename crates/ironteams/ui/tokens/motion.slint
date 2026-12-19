@@ -18,16 +18,17 @@ import { Theme } from "theme.slint";
 export global Motion {
     // Animations may play (Reduce motion is off).
     out property <bool> running: !Theme.reduced-motion;
+    // The durations follow the look's Motion (`Theme.motion-pct`, 100 in Classic).
     // Hover and press feedback.
-    out property <duration> quick: Theme.reduced-motion ? 0ms : 120ms;
+    out property <duration> quick: Theme.reduced-motion ? 0ms : 120ms * Theme.motion-pct / 100;
     // Fades, pops and menus.
-    out property <duration> fast: Theme.reduced-motion ? 0ms : 150ms;
+    out property <duration> fast: Theme.reduced-motion ? 0ms : 150ms * Theme.motion-pct / 100;
     // State changes (sent to seen, a section opening).
-    out property <duration> normal: Theme.reduced-motion ? 0ms : 200ms;
+    out property <duration> normal: Theme.reduced-motion ? 0ms : 200ms * Theme.motion-pct / 100;
     // A view, a card, a banner or a toast arriving.
-    out property <duration> enter: Theme.reduced-motion ? 0ms : 250ms;
+    out property <duration> enter: Theme.reduced-motion ? 0ms : 250ms * Theme.motion-pct / 100;
     // Something that asks for attention without a click: who is speaking in a call.
-    out property <duration> emphasis: Theme.reduced-motion ? 0ms : 300ms;
+    out property <duration> emphasis: Theme.reduced-motion ? 0ms : 300ms * Theme.motion-pct / 100;
     // Where a popup or a reaction starts before it grows to 1.
     out property <float> pop-from: Theme.reduced-motion ? 1.0 : 0.97;
     // Where a badge or a check mark starts: small things grow from further away to be seen.

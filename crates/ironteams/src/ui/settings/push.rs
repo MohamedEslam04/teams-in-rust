@@ -1771,6 +1771,22 @@ fn size_tokens(s: &appearance::style_resolve::Sizes) -> crate::SizeTokens {
         radius_media_viewer_arrow: px(s, "radius-media-viewer-arrow"),
         radius_media_viewer_status: px(s, "radius-media-viewer-status"),
         text_media_viewer_status: px(s, "text-media-viewer-status"),
+        size_look_sheet: px(s, "size-look-sheet"),
+        pad_look_sheet: px(s, "pad-look-sheet"),
+        gap_look_sheet: px(s, "gap-look-sheet"),
+        elev_look_sheet: px(s, "elev-look-sheet"),
+        text_look_sheet_title: px(s, "text-look-sheet-title"),
+        weight_look_sheet_title: num(s, "weight-look-sheet-title"),
+        gap_look_status: px(s, "gap-look-status"),
+        gap_look_group: px(s, "gap-look-group"),
+        text_look_group: px(s, "text-look-group"),
+        weight_look_group: num(s, "weight-look-group"),
+        size_look_row_label: px(s, "size-look-row-label"),
+        gap_look_row: px(s, "gap-look-row"),
+        text_look_row_label: px(s, "text-look-row-label"),
+        radius_look_segment: px(s, "radius-look-segment"),
+        pad_look_segment: px(s, "pad-look-segment"),
+        text_look_segment: px(s, "text-look-segment"),
         line_card: px(s, "line-card"),
         line_bubble: px(s, "line-bubble"),
         line_menu: px(s, "line-menu"),
@@ -4292,6 +4308,22 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
             "text-media-viewer-status",
             t.text_media_viewer_status as i32,
         ),
+        ("size-look-sheet", t.size_look_sheet as i32),
+        ("pad-look-sheet", t.pad_look_sheet as i32),
+        ("gap-look-sheet", t.gap_look_sheet as i32),
+        ("elev-look-sheet", t.elev_look_sheet as i32),
+        ("text-look-sheet-title", t.text_look_sheet_title as i32),
+        ("weight-look-sheet-title", t.weight_look_sheet_title),
+        ("gap-look-status", t.gap_look_status as i32),
+        ("gap-look-group", t.gap_look_group as i32),
+        ("text-look-group", t.text_look_group as i32),
+        ("weight-look-group", t.weight_look_group),
+        ("size-look-row-label", t.size_look_row_label as i32),
+        ("gap-look-row", t.gap_look_row as i32),
+        ("text-look-row-label", t.text_look_row_label as i32),
+        ("radius-look-segment", t.radius_look_segment as i32),
+        ("pad-look-segment", t.pad_look_segment as i32),
+        ("text-look-segment", t.text_look_segment as i32),
         ("line-card", t.line_card as i32),
         ("line-bubble", t.line_bubble as i32),
         ("line-menu", t.line_menu as i32),
@@ -4656,6 +4688,7 @@ pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
     t.set_font_code(font(&lk.font_code).unwrap_or_else(|| s("monospace")));
     t.set_font_ui(font(&lk.font_ui).unwrap_or_default());
     t.set_sizes(size_tokens(&lk.style.sizes));
+    t.set_motion_pct(i32::from(lk.style.motion.0));
     let layout = &lk.style.layout;
     t.set_layout(crate::LayoutFlags {
         composer_floating: layout.composer_floating,
@@ -4731,6 +4764,7 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     }
     show_look(w, c, &lk);
     if c.last_look.as_ref() == Some(&lk) {
+        super::look::push_look(w, c);
         return;
     }
     apply_look(&w.global::<Theme>(), &lk);
@@ -4764,6 +4798,8 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
         }
     }
     c.last_look = Some(lk);
+    // The Customize sheet's notes follow high contrast and Reduce motion.
+    super::look::push_look(w, c);
 }
 
 /// The Settings page's readouts of the look in use.

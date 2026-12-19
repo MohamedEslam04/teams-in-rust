@@ -2134,6 +2134,23 @@ pub static ROLES: &[RoleSpec] = &[
     // 32 px.
     radius("radius-media-viewer-status", 16, 16, 16),
     text("text-media-viewer-status", 12),
+    size("size-look-sheet", 430),
+    pad("pad-look-sheet", 18, 20),
+    gap("gap-look-sheet", 10, 12),
+    elev("elev-look-sheet", 30, None),
+    text("text-look-sheet-title", 18),
+    weight("weight-look-sheet-title", 700),
+    gap("gap-look-status", 10, 12),
+    gap("gap-look-group", 5, 6),
+    text("text-look-group", 11),
+    weight("weight-look-group", 700),
+    size("size-look-row-label", 96),
+    gap("gap-look-row", 8, 8),
+    text("text-look-row-label", 12),
+    // 24 px.
+    radius("radius-look-segment", 6, 6, 12),
+    pad("pad-look-segment", 5, 6),
+    text("text-look-segment", 11),
     line("line-card", 1, Surface::Card),
     // A bubble has no border in Classic; `Lines` gives it one.
     line("line-bubble", 0, Surface::Bubble),
