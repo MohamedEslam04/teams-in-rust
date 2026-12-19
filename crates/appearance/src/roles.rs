@@ -3106,6 +3106,12 @@ pub static ROLES: &[RoleSpec] = &[
     size("size-header-pane", 60),
     size("size-header-column", 60),
     size("size-header-column-plain", 52),
+    // The floating message box (`Composer.floating`, PR L2): its margin, its corners (Classic's
+    // `radius-card`; the box follows its content) and its shadow (Classic's `elev-menu`). No
+    // surface: the box floats, so `Lines` keeps its shadow.
+    pad("pad-composer-float", 12, 12),
+    radius("radius-composer-float", 8, 8, 0),
+    elev("elev-composer-float", 12, None),
     line("line-card", 1, Surface::Card),
     // A bubble has no border in Classic; `Lines` gives it one.
     line("line-bubble", 0, Surface::Bubble),
