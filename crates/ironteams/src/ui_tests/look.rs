@@ -1,5 +1,6 @@
-//! The Look section, the 15-second trial with Keep and Revert, Back to default and Reset look,
-//! driven through the real window (docs/designs/ui-presets-release2.md, PR U1a). Settings is
+//! The Look section, the 15-second trial with Keep and Revert, Back to default and Reset look
+//! (docs/designs/ui-presets-release2.md, PR U1a), and the Customize sheet, Calm's tile and the
+//! custom looks (PR U1b), driven through the real window. Settings is
 //! installed with a temporary home, as in `settings.rs`; the trial's timer is moved on with
 //! `testing::mock_elapsed_time`.
 
@@ -207,4 +208,214 @@ fn reset_look_ends_a_trial() {
     assert_eq!(sizes(app), classic);
     seconds(15);
     assert_eq!(sizes(app), classic);
+}
+
+/// Opens Settings > Appearance and presses Customize.
+fn open_sheet(app: &AppWindow) {
+    open_page(app, "appearance");
+    press(app, "Customize");
+}
+
+fn custom(ui: &Ui) -> Vec<String> {
+    Local::load(&ui.home.paths().config_dir)
+        .styles
+        .custom
+        .into_iter()
+        .map(|d| d.name)
+        .collect()
+}
+
+#[test]
+fn customize_opens_the_sheet_over_the_window_with_settings_closed() {
+    let ui = window(Home::new("look-sheet-open"));
+    let app = &ui.app;
+    open_sheet(app);
+    assert!(!store(app).get_open(), "Settings closes");
+    assert!(store(app).get_look_sheet_open());
+    // U1b's rows: Shape (corners, edges), Space (spacing), More (motion, tidy sizes).
+    let keys: Vec<String> = store(app)
+        .get_look_values()
+        .iter()
+        .map(|r| format!("{} {}", r.key, r.group))
+        .collect();
+    assert_eq!(keys, ["sh Shape", "ed ", "sp Space", "mo More", "nz "]);
+    assert!(checked(app, "Corners: Classic"));
+    assert!(checked(app, "Edges: Classic"));
+    assert!(checked(app, "Tidy sizes: Off"));
+    assert!(checked(app, "Look: Classic"));
+    assert!(control(app, "Look: Calm").size().width > 0.);
+    // A step tries its value.
+    press(app, "Corners: Round");
+    assert_eq!(store(app).get_look_trial_seconds(), 15);
+    assert!(checked(app, "Corners: Round"));
+}
+
+#[test]
+fn closing_the_sheet_during_a_trial_reverts_and_after_keep_does_not() {
+    let ui = window(Home::new("look-sheet-close"));
+    let app = &ui.app;
+    let classic = sizes(app);
+    open_sheet(app);
+    press(app, "Spacing: Roomy");
+    assert_ne!(sizes(app), classic);
+    // The close button and Esc send this.
+    command(app, "look-sheet-close", "");
+    assert!(!store(app).get_look_sheet_open());
+    assert_eq!(sizes(app), classic, "closing reverts the trial");
+    assert_eq!(store(app).get_look_trial_seconds(), 0);
+
+    open_sheet(app);
+    press(app, "Spacing: Roomy");
+    let roomy = sizes(app);
+    press(app, "Keep");
+    command(app, "look-sheet-close", "");
+    assert_eq!(sizes(app), roomy, "a kept look stays");
+    assert_eq!(saved(&ui).and_then(|c| c.changes.spacing), Some(2));
+
+    // Opening Settings closes the sheet and reverts a trial.
+    open_sheet(app);
+    press(app, "Spacing: Tight");
+    open_page(app, "appearance");
+    assert!(!store(app).get_look_sheet_open());
+    assert_eq!(sizes(app), roomy);
+}
+
+#[test]
+fn a_change_shows_changed_and_go_back_clears_it() {
+    let ui = window(Home::new("look-go-back"));
+    let app = &ui.app;
+    let classic = sizes(app);
+    open_sheet(app);
+    press(app, "Edges: Lines");
+    assert_eq!(store(app).invoke_look_now(), "Now: Classic (changed)");
+    press(app, "Go back to Classic");
+    assert!(!store(app).get_look_changed());
+    assert_eq!(store(app).invoke_look_now(), "Now: Classic");
+    assert_eq!(sizes(app), classic);
+}
+
+#[test]
+fn calm_is_tried_from_its_tile_and_offers_its_theme_only_when_asked() {
+    let ui = window(Home::new("look-calm"));
+    let app = &ui.app;
+    open_page(app, "appearance");
+    let theme = store(app).get_theme_active();
+    press(app, "Look: Calm");
+    assert_eq!(store(app).get_look_status(), "Calm");
+    assert_eq!(store(app).get_look_trial_seconds(), 15);
+    assert_eq!(app.global::<Theme>().get_motion_pct(), 60, "Calm is calmer");
+    assert_eq!(store(app).get_theme_active(), theme, "the theme is not changed");
+    assert_eq!(store(app).get_look_suggest_theme(), "builtin:moss");
+    press(app, "Use Moss too");
+    assert_eq!(store(app).get_theme_active(), "builtin:moss");
+    assert_eq!(store(app).get_look_suggest_theme(), "", "Moss is drawn now");
+    press(app, "Keep");
+    press(app, "Look: Classic");
+    assert_eq!(app.global::<Theme>().get_motion_pct(), 100);
+}
+
+#[test]
+fn another_look_over_unsaved_changes_asks_once() {
+    let ui = window(Home::new("look-pick-ask"));
+    let app = &ui.app;
+    open_sheet(app);
+    press(app, "Corners: Square");
+    press(app, "Look: Calm");
+    assert_eq!(store(app).get_look_pick_ask(), "builtin:calm");
+    assert_eq!(store(app).get_look_status(), "Classic", "nothing is picked yet");
+    press(app, "Cancel");
+    assert_eq!(store(app).get_look_pick_ask(), "");
+    assert!(store(app).get_look_changed(), "the changes stay");
+    press(app, "Look: Calm");
+    press(app, "Switch anyway");
+    assert_eq!(store(app).get_look_status(), "Calm");
+    assert_eq!(store(app).get_look_pick_ask(), "");
+}
+
+#[test]
+fn save_as_my_own_asks_for_a_name_and_keeps_names_unique() {
+    let ui = window(Home::new("look-save-as"));
+    let app = &ui.app;
+    open_sheet(app);
+    press(app, "Corners: Round");
+    press(app, "Save as my own");
+    assert_eq!(store(app).get_look_ask(), "save");
+    command(app, "look-save-as", "");
+    assert_eq!(store(app).get_look_ask_error(), "name-empty");
+    assert_eq!(store(app).get_look_ask(), "save", "the dialog stays");
+    command(app, "look-save-as", "Mine");
+    assert_eq!(store(app).get_look_ask(), "");
+    assert_eq!(store(app).get_look_status(), "Mine");
+    assert!(!store(app).get_look_changed());
+    assert_eq!(store(app).get_look_trial_seconds(), 0, "saving keeps the look");
+    assert!(store(app).get_look_custom());
+    assert!(checked(app, "Look: Mine"));
+    assert_eq!(custom(&ui), ["Mine"]);
+
+    press(app, "Spacing: Roomy");
+    command(app, "look-save-as", "Mine");
+    command(app, "look-save-as", "classic");
+    assert_eq!(custom(&ui), ["Mine", "Mine (2)", "classic (2)"]);
+}
+
+#[test]
+fn a_custom_look_is_renamed_and_deleted() {
+    let ui = window(Home::new("look-rename-delete"));
+    let app = &ui.app;
+    open_sheet(app);
+    press(app, "Corners: Round");
+    command(app, "look-save-as", "Mine");
+    let shape = sizes(app);
+    press(app, "Rename");
+    assert_eq!(store(app).get_look_ask(), "rename");
+    assert_eq!(store(app).get_look_ask_name(), "Mine");
+    let id = store(app).get_look_active_id();
+    command(app, "look-rename", &format!("{id}\u{1f}Ours"));
+    assert_eq!(custom(&ui), ["Ours"]);
+    assert_eq!(store(app).get_look_status(), "Ours");
+    assert_eq!(sizes(app), shape);
+
+    press(app, "Delete");
+    assert_eq!(store(app).get_look_ask(), "delete");
+    command(app, "look-delete", &id);
+    assert!(custom(&ui).is_empty());
+    assert_eq!(store(app).get_look_status(), "Classic");
+    assert_eq!(saved(&ui).map(|c| c.id), Some(appearance::styles::CLASSIC_ID.into()));
+}
+
+#[test]
+fn sentences_replace_the_pickers_under_high_contrast_and_reduce_motion() {
+    let ui = window(Home::new("look-notes"));
+    let app = &ui.app;
+    let note = |key: &str| {
+        store(app)
+            .get_look_values()
+            .iter()
+            .find(|r| r.key == key)
+            .map(|r| r.note.to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(note("ed"), "");
+    assert_eq!(note("mo"), "");
+    command(app, "high-contrast", "on");
+    command(app, "reduced-motion", "on");
+    assert_eq!(
+        note("ed"),
+        "High contrast draws lines with every look except Classic"
+    );
+    assert_eq!(note("mo"), "Animations are off in Accessibility");
+    store(app).set_look_sheet_open(true);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(app, "Edges: Lines").count(),
+        0,
+        "no picker"
+    );
+    assert!(
+        ElementHandle::find_by_accessible_label(
+            app,
+            "High contrast draws lines with every look except Classic"
+        )
+        .next()
+        .is_some()
+    );
 }
