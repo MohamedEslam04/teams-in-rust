@@ -1,0 +1,6 @@
+export component C {
+    Rectangle { height: 32px; }
+    // Not counted: max-, preferred- and border- widths, expressions and 0px.
+    Rectangle { max-width: 400px; preferred-height: 20px; border-width: 1px; width: self.height / 2; height: 0px; }
+    Rectangle { min-width: 10px; }
+}

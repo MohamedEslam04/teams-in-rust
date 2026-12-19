@@ -186,7 +186,7 @@ export global Theme {
     // Slint does not mirror layouts, so only text alignment follows it (`start-align`).
     in-out property <bool> rtl: @tr("text direction" => "ltr") == "rtl";
     // The style's layout choices that are on or off (`LayoutFlags`), Classic's values until Rust
-    // sets them; nothing reads them yet.
+    // sets them. `line(c)` reads `line-fg-subtle`; nothing reads the others yet.
     in-out property <LayoutFlags> layout: {
         composer-floating: false,
         header-slim: false,
@@ -1587,6 +1587,11 @@ export global Theme {
         text-profile-manager-name: 13px,
         weight-profile-manager-name: 600,
         text-profile-show-org: 13px,
+        line-card: 1px,
+        line-bubble: 0px,
+        line-menu: 1px,
+        line-dialog: 1px,
+        line-composer: 1px,
     };
     // Text size roles (they follow the font-scale accessibility setting).
     out property <length> text-body: sizes.text-body * font-scale;
@@ -2984,10 +2989,21 @@ export global Theme {
     out property <length> text-profile-manager-name: sizes.text-profile-manager-name * font-scale;
     out property <int> weight-profile-manager-name: sizes.weight-profile-manager-name;
     out property <length> text-profile-show-org: sizes.text-profile-show-org * font-scale;
+    // Border widths of the surfaces the edges seed covers; their colour is `line(c)`.
+    out property <length> line-card: sizes.line-card;
+    out property <length> line-bubble: sizes.line-bubble;
+    out property <length> line-menu: sizes.line-menu;
+    out property <length> line-dialog: sizes.line-dialog;
+    out property <length> line-composer: sizes.line-composer;
     // The names components read today; aliases of the text roles.
     out property <length> font-body: text-body;
     out property <length> font-small: text-small;
     out property <length> font-title: text-title;
     out property <length> font-heading: text-heading;
     out property <TextHorizontalAlignment> start-align: rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    // The line colour of a surface the edges seed covers (the `line-*` roles), in region `c`: its
+    // `fg-subtle` under the `Lines` edges value, else its `border` as today.
+    public pure function line(c: Tokens) -> color {
+        return layout.line-fg-subtle ? c.fg-subtle : c.border;
+    }
 }

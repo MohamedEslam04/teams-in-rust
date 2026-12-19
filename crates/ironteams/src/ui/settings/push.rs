@@ -1513,6 +1513,11 @@ fn size_tokens(s: &appearance::style_resolve::Sizes) -> crate::SizeTokens {
         text_profile_manager_name: px(s, "text-profile-manager-name"),
         weight_profile_manager_name: num(s, "weight-profile-manager-name"),
         text_profile_show_org: px(s, "text-profile-show-org"),
+        line_card: px(s, "line-card"),
+        line_bubble: px(s, "line-bubble"),
+        line_menu: px(s, "line-menu"),
+        line_dialog: px(s, "line-dialog"),
+        line_composer: px(s, "line-composer"),
     }
 }
 
@@ -3346,6 +3351,11 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
         ),
         ("weight-profile-manager-name", t.weight_profile_manager_name),
         ("text-profile-show-org", t.text_profile_show_org as i32),
+        ("line-card", t.line_card as i32),
+        ("line-bubble", t.line_bubble as i32),
+        ("line-menu", t.line_menu as i32),
+        ("line-dialog", t.line_dialog as i32),
+        ("line-composer", t.line_composer as i32),
     ]
 }
 

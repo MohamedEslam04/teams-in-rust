@@ -536,8 +536,11 @@ export component MessageRow inherits TouchArea {
                     border-top-right-radius: !root.m.show-header && root.m.mine && !root.left-side && !root.flat && !root.post-style ? min(Theme.radius-message-bubble-tight, Theme.radius-message-bubble) : Theme.radius-message-bubble;
                     background: root.post-style ? transparent : (root.flat ? (root.m.mentions-me ? Theme.accent-wash : transparent) : (root.m.mentions-me ? Theme.bubble-mention : (root.m.mine ? Theme.bubble-mine : Theme.bubble-other)));
                     opacity: root.m.pending ? 0.6 : 1.0;
-                    border-width: root.m.failed || (root.m.mentions-me && !root.post-style && !root.flat) ? 1px : 0px;
-                    border-color: root.m.failed ? Theme.danger : Theme.accent;
+                    // A failed message and a bubble that mentions me have a 1 px border of their
+                    // own; other bubbles have `line-bubble` (none in Classic). Flat lines and posts
+                    // are not bubbles.
+                    border-width: root.m.failed || (root.m.mentions-me && !root.post-style && !root.flat) ? 1px : (root.post-style || root.flat ? 0px : Theme.line-bubble);
+                    border-color: root.m.failed ? Theme.danger : (root.m.mentions-me && !root.post-style && !root.flat ? Theme.accent : Theme.line(Theme.content));
 
                     // "Mentions me" in Flat and Compact: a bar down the line's start edge (the
                     // bubbles have their border).

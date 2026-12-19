@@ -21,8 +21,8 @@ export component DialogFrame inherits Rectangle {
     width: root.dialog-width;
     border-radius: Theme.radius-dialog;
     background: root.c.surface;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: Theme.line-dialog;
+    border-color: Theme.line(root.c);
     drop-shadow-blur: Theme.elev-dialog;
     drop-shadow-color: Fixed.black-a0;
     // It fades in and grows from 0.97 (150 ms) when it opens.
@@ -99,8 +99,8 @@ export component ModalDialog inherits Rectangle {
             height: min(root.panel-height, root.height - 16px);
             border-radius: Theme.radius-dialog;
             background: root.c.panel;
-            border-width: 1px;
-            border-color: root.c.border;
+            border-width: Theme.line-dialog;
+            border-color: Theme.line(root.c);
             clip: true;
             VerticalLayout {
                 Rectangle {

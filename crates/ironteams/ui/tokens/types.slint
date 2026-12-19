@@ -3136,6 +3136,17 @@ export struct SizeTokens {
     weight-profile-manager-name: int,
     // The text size of the profile show org.
     text-profile-show-org: length,
+    // The border width of the message cards (file, Loop, meeting, theme); `Theme.line(c)` gives
+    // the colour of every `line-*` role.
+    line-card: length,
+    // The border width of the message bubbles (none in Classic).
+    line-bubble: length,
+    // The border width of the menus.
+    line-menu: length,
+    // The border width of the dialogs.
+    line-dialog: length,
+    // The border width of the message box.
+    line-composer: length,
 }
 
 // One fixed accent colour of Settings > Appearance: its value (`v`, "#rrggbb"), name and colour.
