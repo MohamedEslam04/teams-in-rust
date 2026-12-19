@@ -12,12 +12,12 @@ export component TChoice inherits Rectangle {
     callback picked(string);
     height: 30px;
     HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-choice-pill-row;
         alignment: start;
         for o in root.options: Rectangle {
             height: 28px;
             width: opt-text.preferred-width + 24px;
-            border-radius: 14px;
+            border-radius: Theme.radius-choice-pill;
             border-width: 1px;
             border-color: root.value == o.v ? root.c.accent : root.c.border;
             background: root.value == o.v ? root.c.accent-soft : (ot.has-hover && root.enabled ? root.c.surface-hover : transparent);
@@ -25,7 +25,7 @@ export component TChoice inherits Rectangle {
             accessible-label: o.l;
             accessible-checked: root.value == o.v;
             accessible-action-default => { if root.enabled { root.picked(o.v); } }
-            opt-text := Text { text: o.l; color: root.enabled ? root.c.fg : root.c.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+            opt-text := Text { text: o.l; color: root.enabled ? root.c.fg : root.c.fg-subtle; font-size: Theme.text-choice-pill; horizontal-alignment: center; vertical-alignment: center; }
             ot := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.picked(o.v); } }
         }
     }

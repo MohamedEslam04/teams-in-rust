@@ -3,3 +3,41 @@
 # (rule 5 of scripts/check-ui-layers.sh). A sweep PR adds the area it cleaned; this file fails the
 # check when a listed file gets a literal back. Blank lines and # comments are ignored.
 atoms/
+# molecules/ except the call_*, settings_kit and settings_widgets files (still to sweep)
+molecules/apps_kit.slint
+molecules/background_tile.slint
+molecules/calendar_widgets.slint
+molecules/card_rail.slint
+molecules/cards.slint
+molecules/card_view.slint
+molecules/clear_search.slint
+molecules/code_block.slint
+molecules/date_time_field.slint
+molecules/delivery_mark.slint
+molecules/dial_keys.slint
+molecules/drop_zone.slint
+molecules/emoji_grid.slint
+molecules/empty_state.slint
+molecules/gif_picker.slint
+molecules/info_tip.slint
+molecules/level_meter.slint
+molecules/line_editor.slint
+molecules/loop_editor.slint
+molecules/mention_input.slint
+molecules/mention_picker.slint
+molecules/message_menu.slint
+molecules/message_table.slint
+molecules/oof_notice.slint
+molecules/page_empty.slint
+molecules/people.slint
+molecules/person_picker.slint
+molecules/pill_grid.slint
+molecules/pinned_banner.slint
+molecules/reaction_picker.slint
+molecules/save_format_menu.slint
+molecules/seen_by.slint
+molecules/select_bar.slint
+molecules/snippet_picker.slint
+molecules/spelling.slint
+molecules/teams_widgets.slint
+molecules/voice_player.slint

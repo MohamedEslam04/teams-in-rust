@@ -25,13 +25,13 @@ export component MessageTable inherits Rectangle {
 
     border-width: 1px;
     border-color: root.c.border;
-    border-radius: 4px;
+    border-radius: Theme.radius-message-table;
     clip: true;
     accessible-role: table;
     accessible-label: @tr("Table");
 
     VerticalLayout {
-        padding: 1px;
+        padding: Theme.pad-message-table;
         for row[ri] in root.rows: VerticalLayout {
             if ri > 0: Rectangle {
                 height: 1px;
@@ -54,10 +54,10 @@ export component MessageTable inherits Rectangle {
                             accessible-role: text;
                             accessible-label: cell.text;
                             VerticalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
+                                padding-left: Theme.pad-message-cell-x;
+                                padding-right: Theme.pad-message-cell-x;
+                                padding-top: Theme.pad-message-cell-y;
+                                padding-bottom: Theme.pad-message-cell-y;
                                 MessageText {
                                     text: cell.body;
                                     // With no minimum the words wrap inside the cell, breaking

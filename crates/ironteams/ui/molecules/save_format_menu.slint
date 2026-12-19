@@ -14,8 +14,8 @@ export component SaveFormatMenu inherits MenuColumn {
     Text {
         text: @tr("Save as");
         color: root.c.fg;
-        font-size: 14px * Theme.font-scale;
-        font-weight: 700;
+        font-size: Theme.text-save-format-title;
+        font-weight: Theme.weight-save-format-title;
         height: 28px;
         horizontal-alignment: left;
         vertical-alignment: center;
@@ -23,7 +23,7 @@ export component SaveFormatMenu inherits MenuColumn {
     Text {
         text: root.file-name;
         color: root.c.fg-muted;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-save-format-file;
         overflow: elide;
         height: 20px;
         horizontal-alignment: left;

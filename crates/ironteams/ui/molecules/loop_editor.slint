@@ -61,7 +61,7 @@ component LoopInput inherits Rectangle {
         text <=> root.text;
         color: root.c.fg;
         font-size: root.size * Theme.font-scale;
-        font-weight: root.bold ? 700 : 400;
+        font-weight: root.bold ? Theme.weight-loop-input-bold : Theme.weight-loop-input;
         single-line: true;
         horizontal-alignment: Theme.start-align;
         // The field above speaks for it.
@@ -74,7 +74,7 @@ component LoopInput inherits Rectangle {
         text: root.placeholder;
         color: root.c.fg-subtle;
         font-size: root.size * Theme.font-scale;
-        font-weight: root.bold ? 700 : 400;
+        font-weight: root.bold ? Theme.weight-loop-input-bold : Theme.weight-loop-input;
         vertical-alignment: center;
         horizontal-alignment: Theme.start-align;
         overflow: elide;
@@ -84,30 +84,30 @@ component LoopInput inherits Rectangle {
 
 export component LoopEditor inherits Rectangle {
     in property <Tokens> c: Theme.content;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-loop-editor;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.panel;
     accessible-role: groupbox;
     accessible-label: @tr("Loop paragraph");
     VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
+        padding: Theme.pad-loop-editor;
+        spacing: Theme.gap-loop-editor;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-loop-header;
             Rectangle {
                 width: 20px;
                 height: 20px;
                 y: 4px;
-                border-radius: 4px;
+                border-radius: Theme.radius-loop-header-icon;
                 background: @linear-gradient(135deg, Fixed.loop-from 0%, Fixed.loop-to 100%);
                 Icon { c: root.c; source: @image-url("../icons/loop.svg"); width: 14px; height: 14px; tint: Fixed.white; }
             }
             Text {
                 text: @tr("Loop paragraph");
                 color: root.c.fg-muted;
-                font-size: 12px * Theme.font-scale;
-                font-weight: 600;
+                font-size: Theme.text-loop-header;
+                font-weight: Theme.weight-loop-header;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
@@ -167,8 +167,8 @@ export component LoopEditor inherits Rectangle {
 
         if LoopStore.kind == "bullets": VerticalLayout {
             for row[r] in LoopStore.rows: HorizontalLayout {
-                spacing: 6px;
-                Text { text: "•"; color: root.c.fg; font-size: 14px * Theme.font-scale; vertical-alignment: center; width: 10px; }
+                spacing: Theme.gap-loop-row;
+                Text { text: "•"; color: root.c.fg; font-size: Theme.text-loop-bullet; vertical-alignment: center; width: 10px; }
                 LoopInput {
                     c: root.c;
                     text: row.text;
@@ -180,7 +180,7 @@ export component LoopEditor inherits Rectangle {
 
         if LoopStore.kind == "checklist": VerticalLayout {
             for row[r] in LoopStore.rows: HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-loop-row;
                 CheckBox { c: root.c; variant: CheckBoxVariant.square; y: 4px;
                     checked: row.checked;
                     label: row.text != "" ? row.text : @tr("Checklist item");
@@ -197,7 +197,7 @@ export component LoopEditor inherits Rectangle {
 
         if LoopStore.kind == "tasks": VerticalLayout {
             for row[r] in LoopStore.rows: HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-loop-row;
                 CheckBox { c: root.c; variant: CheckBoxVariant.square; y: 4px;
                     checked: row.checked;
                     label: row.text != "" ? row.text : @tr("Task");
@@ -227,7 +227,7 @@ export component LoopEditor inherits Rectangle {
 
         if LoopStore.kind == "voting": VerticalLayout {
             for row[r] in LoopStore.rows: HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-loop-row;
                 LoopInput {
                     c: root.c;
                     text: row.text;
@@ -252,7 +252,7 @@ export component LoopEditor inherits Rectangle {
                 accessible-role: button;
                 accessible-label: @tr("Add row");
                 accessible-action-default => { LoopStore.add-row(); }
-                add-text := Text { x: 4px; text: @tr("+ Add row"); color: add-touch.has-hover ? root.c.accent : root.c.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                add-text := Text { x: 4px; text: @tr("+ Add row"); color: add-touch.has-hover ? root.c.accent : root.c.fg-muted; font-size: Theme.text-loop-add; vertical-alignment: center; accessible-role: none; }
                 add-touch := TouchArea { mouse-cursor: pointer; clicked => { LoopStore.add-row(); } }
             }
         }
@@ -269,7 +269,7 @@ export component LoopEditor inherits Rectangle {
                 { kind: "voting", label: @tr("Voting table") },
             ];
             property <int> per-row: 3;
-            spacing: 6px;
+            spacing: Theme.gap-loop-chips;
             for line in ceil(self.items.length / self.per-row): HorizontalLayout {
                 alignment: start;
                 // Every chip is in every line's layout; the ones of other lines take no room.
@@ -292,7 +292,7 @@ export component LoopEditor inherits Rectangle {
         Text {
             text: @tr("Sent as a formatted message: live Loop components need Microsoft Loop.");
             color: root.c.fg-subtle;
-            font-size: 11px * Theme.font-scale;
+            font-size: Theme.text-loop-note;
             wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }

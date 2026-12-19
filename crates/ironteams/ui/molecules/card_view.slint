@@ -50,7 +50,7 @@ export component CardView inherits Rectangle {
     in property <string> key;
     callback open-url(string);
     height: lay.preferred-height + 2px;
-    border-radius: 6px;
+    border-radius: Theme.radius-card-view;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.panel;
@@ -63,15 +63,15 @@ export component CardView inherits Rectangle {
             height: content.preferred-height;
             background: CardColors.band(r.band, root.c);
             content := VerticalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-top: r.kind == "banner" ? 14px : 5px;
-                padding-bottom: r.kind == "banner" ? 14px : 5px;
+                padding-left: Theme.pad-card-row-side;
+                padding-right: Theme.pad-card-row-side;
+                padding-top: r.kind == "banner" ? Theme.pad-card-banner-y : Theme.pad-card-row-y;
+                padding-bottom: r.kind == "banner" ? Theme.pad-card-banner-y : Theme.pad-card-row-y;
                 if r.kind == "banner": Text {
                     text: r.plain;
                     color: Fixed.white;
                     font-size: r.size;
-                    font-weight: 700;
+                    font-weight: Theme.weight-card-banner;
                     wrap: word-wrap;
                     accessible-role: text;
                     accessible-label: @tr("Announcement {}", r.plain);
@@ -85,12 +85,12 @@ export component CardView inherits Rectangle {
                     open-link(url) => { root.open-url(url); }
                 }
                 if r.kind == "fact": HorizontalLayout {
-                    spacing: 12px;
+                    spacing: Theme.gap-card-fact;
                     Text {
                         text: r.label;
                         color: root.c.fg-muted;
-                        font-size: 13px * Theme.font-scale;
-                        font-weight: 700;
+                        font-size: Theme.text-card-fact-label;
+                        font-weight: Theme.weight-card-fact-label;
                         width: 150px;
                         wrap: word-wrap;
                     }
@@ -105,10 +105,10 @@ export component CardView inherits Rectangle {
                     }
                 }
                 if r.kind == "columns": HorizontalLayout {
-                    spacing: 12px;
+                    spacing: Theme.gap-card-columns;
                     for c in r.cells: HorizontalLayout {
                         horizontal-stretch: c.stretch;
-                        spacing: 8px;
+                        spacing: Theme.gap-card-column;
                         if c.has-img: Image {
                             source: root.c.dark && c.has-img-dark ? c.img-dark : c.img;
                             width: c.img-size;
@@ -132,9 +132,9 @@ export component CardView inherits Rectangle {
                     if !r.has-img: Skeleton { c: root.c; x: 0px; width: min(r.img-w, parent.width); height: parent.height; accessible-role: image; accessible-label: @tr("Loading image…"); }
                 }
                 if r.kind == "actions": HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-card-actions;
                     alignment: start;
-                    padding-top: 4px;
+                    padding-top: Theme.pad-card-actions-top;
                     for b[bi] in r.buttons: Button { c: root.c; variant: ButtonVariant.accent-outline;
                         label: b.title;
                         enabled: b.url != "" || b.act;
@@ -148,8 +148,8 @@ export component CardView inherits Rectangle {
                     }
                 }
                 if r.kind == "text-input": VerticalLayout {
-                    spacing: 4px;
-                    if r.label != "": Text { text: r.label; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
+                    spacing: Theme.gap-card-input;
+                    if r.label != "": Text { text: r.label; color: root.c.fg-muted; font-size: Theme.text-card-input-label; wrap: word-wrap; }
                     Field { c: root.c; variant: FieldVariant.bare;
                         multiline: r.multiline;
                         placeholder: r.placeholder != "" ? r.placeholder : r.label;
@@ -158,19 +158,19 @@ export component CardView inherits Rectangle {
                     }
                 }
                 if r.kind == "choice" || r.kind == "toggle": VerticalLayout {
-                    spacing: 2px;
-                    if r.label != "": Text { text: r.label; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
+                    spacing: Theme.gap-card-choices;
+                    if r.label != "": Text { text: r.label; color: root.c.fg-muted; font-size: Theme.text-card-input-label; wrap: word-wrap; }
                     for ch[ci] in r.choices: VerticalLayout {
                         if r.multi || r.kind == "toggle": HorizontalLayout {
                             height: 28px;
-                            spacing: 8px;
+                            spacing: Theme.gap-card-choice;
                             VerticalLayout {
                                 alignment: center;
                                 CheckBox { c: root.c; checked: ch.on; label: ch.title;
                                     toggled(on) => { CardStore.pick(root.key, r.input-id, ci); }
                                 }
                             }
-                            Text { text: ch.title; color: root.c.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                            Text { text: ch.title; color: root.c.fg; font-size: Theme.text-card-choice; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
                         }
                         if !r.multi && r.kind == "choice": RadioRow { c: root.c; label: ch.title; selected: ch.on;
                             picked => { CardStore.pick(root.key, r.input-id, ci); }

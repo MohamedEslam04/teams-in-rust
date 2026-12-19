@@ -16,11 +16,11 @@ export component SeenByList inherits Rectangle {
     width: 280px;
     // The header and the rows, at most 320px: a long list scrolls.
     height: min(320px, 44px + root.readers.length * 36px + 8px);
-    border-radius: 6px;
+    border-radius: Theme.radius-seen-by;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: 12px;
+    drop-shadow-blur: Theme.elev-seen-by;
     drop-shadow-color: Fixed.black-90;
     // Fades in and grows from 0.97 (150 ms) each time it opens.
     property <bool> shown: Theme.reduced-motion;
@@ -48,13 +48,13 @@ export component SeenByList inherits Rectangle {
             accessible-role: text;
             accessible-label: @tr("Seen by {}", "" + root.readers.length);
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
+                padding-left: Theme.pad-seen-by-header;
+                padding-right: Theme.pad-seen-by-header;
                 Text {
                     text: @tr("Seen by {}", "" + root.readers.length);
                     color: root.c.fg;
-                    font-size: 14px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-seen-by-title;
+                    font-weight: Theme.weight-seen-by-title;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -63,16 +63,16 @@ export component SeenByList inherits Rectangle {
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                padding-bottom: 8px;
+                padding-bottom: Theme.pad-seen-by-bottom;
                 width: parent.width - 14px;
                 for rd in root.readers: Rectangle {
                     height: 36px;
                     accessible-role: text;
                     accessible-label: rd.name;
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 10px;
+                        padding-left: Theme.pad-seen-by-row;
+                        padding-right: Theme.pad-seen-by-row;
+                        spacing: Theme.gap-seen-by-row;
                         Avatar {
                             c: root.c;
                             size: 24px;
@@ -84,7 +84,7 @@ export component SeenByList inherits Rectangle {
                         Text {
                             text: rd.name;
                             color: root.c.fg;
-                            font-size: 13px * Theme.font-scale;
+                            font-size: Theme.text-seen-by-name;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             overflow: elide;

@@ -64,7 +64,7 @@ export component DeliveryMark inherits Rectangle {
         height: 22px;
         x: -self.width - 2px;
         y: root.height - 21px;
-        border-radius: 4px;
+        border-radius: Theme.radius-delivery-tip;
         background: root.c.surface;
         border-width: 1px;
         border-color: root.c.border;
@@ -72,7 +72,7 @@ export component DeliveryMark inherits Rectangle {
             x: 8px;
             text: root.label;
             color: root.c.fg;
-            font-size: 11px * Theme.font-scale;
+            font-size: Theme.text-delivery-tip;
             vertical-alignment: center;
             height: parent.height;
         }

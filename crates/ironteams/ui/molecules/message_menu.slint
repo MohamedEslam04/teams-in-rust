@@ -51,7 +51,7 @@ component MessageRows inherits VerticalLayout {
     callback pick(string, length);
     callback hover(string, length);
     callback focused(length, length);
-    padding: 6px;
+    padding: Theme.pad-menu;
 
     // Your message.
     if root.rows.edit: MenuItem {
@@ -218,7 +218,7 @@ component LinkRows inherits VerticalLayout {
     callback pick(string, length);
     callback hover(string, length);
     callback focused(length, length);
-    padding: 6px;
+    padding: Theme.pad-menu;
 
     if root.host != "": MenuHeading { c: root.c; text: root.host; }
     MenuItem {
@@ -263,7 +263,7 @@ component PictureRows inherits VerticalLayout {
     callback pick(string, length);
     callback hover(string, length);
     callback focused(length, length);
-    padding: 6px;
+    padding: Theme.pad-menu;
 
     MenuItem {
         c: root.c; variant: MenuItemVariant.message; label: @tr("Open"); icon: @image-url("../icons/image.svg");
@@ -305,7 +305,7 @@ component EntryRows inherits VerticalLayout {
     callback pick(int);
     callback hover(length);
     callback focused(length, length);
-    padding: 6px;
+    padding: Theme.pad-menu;
 
     for e[i] in root.entries: MenuItem {
         c: root.c; variant: MenuItemVariant.message; indent: true; label: e.label;
@@ -333,7 +333,7 @@ component ScrollThumb inherits Rectangle {
     width: 3px;
     height: max(24px, root.view * (root.view / max(1px, root.content)));
     y: 1px + (root.view - root.height) * (-root.offset / max(1px, root.content - root.view));
-    border-radius: 1.5px;
+    border-radius: self.width / 2;
     background: root.c.fg-subtle;
 }
 

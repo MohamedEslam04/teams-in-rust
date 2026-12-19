@@ -28,7 +28,7 @@ export component MentionPicker inherits Rectangle {
     width: 320px;
     height: root.shown * 40px + (root.loading ? 32px : 0px) + 8px;
     background: root.c.surface;
-    border-radius: 6px;
+    border-radius: Theme.radius-mention-picker;
     border-width: 1px;
     border-color: root.c.border;
     accessible-role: list;
@@ -52,7 +52,7 @@ export component MentionPicker inherits Rectangle {
             width: lst.width;
             for p[i] in root.items: Rectangle {
                 height: 40px;
-                border-radius: 4px;
+                border-radius: Theme.radius-mention-row;
                 // The row the keyboard is on is washed in the accent with a bar at its start; the
                 // pointer's row only gets the lighter hover fill, so the two never look alike.
                 background: i == root.index ? root.c.accent-wash : (row.has-hover ? root.c.surface-hover : transparent);
@@ -64,14 +64,14 @@ export component MentionPicker inherits Rectangle {
                     background: root.c.accent;
                 }
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 10px;
+                    padding-left: Theme.pad-mention-row;
+                    padding-right: Theme.pad-mention-row;
+                    spacing: Theme.gap-mention-row;
                     Avatar { c: root.c; initials: p.initials; tone: p.color; img: p.avatar; has-img: p.has-avatar; size: 28px; y: 6px; }
                     VerticalLayout {
                         alignment: center;
-                        Text { text: p.name; color: root.c.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-                        if p.subtitle != "": Text { text: p.subtitle; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+                        Text { text: p.name; color: root.c.fg; font-size: Theme.text-mention-name; overflow: elide; }
+                        if p.subtitle != "": Text { text: p.subtitle; color: root.c.fg-subtle; font-size: Theme.text-mention-detail; overflow: elide; }
                     }
                 }
                 row := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
@@ -84,7 +84,7 @@ export component MentionPicker inherits Rectangle {
                     x: 12px;
                     text: root.items.length == 0 ? @tr("Searching for people…") : @tr("Searching for more…");
                     color: root.c.fg-subtle;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-mention-searching;
                     vertical-alignment: center;
                 }
             }
