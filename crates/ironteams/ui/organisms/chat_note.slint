@@ -17,28 +17,28 @@ export component ChatNotePanel inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Private note");
     VerticalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 2px;
+        padding-left: Theme.pad-chat-note-side;
+        padding-right: Theme.pad-chat-note-side;
+        spacing: Theme.gap-chat-note;
         Text {
             height: 28px;
             text: @tr("Private note");
             color: Theme.fg;
-            font-size: 13px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-chat-note-title;
+            font-weight: Theme.weight-chat-note-title;
             vertical-alignment: center;
             horizontal-alignment: Theme.start-align;
         }
         Text {
             text: @tr("Only on this computer. Never sent to Teams.");
             color: Theme.fg-subtle;
-            font-size: 11px * Theme.font-scale;
+            font-size: Theme.text-chat-note-hint;
             wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }
         Rectangle {
             height: 88px;
-            border-radius: 4px;
+            border-radius: Theme.radius-chat-note-box;
             background: Theme.surface;
             border-width: 1px;
             border-color: note-input.focused ? Theme.accent : Theme.border;
@@ -48,7 +48,7 @@ export component ChatNotePanel inherits Rectangle {
                 width: parent.width - 16px;
                 height: parent.height - 12px;
                 text <=> ChatNoteStore.text;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-chat-note-input;
                 edited => { ChatNoteStore.edited(self.text); }
             }
             if note-input.text == "": Text {
@@ -57,7 +57,7 @@ export component ChatNotePanel inherits Rectangle {
                 width: parent.width - 16px;
                 text: @tr("Add a private note about this chat");
                 color: Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-chat-note-input;
                 horizontal-alignment: Theme.start-align;
             }
         }

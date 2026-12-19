@@ -69,6 +69,17 @@ pages/settings_pages.slint
 pages/settings_reports_sent.slint
 pages/settings_snippets.slint
 pages/settings_shortcuts.slint
+# Teams and chat side panes (C2)
+pages/teams_page.slint
+pages/storyline.slint
+organisms/channel_tabs.slint
+organisms/participants.slint
+organisms/new_chat.slint
+organisms/details_pane.slint
+organisms/chat_note.slint
+organisms/reader.slint
+organisms/shared_view.slint
+organisms/media.slint
 # organisms/: the message box (PR 8)
 organisms/composer.slint
 organisms/composer_apps.slint

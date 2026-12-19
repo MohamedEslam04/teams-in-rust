@@ -172,7 +172,11 @@ except the `call_*` files, the message box files of `organisms/` (`composer*`, `
 `apps_rail`, `app_top_bar`, `topbar`, `sidebar`, `lists`, `chat_list_extras`,
 `communities_section`, `web_parity`) and the organisms `app_dialogs`, `teams_dialogs`,
 `forward_dialog`, `chat_overlays`, `team_menu`, `profile_card`, `profile_modal` and
-`profile_parts` are in `token-clean.txt`, so they have no counted literal. A radius of
+`profile_parts` are in `token-clean.txt`, so they have no counted literal. So are the Teams page
+and Storyline (`pages/teams_page`, `pages/storyline`) and the side-pane organisms
+`channel_tabs`, `participants`, `new_chat`, `details_pane`, `chat_note`, `reader`, `shared_view`
+and `media` (C2). A width that sits in a padding expression is a `size-*` role
+(`size-reader-column`). A radius of
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
 pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
 style the user picked; Classic gives the defaults.
