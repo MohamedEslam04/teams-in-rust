@@ -207,7 +207,9 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "appearance",
         "Customize",
         "look style corners edges lines spacing motion animations tidy sizes save as my own custom \
-         rename delete تخصيص الزوايا الحواف المسافات الحركة توحيد المقاسات احفظه باسمي \
+         rename delete messages message style bubble bubbles flat dense lines compact slack irc \
+         تخصيص الزوايا الحواف المسافات الحركة توحيد المقاسات احفظه باسمي الرسائل شكل الرسائل \
+         فقاعات مسطحة سطور متقاربة \
          layout app bar side top icons app names labels الترتيب شريط التطبيقات جنب فوق أيقونات",
     ),
     (
@@ -227,11 +229,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     ("appearance", "Theme", "dark light mode system colour color"),
     ("appearance", "Accent colour", "color"),
-    (
-        "appearance",
-        "Message style",
-        "bubble bubbles flat lines slack irc layout chat",
-    ),
     ("appearance", "Show avatars", "photo picture profile hide"),
     (
         "appearance",

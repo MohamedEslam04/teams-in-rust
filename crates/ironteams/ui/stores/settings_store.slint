@@ -236,7 +236,8 @@ export global SettingsStore {
     in-out property <[string]> font-families;
     in-out property <string> font-code;
     in-out property <string> font-ui;
-    // How a message is drawn (organisms/message_row.slint): bubbles | flat | compact.
+    // How a message is drawn (organisms/message_row.slint): bubbles | flat | compact (Dense
+    // lines). Set from the look drawn (`settings/push.rs`, `show_look`), not from a control.
     in-out property <string> message-style: "bubbles";
     in-out property <bool> show-avatars: true;
     in-out property <bool> show-timestamps: true;
@@ -601,6 +602,7 @@ export global SettingsStore {
     pure public function look-text(s: string) -> string {
         return s == "Shape" ? @tr("look" => "Shape")
             : s == "Space" ? @tr("look" => "Space")
+            : s == "Text" ? @tr("look" => "Text")
             : s == "More" ? @tr("look" => "More")
             : s == "Corners" ? @tr("look" => "Corners")
             : s == "Edges" ? @tr("look" => "Edges")
@@ -611,6 +613,7 @@ export global SettingsStore {
             : s == "Tidy sizes" ? @tr("look" => "Tidy sizes")
             : s == "Layout" ? @tr("look" => "Layout")
             : s == "App bar" ? @tr("look" => "App bar")
+            : s == "Messages" ? @tr("look" => "Messages")
             : s == "High contrast draws lines with every look except Classic" ? @tr("look" => "High contrast draws lines with every look except Classic")
             : s == "Animations are off in Accessibility" ? @tr("look" => "Animations are off in Accessibility")
             : s;
@@ -634,6 +637,9 @@ export global SettingsStore {
             : s == "Livelier" ? @tr("look step" => "Livelier")
             : s == "Off" ? @tr("look step" => "Off")
             : s == "On" ? @tr("look step" => "On")
+            : s == "Bubbles" ? @tr("look step" => "Bubbles")
+            : s == "Flat" ? @tr("look step" => "Flat")
+            : s == "Dense lines" ? @tr("look step" => "Dense lines")
             : s == "Square corners" ? @tr("look step" => "Square corners")
             : s == "Slightly rounded corners" ? @tr("look step" => "Slightly rounded corners")
             : s == "Corners as today" ? @tr("look step" => "Corners as today")
@@ -660,6 +666,9 @@ export global SettingsStore {
             : s == "Down the side, with the names" ? @tr("look step" => "Down the side, with the names")
             : s == "Across the top, icons only" ? @tr("look step" => "Across the top, icons only")
             : s == "Down the side, icons only" ? @tr("look step" => "Down the side, icons only")
+            : s == "Messages in bubbles, as today" ? @tr("look step" => "Messages in bubbles, as today")
+            : s == "Every message as a line with the photo and name" ? @tr("look step" => "Every message as a line with the photo and name")
+            : s == "Lines with less room between them" ? @tr("look step" => "Lines with less room between them")
             : s;
     }
     // Why a custom look's name was refused, "" for none.

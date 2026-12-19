@@ -11,7 +11,7 @@
 //! reset-theme, look-pick, look-set, look-keep, look-revert, look-reset, look-save-as, look-rename,
 //! look-delete, look-use-theme, look-sheet-close (`look.rs`), font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
 //! editor-hex, editor-lch, editor-name, editor-keep, editor-save, editor-cancel (`themes.rs`),
-//! accent, message-style, show-avatars, show-timestamps, show-reactions,
+//! accent, show-avatars, show-timestamps, show-reactions,
 //! font-step, font-scale, skin-tone,
 //! language, date-format, time-format, time-zone, startup, renderer, high-contrast, reduced-motion,
 //! larger-text, a11y, rail-move, rail-show, rail-auto, notify, pause, test-notification, privacy, unblock, priority-remove,
@@ -46,7 +46,7 @@ use crate::{
     SettingsStore, Theme,
 };
 use app_store::DevicePermission;
-use appearance::{MessageStyle, PortalChange, PortalSettings, Rgb};
+use appearance::{PortalChange, PortalSettings, Rgb};
 use session::OpenChatAt;
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::RefCell;

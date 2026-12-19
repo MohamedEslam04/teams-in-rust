@@ -1855,9 +1855,9 @@ fn a_find_result_above_the_scrolled_page_comes_back_into_view() {
     open_page(app, "appearance");
     for (query, result, shown) in [
         (
-            "message style",
-            "Result: Message style in Appearance",
-            "Message style: Bubbles",
+            "show avatars",
+            "Result: Show avatars in Appearance",
+            "Show avatars",
         ),
         (
             "font size",
@@ -1966,7 +1966,8 @@ fn a_mention_colour_change_asks_for_a_redraw() {
         "the loaded messages are drawn again with the new mention colour"
     );
     assert!(rx.try_recv().is_err());
-    press(app, "Message style: Flat");
+    // A message style tried from Customize (the look owns it from L5).
+    store(app).invoke_command("look-set".into(), "ms=flat".into());
     assert!(
         rx.try_recv().is_err(),
         "the mention colour did not change: nothing to draw again"
@@ -2027,36 +2028,66 @@ fn font_size_and_larger_text_scale_the_theme_font() {
     );
 }
 
-/// Appearance > Messages: the style starts as bubbles, the choice is saved to appearance.json and
-/// the next window starts with it; a name that is not a style gives the default.
+/// Customize > Messages (PR L5): the look owns the message style. It starts as Bubbles; a step is
+/// tried like any look change, and Keep saves it in styles.json and writes it back to
+/// appearance.json for older builds (Dense lines as `compact`). The next window starts with it.
+/// The old row on the Appearance page and its command are gone.
 #[test]
 fn the_appearance_page_sets_the_message_style_and_keeps_it() {
+    use appearance::MessageStyle;
+    use appearance::styles::Messages;
     let home = Home::new("message-style");
     let dir = home.paths().config_dir;
     let ui = window(home);
     let app = &ui.app;
     open_page(app, "appearance");
     tall_window(app);
+    for label in ["Message style: Bubbles", "Message style: Flat"] {
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(app, label).count(),
+            0,
+            "{label:?} is not on the page"
+        );
+    }
+    press(app, "Customize");
     assert_eq!(store(app).get_message_style(), "bubbles");
-    assert!(checked(app, "Message style: Bubbles"));
+    assert!(checked(app, "Messages: Bubbles"));
 
-    press(app, "Message style: Flat");
-    assert_eq!(store(app).get_message_style(), "flat");
-    assert!(checked(app, "Message style: Flat"));
+    press(app, "Messages: Flat");
+    assert_eq!(store(app).get_message_style(), "flat", "tried at once");
+    assert!(checked(app, "Messages: Flat"));
     assert_eq!(
         Local::load(&dir).appearance.message_style,
-        appearance::MessageStyle::Flat
+        MessageStyle::Bubbles,
+        "a trial is not written"
     );
-    press(app, "Message style: Compact");
-    let saved = Local::load(&dir).appearance;
-    assert_eq!(saved.message_style, appearance::MessageStyle::Compact);
-    assert!(ui.log.borrow().is_empty());
+    press(app, "Keep");
+    let saved = Local::load(&dir);
+    assert_eq!(
+        saved.styles.choice.and_then(|c| c.changes.messages),
+        Some(Messages::Flat)
+    );
+    assert_eq!(saved.appearance.message_style, MessageStyle::Flat);
+
+    press(app, "Messages: Dense lines");
+    assert_eq!(store(app).get_message_style(), "compact");
+    press(app, "Keep");
+    let saved = Local::load(&dir);
+    assert_eq!(
+        saved.styles.choice.and_then(|c| c.changes.messages),
+        Some(Messages::DenseLines)
+    );
+    assert_eq!(saved.appearance.message_style, MessageStyle::Compact);
+    // The old command does nothing now.
+    store(app).invoke_command("message-style".into(), "flat".into());
+    assert_eq!(store(app).get_message_style(), "compact");
+    assert_eq!(
+        Local::load(&dir).appearance.message_style,
+        MessageStyle::Compact
+    );
 
     let again = window(Home(ui.home.0.clone()));
     assert_eq!(store(&again.app).get_message_style(), "compact");
-
-    store(app).invoke_command("message-style".into(), "irc".into());
-    assert_eq!(store(app).get_message_style(), "bubbles");
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
 
@@ -2135,8 +2166,15 @@ fn the_message_density_setting_is_gone_and_an_old_saved_value_is_ignored() {
             "{label:?} is not on the page"
         );
     }
-    // The rest of the page still loads from the same file.
-    assert!(checked(app, "Message style: Flat"));
+    // The rest still loads from the same file: with no styles.json, the look is derived from it
+    // and draws Flat messages.
+    assert_eq!(store(app).get_message_style(), "flat");
+    assert_eq!(
+        appearance::styles_file::from_legacy(Local::load(&dir).appearance.message_style)
+            .changes
+            .messages,
+        Some(appearance::styles::Messages::Flat)
+    );
     assert!(crate::backend::settings::find("message density").is_empty());
     assert!(crate::backend::settings::find("comfy").is_empty());
     assert!(ui.log.borrow().is_empty());
@@ -2151,7 +2189,9 @@ fn local_preferences_round_trip_through_the_temp_home() {
     open_page(app, "appearance");
     // The page is taller than the window: its last sections are below it.
     tall_window(app);
-    press(app, "Message style: Flat");
+    // The message style is the look's (Customize > Messages): Keep writes it to appearance.json.
+    store(app).invoke_command("look-set".into(), "ms=flat".into());
+    store(app).invoke_command("look-keep".into(), "".into());
     open_page(app, "files");
     press(app, "Open files in: Desktop app");
     open_page(app, "general");
