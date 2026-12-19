@@ -865,6 +865,10 @@ export component AppWindow inherits Window {
             me-initials: root.me-initials;
             profile-closed-by-press <=> root.profile-closed-by-press;
             window-width: root.width;
+            activity-unread: root.activity-unread;
+            chats-unread: root.chats-unread;
+            view <=> root.view;
+            navigate(a0) => { root.navigate(a0); }
         }
 
         if CalStore.join-text != "": JoinBanner { }
@@ -877,6 +881,9 @@ export component AppWindow inherits Window {
             rail := AppRail {
                 x: Shell.bar-x(root.width);
                 width: Shell.bar-size;
+                // Not drawn while the app bar is across the top (its width is then 0); not an
+                // `if`, so it keeps its state.
+                visible: !Shell.bar-top;
                 height: parent.height;
                 activity-unread: root.activity-unread;
                 chats-unread: root.chats-unread;
@@ -1808,6 +1815,8 @@ export component AppWindow inherits Window {
         z: 61;
         width: root.width;
         height: root.height;
+        view: root.view;
+        navigate(a0) => { root.navigate(a0); }
     }
     if root.login-state == "ready" && SettingsStore.open: SettingsPage {
         x: Shell.content-x;

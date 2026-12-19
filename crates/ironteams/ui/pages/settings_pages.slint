@@ -1330,12 +1330,6 @@ export component AppearancePage inherits SettingsSections {
     SettingsSection {
         title: @tr("App bar");
         SettingsSwitchRow {
-            label: @tr("Show app names");
-            description: @tr("The names under the app bar's icons (the bar's own Collapse does the same).");
-            checked: !AppsStore.rail-collapsed;
-            toggled(on) => { if on == AppsStore.rail-collapsed { AppsStore.command("rail-collapse", ""); } }
-        }
-        SettingsSwitchRow {
             label: @tr("Auto collapse app bar");
             description: @tr("Shows only the icons while the window is narrow.");
             checked: AppsStore.auto-collapse;

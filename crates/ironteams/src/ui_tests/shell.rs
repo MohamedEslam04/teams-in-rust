@@ -635,3 +635,184 @@ fn in_arabic_a_press_outside_a_menu_closes_it_and_one_inside_does_not() {
         &|| app.global::<SettingsStore>().get_profile_open(),
     );
 }
+
+// -- The app bar across the top (the style's App bar: Top, PR L1) ---------------------------------
+
+/// The app bar across the top, in a window `width` wide.
+fn top_bar(app: &AppWindow, width: f32) {
+    app.global::<Shell>().set_bar_top(true);
+    app.window().set_size(LogicalSize::new(width, HEIGHT));
+    settle();
+}
+
+/// The entry of the app bar across the top named `label`.
+fn top_entry(app: &AppWindow, label: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(app, label)
+        .filter(|e| e.accessible_role() == Some(AccessibleRole::Button))
+        .find(|e| {
+            let r = rect(e);
+            r[1] < TOP && r[2] > 0.
+        })
+        .unwrap_or_else(|| panic!("no {label} in the top bar"))
+}
+
+/// The top bar's items, from the logical start.
+fn top_items(app: &AppWindow) -> Vec<(&'static str, [f32; 4])> {
+    vec![
+        (
+            "app bar",
+            rect(&one(app, "AppBarTop").expect("the app bar across the top")),
+        ),
+        (
+            "Back and Forward",
+            rect(&one(app, "NavButtons").expect("Back and Forward")),
+        ),
+        (
+            "search box",
+            rect(&one(app, "TopSearch").expect("the search box")),
+        ),
+        (
+            "… button",
+            rect(&one(app, "MoreButton").expect("the … button")),
+        ),
+        (
+            "my photo",
+            rect(&labelled(app, "Profile menu", AccessibleRole::Button).expect("my photo")),
+        ),
+    ]
+}
+
+#[test]
+fn under_top_the_app_bar_sits_in_the_top_bar_in_both_directions() {
+    for width in [800., 1280.] {
+        let h = Harness::new();
+        h.select(BACKEND);
+        top_bar(&h.app, width);
+        assert!(one(&h.app, "AppRail").is_none(), "{width}px: no side bar");
+        let english = top_items(&h.app);
+        // In the top band, from the left, none over another, all inside the window.
+        let mut end = 0.;
+        for (what, r) in &english {
+            assert!(
+                r[1] >= 0. && r[1] + r[3] <= TOP,
+                "{width}px: {what} at {r:?}"
+            );
+            assert!(
+                r[0] >= end,
+                "{width}px: {what} at {r:?} overlaps the item before it"
+            );
+            end = r[0] + r[2];
+        }
+        assert!(end <= width, "{width}px: the top bar ends at {end}");
+        // Activity first, "More apps" last.
+        let bar = english[0].1;
+        let activity = rect(&top_entry(&h.app, "Activity"));
+        assert_rect("Activity", activity, [bar[0], bar[1], 40., 40.]);
+        let more = rect(&top_entry(&h.app, "More apps"));
+        assert_rect("More apps", more, [bar[0] + bar[2] - 40., bar[1], 40., 40.]);
+        // The panes and Settings take the whole width under the top bar.
+        let list = classic_list(width, 0., 320.);
+        let body = HEIGHT - TOP;
+        let sidebar = rect(&one(&h.app, "Sidebar").expect("the chat list"));
+        assert_rect(
+            &format!("chat list, {width}px"),
+            sidebar,
+            [0., TOP, list, body],
+        );
+        h.app.global::<SettingsStore>().set_open(true);
+        settle();
+        assert_rect(
+            &format!("Settings, {width}px"),
+            rect(&one(&h.app, "SettingsPage").expect("Settings")),
+            [0., TOP, width, body],
+        );
+        h.app.global::<SettingsStore>().set_open(false);
+        settle();
+
+        set_arabic(&h.app, true);
+        for ((what, en), (_, ar)) in english.iter().zip(top_items(&h.app)) {
+            assert_rect(
+                &format!("{what}, {width}px, Arabic"),
+                ar,
+                mirrored(*en, width),
+            );
+        }
+        assert_rect(
+            "Activity, Arabic",
+            rect(&top_entry(&h.app, "Activity")),
+            mirrored(activity, width),
+        );
+        assert_rect(
+            "More apps, Arabic",
+            rect(&top_entry(&h.app, "More apps")),
+            mirrored(more, width),
+        );
+        assert_rect(
+            "chat list, Arabic",
+            rect(&one(&h.app, "Sidebar").expect("the chat list")),
+            mirrored(sidebar, width),
+        );
+    }
+}
+
+#[test]
+fn under_top_below_800px_one_pane_fills_the_window() {
+    for width in [640., 799.] {
+        let h = Harness::new();
+        top_bar(&h.app, width);
+        let body = HEIGHT - TOP;
+        assert_rect(
+            &format!("chat list, {width}px"),
+            rect(&one(&h.app, "Sidebar").expect("the chat list")),
+            [0., TOP, width, body],
+        );
+        h.select(BACKEND);
+        let [x, y, w, _] = rect(&one(&h.app, "ChatPaneHeader").expect("the conversation"));
+        assert_rect(
+            &format!("conversation, {width}px"),
+            [x, y, w, 0.],
+            [0., TOP, width, 0.],
+        );
+    }
+}
+
+#[test]
+fn under_top_the_entries_that_do_not_fit_open_from_more_apps() {
+    let h = Harness::new();
+    top_bar(&h.app, 640.);
+    // At most 40% of the window and 440 px left for the rest of the top bar: 200 px, four
+    // entries and "More apps".
+    let bar = rect(&one(&h.app, "AppBarTop").expect("the app bar across the top"));
+    assert_eq!(bar[2], 200.);
+    let more = rect(&top_entry(&h.app, "More apps"));
+    let in_view = |label: &str| {
+        let r = rect(&top_entry(&h.app, label));
+        r[0] >= bar[0] && r[0] + r[2] <= more[0] + 0.5
+    };
+    for label in ["Activity", "Chat", "Teams", "Calendar"] {
+        assert!(in_view(label), "{label} is on the bar");
+    }
+    assert!(!in_view("OneDrive"), "OneDrive has no room");
+
+    top_entry(&h.app, "More apps").invoke_accessible_default_action();
+    settle();
+    assert!(h.app.global::<AppsStore>().get_flyout_open());
+    let rest = rect(&one(&h.app, "TopOverflow").expect("the entries with no room"));
+    assert!(rest[1] > TOP, "the panel opens under the top bar");
+    let row = |label: &str| {
+        ElementHandle::find_by_accessible_label(&h.app, label)
+            .filter(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .find(|e| rect(e)[1] > TOP && rect(e)[2] > 0.)
+    };
+    let inside = |r: [f32; 4]| r[1] >= rest[1] - 0.5 && r[1] + r[3] <= rest[1] + rest[3] + 0.5;
+    let onedrive = row("OneDrive").expect("OneDrive in More apps");
+    assert!(inside(rect(&onedrive)), "OneDrive at {:?}", rect(&onedrive));
+    assert!(
+        row("Calendar").is_none_or(|e| !inside(rect(&e))),
+        "Calendar is on the bar, not in the list"
+    );
+    onedrive.invoke_accessible_default_action();
+    settle();
+    assert_eq!(h.app.get_view(), "onedrive");
+    assert!(!h.app.global::<AppsStore>().get_flyout_open());
+}

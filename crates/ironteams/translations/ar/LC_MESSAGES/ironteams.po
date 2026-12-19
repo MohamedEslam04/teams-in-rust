@@ -5519,12 +5519,6 @@ msgstr "غير المقروءة: كل رسالة غير مقروءة"
 msgid "App bar"
 msgstr "شريط التطبيقات"
 
-msgid "Show app names"
-msgstr "إظهار أسماء التطبيقات"
-
-msgid "The names under the app bar's icons (the bar's own Collapse does the same)."
-msgstr "الأسماء أسفل أيقونات شريط التطبيقات (زر الطي في الشريط يفعل الشيء نفسه)."
-
 msgid "Auto collapse app bar"
 msgstr "طي شريط التطبيقات تلقائيًا"
 
@@ -9021,3 +9015,37 @@ msgstr "كل مقاس زي ما هو"
 msgctxt "look step"
 msgid "Every size on one even scale"
 msgstr "كل المقاسات على مقياس واحد منتظم"
+
+# The App bar row of the Customize sheet (UI presets, PR L1), in its Layout group. "شريط
+# التطبيقات" is masculine.
+msgctxt "look"
+msgid "Layout"
+msgstr "الترتيب"
+
+msgctxt "look"
+msgid "App bar"
+msgstr "شريط التطبيقات"
+
+msgctxt "look step"
+msgid "Side"
+msgstr "جنب"
+
+msgctxt "look step"
+msgid "Top"
+msgstr "فوق"
+
+msgctxt "look step"
+msgid "Icons"
+msgstr "أيقونات"
+
+msgctxt "look step"
+msgid "Down the side, with the names"
+msgstr "على الجنب، بالأسماء"
+
+msgctxt "look step"
+msgid "Across the top, icons only"
+msgstr "فوق، أيقونات بس"
+
+msgctxt "look step"
+msgid "Down the side, icons only"
+msgstr "على الجنب، أيقونات بس"

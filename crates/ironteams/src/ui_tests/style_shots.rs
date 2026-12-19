@@ -13,9 +13,10 @@
 //! messages, so they are one place to change): `rail-wide` (the chat view: the rail at its wide
 //! width, the top bar, a group chat header, the chat list with previews, message bubbles),
 //! `header-1to1` (a 1:1 chat header), `message-menu`, `dialog-forward`, `call`, `call-panel` (the
-//! call's People side panel), `more-menu` and `settings-appearance`. Four are made here, from the
-//! same chat view: `rail-icons` (the rail icons only), `list-no-previews`, `messages-flat` and
-//! `format-toolbar` (the message box with the format toolbar open).
+//! call's People side panel), `more-menu` and `settings-appearance`. Five are made here, from the
+//! same chat view: `rail-icons` (the rail icons only), `appbar-top` (the app bar across the top,
+//! PR L1), `list-no-previews`, `messages-flat` and `format-toolbar` (the message box with the
+//! format toolbar open).
 //!
 //! The pictures must not depend on the day, the machine or the network: nothing here goes through
 //! the engine, the models are filled by hand, animations run on the mocked clock (which is per
@@ -27,7 +28,7 @@ use super::settings::{Home, env};
 use super::settings_shots::{ShotPlatform, settle, shoot};
 use super::*;
 use crate::ui::settings::install;
-use crate::{AppsStore, ListStore, SettingsStore, Theme};
+use crate::{AppsStore, ListStore, SettingsStore, Shell, Theme};
 use slint::PhysicalSize;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -76,6 +77,13 @@ fn style_scenes() -> Vec<(&'static str, Scene)> {
             }),
         ),
         (
+            "appbar-top",
+            scene("appbar-top", true, |s: &S| {
+                open_chat(s.app);
+                s.app.global::<Shell>().set_bar_top(true);
+            }),
+        ),
+        (
             "list-no-previews",
             scene("list-no-previews", true, |s: &S| {
                 open_chat(s.app);
@@ -117,6 +125,7 @@ fn undo(app: &AppWindow) {
         click_format_toggle(app);
     }
     app.global::<AppsStore>().set_rail_collapsed(false);
+    app.global::<Shell>().set_bar_top(false);
     app.global::<ListStore>().set_show_previews(true);
     app.global::<SettingsStore>()
         .set_message_style("bubbles".into());

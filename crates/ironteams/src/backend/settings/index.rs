@@ -207,7 +207,8 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "appearance",
         "Customize",
         "look style corners edges lines spacing motion animations tidy sizes save as my own custom \
-         rename delete تخصيص الزوايا الحواف المسافات الحركة توحيد المقاسات احفظه باسمي",
+         rename delete تخصيص الزوايا الحواف المسافات الحركة توحيد المقاسات احفظه باسمي \
+         layout app bar side top icons app names labels الترتيب شريط التطبيقات جنب فوق أيقونات",
     ),
     (
         "appearance",
@@ -240,11 +241,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     ("appearance", "Interface font", "typeface family text"),
     ("appearance", "Skin tone", "emoji"),
-    (
-        "appearance",
-        "Show app names",
-        "app bar rail sidebar labels",
-    ),
     (
         "appearance",
         "Auto collapse app bar",

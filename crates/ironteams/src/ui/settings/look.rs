@@ -8,7 +8,8 @@
 //!
 //!
 //! The Customize sheet (PR U1b) shows the seeds as rows (`look-values`): Shape (corners, edges),
-//! Space (spacing) and More (motion, tidy sizes); the layout rows come with their PRs. Calm's tile
+//! Space (spacing), Layout (app bar, PR L1) and More (motion, tidy sizes); the other layout rows
+//! come with their PRs. Calm's tile
 //! offers its theme ("Use Moss too"), applied only when asked, through the normal theme pick. A
 //! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
 //! renamed and deleted.
@@ -152,6 +153,11 @@ const MOTION_STEPS: &[Step] = &[
     ("1", "Classic", "Animations as today"),
     ("2", "Livelier", "Longer animations"),
 ];
+const APP_BAR_STEPS: &[Step] = &[
+    ("side", "Side", "Down the side, with the names"),
+    ("top", "Top", "Across the top, icons only"),
+    ("icons", "Icons", "Down the side, icons only"),
+];
 const TIDY_STEPS: &[Step] = &[
     ("0", "Off", "Each size as it is today"),
     ("1", "On", "Every size on one even scale"),
@@ -210,6 +216,14 @@ fn rows(def: &StyleDef, high_contrast: bool, reduced_motion: bool) -> Vec<LookRo
             "Spacing",
             seeds.spacing.to_string(),
             SPACING_STEPS,
+            "",
+        ),
+        row(
+            "ab",
+            "Layout",
+            "App bar",
+            def.choices.app_bar.slug().to_string(),
+            APP_BAR_STEPS,
             "",
         ),
         row(

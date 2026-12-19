@@ -207,7 +207,7 @@ fn window_tweaked(home: Home, tweak: impl FnOnce(&mut SettingsEnv)) -> Ui {
 }
 
 /// A window whose engine commands arrive on `tx`, and that may apply the process-wide settings.
-fn window_with(
+pub(super) fn window_with(
     home: Home,
     tx: Option<tokio::sync::mpsc::UnboundedSender<crate::backend::Cmd>>,
     apply_globals: bool,

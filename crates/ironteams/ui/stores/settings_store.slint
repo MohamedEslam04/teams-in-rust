@@ -607,6 +607,8 @@ export global SettingsStore {
             : s == "Spacing" ? @tr("look" => "Spacing")
             : s == "Motion" ? @tr("look" => "Motion")
             : s == "Tidy sizes" ? @tr("look" => "Tidy sizes")
+            : s == "Layout" ? @tr("look" => "Layout")
+            : s == "App bar" ? @tr("look" => "App bar")
             : s == "High contrast draws lines with every look except Classic" ? @tr("look" => "High contrast draws lines with every look except Classic")
             : s == "Animations are off in Accessibility" ? @tr("look" => "Animations are off in Accessibility")
             : s;
@@ -640,6 +642,12 @@ export global SettingsStore {
             : s == "Longer animations" ? @tr("look step" => "Longer animations")
             : s == "Each size as it is today" ? @tr("look step" => "Each size as it is today")
             : s == "Every size on one even scale" ? @tr("look step" => "Every size on one even scale")
+            : s == "Side" ? @tr("look step" => "Side")
+            : s == "Top" ? @tr("look step" => "Top")
+            : s == "Icons" ? @tr("look step" => "Icons")
+            : s == "Down the side, with the names" ? @tr("look step" => "Down the side, with the names")
+            : s == "Across the top, icons only" ? @tr("look step" => "Across the top, icons only")
+            : s == "Down the side, icons only" ? @tr("look step" => "Down the side, icons only")
             : s;
     }
     // Why a custom look's name was refused, "" for none.

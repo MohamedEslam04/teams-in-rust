@@ -674,7 +674,23 @@ fn the_app_bar_settings_are_found_on_the_appearance_page() {
         assert_eq!(hits.len(), 1, "{q}");
         assert_eq!(hits[0].page, "appearance");
     }
-    assert!(find("app bar").iter().any(|f| f.label == "Show app names"));
+    // The App bar choice of the Customize sheet replaced "Show app names" (PR L1).
+    assert!(find("app bar").iter().all(|f| f.label != "Show app names"));
+    for q in [
+        "app bar",
+        "app names",
+        "top",
+        "icons",
+        "شريط التطبيقات",
+        "أيقونات",
+    ] {
+        assert!(
+            find(q)
+                .iter()
+                .any(|f| f.page == "appearance" && f.label == "Customize"),
+            "{q}"
+        );
+    }
 }
 
 #[test]
