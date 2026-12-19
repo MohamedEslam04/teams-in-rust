@@ -525,6 +525,11 @@ fn msg(m: MsgData) -> Msg {
             }
             None => Default::default(),
         };
+    // A message that is only a look share line gets a look chip with a Preview button.
+    let (style_name, style_line) = match crate::markdown::style_chip(&m.plain) {
+        Some(t) => (SharedString::from(t.name), SharedString::from(t.line)),
+        None => Default::default(),
+    };
     // Teams lets neither a voice message nor a video clip be edited.
     let uneditable = !m.voices.is_empty() || !m.videos.is_empty();
     Msg {
@@ -682,6 +687,8 @@ fn msg(m: MsgData) -> Msg {
         theme_content,
         theme_accent,
         theme_line,
+        style_name,
+        style_line,
     }
 }
 
@@ -1665,6 +1672,23 @@ mod tests {
             "ironteams-theme:1:Night shift:#1d2b45",
         ] {
             assert_eq!(msg(sample_row("2", text)).theme_name, "", "{text}");
+        }
+    }
+
+    #[test]
+    fn a_look_line_gets_a_look_chip_and_a_malformed_line_none() {
+        const LINE: &str = "ironteams-style:1:My calm:sh=3;sp=2;ed=lines";
+        let chip = msg(sample_row("1", LINE));
+        assert_eq!(chip.style_name, "My calm");
+        assert_eq!(chip.style_line, LINE);
+        assert_eq!(chip.theme_name, "", "a look line is not a theme line");
+        let inside = format!("look: {LINE}");
+        for text in [
+            "plain words",
+            inside.as_str(),
+            "ironteams-style:1:My calm:sh",
+        ] {
+            assert_eq!(msg(sample_row("2", text)).style_name, "", "{text}");
         }
     }
 

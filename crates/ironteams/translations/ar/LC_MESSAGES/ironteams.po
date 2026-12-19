@@ -8815,6 +8815,56 @@ msgctxt "look"
 msgid "Reset look"
 msgstr "إعادة ضبط الشكل"
 
+# Sharing a look (UI presets, PR U2): Copy look, Import, the chat chip of a look line and the
+# sentences for a look line that cannot be read. Context "look" as above ("الشكل" is masculine).
+msgctxt "look"
+msgid "Copy look"
+msgstr "انسخ الشكل"
+
+msgctxt "look"
+msgid "Import"
+msgstr "استيراد"
+
+msgctxt "look"
+msgid "Import look"
+msgstr "استيراد شكل"
+
+msgctxt "look"
+msgid "Paste the look line you were sent."
+msgstr "الصق سطر الشكل اللي وصلك."
+
+msgctxt "look"
+msgid "Look line"
+msgstr "سطر الشكل"
+
+msgctxt "look"
+msgid "IronTeams look"
+msgstr "شكل IronTeams"
+
+msgctxt "look"
+msgid "Keep “{}”? It goes back in"
+msgstr "تحتفظ بـ «{}»؟ هيرجع لوحده بعد"
+
+msgctxt "look"
+msgid "Not known to this version: {}"
+msgstr "مش معروف للنسخة دي: {}"
+
+msgctxt "look"
+msgid "This is not an IronTeams look line."
+msgstr "ده مش سطر شكل من IronTeams."
+
+msgctxt "look"
+msgid "This look line is damaged; its values cannot be read."
+msgstr "سطر الشكل ده بايظ، ومش ممكن تتقري قيمه."
+
+msgctxt "look"
+msgid "The line is longer than 300 characters."
+msgstr "السطر أطول من 300 حرف."
+
+msgctxt "look"
+msgid "This look line comes from a newer IronTeams."
+msgstr "سطر الشكل ده من نسخة أحدث من IronTeams."
+
 # The Customize sheet, Calm's tile and the custom looks (UI presets, PR U1b). Context "look" as
 # above ("الشكل" is masculine: the words that refer to it agree with it); context "look step" is a
 # step of a Customize row, which agrees with its row (الزوايا, المسافات, الحركة are feminine).

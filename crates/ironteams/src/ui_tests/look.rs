@@ -486,3 +486,159 @@ fn the_trial_bar_never_covers_the_customize_sheet() {
         }
     }
 }
+
+// --- Sharing (PR U2): Copy look, Import of a look line ---
+
+const MY_CALM: &str =
+    "ironteams-style:1:My calm:sh=3;sp=2;ed=lines;mo=0;nz=1;hd=slim;ms=flat;th=moss";
+
+#[test]
+fn import_of_a_look_line_tries_it_under_its_name_and_keep_saves_it() {
+    let ui = window(Home::new("look-import"));
+    let app = &ui.app;
+    let classic = sizes(app);
+    open_page(app, "appearance");
+    let st = store(app);
+    st.set_import_look(true);
+    st.set_import_open(true);
+    command(app, "look-import", MY_CALM);
+    assert!(!st.get_import_open(), "the dialog closes");
+    assert_ne!(sizes(app), classic, "the look is tried on the window");
+    assert_eq!(st.get_look_trial_seconds(), 15);
+    assert_eq!(st.get_look_trial_name(), "My calm");
+    assert_eq!(st.invoke_look_now(), "Now: My calm");
+    assert!(!checked(app, "Look: Classic"), "no tile is the look drawn");
+    assert_eq!(st.get_look_ignored_keys(), "");
+    assert_eq!(st.get_look_suggest_theme(), "builtin:moss");
+    assert_eq!(saved(&ui), None, "nothing is saved until Keep");
+    assert!(custom(&ui).is_empty());
+
+    let tried = sizes(app);
+    command(app, "look-keep", "");
+    assert_eq!(custom(&ui), ["My calm"], "saved as a custom look");
+    let choice = saved(&ui).expect("saved");
+    assert!(choice.id.starts_with("custom:"), "{}", choice.id);
+    assert!(choice.changes.is_empty());
+    assert_eq!(sizes(app), tried, "the look stays");
+    assert_eq!(st.get_look_trial_seconds(), 0);
+    assert_eq!(st.get_look_trial_name(), "");
+    assert_eq!(restart(&ui).global::<Theme>().get_sizes(), tried);
+}
+
+#[test]
+fn import_lists_unknown_keys_and_bad_values_and_revert_drops_them() {
+    let ui = window(Home::new("look-import-unknown"));
+    let app = &ui.app;
+    let classic = sizes(app);
+    command(
+        app,
+        "look-import",
+        "ironteams-style:1:Later:sh=4;zz=1;mo=9;th=nope",
+    );
+    let st = store(app);
+    assert_eq!(st.get_look_trial_seconds(), 15, "the known keys are tried");
+    assert_ne!(sizes(app), classic);
+    assert_eq!(st.get_look_ignored_keys(), "zz, th=nope, mo=9");
+    assert_eq!(
+        st.get_look_suggest_theme(),
+        "",
+        "a theme that is not built in is left out"
+    );
+    command(app, "look-revert", "");
+    assert_eq!(sizes(app), classic);
+    assert_eq!(st.get_look_ignored_keys(), "");
+    assert_eq!(st.get_look_trial_name(), "");
+    assert!(custom(&ui).is_empty());
+}
+
+#[test]
+fn a_look_line_that_cannot_be_read_shows_one_sentence_and_applies_nothing() {
+    let ui = window(Home::new("look-import-bad"));
+    let app = &ui.app;
+    let classic = sizes(app);
+    open_page(app, "appearance");
+    let st = store(app);
+    st.set_import_look(true);
+    st.set_import_open(true);
+    for (line, code, sentence) in [
+        (
+            "ironteams-style:1:Bad:sh",
+            "bad-keys",
+            "This look line is damaged; its values cannot be read.",
+        ),
+        (
+            "not a line",
+            "not-a-style",
+            "This is not an IronTeams look line.",
+        ),
+        (
+            "ironteams-style:2:Later:sh=1",
+            "look-version",
+            "This look line comes from a newer IronTeams.",
+        ),
+        (
+            "ironteams-style:1: :sh=1",
+            "look-name-empty",
+            "The look has no name.",
+        ),
+    ] {
+        command(app, "look-import", line);
+        assert_eq!(st.get_editor_error(), code, "{line}");
+        assert_eq!(st.invoke_share_error(code.into()), sentence, "{line}");
+        assert!(st.get_import_open(), "{line}: the dialog stays open");
+        assert_eq!(st.get_look_trial_seconds(), 0, "{line}: nothing is tried");
+        assert_eq!(sizes(app), classic, "{line}");
+    }
+    let long = format!("ironteams-style:1:Long:sh=1;{}", "x=1;".repeat(80));
+    command(app, "look-import", &long);
+    assert_eq!(st.get_editor_error(), "look-too-long");
+    assert_eq!(saved(&ui), None);
+    assert!(custom(&ui).is_empty());
+}
+
+#[test]
+fn the_import_box_takes_a_theme_line_and_a_look_line() {
+    const THEME: &str = "ironteams-theme:1:Night shift:#1d2b45,#e6ecf5,#2f4a75,#ffffff,#1c2430,#2f6fd6,#1f57b8,#d93f3f";
+    let ui = window(Home::new("look-import-both"));
+    let app = &ui.app;
+    open_page(app, "appearance");
+    let st = store(app);
+    // A theme line in the look's Import opens the theme's import preview.
+    command(app, "look-import", THEME);
+    assert!(st.get_editor_open());
+    assert_eq!(st.get_editor_mode(), "import");
+    assert_eq!(st.get_editor_name(), "Night shift");
+    assert_eq!(st.get_look_trial_seconds(), 0);
+    command(app, "editor-cancel", "");
+    // A look line in the theme's Import is tried on the window.
+    command(app, "theme-import", MY_CALM);
+    assert!(!st.get_editor_open());
+    assert_eq!(st.get_look_trial_seconds(), 15);
+    assert_eq!(st.get_look_trial_name(), "My calm");
+}
+
+#[test]
+fn copy_look_puts_the_line_of_the_look_drawn_on_the_clipboard() {
+    let ui = window(Home::new("look-copy"));
+    let app = &ui.app;
+    command(app, "look-set", "sh=4");
+    open_page(app, "appearance");
+    press(app, "Copy look");
+    assert_eq!(store(app).get_notice(), "Look copied.");
+    let line = ui
+        .log
+        .borrow()
+        .iter()
+        .find_map(|l| l.strip_prefix("copy ").map(str::to_string))
+        .expect("a line was copied");
+    assert!(
+        line.starts_with("ironteams-style:1:Classic:sh=4;"),
+        "{line}"
+    );
+    // The line is one Import accepts, and draws the same look.
+    let tried = sizes(app);
+    command(app, "look-revert", "");
+    command(app, "look-import", &line);
+    assert_eq!(store(app).get_editor_error(), "");
+    assert_eq!(sizes(app), tried);
+}

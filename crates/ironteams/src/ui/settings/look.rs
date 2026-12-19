@@ -13,10 +13,17 @@
 //! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
 //! renamed and deleted.
 //!
+//! Sharing (PR U2): "Copy look" puts the share line of the look drawn on the clipboard. A look
+//! line from the Import dialog or a chat chip's Preview is tried like a tile: Classic with the
+//! line's values as changes, shown under the line's name, with the keys this version left out
+//! listed on the Keep/Revert bar. Keep saves it as a custom look under its name; a line that
+//! cannot be read applies nothing and leaves one sentence in the Import dialog.
+//!
 //! Commands: look-pick (a style id; over unsaved changes, another look asks once first), look-set
 //! (`key=value`, the share-line keys), look-keep, look-revert, look-reset, look-save-as (a name),
 //! look-rename (`id`, name), look-delete (an id), look-use-theme, look-sheet-close (closes the
-//! sheet and, during a trial, reverts it).
+//! sheet and, during a trial, reverts it), look-copy, look-import (a line; a theme line goes to
+//! theme-import).
 
 use super::*;
 use crate::{LookRow, LookStep, LookTile};
@@ -36,6 +43,16 @@ pub(super) struct Trial {
     left: i32,
     /// The id of the look picked over unsaved changes: picking it again goes ahead.
     ask: String,
+    /// The look line being tried, if the trial came from one.
+    imported: Option<Imported>,
+}
+
+/// A look line being tried: the look it describes (with its name) and what this version left out
+/// (unknown keys, a theme that is not built in, and `key=value` for each value that took
+/// Classic's), already cleaned.
+struct Imported {
+    def: StyleDef,
+    left_out: Vec<String>,
 }
 
 /// The choice drawn without a trial: the saved one, or what `appearance.json` stands for before a
@@ -245,15 +262,29 @@ pub(super) fn push_look(w: &AppWindow, c: &Ctl) {
         Some(def) => (def, choice.changes),
         None => (styles::classic(), StyleChanges::default()),
     };
+    // A look line being tried shows as itself (its name, no tile active, no changes), not as
+    // Classic with changes.
+    let imported = c
+        .trial
+        .imported
+        .as_ref()
+        .filter(|_| c.local.style_trial.is_some());
     g.set_look_tiles(model(
         styles::builtins()
             .iter()
             .chain(&c.local.styles.custom)
-            .map(|t| tile(t, t.id == def.id && changes.is_empty()))
+            .map(|t| {
+                tile(
+                    t,
+                    imported.is_none() && t.id == def.id && changes.is_empty(),
+                )
+            })
             .collect(),
     ));
-    g.set_look_status(s(&def.name));
-    g.set_look_changed(!changes.is_empty());
+    g.set_look_status(s(imported.map_or(&def.name, |i| &i.def.name)));
+    g.set_look_changed(imported.is_none() && !changes.is_empty());
+    g.set_look_trial_name(s(imported.map_or("", |i| i.def.name.as_str())));
+    g.set_look_ignored_keys(s(imported.map_or(String::new(), |i| i.left_out.join(", "))));
     g.set_look_active_id(s(&def.id));
     g.set_look_custom(def.id.starts_with("custom:"));
     let (high_contrast, reduced_motion, theme) = match &c.last_look {
@@ -265,7 +296,8 @@ pub(super) fn push_look(w: &AppWindow, c: &Ctl) {
         high_contrast,
         reduced_motion,
     )));
-    let suggest = def
+    let suggest = imported
+        .map_or(def, |i| &i.def)
         .suggested_theme
         .as_deref()
         .filter(|id| *id != theme && appearance::themes::find(&c.local.themes, id).is_some());
@@ -284,21 +316,75 @@ fn try_look(w: &AppWindow, c: &mut Ctl, choice: StyleChoice) {
     if choice == saved_choice(&c.local) {
         end_trial(c);
     } else {
-        c.local.style_trial = Some(choice);
-        c.trial.left = TRIAL_SECONDS;
-        let weak = w.as_weak();
-        c.trial
-            .timer
-            .start(TimerMode::Repeated, Duration::from_secs(1), move || {
-                let (Some(w), Some(shared)) = (weak.upgrade(), ctl()) else {
-                    return;
-                };
-                let Ok(mut c) = shared.try_borrow_mut() else {
-                    return;
-                };
-                tick(&w, &mut c);
-            });
+        start_trial(w, c, choice);
     }
+    look_changed(w, c);
+    push_look(w, c);
+}
+
+/// Makes `choice` the trial and starts the count again. Not from a look line: that is set after.
+fn start_trial(w: &AppWindow, c: &mut Ctl, choice: StyleChoice) {
+    c.trial.imported = None;
+    c.local.style_trial = Some(choice);
+    c.trial.left = TRIAL_SECONDS;
+    let weak = w.as_weak();
+    c.trial
+        .timer
+        .start(TimerMode::Repeated, Duration::from_secs(1), move || {
+            let (Some(w), Some(shared)) = (weak.upgrade(), ctl()) else {
+                return;
+            };
+            let Ok(mut c) = shared.try_borrow_mut() else {
+                return;
+            };
+            tick(&w, &mut c);
+        });
+}
+
+/// The code of the sentence for a look line that cannot be read (`SettingsStore.share-error`).
+/// The theme line's sentences for a long line, a newer version and an empty name speak of a
+/// theme or of 200 characters, so a look line has its own.
+fn import_error(e: share::ShareError) -> &'static str {
+    use appearance::share::{NameError, ShareError};
+    match e {
+        ShareError::TooLong => "look-too-long",
+        ShareError::Version => "look-version",
+        ShareError::Name(NameError::Empty) => "look-name-empty",
+        e => e.code(),
+    }
+}
+
+/// Tries a look line (Import, a chat chip's Preview) on the window: always a trial, even when it
+/// draws the saved look, so Keep can save it under its name. A line that cannot be read changes
+/// nothing; its sentence shows in the Import dialog.
+fn import(w: &AppWindow, c: &mut Ctl, line: &str) {
+    let g = w.global::<SettingsStore>();
+    let parsed = match share::parse_style(line) {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::info!(code = e.code(), "settings: a look line was refused");
+            g.set_editor_error(s(import_error(e)));
+            return;
+        }
+    };
+    g.set_editor_error(s(""));
+    g.set_import_open(false);
+    let mut left_out = parsed.ignored;
+    left_out.extend(parsed.fallbacks.iter().map(|(k, v)| format!("{k}={v}")));
+    tracing::info!(
+        left_out = left_out.len(),
+        "settings: trying a look line for {TRIAL_SECONDS} s"
+    );
+    let classic = styles::classic();
+    let choice = StyleChoice {
+        id: classic.id.clone(),
+        changes: changes_between(classic, &parsed.def),
+    };
+    start_trial(w, c, choice);
+    c.trial.imported = Some(Imported {
+        def: parsed.def,
+        left_out,
+    });
     look_changed(w, c);
     push_look(w, c);
 }
@@ -320,6 +406,7 @@ fn tick(w: &AppWindow, c: &mut Ctl) {
 }
 
 fn end_trial(c: &mut Ctl) {
+    c.trial.imported = None;
     c.local.style_trial = None;
     c.trial.left = 0;
     c.trial.timer.stop();
@@ -371,15 +458,28 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) -> 
             | "look-delete"
             | "look-use-theme"
             | "look-sheet-close"
+            | "look-copy"
+            | "look-import"
     ) {
         return false;
+    }
+    if name == "look-import" && arg.trim_start().starts_with(share::PREFIX) {
+        // The Import dialog takes a theme line too.
+        return super::themes::command(shared, w, "theme-import", arg);
     }
     if name == "look-use-theme" {
         // The theme the look suggests, through the normal theme pick (never by itself).
         let theme = {
             let c = shared.borrow();
-            let (_, def) = drawn(&c.local);
-            def.suggested_theme
+            match c
+                .trial
+                .imported
+                .as_ref()
+                .filter(|_| c.local.style_trial.is_some())
+            {
+                Some(i) => i.def.suggested_theme.clone(),
+                None => drawn(&c.local).1.suggested_theme,
+            }
         };
         if let Some(id) = theme {
             super::command::command(shared, w, "theme-pick", &id);
@@ -435,6 +535,58 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) -> 
                     );
                 }
                 None => tracing::warn!(pair = arg, "settings: a look value was not understood"),
+            }
+        }
+        "look-import" => import(w, c, arg),
+        "look-copy" => {
+            // The look drawn: a look line being tried is copied as it came.
+            let look = match c
+                .trial
+                .imported
+                .as_ref()
+                .filter(|_| c.local.style_trial.is_some())
+            {
+                Some(i) => i.def.clone(),
+                None => {
+                    let (choice, def) = drawn(&c.local);
+                    choice.changes.apply(&def)
+                }
+            };
+            let line = share::export_style(
+                &look.name,
+                look.seeds,
+                look.normalize,
+                look.choices,
+                look.suggested_theme.as_deref(),
+            );
+            match (c.env.hooks.copy_text)(&line) {
+                Ok(()) => notice(w, "Look copied."),
+                Err(e) => notice(w, format!("Could not copy the look: {e}")),
+            }
+        }
+        "look-keep" if c.trial.imported.is_some() && c.local.style_trial.is_some() => {
+            // A look line: saved as a custom look under its name (a taken name gets a suffix).
+            let Some(imported) = c.trial.imported.take() else {
+                return true;
+            };
+            match c.local.styles.add(&imported.def.name, &imported.def) {
+                Ok(id) => save_choice(
+                    w,
+                    c,
+                    StyleChoice {
+                        id,
+                        changes: StyleChanges::default(),
+                    },
+                ),
+                Err(e) => {
+                    // At 50 custom looks the trial goes on, so the user can delete one first.
+                    tracing::info!(?e, "settings: a look line was not saved");
+                    c.trial.imported = Some(imported);
+                    notice(
+                        w,
+                        "You have 50 custom looks, the most IronTeams keeps. Delete one first.",
+                    );
+                }
             }
         }
         "look-keep" => {

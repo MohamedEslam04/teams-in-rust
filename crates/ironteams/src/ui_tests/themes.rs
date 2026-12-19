@@ -1237,6 +1237,54 @@ fn a_chip_preview_opens_the_import() {
 }
 
 #[test]
+fn a_look_chip_preview_tries_the_look_on_the_window() {
+    const STYLE: &str = "ironteams-style:1:My calm:sh=3;sp=2;ed=lines";
+    let ui = window(Home::new("look-chip"));
+    let app = &ui.app;
+    app.set_current_id("48:notes".into());
+    app.set_current_title("Notes".into());
+    let chip = Msg {
+        style_name: "My calm".into(),
+        style_line: STYLE.into(),
+        ..msg("m1", STYLE, false)
+    };
+    app.set_messages(ModelRc::new(VecModel::from(vec![chip])));
+    settle();
+    let log = Log::default();
+    let l = log.clone();
+    let weak = app.as_weak();
+    app.global::<MediaStore>().on_command(move |name, arg| {
+        l.borrow_mut().push(format!("{name} {arg}"));
+        if let Some(w) = weak.upgrade() {
+            crate::ui::settings::route_theme_preview(&w, &name, &arg);
+        }
+    });
+    let before = app.global::<Theme>().get_sizes();
+    assert!(control(app, "Preview").size().width > 0., "the chip shows");
+    press(app, "Preview");
+    assert_eq!(log.borrow().as_slice(), [format!("style-preview {STYLE}")]);
+    let st = store(app);
+    assert!(
+        !st.get_open(),
+        "the look shows on the window, not in Settings"
+    );
+    assert_eq!(st.get_look_trial_seconds(), 15, "with the Keep/Revert bar");
+    assert_eq!(st.get_look_trial_name(), "My calm");
+    assert_ne!(
+        app.global::<Theme>().get_sizes(),
+        before,
+        "the look is drawn"
+    );
+    assert!(
+        Local::load(&ui.home.paths().config_dir)
+            .styles
+            .custom
+            .is_empty(),
+        "nothing is saved until Keep"
+    );
+}
+
+#[test]
 fn a_malformed_line_shows_no_chip() {
     let ui = window(Home::new("theme-no-chip"));
     let app = &ui.app;
