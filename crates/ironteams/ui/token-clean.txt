@@ -81,6 +81,13 @@ organisms/chat_note.slint
 organisms/reader.slint
 organisms/shared_view.slint
 organisms/media.slint
+# Apps pages (C3)
+pages/apps_flows.slint
+pages/apps_host.slint
+pages/apps_notes.slint
+pages/apps_recaps.slint
+pages/apps_store_view.slint
+pages/apps_tasks.slint
 # Files (C4)
 pages/onedrive.slint
 organisms/drive_file_picker.slint
