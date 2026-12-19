@@ -108,6 +108,7 @@ export component ChatWindow inherits Window {
             ai-set-level(l) => { root.ai-set-level(l); }
             Composer {
                 vertical-stretch: 0;
+                floating: Theme.layout.composer-floating;
                 window-width: root.width;
                 in-use: ComposeStore.in-use == "popout";
                 draft <=> root.draft;

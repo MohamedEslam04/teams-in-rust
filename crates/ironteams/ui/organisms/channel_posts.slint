@@ -516,6 +516,7 @@ component ThreadPanel inherits Rectangle {
         // Loop into "…".
         thread-composer := Composer {
             vertical-stretch: 0;
+            floating: Theme.layout.composer-floating;
             thread-box: true;
             in-use: ComposeStore.in-use == "thread";
             used => {
