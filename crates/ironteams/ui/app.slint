@@ -67,6 +67,7 @@ import { AddTabDialog, ChannelTabButton, ChannelTabOverlays } from "organisms/ch
 import { FindStore } from "stores/find_store.slint";
 import { SearchView, QuickView } from "pages/find.slint";
 import { ChatFindBar } from "organisms/chat_find_bar.slint";
+import { LookTrialBar } from "organisms/look_trial_bar.slint";
 import { SharedView } from "organisms/shared_view.slint";
 import { DetailsPane } from "organisms/details_pane.slint";
 import { ShortcutApi, ShortcutsDialog } from "organisms/shortcuts.slint";
@@ -165,7 +166,7 @@ import { DrivePickerLayer, SaveFormatLayer, SectionDialogLayer, RemindLayer, Mee
 import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted, ReportSentRow } from "pages/settings.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, LookTile, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted, ReportSentRow } from "pages/settings.slint";
 export { TopBarStore, TopRow } from "organisms/topbar.slint";
 export { PersonPickStore, DatePick, PickPerson, PickDay } from "stores/pick_store.slint";
 
@@ -757,6 +758,7 @@ export component AppWindow inherits Window {
         if cmd == "ai-pause" { AiAccessStore.command("master", AiAccessStore.master-paused ? "active" : "paused"); root.palette-done(); }
         if cmd == "ai-connect" { AiAccessStore.connect-open = true; AiAccessStore.command("connect", ""); root.palette-done(); }
         if cmd == "reset-theme" { SettingsStore.command("reset-theme", ""); root.palette-done(); }
+        if cmd == "reset-look" { SettingsStore.command("look-reset", ""); root.palette-done(); }
         if cmd == "shortcuts" { root.shortcuts-open = true; root.palette-done(); }
         if cmd == "report-problem" { SettingsStore.command("report-problem", ""); root.palette-done(); }
         if cmd == "status" { SettingsStore.command("status", arg); root.palette-done(); }
@@ -1823,6 +1825,13 @@ export component AppWindow inherits Window {
             root.picker-open = true;
             root.picker-search("");
         }
+    }
+    // A look being tried: Keep or Revert, under the top bar at the logical start, above Settings
+    // (z 60) and the app bar flyouts (61), so a trial started from Settings shows it.
+    if root.login-state == "ready" && SettingsStore.look-trial-seconds > 0: LookTrialBar {
+        x: Shell.win-x(root.width, 8px, self.width);
+        y: Shell.top-band + 8px;
+        z: 63;
     }
     // The account switch's question, above Settings and the profile menu it can come from.
     if root.login-state == "ready" && SettingsStore.switch-confirm-open: SwitchConfirmLayer {

@@ -619,6 +619,27 @@ fn the_message_style_is_found_on_the_appearance_page() {
 }
 
 #[test]
+fn the_look_and_its_recovery_are_found_in_both_languages() {
+    for (q, label) in [
+        ("look", "Look"),
+        ("classic", "Look"),
+        ("الشكل", "Look"),
+        ("كلاسيكي", "Look"),
+        ("back to default", "Back to default"),
+        ("reset look", "Back to default"),
+        ("رجوع للافتراضي", "Back to default"),
+        ("إعادة ضبط الشكل", "Back to default"),
+    ] {
+        assert!(
+            find(q)
+                .iter()
+                .any(|f| f.page == "appearance" && f.label == label),
+            "{q}"
+        );
+    }
+}
+
+#[test]
 fn what_a_message_shows_is_found_on_the_appearance_page() {
     for (q, label) in [
         ("avatar", "Show avatars"),

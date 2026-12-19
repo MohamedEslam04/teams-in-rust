@@ -198,6 +198,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("notifications", "Likes and reactions", "notification"),
     ("notifications", "Replies", "notification"),
     ("notifications", "Meeting started", "notification"),
+    (
+        "appearance",
+        "Look",
+        "style preset classic shape corners spacing layout الشكل كلاسيكي",
+    ),
+    (
+        "appearance",
+        "Back to default",
+        "look style classic reset look default رجوع للافتراضي إعادة ضبط الشكل",
+    ),
     ("appearance", "Theme", "dark light mode system colour color"),
     ("appearance", "Accent colour", "color"),
     (

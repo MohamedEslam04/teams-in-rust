@@ -4,7 +4,7 @@ import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Badge, BadgeVariant } from "../atoms/chip.slint";
-import { SOption, STheme, SettingsStore } from "../stores/settings_store.slint";
+import { LookTile, SOption, STheme, SettingsStore } from "../stores/settings_store.slint";
 
 // A round +/- button of the zoom row.
 component ZoomButton inherits Rectangle {
@@ -552,6 +552,155 @@ export component ThemeTile inherits Rectangle {
         y: -3px;
         width: drawing.width + 6px;
         height: drawing.height + 6px;
+        border-radius: Theme.radius-theme-tile-ring;
+        border-width: 2px;
+        border-color: root.c.accent;
+    }
+}
+
+export global LookTileMetrics {
+    out property <length> width: 240px;
+    out property <length> height: 58px;
+}
+
+// One look of the Look section: a small fixed drawing of the look (not the app's own roles: the
+// corners, gaps, lines, app bar, message box and chat list rows its fields describe), its name
+// and the line under it. A radio button "Look: <name>".
+export component LookTileCard inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <LookTile> t;
+    callback clicked();
+    property <string> name: SettingsStore.look-name(root.t.name);
+    // The drawing's corner and gap, from the look's steps.
+    property <length> corner: 2px * root.t.shape;
+    property <length> gap: 4px + 2px * root.t.spacing;
+    // The app bar's thickness: a strip at the side (narrower with icons only) or across the top.
+    property <length> bar: root.t.bar == "side" ? 10px : 6px;
+    property <bool> bar-top: root.t.bar == "top";
+    // A Tab put the focus here: the ring shows (a click does not show it).
+    property <bool> focus-visible: false;
+    width: LookTileMetrics.width;
+    height: LookTileMetrics.height;
+    accessible-role: radio-button;
+    accessible-label: @tr("look" => "Look: {}", root.name);
+    accessible-checked: root.t.active;
+    accessible-action-default => { root.clicked(); }
+    frame := Rectangle {
+        border-radius: Theme.radius-theme-tile;
+        background: root.c.surface;
+        border-width: root.t.active ? 2px : 1px;
+        border-color: root.t.active ? root.c.accent : (ta.has-hover ? root.c.fg-subtle : root.c.border);
+    }
+    drawing := Rectangle {
+        property <length> body-x: root.bar-top ? root.gap : 2 * root.gap + root.bar;
+        property <length> body-y: root.bar-top ? 2 * root.gap + root.bar : root.gap;
+        property <length> body-w: self.width - self.body-x - root.gap;
+        x: Theme.rtl ? root.width - 10px - self.width : 10px;
+        y: (root.height - self.height) / 2;
+        width: 60px;
+        height: 42px;
+        border-radius: root.corner;
+        clip: true;
+        background: root.c.panel;
+        border-width: root.t.lines ? 1px : 0px;
+        border-color: root.c.border;
+        // The app bar.
+        Rectangle {
+            x: Theme.rtl ? parent.width - root.gap - self.width : root.gap;
+            y: root.gap;
+            width: root.bar-top ? parent.width - 2 * root.gap : root.bar;
+            height: root.bar-top ? root.bar : parent.height - 2 * root.gap;
+            border-radius: root.corner;
+            background: root.c.rail;
+        }
+        // A chat list row: a card, or a row over a line.
+        Rectangle {
+            x: Theme.rtl ? parent.width - parent.body-x - self.width : parent.body-x;
+            y: parent.body-y;
+            width: parent.body-w;
+            height: 6px;
+            border-radius: root.t.cards ? root.corner : 0px;
+            background: root.t.cards ? root.c.surface-hover : transparent;
+            drop-shadow-blur: root.t.lines || !root.t.cards ? 0px : 2px; // px-ok: the look tile's drawing, not an app role
+            drop-shadow-color: root.c.scrim;
+            if !root.t.cards: Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: root.c.border;
+            }
+        }
+        // A message.
+        Rectangle {
+            x: Theme.rtl ? parent.width - parent.body-x - self.width : parent.body-x;
+            y: parent.body-y + 6px + root.gap;
+            width: parent.body-w * 0.7;
+            height: 6px;
+            border-radius: root.corner;
+            background: root.c.accent-strong;
+        }
+        // The message box: a bar across the bottom, or a floating box inset from it.
+        Rectangle {
+            x: Theme.rtl ? parent.width - parent.body-x - self.width - (root.t.floating ? 3px : 0px) : parent.body-x + (root.t.floating ? 3px : 0px);
+            y: parent.height - root.gap - self.height;
+            width: parent.body-w - (root.t.floating ? 6px : 0px);
+            height: 6px;
+            border-radius: root.t.floating ? root.corner : 0px;
+            background: root.c.surface;
+            border-width: root.t.lines ? 1px : 0px;
+            border-color: root.c.border;
+        }
+    }
+    VerticalLayout {
+        // Beside the drawing (10 px in from the edge, 60 px wide), 10 px from it and from the edge.
+        x: Theme.rtl ? 10px : 80px;
+        width: root.width - 100px;
+        alignment: center;
+        Text {
+            text: root.name;
+            color: root.c.fg;
+            font-size: Theme.font-body;
+            font-weight: root.t.active ? Theme.weight-theme-tile-name-checked : Theme.weight-theme-tile-name;
+            horizontal-alignment: Theme.start-align;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if SettingsStore.look-blurb(root.t.id) != "": Text {
+            text: SettingsStore.look-blurb(root.t.id);
+            color: root.c.fg-muted;
+            font-size: Theme.font-small;
+            horizontal-alignment: Theme.start-align;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-changed-event(reason) => {
+            root.focus-visible = self.has-focus && reason == FocusReason.tab-navigation;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) && !event.repeat {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            keys.focus();
+            root.focus-visible = false;
+            root.clicked();
+        }
+    }
+    if root.focus-visible: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
         border-radius: Theme.radius-theme-tile-ring;
         border-width: 2px;
         border-color: root.c.accent;

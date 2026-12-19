@@ -34,7 +34,7 @@ fn a_minute_later() {
 }
 
 /// Another window installed on the same home, as at the next start.
-fn restart(ui: &Ui) -> AppWindow {
+pub(super) fn restart(ui: &Ui) -> AppWindow {
     let app = new_window();
     app.window().set_size(LogicalSize::new(1200., 800.));
     app.set_login_state("ready".into());
