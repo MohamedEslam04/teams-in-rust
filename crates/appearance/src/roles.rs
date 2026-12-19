@@ -715,10 +715,10 @@ pub static ROLES: &[RoleSpec] = &[
     pad("pad-chat-row-end", 10, 12),
     gap("gap-chat-row-compact", 8, 8),
     gap("gap-chat-row", 10, 12),
-    // 10 px.
-    radius("radius-channel-badge-compact", 3, 4, 5),
-    // 13 px.
-    radius("radius-channel-badge", 4, 4, 6),
+    // 10 px: a small square that keeps its corner (a larger radius would not fit).
+    radius("radius-channel-badge-compact", 3, 3, 3),
+    // 13 px: a small square that keeps its corner.
+    radius("radius-channel-badge", 4, 4, 4),
     gap("gap-chat-row-text", 2, 2),
     gap("gap-chat-row-title", 6, 6),
     text("text-chat-row-title", 14),
@@ -948,6 +948,8 @@ mod tests {
                 "radius-rail-badge",
                 "radius-update-chip",
                 "radius-others-dot",
+                "radius-channel-badge-compact",
+                "radius-channel-badge",
                 "radius-chat-row-unread-dot",
                 "radius-new-message-avatar",
                 "radius-section-head-dot",
