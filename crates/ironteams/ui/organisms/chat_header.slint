@@ -6,7 +6,7 @@
 // A channel's header has Teams' channel items instead (see `ChannelHeaderItems`).
 import { Theme } from "../tokens/theme.slint";
 import { IconButton } from "../atoms/widgets.slint";
-import { ListStore } from "lists.slint";
+import { ListStore, MenuBackRow } from "lists.slint";
 import { DirectCallStore } from "call_incoming.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { FindStore } from "../stores/find_store.slint";
@@ -14,8 +14,9 @@ import { AccountStore } from "../stores/account_store.slint";
 import { ComposerApps } from "composer_apps.slint";
 import { ChannelHeaderItems } from "web_parity.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { Button } from "../atoms/button.slint";
+import { DialogFrame } from "../atoms/dialog_frame.slint";
 import { MediaStore } from "media.slint";
-import { Fixed } from "../tokens/fixed.slint";
 
 export global ChatHeaderStore {
     // The chat whose "Remove chat history" waits for confirmation, or "".
@@ -42,13 +43,13 @@ export component HeaderMenu inherits Rectangle {
     property <string> view: "main";
     out property <length> menu-height: lay.preferred-height + 2px;
     background: Theme.surface;
-    border-radius: 6px;
+    border-radius: Theme.radius-header-menu;
     border-width: 1px;
     border-color: Theme.border;
     accessible-role: groupbox;
     accessible-label: root.channel ? @tr("More channel options") : @tr("More chat options");
     lay := VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-header-menu;
         if root.view == "main" && root.extras: VerticalLayout {
             if root.can-people: MenuItem { variant: MenuItemVariant.header;
                 label: @tr("View and add participants");
@@ -145,13 +146,13 @@ export component HeaderMenu inherits Rectangle {
             }
         }
         if root.view == "notify": VerticalLayout {
-            MenuItem { variant: MenuItemVariant.header; label: @tr("‹ Manage notifications"); clicked => { root.view = "main"; } }
+            MenuBackRow { label: @tr("Manage notifications"); clicked => { root.view = "main"; } }
             MenuItem { variant: MenuItemVariant.header; label: @tr("All activity"); checked: ListStore.channel-level == "all"; clicked => { ListStore.command("channel-notify", root.chat-id + "\u{9}all"); root.done(); } }
             MenuItem { variant: MenuItemVariant.header; label: @tr("Only show in the feed"); checked: ListStore.channel-level == "feed"; clicked => { ListStore.command("channel-notify", root.chat-id + "\u{9}feed"); root.done(); } }
             MenuItem { variant: MenuItemVariant.header; label: @tr("Off"); checked: ListStore.channel-level == "off"; clicked => { ListStore.command("channel-notify", root.chat-id + "\u{9}off"); root.done(); } }
         }
         if root.view == "sections": VerticalLayout {
-            MenuItem { variant: MenuItemVariant.header; label: @tr("‹ Move to section"); clicked => { root.view = "main"; } }
+            MenuBackRow { label: @tr("Move to section"); clicked => { root.view = "main"; } }
             for c in ListStore.choices: MenuItem { variant: MenuItemVariant.header;
                 label: c.name;
                 clicked => {
@@ -208,49 +209,40 @@ export component HeaderMoreButton inherits Rectangle {
     }
 }
 
-// "Remove chat history?" before the history goes.
-export component RemoveHistoryConfirm inherits Rectangle {
+// "Remove chat history?" before the history goes. Esc cancels and Enter removes.
+export component RemoveHistoryConfirm inherits DialogFrame {
     callback confirm();
     callback cancel();
-    width: 400px;
-    height: 160px;
-    border-radius: 8px;
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
-    drop-shadow-blur: 16px;
-    drop-shadow-color: Fixed.black-a0;
-    accessible-role: groupbox;
-    accessible-label: @tr("Remove chat history?");
-    VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        Text { text: @tr("Remove chat history?"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; }
-        Text { text: @tr("The messages so far will be removed for you only. The other people in the chat keep them."); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; vertical-stretch: 1; }
+    // The frame's padding, header and spacing, then the content.
+    height: 70px + body.preferred-height;
+    dialog-width: 400px;
+    title: @tr("Remove chat history?");
+    close => { root.cancel(); }
+    body := VerticalLayout {
+        spacing: Theme.gap-remove-history;
+        Text {
+            text: @tr("The messages so far will be removed for you only. The other people in the chat keep them.");
+            color: root.c.fg-muted;
+            font-size: Theme.text-remove-history;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.start-align;
+        }
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
-            height: 32px;
-            cancel-btn := Rectangle {
-                width: 80px;
-                border-radius: 4px;
-                background: cancel-touch.has-hover ? Theme.surface-hover.brighter(0.2) : Theme.surface-hover;
-                accessible-role: button;
-                accessible-label: @tr("Cancel");
-                accessible-action-default => { root.cancel(); }
-                Text { text: @tr("Cancel"); color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
-                cancel-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel(); } }
+            spacing: Theme.gap-remove-history-buttons;
+            // The keys: Esc and Enter, from the moment the dialog opens.
+            FocusScope {
+                width: 0px;
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape { root.cancel(); return accept; }
+                    if event.text == Key.Return { root.confirm(); return accept; }
+                    reject
+                }
             }
-            remove-btn := Rectangle {
-                width: 90px;
-                border-radius: 4px;
-                background: remove-touch.has-hover ? Theme.danger-hover : Theme.danger;
-                accessible-role: button;
-                accessible-label: @tr("Remove");
-                accessible-action-default => { root.confirm(); }
-                Text { text: @tr("Remove"); color: Theme.on-danger; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
-                remove-touch := TouchArea { mouse-cursor: pointer; clicked => { root.confirm(); } }
-            }
+            if Theme.rtl: Button { c: root.c; label: @tr("Remove"); danger: true; clicked => { root.confirm(); } }
+            Button { c: root.c; label: @tr("Cancel"); clicked => { root.cancel(); } }
+            if !Theme.rtl: Button { c: root.c; label: @tr("Remove"); danger: true; clicked => { root.confirm(); } }
         }
     }
 }

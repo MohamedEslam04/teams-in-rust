@@ -1,15 +1,21 @@
 //! Customising the app bar: Settings > Appearance > App bar lists the built-in entries with Move
 //! up, Move down and a Show box; a right click on an entry offers the same; Chat cannot be hidden;
 //! the choice is saved and loaded again; and "Auto collapse app bar" shows icons only while the
-//! window is narrower than the one-pane breakpoint.
+//! window is narrower than the one-pane breakpoint. The style's App bar (Side, Top, Icons) is a
+//! row of the Customize sheet (docs/designs/ui-presets-release2.md, PR L1): Top puts the bar in
+//! the top bar (`Shell.bar-top`), Icons is the engine's icons-only state
+//! (`AppsCmd::RailCollapsed`), which the bar's Collapse button still flips for the session.
 
-use super::settings::{Home, checked, control, open_page, window};
+use super::settings::{Home, checked, control, env, open_page, store, window, window_with};
 use super::*;
+use crate::backend::AppsCmd;
+use crate::ui::settings::install;
 use appearance::RailPrefs;
 use std::path::Path;
 use std::time::Duration;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use crate::AppsStore;
+use crate::{AppsStore, Shell};
 
 fn settle() {
     for _ in 0..4 {
@@ -357,4 +363,112 @@ fn the_manual_collapse_still_wins_in_a_wide_window() {
     settle();
     assert!(store.get_icons_only());
     assert_eq!(store.get_rail_width(), 52.);
+}
+
+// -- The style's App bar (PR L1) --------------------------------------------------------------
+
+/// The icons-only states sent to the engine since the last call, in order.
+fn icons_sent(rx: &mut UnboundedReceiver<Cmd>) -> Vec<bool> {
+    let mut v = Vec::new();
+    while let Ok(c) = rx.try_recv() {
+        if let Cmd::Apps(AppsCmd::RailCollapsed(on)) = c {
+            v.push(on);
+        }
+    }
+    v
+}
+
+fn look(app: &AppWindow, name: &str, arg: &str) {
+    store(app).invoke_command(name.into(), arg.into());
+    settle();
+}
+
+#[test]
+fn the_app_bar_row_replaces_show_app_names() {
+    let ui = window(Home::new("bar-look-row"));
+    let app = &ui.app;
+    open_page(app, "appearance");
+    tall(app, 1200.);
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Show app names")
+            .next()
+            .is_none(),
+        "the switch is gone"
+    );
+    // Auto collapse, the order and the hidden entries stay in Settings.
+    assert!(control(app, "Auto collapse app bar").size().width > 0.);
+    press(app, "Customize");
+    let row = store(app)
+        .get_look_values()
+        .iter()
+        .find(|r| r.key == "ab")
+        .expect("the App bar row");
+    assert_eq!(row.group, "Layout");
+    assert_eq!(row.value, "side");
+    assert!(checked(app, "App bar: Side"));
+    press(app, "App bar: Top");
+    assert!(app.global::<Shell>().get_bar_top());
+    assert!(checked(app, "App bar: Top"));
+    assert_eq!(store(app).get_look_trial_seconds(), 15);
+    press(app, "App bar: Icons");
+    assert!(!app.global::<Shell>().get_bar_top());
+    assert!(checked(app, "App bar: Icons"));
+}
+
+#[test]
+fn icons_reaches_the_engine_and_survives_a_restart() {
+    let (tx, mut rx) = unbounded_channel();
+    let ui = window_with(Home::new("bar-look-icons"), Some(tx), false);
+    let app = &ui.app;
+    // The first look sets the engine's state: Side, names shown.
+    assert_eq!(icons_sent(&mut rx), [false]);
+    look(app, "look-set", "ab=icons");
+    assert_eq!(icons_sent(&mut rx), [true]);
+    look(app, "look-keep", "");
+    assert_eq!(
+        icons_sent(&mut rx),
+        Vec::<bool>::new(),
+        "Keep changes nothing"
+    );
+    // The next start: the first look sends Icons.
+    let (tx2, mut rx2) = unbounded_channel();
+    let again = new_window();
+    again.window().set_size(LogicalSize::new(1200., 800.));
+    again.set_login_state("ready".into());
+    install(
+        &again,
+        Some(tx2),
+        env(
+            &ui.home,
+            &Log::default(),
+            Arc::new(session::MemoryStore::default()),
+        ),
+    );
+    assert_eq!(icons_sent(&mut rx2), [true]);
+    assert!(!again.global::<Shell>().get_bar_top());
+}
+
+#[test]
+fn a_collapse_press_survives_other_changes_and_revert_of_icons_undoes_it() {
+    let (tx, mut rx) = unbounded_channel();
+    let ui = window_with(Home::new("bar-look-trial"), Some(tx), false);
+    let app = &ui.app;
+    icons_sent(&mut rx);
+    // A trial of something else sends nothing, so a Collapse press made meanwhile (the
+    // engine's own state) stays through Revert and Keep.
+    look(app, "look-set", "sh=4");
+    look(app, "look-revert", "");
+    look(app, "look-set", "ab=top");
+    look(app, "look-keep", "");
+    assert_eq!(icons_sent(&mut rx), Vec::<bool>::new());
+    // A trial of Icons sets it, and Revert (or the timeout) puts the saved bar back.
+    look(app, "look-set", "ab=icons");
+    assert_eq!(icons_sent(&mut rx), [true]);
+    look(app, "look-revert", "");
+    assert_eq!(icons_sent(&mut rx), [false]);
+    look(app, "look-set", "ab=icons");
+    for _ in 0..15 {
+        testing::mock_elapsed_time(Duration::from_secs(1));
+    }
+    assert_eq!(icons_sent(&mut rx), [true, false]);
 }

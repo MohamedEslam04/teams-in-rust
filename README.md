@@ -138,13 +138,14 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     still running closes the older one and opens the new one, so an update installed by hand (as on
     Windows) takes effect; during a call the older one stays and says a newer version is waiting.
     Not yet confirmed live.
-  - calls (0.2.27): a screen share shows in a 1:1 call the other person placed; an outgoing call
-    keeps ringing until the other person has really joined, and a call that is declined or answered
-    on another device says so; a dropped call is joined again by itself, and waiting in the lobby no
-    longer ends it; 1:1 calls with Teams free accounts; calls also work on networks that allow only
-    HTTPS or need a proxy. Not yet confirmed live.
-  - call video and camera (0.2.27): your video and share recover faster after lost packets and follow
-    the size and speed the other side asks for; the camera picture keeps its shape; a camera that is
+  - calls (0.2.27; on macOS from 0.3.0): an outgoing call keeps ringing until the other
+    person has really joined, and a call that is declined or answered on another device says so; a
+    dropped call is joined again by itself, and waiting in the lobby no longer ends it; 1:1 calls with Teams free accounts; calls also work on networks that allow only
+    HTTPS or need a proxy. Not yet confirmed live. Known problem: a screen share does not show in a
+    1:1 call that the other person placed from the Teams desktop app; it shows when you place the
+    call.
+  - call video and camera (0.2.27; on macOS from 0.3.0): your video and share recover
+    faster after lost packets and follow the size and speed the other side asks for; the camera picture keeps its shape; a camera that is
     in use, not allowed or unplugged says so; no camera picture is sent while the call is on hold;
     closing a window you share stops the share with a notice. Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
@@ -192,6 +193,26 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Unreads view (first row of the list's Quick views, `/unreads` in the top bar, Alt+Shift+U) lists
     every unread message IronTeams has stored, grouped by chat with Mark as read, Mark all as read,
     Up and Down or K and J to move, Enter to open the message and R to mark its chat read
+  - ticket links: a ticket id such as `AGH-123` in a message is a link that opens the Linear issue in
+    your browser; the text stays `AGH-123` (any case, also inside an Arabic sentence). IronTeams
+    learns the Linear workspace of each prefix from `linear.app/<workspace>/issue/<ID>` links that
+    you or people in your own organization sent (guests, external people and bots never teach), per
+    account, from new messages and once from the messages already stored. An id of a prefix it has
+    not learned stays plain text, and so does a prefix seen with two workspaces. Settings > Chats >
+    Ticket links lists what it learned and has Remove. No Linear key is needed. When you send a
+    message, ids of a learned prefix go out as real links (the text stays as you typed it), so people
+    on Teams desktop, phone or web get a link too; ids of an unknown prefix go out as text
+  - Waiting on me: a "Waiting on me · N" chip next to Catch up lists the chats where the last
+    message is from someone else, you read it and have not answered. Catch up is what you have not
+    read; this is what you read and still owe a reply. A chat is listed when its last message is
+    in a 1:1 chat, or @mentions you by name in a group chat, meeting chat or channel (not
+    @everyone, a team, a channel or a tag), and nothing of yours came after it: no reply, no
+    reaction, not marked Done. It shows after 2 working hours and for 7 days. Working hours are
+    your Outlook working hours, else 09:00 to 17:00 on your local work week (Sunday to Thursday
+    where the weekend is Friday and Saturday); quiet hours are left out. Each row has Reply, which
+    opens the chat, and Done; a reply from any device, a reaction or Done takes the chat off the
+    list, and a newer message from the other person brings it back. Nothing is written to Teams.
+    Not yet confirmed live
   - mute a chat for 1 hour, 8 hours, until tomorrow 8:00, 1 week or until you turn it off. Teams has no
     end time for a mute, so IronTeams keeps it on this computer and unmutes when it passes (at start
     and while it runs); the menu shows "Unmute (muted until 14:30)"
@@ -225,9 +246,34 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     `muscle-tone1`, emoticons in messages, previews and notifications show as Teams shows them,
     and the reaction picker sends the same ids as the official client and finds emoji by name or
     shortcut (`flex`, `(flex)`)
-  - a message's right-click menu also has Copy image, Open in Browser, Download and Share for its
-    pictures, Open file, Download file, Copy file link and Share file for its files, and Save voice
-    message for its voice messages
+  - right-click menus (0.3.0): each thing has its own. A message: grouped actions with their
+    shortcuts and submenus, usable from the keyboard (Shift+F10 or the Menu key). One link: Open
+    link, Copy link address and Copy link text of that link only. One picture: open, copy, download
+    and open in the browser. A file keeps its actions on its card's "…", and Save voice message stays
+    in the message's menu. Not yet confirmed live.
+  - where a link goes (0.3.0): the site shows in grey after a link whose words are not its address,
+    a warning shows when the words look like another address, and resting the pointer on a link shows
+    its whole address at the bottom of the window, and it shows again after a list was scrolled
+    (it used to stay hidden until a restart). A click on an @mention opens the person's profile
+    card. Not yet confirmed live.
+  - the chat list (0.3.0): the open chat is marked with the accent colour, filters sit on one row, and
+    an empty filter says so with a Clear filter button. Settings › Chats has Compact rows (one line
+    and a small photo, for about twice as many chats on screen) and "Only show it in the list": Catch up
+    and a message notification then scroll the list to the chat without opening it, so the other
+    person does not see Seen. Not yet confirmed live.
+  - keyboard and reading (0.3.0): icon buttons show a tooltip and controls a focus ring, J and K move
+    through the messages, every dialog closes with Esc, the light themes are readable throughout, a
+    message you deleted has Undo in its place, and more screens are in Arabic. Not yet confirmed live.
+  - in step with your other Teams apps (0.3.0): chats moved to a section before 0.2.3 reach your
+    account by themselves, and a move you make on the phone counts; "Mark all as read" in Activity
+    moves the read position in Teams too, and the Activity badge counts past the first 50. Not yet
+    confirmed live.
+  - calls (0.3.0): Ctrl+Shift+S answers with audio, Ctrl+Shift+A with video and Ctrl+Shift+D declines,
+    as in Teams; Join works on a call still running in a 1:1 or group chat; Decline also stops the
+    ringing when Teams refuses the usual way; calls connect faster on a computer with Docker or other
+    virtual networks; the small call window opens when you minimize IronTeams. Not yet confirmed live.
+    Known problem: a screen share still does not show in a 1:1 call that the other person placed from
+    the Teams desktop app; it shows when you place the call.
   - links (0.2.18) are sent as real links, so they can be clicked in Teams and every other client,
     and the composer's preview shows the message the way Teams will show it; since 0.2.19 they go
     out exactly as Teams web sends them, so a click in Teams web opens a new tab
@@ -453,7 +499,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   with a live preview of the whole app (pointing at a colour, or focusing its hex box, shows what
   it changes) and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
   to 50), shared as one line that Import previews before saving, and a chip with a Preview button
-  under a message that is such a line; the accent colour (for IronTeams Dark and Light), density
+  under a message that is such a line; the accent colour (for IronTeams Dark and Light)
   and text size; the code font (code blocks and other fixed-width text) and the interface font,
   picked from the installed fonts and applied at once (colour emoji, bold and Arabic keep working);
   Reset theme in the command palette (Ctrl+Shift+P) or `--reset-theme`; a theme for
@@ -470,14 +516,31 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     brings back like, heart, laugh and surprised)
   - Settings › General › Start: open Activity, Chat (the default), Teams, Calendar or where you left off
     when IronTeams starts
-  - Settings › Appearance › Messages: Message style (Bubbles, Flat with a line per message like a
-    chat app, or Compact with tighter spacing and a smaller photo) and switches for Show avatars, Show
+  - Customize › Text › Messages (from Settings › Appearance › Look): Bubbles, Flat with a line per
+    message like a chat app, or Dense lines (the old Compact) with tighter spacing and a smaller photo;
+    pop-out chats follow it. Settings › Appearance › Messages keeps the switches for Show avatars, Show
     time stamps (the time shows again while the pointer is on the message) and Show reactions (the
     reactions stay on the message and you can still react from the hover bar)
   - Settings › Keyboard shortcuts: 27 window shortcuts with their keys; click the keys of a row, press
     the new combination, Esc cancels, Reset puts one back and Reset all shortcuts all of them. A key is
     refused, with the reason, when another shortcut has it, when it is a plain letter or Shift+letter,
     or when it belongs to text editing, the call keys, Find in Settings or the app bar (Ctrl+Shift+1 to 9)
+  - Settings › Keyboard shortcuts › Global shortcuts: five keys that work while another app is in
+    front, without switching to IronTeams: microphone on or off (Ctrl+Alt+Shift+M), camera on or off
+    (O), answer a ringing call with audio only (A), decline it (D) and bring IronTeams up (T); on
+    macOS the same keys read Ctrl+Option+Shift. Each press shows a short notice ("Microphone off",
+    "No call", "No incoming call"). Answer while you are already in a call does not put that call on
+    hold: it brings the window up and says so. Change the keys in the same section: at least two of
+    Ctrl, Alt, Shift and Win/Cmd with a letter, a digit or F1 to F12, refused with the reason when
+    another global shortcut, a window shortcut of IronTeams or a system key has them, or when another
+    app already holds them. Windows and macOS register them without any permission, Linux on X11 grabs
+    them. On Wayland the desktop owns the keys (KDE, GNOME 48 and later, through the desktop's global
+    shortcuts service): they are off until you turn them on, the desktop asks you to confirm, and the
+    keys are changed in the desktop's own settings (the section has a button for that when the desktop
+    allows it). With no such service the keys work only while an X11 app is in front, and with no X
+    server either the section says so and has no controls. With several account windows open, the
+    first one holds the keys and the others say so; a call in another account's window is not reached.
+    Saved in `global-shortcuts.json`. Not yet confirmed live on any system
   - the app bar: Settings › Appearance › App bar order moves and hides the built-in entries (Activity,
     Chat, Teams, Calendar, Calls, OneDrive; Chat cannot be hidden), also from a right click on an icon;
     Auto collapse app bar now shows icons only while the window is narrower than 800 px
@@ -799,8 +862,9 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 | `crates/webhost` | Chromium `--app` window over CDP with a TeamsJS host shim |
 | `crates/preview` | PDF pages to images, Office files to PDF, spreadsheets and CSV to grids, JSON and text |
 | `crates/tray` | Tray icon, unread badge, autostart |
-| `crates/appearance` | Theme, accent, density, font scale and accessibility preferences |
+| `crates/appearance` | Theme, accent, font scale and accessibility preferences |
 | `crates/devices` | Audio devices and cameras for settings |
+| `crates/hotkeys` | Global shortcuts: Windows, macOS and X11 key grabs and the Wayland GlobalShortcuts portal |
 | `crates/diag` | Redaction and the local problem report |
 | `crates/emoji` | Emoji table, search, shortcodes and skin tones |
 | `crates/mcp` | Per-conversation AI access control and the MCP server |
@@ -831,6 +895,12 @@ pictures), delete them and bring them back, take a reaction off, forward, pin, s
 a message, send as Important or Urgent, and schedule a chat message (`send_at`, `list_scheduled`,
 `draft_cancel_scheduled`); every one waits for your approval like any draft. A mostly Arabic line
 that starts with an English word or a mention is now sent right to left, so Teams keeps it in order.
+After 0.3.0 two tools were added for the chats you shared: `my_day` lists what you did since a time
+(24 hours by default): the messages you sent, the messages you received (in full only in 1:1 chats,
+a count elsewhere), the meetings you attended and the calls you made or got, so an AI app can write
+your standup; a call or meeting is listed only when its chat is shared. `waiting_on_me` gives the
+same list as the "Waiting on me" chip for the shared chats, without what you marked Done in
+IronTeams. Neither is confirmed live yet.
 The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
 `list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
 started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
@@ -846,6 +916,12 @@ UI colours: every colour on screen comes from region tokens (`Theme.content`, `T
 the UI is drawn with its base in CI (`ui-compare.yml`) and the pictures are compared pixel by pixel; a
 deliberate change needs the `visual-change` label. The theme model (tokens, OKLCH derivation, `themes.json`)
 is in `crates/appearance`.
+The same script counts the `px` and font-weight literals in `ui/` (radius, text size, weight, padding,
+spacing, shadow) and fails a pull request that has more of any kind in a file than the merge base with
+`origin/dev`; use a size role of `Theme` (for now the four text roles) instead. CI also fails when the
+generated UI code grows more than 5% over its recorded size. Both are explained in
+[`crates/ironteams/ui/README.md`](crates/ironteams/ui/README.md); `scripts/test-check-ui-layers.sh` is the
+check's own test. None of this changes how IronTeams looks.
 
 Translations: interface strings are wrapped in `@tr()` and compiled in from
 `crates/ironteams/translations/<lang>/LC_MESSAGES/ironteams.po`.
@@ -885,4 +961,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 505b6f36 ("chore(release): version 0.2.27", 2026-12-16)
+Docs synced to commit 285c398c ("Merge pull request #362: docs for Waiting on me, ticket links, global shortcuts and my_day", 2026-12-18)

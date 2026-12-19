@@ -135,6 +135,16 @@ impl Engine {
                 self.apps_push_rail();
                 Ok(())
             }
+            RailCollapsed(on) => {
+                let mut a = self.apps.lock().unwrap();
+                let changed = a.collapsed != on;
+                a.collapsed = on;
+                drop(a);
+                if changed {
+                    self.apps_push_rail();
+                }
+                Ok(())
+            }
             Pin(id) => self.apps_pin(&id).await,
             Unpin(id) => self.apps_unpin(&id).await,
             Move(id, to) => self.apps_move(&id, to).await,

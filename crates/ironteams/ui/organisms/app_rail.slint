@@ -3,9 +3,11 @@
 import { AppsStore, RailItems } from "../stores/apps_store.slint";
 import { CallsPageStore } from "../stores/calls_page_store.slint";
 import { AccountStore } from "../stores/account_store.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Motion, PopIn } from "../tokens/motion.slint";
 import { RailApps } from "apps_rail.slint";
+import { Shell } from "../stores/shell.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Tokens } from "../tokens/types.slint";
 
@@ -18,7 +20,7 @@ export component AppRail inherits Rectangle {
     width: AppsStore.rail-width;
     background: root.c.rail;
     VerticalLayout {
-        padding-top: 8px;
+        padding-top: Theme.pad-app-rail-top;
         // The gap below an entry belongs to the entry (60px), so a hidden one leaves none.
         spacing: 0px;
         for item in AppsStore.rail-fixed: ri := Rectangle {
@@ -26,20 +28,39 @@ export component AppRail inherits Rectangle {
             // Calls shows only in a build with calls; a hidden entry takes no room. A personal
             // (Teams free) account has no Teams, Calls or OneDrive entry (`AccountStore.hidden`).
             property <bool> shown: item.shown && !AccountStore.hidden(item.key) && (item.key != "calls" || CallsPageStore.available);
+            // The open app. While Settings is open the rail marks none: Settings is what shows.
+            property <bool> current: root.view == item.key && !SettingsStore.open;
             height: shown ? 60px : 0px;
             visible: shown;
             // Named here, so the entry keeps its name when the label under the icon is gone.
-            accessible-role: text;
+            // A list item of the bar (not a button: the call screens have buttons of the same
+            // names), selected while its app is the open one.
+            accessible-role: list-item;
             accessible-label: RailItems.label(item.key);
-            // The bar beside the open app grows in from its middle as the app opens (150 ms).
+            accessible-item-selected: ri.current;
+            accessible-description: ri.current ? @tr("Current") : "";
+            accessible-action-default => { root.navigate(item.key); }
+            // The hover fill: a rounded square behind the icon and its name, as the open app has
+            // its bar. The open app needs none.
             Rectangle {
-                x: 0;
+                x: 6px;
+                y: 2px;
+                width: parent.width - 12px;
+                height: 52px;
+                border-radius: Theme.radius-rail-item;
+                background: rt.has-hover && !ri.current ? root.c.surface-hover : transparent;
+                animate background { duration: Motion.quick; }
+            }
+            // The bar beside the open app grows in from its middle as the app opens (150 ms). It
+            // sits on the start edge: the window's side in English, the content's in Arabic.
+            Rectangle {
+                x: Shell.start-in(parent.width, 0px, self.width);
                 width: 3px;
                 height: 32px;
                 y: 12px;
-                border-radius: 2px;
-                background: root.view == item.key ? root.c.accent : transparent;
-                transform-scale-y: root.view == item.key || !Motion.running ? 1.0 : 0.3;
+                border-radius: Theme.radius-rail-mark;
+                background: ri.current ? root.c.accent : transparent;
+                transform-scale-y: ri.current || !Motion.running ? 1.0 : 0.3;
                 animate background { duration: Motion.fast; }
                 animate transform-scale-y { duration: Motion.fast; easing: ease-out-quart; }
             }
@@ -47,21 +68,22 @@ export component AppRail inherits Rectangle {
                 y: 0px;
                 height: 56px;
                 alignment: center;
-                spacing: 2px;
-                Icon { c: root.c; source: RailItems.icon(item.key); tint: root.view == item.key || rt.has-hover ? root.c.accent : root.c.fg-muted; animate tint { duration: Motion.quick; } width: 22px; height: 22px; x: (parent.width - 22px) / 2; }
-                if !AppsStore.icons-only: Text { accessible-role: none; text: RailItems.label(item.key); color: root.view == item.key ? root.c.accent : root.c.fg-muted; animate color { duration: Motion.quick; } font-size: 10px * Theme.font-scale; horizontal-alignment: center; overflow: elide; }
+                spacing: Theme.gap-rail-item;
+                Icon { c: root.c; source: RailItems.icon(item.key); tint: ri.current || rt.has-hover ? root.c.accent : root.c.fg-muted; animate tint { duration: Motion.quick; } width: 22px; height: 22px; x: (parent.width - 22px) / 2; }
+                if !AppsStore.icons-only: Text { accessible-role: none; text: RailItems.label(item.key); color: ri.current ? root.c.accent : root.c.fg-muted; animate color { duration: Motion.quick; } font-size: Theme.text-rail-label; horizontal-alignment: center; overflow: elide; }
             }
             if ri.badge-count > 0: PopIn {
                 from-scale: Theme.reduced-motion ? 1.0 : 0.3;
-                x: parent.width / 2 + 2px;
+                // On the icon's end corner (top right in English, top left in Arabic).
+                x: Shell.start-in(parent.width, parent.width / 2 + 2px, self.width);
                 y: 4px;
                 height: 16px;
                 width: max(16px, badge-text.preferred-width + 8px);
-                border-radius: 8px;
+                border-radius: Theme.radius-rail-badge;
                 background: root.c.unread-badge;
                 accessible-role: text;
                 accessible-label: @tr("{} unread", ri.badge-count);
-                badge-text := Text { text: ri.badge-count > 99 ? "99+" : ri.badge-count; color: root.c.on-badge; font-size: 10px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                badge-text := Text { text: ri.badge-count > 99 ? "99+" : ri.badge-count; color: root.c.on-badge; font-size: Theme.text-rail-badge; font-weight: Theme.weight-rail-badge; horizontal-alignment: center; vertical-alignment: center; }
             }
             rt := TouchArea {
                 y: 0px;

@@ -8,7 +8,8 @@ import { FlexButton, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
 import { Check, CheckVariant } from "../atoms/check.slint";
 import { MenuItem, MenuItemVariant, MenuFrame, MenuFrameVariant } from "../atoms/menu.slint";
-import { Scrim, ScrimVariant } from "../atoms/scrim.slint";
+import { DialogKeys, Scrim, ScrimVariant } from "../atoms/scrim.slint";
+import { EmptyState } from "../molecules/empty_state.slint";
 import { PersonPicker } from "../molecules/person_picker.slint";
 import { DateTimeField } from "../molecules/date_time_field.slint";
 import { PersonPickStore, DatePick } from "../stores/pick_store.slint";
@@ -18,7 +19,7 @@ export component NewMenu inherits MenuFrame { variant: MenuFrameVariant.card;
     width: 220px;
     height: 6 * 30px + 8px;
     VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-cal-menu;
         for t in [{key: "event", label: @tr("Event"), hint: ""}, {key: "channel", label: @tr("Channel meeting"), hint: ""}, {key: "webinar", label: @tr("Webinar"), hint: "↗"}, {key: "townhall", label: @tr("Town hall"), hint: "↗"}, {key: "appointment", label: @tr("Virtual appointment"), hint: "↗"}, {key: "live", label: @tr("Live event"), hint: "↗"}]: MenuItem { variant: MenuItemVariant.calendar;
             label: t.label;
             hint: t.hint;
@@ -32,10 +33,10 @@ export component RangePicker inherits MenuFrame { variant: MenuFrameVariant.card
     width: 280px;
     height: 36px + 20px + max(1, Math.round(CalStore.mini.length / 7)) * 30px + 40px;
     VerticalLayout {
-        padding: 10px;
+        padding: Theme.pad-cal-range;
         HorizontalLayout {
             height: 30px;
-            Text { text: CalStore.mini-title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: CalStore.mini-title; color: Theme.fg; font-size: Theme.text-cal-range-title; font-weight: Theme.weight-cal-range-title; vertical-alignment: center; horizontal-stretch: 1; }
             IconButton { icon: @image-url("../icons/chevron-left.svg"); size: 26px; tooltip: @tr("Previous month"); clicked => { CalStore.command("mini", "-1"); } }
             IconButton { icon: @image-url("../icons/chevron-right.svg"); size: 26px; tooltip: @tr("Next month"); clicked => { CalStore.command("mini", "1"); } }
         }
@@ -43,11 +44,13 @@ export component RangePicker inherits MenuFrame { variant: MenuFrameVariant.card
             height: 20px + Math.round(CalStore.mini.length / 7) * 30px;
             for l[i] in CalStore.mini-heads: Text {
                 x: i * (parent.width / 7);
+                // Not left to the default: a child with a size and no `y` is centred in its parent.
+                y: 0px;
                 width: parent.width / 7;
                 height: 20px;
                 text: l;
                 color: Theme.fg-subtle;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-cal-range-weekday;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -57,10 +60,10 @@ export component RangePicker inherits MenuFrame { variant: MenuFrameVariant.card
                 width: parent.width / 7;
                 height: 30px;
                 background: c.iso == CalStore.range-start ? Theme.accent-strong : (rt.has-hover ? Theme.surface-hover : transparent);
-                border-radius: 4px;
+                border-radius: Theme.radius-cal-range-day;
                 accessible-role: button;
                 accessible-label: @tr("Pick {}", c.iso);
-                Text { text: c.number; color: c.in-month ? Theme.fg : Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: c.number; color: c.in-month ? Theme.fg : Theme.fg-subtle; font-size: Theme.text-cal-range-day; horizontal-alignment: center; vertical-alignment: center; }
                 rt := TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
@@ -75,7 +78,7 @@ export component RangePicker inherits MenuFrame { variant: MenuFrameVariant.card
                 }
             }
         }
-        Text { text: CalStore.range-start == "" ? @tr("Pick the first day, then the last (up to 7 days).") : @tr("Now pick the last day."); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
+        Text { text: CalStore.range-start == "" ? @tr("Pick the first day, then the last (up to 7 days).") : @tr("Now pick the last day."); color: Theme.fg-muted; font-size: Theme.text-cal-range-note; wrap: word-wrap; }
     }
 }
 
@@ -83,11 +86,11 @@ export component FiltersPanel inherits MenuFrame { variant: MenuFrameVariant.car
     width: 260px;
     height: min(560px, 90px + CalStore.filter-opts.length * 26px + 5 * 22px);
     VerticalLayout {
-        padding: 10px;
-        spacing: 4px;
+        padding: Theme.pad-cal-filters;
+        spacing: Theme.gap-cal-filters;
         HorizontalLayout {
             height: 28px;
-            Text { text: @tr("Filter"); color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: @tr("Filter"); color: Theme.fg; font-size: Theme.text-cal-filters-title; font-weight: Theme.weight-cal-filters-title; vertical-alignment: center; horizontal-stretch: 1; }
             FlexButton { variant: ButtonVariant.toolbar; label: @tr("Clear filters"); enabled: CalStore.filtered; clicked => { CalStore.command("filter-clear", ""); } }
         }
         ScrollView {
@@ -95,7 +98,7 @@ export component FiltersPanel inherits MenuFrame { variant: MenuFrameVariant.car
             VerticalLayout {
                 width: parent.width - 12px;
                 for g in [{key: "kind", label: @tr("Type")}, {key: "show", label: @tr("Show as")}, {key: "rec", label: @tr("Recurrence")}, {key: "place", label: @tr("Place")}, {key: "cat", label: @tr("Categories")}]: VerticalLayout {
-                    if g.key != "cat" || CalStore.categories.length > 0: Text { text: g.label; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; height: 22px; vertical-alignment: bottom; }
+                    if g.key != "cat" || CalStore.categories.length > 0: Text { text: g.label; color: Theme.fg-subtle; font-size: Theme.text-cal-filters-group; height: 22px; vertical-alignment: bottom; }
                     for o in CalStore.filter-opts: VerticalLayout {
                         if o.group == g.key: Check { variant: CheckVariant.toolbar;
                             label: o.label;
@@ -112,12 +115,16 @@ export component FiltersPanel inherits MenuFrame { variant: MenuFrameVariant.car
 
 export component ViewsPanel inherits MenuFrame { variant: MenuFrameVariant.card;
     width: 260px;
-    height: 44px + max(1, CalStore.saved-views.length) * 30px + 44px;
+    height: 44px + (CalStore.saved-views.length == 0 ? 76px : CalStore.saved-views.length * 30px) + 44px;
     VerticalLayout {
-        padding: 8px;
-        spacing: 2px;
-        Text { text: @tr("Saved views"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; height: 24px; vertical-alignment: center; }
-        if CalStore.saved-views.length == 0: Text { text: @tr("No saved views yet."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; height: 28px; vertical-alignment: center; }
+        padding: Theme.pad-cal-saved-views;
+        spacing: Theme.gap-cal-saved-views;
+        Text { text: @tr("Saved views"); color: Theme.fg-muted; font-size: Theme.text-cal-saved-views-title; height: 24px; vertical-alignment: center; }
+        if CalStore.saved-views.length == 0: EmptyState {
+            compact: true;
+            title: @tr("No saved views yet");
+            help: @tr("Save the current view to bring it back later.");
+        }
         for v in CalStore.saved-views: HorizontalLayout {
             height: 30px;
             MenuItem { variant: MenuItemVariant.calendar; label: v.name; hint: v.summary; horizontal-stretch: 1; clicked => { CalStore.popup = ""; CalStore.command("saved-apply", v.name); } }
@@ -130,12 +137,15 @@ export component ViewsPanel inherits MenuFrame { variant: MenuFrameVariant.card;
 export component CalendarMoreMenu inherits MenuFrame { variant: MenuFrameVariant.card;
     // The toolbar has no room for its Meet now button: its two choices are here.
     in property <bool> meet: false;
+    // The toolbar has no room for its Filter button either: it opens the panel from here.
+    in property <bool> filter: false;
     // A read-only (Teams free) calendar keeps the two local choices: print and export.
     property <bool> ro: CalStore.read-only;
     width: 240px;
-    height: (root.ro ? 2 : 7 + (root.meet ? 2 : 0)) * 30px + 8px;
+    height: ((root.ro ? 2 : 7 + (root.meet ? 2 : 0)) + (root.filter ? 1 : 0)) * 30px + 8px;
     VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-cal-menu;
+        if root.filter: MenuItem { variant: MenuItemVariant.calendar; label: CalStore.filtered ? @tr("Filter ●") : @tr("Filter"); clicked => { CalStore.popup = "filters"; } }
         if root.meet && !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Meet now"); clicked => { CalStore.popup = ""; CalStore.ask("meet-now", @tr("Meet now"), @tr("Starts a Teams meeting right away and gives you the link."), @tr("Meeting title (optional)"), "", "", @tr("Start meeting")); } }
         if root.meet && !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Join with a meeting ID"); clicked => { CalStore.popup = ""; CalStore.ask("join-id", @tr("Join with a meeting ID"), @tr("Type the meeting ID and the passcode from the invitation, or paste a meeting link."), @tr("Meeting ID or link"), @tr("Passcode"), "", @tr("Join")); } }
         if !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Share calendar…"); clicked => { CalStore.popup = ""; CalStore.command("share-open", ""); } }
@@ -153,8 +163,8 @@ export component WorkLocationMenu inherits MenuFrame { variant: MenuFrameVariant
     width: 230px;
     height: 3 * 30px + 40px;
     VerticalLayout {
-        padding: 4px;
-        Text { text: @tr("Work location, {}", CalStore.range-start); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; height: 28px; vertical-alignment: center; }
+        padding: Theme.pad-cal-menu;
+        Text { text: @tr("Work location, {}", CalStore.range-start); color: Theme.fg-muted; font-size: Theme.text-cal-work-location-title; height: 28px; vertical-alignment: center; }
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Office"); clicked => { CalStore.popup = ""; CalStore.command("work-location", CalStore.range-start + "|office"); } }
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Remote"); clicked => { CalStore.popup = ""; CalStore.command("work-location", CalStore.range-start + "|remote"); } }
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Clear"); clicked => { CalStore.popup = ""; CalStore.command("work-location", CalStore.range-start + "|unset"); } }
@@ -165,7 +175,7 @@ export component AddCalendarMenu inherits MenuFrame { variant: MenuFrameVariant.
     width: 250px;
     height: 7 * 30px + 8px;
     VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-cal-menu;
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Create blank calendar"); clicked => { CalStore.ask("create-calendar", @tr("Create blank calendar"), @tr("A new calendar in your mailbox."), @tr("Name"), "", "", @tr("Create")); } }
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Add from directory"); clicked => { CalStore.ask("add-person", @tr("Add a calendar from the directory"), @tr("Shows a colleague's events, or when they are busy if they only share free/busy."), @tr("Email address"), "", "", @tr("Add")); } }
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Subscribe from web"); hint: "↗"; clicked => { CalStore.popup = ""; CalStore.command("calendar-web", "subscribe"); } }
@@ -221,76 +231,82 @@ export component PromptDialog inherits Scrim {
         }
         CalStore.command(CalStore.prompt-kind, CalStore.prompt-text1 + "|" + CalStore.prompt-text2 + "|" + (CalStore.prompt-check ? "1" : "0"));
     }
-    MenuFrame { variant: MenuFrameVariant.card;
-        width: min(440px, parent.width - 32px);
-        height: body.preferred-height + 32px;
-        x: (parent.width - self.width) / 2;
-        y: max(24px, (parent.height - self.height) / 3);
-        accessible-role: groupbox;
-        accessible-label: CalStore.prompt-title;
-        TouchArea { }
-        body := VerticalLayout {
-            x: 16px;
-            y: 16px;
-            width: parent.width - 32px;
-            spacing: 10px;
-            alignment: start;
-            Text { text: CalStore.prompt-title; color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
-            if CalStore.prompt-message != "": Text { text: CalStore.prompt-message; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
-            if root.picks-person: PersonPicker {
-                box: "cal-add-person";
-                label: CalStore.prompt-label1;
-                multiple: false;
-                allow-typed: true;
-                value <=> CalStore.prompt-text1;
-                changed(v) => { CalStore.prompt-error = ""; }
-            }
-            if root.picks-people: PersonPicker {
-                box: "cal-forward";
-                label: @tr("To");
-                value <=> CalStore.prompt-text1;
-                changed(v) => { CalStore.prompt-error = ""; }
-            }
-            if root.picks-time: DateTimeField {
-                label: @tr("New start");
-                date <=> root.new-day;
-                time <=> root.new-start;
-                min-date: DatePick.today();
-                changed(d, t) => { CalStore.prompt-error = ""; }
-            }
-            if root.picks-time: DateTimeField {
-                label: @tr("New end");
-                show-date: false;
-                time <=> root.new-end;
-                changed(d, t) => { CalStore.prompt-error = ""; }
-            }
-            if CalStore.prompt-label1 != "" && root.plain-boxes: VerticalLayout {
-                spacing: 3px;
-                Text { text: CalStore.prompt-label1; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
-                Field { variant: FieldVariant.bare; placeholder: CalStore.prompt-label1; text <=> CalStore.prompt-text1; edited(t) => { CalStore.prompt-error = ""; } accepted => { root.confirm(); } }
-            }
-            if CalStore.prompt-label2 != "" && (root.plain-boxes || root.picks-people): VerticalLayout {
-                spacing: 3px;
-                Text { text: CalStore.prompt-label2; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
-                Field { variant: FieldVariant.bare; placeholder: CalStore.prompt-label2; text <=> CalStore.prompt-text2; edited(t) => { CalStore.prompt-error = ""; } accepted => { root.confirm(); } }
-            }
-            if CalStore.prompt-check-label != "": Check { variant: CheckVariant.toolbar; label: CalStore.prompt-check-label; checked <=> CalStore.prompt-check; }
-            if CalStore.prompt-error != "": Text { text: CalStore.prompt-error; color: Theme.danger-text; font-size: 13px * Theme.font-scale; wrap: word-wrap; horizontal-alignment: Theme.start-align; accessible-role: text; }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
-                if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar;
-                    label: CalStore.prompt-confirm;
-                    primary: true;
-                    danger: CalStore.prompt-kind == "delete" || CalStore.prompt-kind == "cancel";
-                    clicked => { root.confirm(); }
+    DialogKeys {
+        grab: !root.plain-boxes || CalStore.prompt-label1 == "";
+        enter: true;
+        escaped => { CalStore.modal = ""; }
+        accepted => { root.confirm(); }
+        MenuFrame { variant: MenuFrameVariant.card;
+            width: min(440px, parent.width - 32px);
+            height: body.preferred-height + 32px;
+            x: (parent.width - self.width) / 2;
+            y: max(24px, (parent.height - self.height) / 2);
+            accessible-role: groupbox;
+            accessible-label: CalStore.prompt-title;
+            TouchArea { }
+            body := VerticalLayout {
+                x: 16px;
+                y: 16px;
+                width: parent.width - 32px;
+                spacing: Theme.gap-cal-prompt;
+                alignment: start;
+                Text { text: CalStore.prompt-title; color: Theme.fg; font-size: Theme.text-cal-dialog-title; font-weight: Theme.weight-cal-dialog-title; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
+                if CalStore.prompt-message != "": Text { text: CalStore.prompt-message; color: Theme.fg-muted; font-size: Theme.text-cal-prompt-message; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
+                if root.picks-person: PersonPicker {
+                    box: "cal-add-person";
+                    label: CalStore.prompt-label1;
+                    multiple: false;
+                    allow-typed: true;
+                    value <=> CalStore.prompt-text1;
+                    changed(v) => { CalStore.prompt-error = ""; }
                 }
-                FlexButton { variant: ButtonVariant.toolbar; label: @tr("Not now"); clicked => { CalStore.modal = ""; } }
-                if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar;
-                    label: CalStore.prompt-confirm;
-                    primary: true;
-                    danger: CalStore.prompt-kind == "delete" || CalStore.prompt-kind == "cancel";
-                    clicked => { root.confirm(); }
+                if root.picks-people: PersonPicker {
+                    box: "cal-forward";
+                    label: @tr("To");
+                    value <=> CalStore.prompt-text1;
+                    changed(v) => { CalStore.prompt-error = ""; }
+                }
+                if root.picks-time: DateTimeField {
+                    label: @tr("New start");
+                    date <=> root.new-day;
+                    time <=> root.new-start;
+                    min-date: DatePick.today();
+                    changed(d, t) => { CalStore.prompt-error = ""; }
+                }
+                if root.picks-time: DateTimeField {
+                    label: @tr("New end");
+                    show-date: false;
+                    time <=> root.new-end;
+                    changed(d, t) => { CalStore.prompt-error = ""; }
+                }
+                if CalStore.prompt-label1 != "" && root.plain-boxes: VerticalLayout {
+                    spacing: Theme.gap-cal-prompt-label;
+                    Text { text: CalStore.prompt-label1; color: Theme.fg-muted; font-size: Theme.text-cal-prompt-label; horizontal-alignment: Theme.start-align; }
+                    Field { variant: FieldVariant.bare; autofocus: true; placeholder: CalStore.prompt-label1; text <=> CalStore.prompt-text1; edited(t) => { CalStore.prompt-error = ""; } accepted => { root.confirm(); } }
+                }
+                if CalStore.prompt-label2 != "" && (root.plain-boxes || root.picks-people): VerticalLayout {
+                    spacing: Theme.gap-cal-prompt-label;
+                    Text { text: CalStore.prompt-label2; color: Theme.fg-muted; font-size: Theme.text-cal-prompt-label; horizontal-alignment: Theme.start-align; }
+                    Field { variant: FieldVariant.bare; placeholder: CalStore.prompt-label2; text <=> CalStore.prompt-text2; edited(t) => { CalStore.prompt-error = ""; } accepted => { root.confirm(); } }
+                }
+                if CalStore.prompt-check-label != "": Check { variant: CheckVariant.toolbar; label: CalStore.prompt-check-label; checked <=> CalStore.prompt-check; }
+                if CalStore.prompt-error != "": Text { text: CalStore.prompt-error; color: Theme.danger-text; font-size: Theme.text-cal-prompt-error; wrap: word-wrap; horizontal-alignment: Theme.start-align; accessible-role: text; }
+                HorizontalLayout {
+                    spacing: Theme.gap-cal-prompt-buttons;
+                    alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+                    if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar;
+                        label: CalStore.prompt-confirm;
+                        primary: true;
+                        danger: CalStore.prompt-kind == "delete" || CalStore.prompt-kind == "cancel";
+                        clicked => { root.confirm(); }
+                    }
+                    FlexButton { variant: ButtonVariant.toolbar; label: @tr("Not now"); clicked => { CalStore.modal = ""; } }
+                    if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar;
+                        label: CalStore.prompt-confirm;
+                        primary: true;
+                        danger: CalStore.prompt-kind == "delete" || CalStore.prompt-kind == "cancel";
+                        clicked => { root.confirm(); }
+                    }
                 }
             }
         }
@@ -304,29 +320,34 @@ export component MeetLinkDialog inherits Scrim {
     // The link has no spaces, so it wraps by character; the card grows with it, which keeps the
     // link text clear of the button row (Copy link must never sit under, or act as, the link).
     property <bool> copied;
-    MenuFrame { variant: MenuFrameVariant.card;
-        width: 460px;
-        height: body.preferred-height + 32px;
-        x: (parent.width - self.width) / 2;
-        y: max(24px, (parent.height - self.height) / 3);
-        accessible-role: groupbox;
-        accessible-label: @tr("Meeting ready");
-        TouchArea { }
-        body := VerticalLayout {
-            x: 16px;
-            y: 16px;
-            width: parent.width - 32px;
-            spacing: 12px;
-            alignment: start;
-            Text { text: @tr("Your meeting is ready"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; }
-            Text { text: CalStore.meet-link; color: Theme.accent; font-size: 13px * Theme.font-scale; wrap: char-wrap; accessible-role: text; }
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: end;
-                FlexButton { variant: ButtonVariant.toolbar; label: @tr("Close"); clicked => { CalStore.modal = ""; } }
-                // Only copies: the dialog stays open and nothing is opened.
-                FlexButton { variant: ButtonVariant.toolbar; label: root.copied ? @tr("Link copied") : @tr("Copy link"); clicked => { root.copied = true; CalStore.command("copy-meet-link", ""); } }
-                FlexButton { variant: ButtonVariant.toolbar; label: @tr("Join now"); primary: true; clicked => { CalStore.modal = ""; CalStore.command("join", CalStore.meet-link); } }
+    DialogKeys {
+        enter: true;
+        escaped => { CalStore.modal = ""; }
+        accepted => { CalStore.modal = ""; CalStore.command("join", CalStore.meet-link); }
+        MenuFrame { variant: MenuFrameVariant.card;
+            width: 460px;
+            height: body.preferred-height + 32px;
+            x: (parent.width - self.width) / 2;
+            y: max(24px, (parent.height - self.height) / 3);
+            accessible-role: groupbox;
+            accessible-label: @tr("Meeting ready");
+            TouchArea { }
+            body := VerticalLayout {
+                x: 16px;
+                y: 16px;
+                width: parent.width - 32px;
+                spacing: Theme.gap-cal-meet-link;
+                alignment: start;
+                Text { text: @tr("Your meeting is ready"); color: Theme.fg; font-size: Theme.text-cal-dialog-title; font-weight: Theme.weight-cal-dialog-title; }
+                Text { text: CalStore.meet-link; color: Theme.accent; font-size: Theme.text-cal-meet-link; wrap: char-wrap; accessible-role: text; }
+                HorizontalLayout {
+                    spacing: Theme.gap-cal-meet-link-buttons;
+                    alignment: end;
+                    FlexButton { variant: ButtonVariant.toolbar; label: @tr("Close"); clicked => { CalStore.modal = ""; } }
+                    // Only copies: the dialog stays open and nothing is opened.
+                    FlexButton { variant: ButtonVariant.toolbar; label: root.copied ? @tr("Link copied") : @tr("Copy link"); clicked => { root.copied = true; CalStore.command("copy-meet-link", ""); } }
+                    FlexButton { variant: ButtonVariant.toolbar; label: @tr("Join now"); primary: true; clicked => { CalStore.modal = ""; CalStore.command("join", CalStore.meet-link); } }
+                }
             }
         }
     }
@@ -347,64 +368,67 @@ export component SettingsDialog inherits Scrim {
     property <string> work-end: CalStore.settings.work-end;
     dismissed => { CalStore.modal = ""; }
     init => { CalStore.command("zone-search", ""); }
-    MenuFrame { variant: MenuFrameVariant.card;
-        width: 480px;
-        height: 560px;
-        x: (parent.width - self.width) / 2;
-        y: max(24px, (parent.height - self.height) / 3);
-        accessible-role: groupbox;
-        accessible-label: @tr("Calendar settings");
-        TouchArea { }
-        VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-            Text { text: @tr("Calendar settings"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; }
-            Text { text: @tr("First day of the week"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; }
-            HorizontalLayout {
-                spacing: 4px;
-                alignment: start;
-                for d[i] in [@tr("Sun"), @tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat")]: FlexButton { variant: ButtonVariant.toolbar; label: d; active: root.first-day == i; clicked => { root.first-day = i; } }
-            }
-            Text { text: @tr("Work hours"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                DateTimeField { a11y-label: @tr("Work hours start"); show-date: false; time <=> root.work-start; }
-                Text { text: @tr("to"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; height: 32px; vertical-alignment: center; }
-                DateTimeField { a11y-label: @tr("Work hours end"); show-date: false; time <=> root.work-end; }
-            }
-            Check { variant: CheckVariant.toolbar; label: @tr("Show weekends in the week and month views"); checked <=> root.weekends; }
-            Check { variant: CheckVariant.toolbar; label: @tr("Show week numbers"); checked <=> root.week-numbers; }
-            Check { variant: CheckVariant.toolbar; label: @tr("Show a second time zone"); checked <=> root.tz-on; }
-            if root.tz-on: VerticalLayout {
-                spacing: 4px;
-                Text { text: root.tz-label != "" ? root.tz-label : @tr("No time zone picked yet"); color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-                Field { variant: FieldVariant.bare;
-                    placeholder: @tr("Search time zones, like Cairo or Eastern");
-                    text <=> root.tz-query;
-                    edited(t) => { CalStore.command("zone-search", t); }
+    DialogKeys {
+        escaped => { CalStore.modal = ""; }
+        MenuFrame { variant: MenuFrameVariant.card;
+            width: 480px;
+            height: 560px;
+            x: (parent.width - self.width) / 2;
+            y: max(24px, (parent.height - self.height) / 3);
+            accessible-role: groupbox;
+            accessible-label: @tr("Calendar settings");
+            TouchArea { }
+            VerticalLayout {
+                padding: Theme.pad-cal-settings;
+                spacing: Theme.gap-cal-settings;
+                Text { text: @tr("Calendar settings"); color: Theme.fg; font-size: Theme.text-cal-dialog-title; font-weight: Theme.weight-cal-dialog-title; }
+                Text { text: @tr("First day of the week"); color: Theme.fg-muted; font-size: Theme.text-cal-settings-label; }
+                HorizontalLayout {
+                    spacing: Theme.gap-cal-settings-days;
+                    alignment: start;
+                    for d[i] in [@tr("Sun"), @tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat")]: FlexButton { variant: ButtonVariant.toolbar; label: d; active: root.first-day == i; clicked => { root.first-day = i; } }
                 }
-                for z in CalStore.zone-matches: MenuItem { variant: MenuItemVariant.calendar;
-                    label: z.label;
-                    clicked => {
-                        root.tz-value = z.name;
-                        root.tz-label = z.label;
-                        root.tz-query = "";
-                        CalStore.command("zone-search", "");
+                Text { text: @tr("Work hours"); color: Theme.fg-muted; font-size: Theme.text-cal-settings-label; }
+                HorizontalLayout {
+                    spacing: Theme.gap-cal-settings-hours;
+                    alignment: start;
+                    DateTimeField { a11y-label: @tr("Work hours start"); show-date: false; time <=> root.work-start; }
+                    Text { text: @tr("to"); color: Theme.fg-muted; font-size: Theme.text-cal-settings-to; height: 32px; vertical-alignment: center; }
+                    DateTimeField { a11y-label: @tr("Work hours end"); show-date: false; time <=> root.work-end; }
+                }
+                Check { variant: CheckVariant.toolbar; label: @tr("Show weekends in the week and month views"); checked <=> root.weekends; }
+                Check { variant: CheckVariant.toolbar; label: @tr("Show week numbers"); checked <=> root.week-numbers; }
+                Check { variant: CheckVariant.toolbar; label: @tr("Show a second time zone"); checked <=> root.tz-on; }
+                if root.tz-on: VerticalLayout {
+                    spacing: Theme.gap-cal-settings-zone;
+                    Text { text: root.tz-label != "" ? root.tz-label : @tr("No time zone picked yet"); color: Theme.fg; font-size: Theme.text-cal-settings-zone; overflow: elide; }
+                    Field { variant: FieldVariant.bare;
+                        placeholder: @tr("Search time zones, like Cairo or Eastern");
+                        text <=> root.tz-query;
+                        edited(t) => { CalStore.command("zone-search", t); }
+                    }
+                    for z in CalStore.zone-matches: MenuItem { variant: MenuItemVariant.calendar;
+                        label: z.label;
+                        clicked => {
+                            root.tz-value = z.name;
+                            root.tz-label = z.label;
+                            root.tz-query = "";
+                            CalStore.command("zone-search", "");
+                        }
                     }
                 }
-            }
-            if CalStore.prompt-error != "": Text { text: CalStore.prompt-error; color: Theme.danger-text; font-size: 13px * Theme.font-scale; }
-            Rectangle { vertical-stretch: 1; }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: end;
-                FlexButton { variant: ButtonVariant.toolbar; label: @tr("Cancel"); clicked => { CalStore.modal = ""; } }
-                FlexButton { variant: ButtonVariant.toolbar;
-                    label: @tr("Save");
-                    primary: true;
-                    clicked => {
-                        CalStore.command("settings", root.first-day + "|" + root.work-start + "|" + root.work-end + "|" + (root.weekends ? "1" : "0") + "|" + (root.week-numbers ? "1" : "0") + "|" + (root.tz-on ? root.tz-value : ""));
+                if CalStore.prompt-error != "": Text { text: CalStore.prompt-error; color: Theme.danger-text; font-size: Theme.text-cal-settings-error; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: Theme.gap-cal-settings-buttons;
+                    alignment: end;
+                    FlexButton { variant: ButtonVariant.toolbar; label: @tr("Cancel"); clicked => { CalStore.modal = ""; } }
+                    FlexButton { variant: ButtonVariant.toolbar;
+                        label: @tr("Save");
+                        primary: true;
+                        clicked => {
+                            CalStore.command("settings", root.first-day + "|" + root.work-start + "|" + root.work-end + "|" + (root.weekends ? "1" : "0") + "|" + (root.week-numbers ? "1" : "0") + "|" + (root.tz-on ? root.tz-value : ""));
+                        }
                     }
                 }
             }
@@ -418,78 +442,81 @@ export component CalendarShareDialog inherits Scrim {
     property <string> role: "read";
     property <string> share-error;
     dismissed => { CalStore.modal = ""; }
-    MenuFrame { variant: MenuFrameVariant.card;
-        width: 560px;
-        height: 560px;
-        x: (parent.width - self.width) / 2;
-        y: 24px;
-        accessible-role: groupbox;
-        accessible-label: @tr("Share calendar");
-        TouchArea { }
-        VerticalLayout {
-            padding: 16px;
-            spacing: 10px;
-            HorizontalLayout {
-                height: 28px;
-                Text { text: @tr("Share your calendar"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-                IconButton { icon: @image-url("../icons/close.svg"); size: 28px; tooltip: @tr("Close"); clicked => { CalStore.modal = ""; } }
-            }
-            if CalStore.share-note != "": Text { text: CalStore.share-note; color: Theme.warning; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
-            ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    spacing: 6px;
-                    width: parent.width - 12px;
-                    for p in CalStore.perms: Rectangle {
-                        height: 62px;
-                        VerticalLayout {
-                            spacing: 4px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: p.email == "" ? p.name : (p.name == "" ? p.email : p.name + " (" + p.email + ")"); color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                if p.removable: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Remove"); danger: true; clicked => { CalStore.command("share-remove", p.id); } }
-                            }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                alignment: start;
-                                for k in p.roles: FlexButton { variant: ButtonVariant.toolbar;
-                                    label: CalFmt.role-label(k);
-                                    active: p.role == k;
-                                    enabled: p.removable;
-                                    clicked => { CalStore.command("share-role", p.id + "|" + k); }
+    DialogKeys {
+        escaped => { CalStore.modal = ""; }
+        MenuFrame { variant: MenuFrameVariant.card;
+            width: 560px;
+            height: 560px;
+            x: (parent.width - self.width) / 2;
+            y: 24px;
+            accessible-role: groupbox;
+            accessible-label: @tr("Share calendar");
+            TouchArea { }
+            VerticalLayout {
+                padding: Theme.pad-cal-share;
+                spacing: Theme.gap-cal-share;
+                HorizontalLayout {
+                    height: 28px;
+                    Text { text: @tr("Share your calendar"); color: Theme.fg; font-size: Theme.text-cal-dialog-title; font-weight: Theme.weight-cal-dialog-title; vertical-alignment: center; horizontal-stretch: 1; }
+                    IconButton { icon: @image-url("../icons/close.svg"); size: 28px; tooltip: @tr("Close"); clicked => { CalStore.modal = ""; } }
+                }
+                if CalStore.share-note != "": Text { text: CalStore.share-note; color: Theme.warning; font-size: Theme.text-cal-share-note; wrap: word-wrap; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: Theme.gap-cal-share-list;
+                        width: parent.width - 12px;
+                        for p in CalStore.perms: Rectangle {
+                            height: 62px;
+                            VerticalLayout {
+                                spacing: Theme.gap-cal-share-person;
+                                HorizontalLayout {
+                                    spacing: Theme.gap-cal-share-person-row;
+                                    Text { text: p.email == "" ? p.name : (p.name == "" ? p.email : p.name + " (" + p.email + ")"); color: Theme.fg; font-size: Theme.text-cal-share-person; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    if p.removable: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Remove"); danger: true; clicked => { CalStore.command("share-remove", p.id); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.gap-cal-share-roles;
+                                    alignment: start;
+                                    for k in p.roles: FlexButton { variant: ButtonVariant.toolbar;
+                                        label: CalFmt.role-label(k);
+                                        active: p.role == k;
+                                        enabled: p.removable;
+                                        clicked => { CalStore.command("share-role", p.id + "|" + k); }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            PersonPicker {
-                box: "cal-share";
-                label: @tr("Share with");
-                multiple: false;
-                value <=> root.email;
-                error: root.share-error;
-                changed(v) => { root.share-error = ""; }
-            }
-            HorizontalLayout {
-                spacing: 4px;
-                alignment: start;
-                for k in CalStore.share-roles: FlexButton { variant: ButtonVariant.toolbar;
-                    label: CalFmt.role-label(k);
-                    active: root.role == k;
-                    clicked => { root.role = k; }
+                PersonPicker {
+                    box: "cal-share";
+                    label: @tr("Share with");
+                    multiple: false;
+                    value <=> root.email;
+                    error: root.share-error;
+                    changed(v) => { root.share-error = ""; }
                 }
-                Rectangle { horizontal-stretch: 1; }
-                FlexButton { variant: ButtonVariant.toolbar;
-                    label: @tr("Share");
-                    primary: true;
-                    clicked => {
-                        if PersonPickStore.entries(root.email).length == 0 {
-                            root.share-error = @tr("Pick a person from the list first.");
-                            return;
+                HorizontalLayout {
+                    spacing: Theme.gap-cal-share-roles;
+                    alignment: start;
+                    for k in CalStore.share-roles: FlexButton { variant: ButtonVariant.toolbar;
+                        label: CalFmt.role-label(k);
+                        active: root.role == k;
+                        clicked => { root.role = k; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    FlexButton { variant: ButtonVariant.toolbar;
+                        label: @tr("Share");
+                        primary: true;
+                        clicked => {
+                            if PersonPickStore.entries(root.email).length == 0 {
+                                root.share-error = @tr("Pick a person from the list first.");
+                                return;
+                            }
+                            CalStore.command("share-add", PersonPickStore.entries(root.email)[0].email + "|" + root.role);
+                            root.email = "";
                         }
-                        CalStore.command("share-add", PersonPickStore.entries(root.email)[0].email + "|" + root.role);
-                        root.email = "";
                     }
                 }
             }

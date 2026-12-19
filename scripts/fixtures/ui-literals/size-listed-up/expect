@@ -1,0 +1,4 @@
+count organisms/chat_column.slint 0 0 0 0 0 0 2
+exit 1
+out organisms/chat_column.slint has 2 size literals, the base has 1
+out organisms/chat_column.slint:5: min-width: 10px is a literal

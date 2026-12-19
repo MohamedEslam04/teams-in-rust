@@ -1,0 +1,82 @@
+// EmptyState: what a list, a page or a menu shows when it has nothing to list. One look for all of
+// them: an optional icon, a short title that says what is missing, one line of help that says what
+// to do (or why it is empty), and an optional action button.
+//
+// API
+//   in  c: Tokens            colours (default `Theme.content`; pass `root.c` when the host takes one)
+//   in  icon: image          optional picture, drawn 32px (24px when `compact`) in `fg-subtle`
+//   in  title: string        required, a noun phrase: "No saved views yet", "No calls to show"
+//   in  help: string         optional, one sentence: "Save the current view to find it here."
+//   in  action: string       optional button label; no label, no button
+//   in  compact: bool        for a menu, a panel or a dialog: smaller, start-aligned, no icon gap
+//   callback action-clicked()
+//
+// Use the title for the state ("No results for 'x'") and the help for the way out ("Clear the
+// filter"); when the list is empty because a filter hides everything, offer the filter's reset as
+// the action instead of saying "nothing here". It is as tall as its text and as wide as its
+// parent; centre it in the room it has (`EmptyState { y: ...; }` or a layout's alignment). The
+// root stays plain so every use shares one copy (ui/README.md, "Shared components").
+import { Theme } from "../tokens/theme.slint";
+import { Tokens } from "../tokens/types.slint";
+import { Icon } from "../atoms/widgets.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+
+export component EmptyState inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <image> icon;
+    in property <string> title;
+    in property <string> help;
+    in property <string> action;
+    in property <bool> compact: false;
+    callback action-clicked();
+    property <bool> has-icon: root.icon.width > 0;
+    property <TextHorizontalAlignment> align: root.compact ? Theme.start-align : TextHorizontalAlignment.center;
+    height: col.preferred-height + (root.compact ? 16px : 48px);
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.help;
+    col := VerticalLayout {
+        x: root.compact ? 12px : 24px;
+        y: root.compact ? 8px : 24px;
+        width: parent.width - 2 * self.x;
+        spacing: root.compact ? Theme.gap-empty-state-compact : Theme.gap-empty-state;
+        if root.has-icon: HorizontalLayout {
+            alignment: root.compact ? (Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start) : LayoutAlignment.center;
+            Icon {
+                c: root.c;
+                source: root.icon;
+                tint: root.c.fg-subtle;
+                width: root.compact ? 24px : 32px;
+                height: self.width;
+                accessible-role: none;
+            }
+        }
+        Text {
+            text: root.title;
+            color: root.c.fg;
+            font-size: root.compact ? Theme.text-empty-state-title-compact : Theme.text-empty-state-title;
+            font-weight: Theme.weight-empty-state-title;
+            wrap: word-wrap;
+            horizontal-alignment: root.align;
+            accessible-role: none;
+        }
+        if root.help != "": Text {
+            text: root.help;
+            color: root.c.fg-muted;
+            font-size: root.compact ? Theme.text-empty-state-help-compact : Theme.text-empty-state-help;
+            wrap: word-wrap;
+            horizontal-alignment: root.align;
+            accessible-role: none;
+        }
+        if root.action != "": HorizontalLayout {
+            alignment: root.compact ? (Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start) : LayoutAlignment.center;
+            padding-top: Theme.pad-empty-state-action;
+            Button {
+                c: root.c;
+                variant: ButtonVariant.kit;
+                label: root.action;
+                clicked => { root.action-clicked(); }
+            }
+        }
+    }
+}

@@ -5,6 +5,11 @@
 // runs (unless camera video is switched off with IRONTEAMS_CAMERA=0; then it answers with audio).
 // A call that rings while another runs (call waiting) offers Hold and accept, End and accept and
 // Decline.
+// Keyboard (taken in `app_keys.slint` wherever the focus is, only while the toast shows and the
+// call has not been answered; the chords are in `RESERVED` in `src/shortcut_keys.rs`, so they
+// cannot be rebound): Ctrl+Shift+S answers with audio (Hold and accept when a call runs),
+// Ctrl+Shift+A answers with video and Ctrl+Shift+D declines, as Teams does. The buttons also take
+// Tab and answer to Space and Enter, and show their chord under the label.
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
 import { Icon } from "../atoms/widgets.slint";
@@ -79,8 +84,10 @@ export component CallRoundButton inherits VerticalLayout {
     in property <string> label;
     in property <color> tone;
     in property <string> note;
+    // The chord that does the same from the keyboard, shown under the label.
+    in property <string> hint;
     callback clicked();
-    spacing: 6px;
+    spacing: Theme.gap-call-incoming-button;
     alignment: start;
     // The circle sits centred over its label (a fixed-width child of a vertical layout would
     // otherwise hug the start edge).
@@ -89,14 +96,36 @@ export component CallRoundButton inherits VerticalLayout {
         btn := Rectangle {
             width: 48px;
             height: 48px;
-            border-radius: 24px;
+            border-radius: self.height / 2;
             background: touch.has-hover ? root.tone.brighter(0.15) : root.tone;
             accessible-role: button;
             accessible-label: root.label;
-            accessible-description: root.note;
+            accessible-description: root.hint == "" ? root.note : root.note == "" ? root.hint : root.note + ". " + root.hint;
             accessible-action-default => { root.clicked(); }
             Icon { c: root.c; source: root.icon; tint: Fixed.white; width: 22px; height: 22px; }
+            keys := FocusScope {
+                width: 0px;
+                height: 0px;
+                focus-on-click: false;
+                key-pressed(event) => {
+                    if (event.text == Key.Space || event.text == Key.Return) && !event.repeat {
+                        root.clicked();
+                        return accept;
+                    }
+                    reject
+                }
+            }
             touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+            // A ring while Tab has the button.
+            if keys.has-focus: Rectangle {
+                x: -3px;
+                y: -3px;
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: root.c.accent;
+            }
         }
     }
     Text {
@@ -108,13 +137,22 @@ export component CallRoundButton inherits VerticalLayout {
         wrap: word-wrap;
         accessible-role: none;
     }
+    if root.hint != "": Text {
+        text: root.hint;
+        color: root.c.fg-subtle;
+        font-size: 11px * Theme.font-scale;
+        horizontal-alignment: center;
+        width: 84px;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
 }
 
 export component CallIncoming inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 340px;
     height: card.preferred-height;
-    border-radius: 8px;
+    border-radius: Theme.radius-call-incoming;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
@@ -137,11 +175,12 @@ export component CallIncoming inherits Rectangle {
     TouchArea { }
 
     card := VerticalLayout {
-        padding: 18px;
-        spacing: 14px;
+        padding: Theme.pad-call-incoming;
+        spacing: Theme.gap-call-incoming;
         HorizontalLayout {
-            spacing: 14px;
-            Avatar {
+            spacing: Theme.gap-call-incoming-head;
+            // In Arabic the face is on the right, before the name.
+            if !Theme.rtl: Avatar {
                 c: root.c;
                 initials: DirectCallStore.incoming-initials;
                 tone: DirectCallStore.incoming-color;
@@ -150,14 +189,16 @@ export component CallIncoming inherits Rectangle {
                 size: 56px;
             }
             VerticalLayout {
+                horizontal-stretch: 1;
                 alignment: center;
-                spacing: 2px;
+                spacing: Theme.gap-call-incoming-text;
                 Text {
                     text: DirectCallStore.incoming-name;
                     color: root.c.fg;
                     font-size: 16px * Theme.font-scale;
                     font-weight: 700;
                     overflow: elide;
+                    horizontal-alignment: Theme.start-align;
                     accessible-role: text;
                     accessible-label: DirectCallStore.incoming-name;
                 }
@@ -169,9 +210,18 @@ export component CallIncoming inherits Rectangle {
                     color: root.c.fg-muted;
                     font-size: 13px * Theme.font-scale;
                     wrap: word-wrap;
+                    horizontal-alignment: Theme.start-align;
                     accessible-role: text;
                     accessible-label: self.text;
                 }
+            }
+            if Theme.rtl: Avatar {
+                c: root.c;
+                initials: DirectCallStore.incoming-initials;
+                tone: DirectCallStore.incoming-color;
+                img: DirectCallStore.incoming-avatar;
+                has-img: DirectCallStore.incoming-has-avatar;
+                size: 56px;
             }
         }
         if DirectCallStore.incoming-status == "" && DirectCallStore.incoming-waiting && !DirectCallStore.incoming-elsewhere: HorizontalLayout {
@@ -181,6 +231,7 @@ export component CallIncoming inherits Rectangle {
                 icon: @image-url("../icons/call-direct.svg");
                 label: @tr("Hold and accept");
                 note: @tr("Puts your current call on hold");
+                hint: "Ctrl+Shift+S";
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("hold-accept", ""); }
             }
@@ -196,6 +247,7 @@ export component CallIncoming inherits Rectangle {
                 c: root.c;
                 icon: @image-url("../icons/call-direct-end.svg");
                 label: @tr("Decline");
+                hint: "Ctrl+Shift+D";
                 tone: root.c.danger;
                 clicked => { DirectCallStore.command("decline", ""); }
             }
@@ -206,6 +258,7 @@ export component CallIncoming inherits Rectangle {
                 c: root.c;
                 icon: @image-url("../icons/call-direct-end.svg");
                 label: @tr("Decline");
+                hint: "Ctrl+Shift+D";
                 tone: root.c.danger;
                 clicked => { DirectCallStore.command("decline", ""); }
             }
@@ -217,6 +270,7 @@ export component CallIncoming inherits Rectangle {
                 icon: @image-url("../icons/video.svg");
                 label: @tr("Accept with video");
                 note: CallStore.camera-available ? "" : @tr("Video isn't available yet: answers with audio");
+                hint: "Ctrl+Shift+A";
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("accept-video", ""); }
             }
@@ -224,6 +278,7 @@ export component CallIncoming inherits Rectangle {
                 c: root.c;
                 icon: @image-url("../icons/call-direct.svg");
                 label: @tr("Accept with audio");
+                hint: "Ctrl+Shift+S";
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("accept-audio", ""); }
             }
@@ -231,6 +286,7 @@ export component CallIncoming inherits Rectangle {
                 c: root.c;
                 icon: @image-url("../icons/call-direct-end.svg");
                 label: @tr("Decline");
+                hint: "Ctrl+Shift+D";
                 tone: root.c.danger;
                 clicked => { DirectCallStore.command("decline", ""); }
             }

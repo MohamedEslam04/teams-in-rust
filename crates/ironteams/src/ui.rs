@@ -48,6 +48,7 @@ pub(crate) mod drive;
 mod engage;
 mod find;
 mod gifs;
+mod links;
 mod lists;
 pub(crate) mod mcp_access;
 mod media;
@@ -68,9 +69,11 @@ mod share_view;
 pub(crate) mod share_window;
 mod split;
 mod teams;
+pub(crate) mod tickets;
 pub(crate) mod topbar;
 pub(crate) mod viewer;
 mod voice;
+mod waiting_on_me;
 
 thread_local! {
     static MESSAGES: RefCell<Option<Rc<VecModel<Msg>>>> = const { RefCell::new(None) };
@@ -100,6 +103,39 @@ fn forget_previous_chat(w: &AppWindow) {
     w.set_current_meeting_live(false);
 }
 
+/// A channel's header title is "Team › Channel": its two parts, so the header can cut the team's
+/// name and keep the channel's. Anything else (or a title without the separator) gives two empty
+/// strings and the header shows the title whole.
+pub(crate) fn channel_parts(title: &str, is_channel: bool) -> (&str, &str) {
+    match title.split_once(" › ") {
+        Some((team, channel)) if is_channel && !team.is_empty() && !channel.is_empty() => {
+            (team, channel)
+        }
+        _ => ("", ""),
+    }
+}
+
+#[cfg(test)]
+mod channel_parts_tests {
+    use super::channel_parts;
+
+    #[test]
+    fn a_channel_title_splits_into_team_and_channel() {
+        assert_eq!(
+            channel_parts("Velents Technologies Inc. › code_review", true),
+            ("Velents Technologies Inc.", "code_review")
+        );
+    }
+
+    #[test]
+    fn only_a_channel_with_both_parts_splits() {
+        assert_eq!(channel_parts("A › B", false), ("", ""));
+        assert_eq!(channel_parts("tech only", true), ("", ""));
+        assert_eq!(channel_parts(" › B", true), ("", ""));
+        assert_eq!(channel_parts("A › ", true), ("", ""));
+    }
+}
+
 /// The chat the user chose in the search box, shown before the engine has switched to it: its
 /// header from the suggestion, a loading state in place of the messages, and no composer (and an
 /// empty draft) until the engine's header for it comes, so nothing typed meanwhile reaches the
@@ -117,6 +153,8 @@ pub(crate) fn show_opening(
     w.set_opening_id(id.into());
     w.set_current_id(id.into());
     w.set_current_title(title.into());
+    w.set_current_team("".into());
+    w.set_current_channel("".into());
     w.set_current_initials(initials.into());
     w.set_current_color(rgb(color));
     w.set_current_avatar(Image::default());
@@ -487,6 +525,11 @@ fn msg(m: MsgData) -> Msg {
             }
             None => Default::default(),
         };
+    // A message that is only a look share line gets a look chip with a Preview button.
+    let (style_name, style_line) = match crate::markdown::style_chip(&m.plain) {
+        Some(t) => (SharedString::from(t.name), SharedString::from(t.line)),
+        None => Default::default(),
+    };
     // Teams lets neither a voice message nor a video clip be edited.
     let uneditable = !m.voices.is_empty() || !m.videos.is_empty();
     Msg {
@@ -502,6 +545,7 @@ fn msg(m: MsgData) -> Msg {
         show_header: m.show_header,
         edited: m.edited,
         deleted: m.deleted,
+        undoable: m.undoable,
         system: m.system,
         subject: m.subject.into(),
         subject_rtl,
@@ -643,6 +687,8 @@ fn msg(m: MsgData) -> Msg {
         theme_content,
         theme_accent,
         theme_line,
+        style_name,
+        style_line,
     }
 }
 
@@ -708,6 +754,7 @@ pub fn install_local(window: &AppWindow) {
     voice::wire_local(window);
     palette::wire(window);
     find::wire(window);
+    links::wire(window);
     message_toast::install_local(window);
     crate::msg_select::wire(window);
     pickers::wire(window);
@@ -1284,6 +1331,9 @@ impl UiHandle {
             // The engine has switched: the composer comes back.
             w.set_opening_id("".into());
             w.set_current_id(h.id.into());
+            let (team, channel) = channel_parts(&h.title, h.is_channel);
+            w.set_current_team(team.into());
+            w.set_current_channel(channel.into());
             w.set_current_title(h.title.into());
             w.set_current_initials(h.initials.into());
             w.set_current_color(rgb(h.color));
@@ -1459,6 +1509,15 @@ impl UiHandle {
         });
     }
 
+    /// Brings the window to the front and marks the chat in the chat list without opening it (a
+    /// notification was clicked with "Only show it in the list"): nothing is read, no Seen is sent.
+    pub fn reveal_chat(&self, id: String) {
+        self.run(move |w| {
+            crate::tray_wiring::show_and_raise(&w);
+            w.invoke_reveal_chat(id.into());
+        });
+    }
+
     /// Count shown on the "Jump to newest" button.
     pub fn new_count(&self, n: usize) {
         self.run(move |w| w.set_new_count(n as i32));
@@ -1613,6 +1672,23 @@ mod tests {
             "ironteams-theme:1:Night shift:#1d2b45",
         ] {
             assert_eq!(msg(sample_row("2", text)).theme_name, "", "{text}");
+        }
+    }
+
+    #[test]
+    fn a_look_line_gets_a_look_chip_and_a_malformed_line_none() {
+        const LINE: &str = "ironteams-style:1:My calm:sh=3;sp=2;ed=lines";
+        let chip = msg(sample_row("1", LINE));
+        assert_eq!(chip.style_name, "My calm");
+        assert_eq!(chip.style_line, LINE);
+        assert_eq!(chip.theme_name, "", "a look line is not a theme line");
+        let inside = format!("look: {LINE}");
+        for text in [
+            "plain words",
+            inside.as_str(),
+            "ironteams-style:1:My calm:sh",
+        ] {
+            assert_eq!(msg(sample_row("2", text)).style_name, "", "{text}");
         }
     }
 

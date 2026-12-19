@@ -25,18 +25,18 @@ export component RangeSlider inherits Rectangle {
     Rectangle {
         y: (root.height - self.height) / 2;
         height: 4px;
-        border-radius: 2px;
+        border-radius: Theme.radius-slider-rail;
         background: root.c.border;
         Rectangle {
             width: parent.width * clamp(root.value, 0, 100) / 100;
-            border-radius: 2px;
+            border-radius: Theme.radius-slider-rail;
             background: root.c.accent;
         }
     }
     Rectangle {
         width: 14px;
         height: 14px;
-        border-radius: 7px;
+        border-radius: Theme.radius-slider-knob;
         background: root.c.fg;
         x: (root.width - self.width) * clamp(root.value, 0, 100) / 100;
         y: (root.height - self.height) / 2;

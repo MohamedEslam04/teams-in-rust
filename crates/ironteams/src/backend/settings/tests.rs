@@ -90,7 +90,8 @@ fn literal_tokens_follow_theme_contrast_and_accent() {
 
 /// Every token of the four literal palettes, in `Tokens` order: DARK, LIGHT, CONTRAST_DARK,
 /// CONTRAST_LIGHT, as `0xRRGGBBAA` (docs/designs/theme-engine.md, "Values in the four literal
-/// palettes"). These are the colours the screens drew before the tokens, so nothing moves.
+/// palettes"). These are the colours the screens drew before the tokens, except the light
+/// palettes' leftovers from the dark one (UI audit 2026-12-17, O1) and the raised dark `fg-subtle`.
 #[test]
 fn appearance_literal_tokens_keep_todays_colours() {
     let token = |p: &Tokens, name: &str| -> u32 {
@@ -108,25 +109,25 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ("panel", [0x1f1f1fff, 0xf5f5f5ff, 0x000000ff, 0xffffffff]),
         ("rail", [0x0f0f0fff, 0xebebebff, 0x000000ff, 0xffffffff]),
         ("topbar", [0x0f0f0fff, 0xebebebff, 0x000000ff, 0xffffffff]),
-        ("bg-alt", [0x181818ff, 0x181818ff, 0x181818ff, 0x181818ff]),
-        ("bg-sunk", [0x101010ff, 0x101010ff, 0x101010ff, 0x101010ff]),
+        ("bg-alt", [0x181818ff, 0xf5f5f5ff, 0x181818ff, 0xf5f5f5ff]),
+        ("bg-sunk", [0x101010ff, 0xebebebff, 0x101010ff, 0xebebebff]),
         (
             "grid-line",
-            [0x3a3a3aff, 0x3a3a3aff, 0x3a3a3aff, 0x3a3a3aff],
+            [0x3a3a3aff, 0xd1d1d1ff, 0x3a3a3aff, 0x767676ff],
         ),
         (
             "grid-line-soft",
-            [0x262626ff, 0x262626ff, 0x262626ff, 0x262626ff],
+            [0x262626ff, 0xebebebff, 0x262626ff, 0xb3b3b3ff],
         ),
         ("fg", [0xffffffff, 0x242424ff, 0xffffffff, 0x000000ff]),
         ("fg-muted", [0xadadadff, 0x5c5c5cff, 0xffffffff, 0x000000ff]),
         (
             "fg-subtle",
-            [0x8a8a8aff, 0x6e6e6eff, 0xe6e6e6ff, 0x1a1a1aff],
+            [0x9a9a9aff, 0x6e6e6eff, 0xe6e6e6ff, 0x1a1a1aff],
         ),
         (
             "fg-strong",
-            [0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff],
+            [0xffffffff, 0x242424ff, 0xffffffff, 0x000000ff],
         ),
         ("accent", [0x7f85f5ff, 0x5b5fc7ff, 0xffff00ff, 0x00009fff]),
         (
@@ -139,27 +140,27 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ),
         (
             "accent-soft",
-            [0x3b3d6bff, 0x3b3d6bff, 0x3b3d6bff, 0x3b3d6bff],
+            [0x3b3d6bff, 0xdfe1faff, 0x3b3d6bff, 0xd6e4ffff],
         ),
         (
             "accent-subtle",
-            [0x34365cff, 0x34365cff, 0x34365cff, 0x34365cff],
+            [0x34365cff, 0xe6e8fbff, 0x34365cff, 0xe0eaffff],
         ),
         (
             "accent-muted",
-            [0x2b2d52ff, 0x2b2d52ff, 0x2b2d52ff, 0x2b2d52ff],
+            [0x2b2d52ff, 0xeeeffcff, 0x2b2d52ff, 0xebf1ffff],
         ),
         (
             "accent-faint",
-            [0x17172aff, 0x17172aff, 0x17172aff, 0x17172aff],
+            [0x17172aff, 0xf6f6fdff, 0x17172aff, 0xf5f8ffff],
         ),
         (
             "accent-wash",
-            [0x7f85f526, 0x7f85f526, 0x7f85f526, 0x7f85f526],
+            [0x7f85f526, 0x7f85f526, 0x7f85f526, 0x00009f26],
         ),
         (
             "accent-tint",
-            [0x7f85f540, 0x7f85f540, 0x7f85f540, 0x7f85f540],
+            [0x7f85f540, 0x7f85f540, 0x7f85f540, 0x00009f40],
         ),
         (
             "bubble-mine",
@@ -171,14 +172,14 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ),
         (
             "bubble-mention",
-            [0x3a3a63ff, 0x3a3a63ff, 0x3a3a63ff, 0x3a3a63ff],
+            [0x3a3a63ff, 0xdcdff8ff, 0x3a3a63ff, 0xd6e4ffff],
         ),
         ("mention", [0xb4b8ffff, 0x4f52b2ff, 0xffff00ff, 0x00009fff]),
         ("code-bg", [0x1b1b1bff, 0xebebebff, 0x000000ff, 0xffffffff]),
         ("danger", [0xd13438ff, 0xc4314bff, 0xff6b6bff, 0xa80000ff]),
         (
             "danger-hover",
-            [0xe04a4fff, 0xe04a4fff, 0xe04a4fff, 0xe04a4fff],
+            [0xe04a4fff, 0xa4262cff, 0xe04a4fff, 0x8a0000ff],
         ),
         (
             "on-danger",
@@ -186,25 +187,25 @@ fn appearance_literal_tokens_keep_todays_colours() {
         ),
         (
             "danger-text",
-            [0xff8a8dff, 0xff8a8dff, 0xff8a8dff, 0xff8a8dff],
+            [0xff8a8dff, 0xb10e1cff, 0xff8a8dff, 0xa80000ff],
         ),
         (
             "danger-soft",
-            [0x3b1f22ff, 0x3b1f22ff, 0x3b1f22ff, 0x3b1f22ff],
+            [0x3b1f22ff, 0xfde7e9ff, 0x3b1f22ff, 0xfde7e9ff],
         ),
-        ("warning", [0xffb900ff, 0xffb900ff, 0xffb900ff, 0xffb900ff]),
+        ("warning", [0xffb900ff, 0x8a5a00ff, 0xffb900ff, 0x6b4700ff]),
         (
             "warning-soft",
             [0x3a3320ff, 0xfff4ceff, 0x3a3320ff, 0xfff4ceff],
         ),
-        ("success", [0x6bd69bff, 0x6bd69bff, 0x6bd69bff, 0x6bd69bff]),
+        ("success", [0x6bd69bff, 0x237b4bff, 0x6bd69bff, 0x0b6a0bff]),
         (
             "success-soft",
-            [0x1e2f27ff, 0x1e2f27ff, 0x1e2f27ff, 0x1e2f27ff],
+            [0x1e2f27ff, 0xdcf3e5ff, 0x1e2f27ff, 0xdff6ddff],
         ),
         (
             "info-soft",
-            [0x1f2a3bff, 0x1f2a3bff, 0x1f2a3bff, 0x1f2a3bff],
+            [0x1f2a3bff, 0xe6eefaff, 0x1f2a3bff, 0xe6eefaff],
         ),
         (
             "unread-badge",
@@ -370,6 +371,183 @@ fn reset_theme_files_resets_choice_account_call_and_fonts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn classic_with(messages: Option<appearance::styles::Messages>) -> appearance::StyleChoice {
+    appearance::StyleChoice {
+        id: appearance::styles::CLASSIC_ID.into(),
+        changes: appearance::StyleChanges {
+            messages,
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn an_old_appearance_json_with_compact_gives_classic_with_dense_lines() {
+    let dir = tempfile_dir("styles-legacy");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(appearance::prefs::FILE_NAME),
+        br#"{"theme": "dark", "message_style": "compact"}"#,
+    )
+    .unwrap();
+    let l = Local::load(&dir);
+    assert_eq!(l.styles, appearance::StylesFile::default());
+    assert_eq!(
+        l.styles.choice, None,
+        "no choice yet: derived from today's settings"
+    );
+    let derived = appearance::styles_file::from_legacy(l.appearance.message_style);
+    assert_eq!(
+        derived,
+        classic_with(Some(appearance::styles::Messages::DenseLines))
+    );
+    let style = derived.changes.apply(appearance::styles::classic());
+    assert_eq!(
+        style.choices.messages,
+        appearance::styles::Messages::DenseLines
+    );
+    assert!(
+        !dir.join(appearance::styles_file::FILE_NAME).exists(),
+        "loading writes nothing"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_downgrade_builds_files_load_unchanged_after_save_styles() {
+    let dir = tempfile_dir("styles-downgrade");
+    std::fs::create_dir_all(&dir).unwrap();
+    // The files an older build wrote, byte for byte.
+    let appearance_json = br#"{"theme": "light", "message_style": "flat", "density": "compact"}"#;
+    let themes_json = br#"{"choice": {"fixed": "builtin:dusk"}, "custom": []}"#;
+    std::fs::write(dir.join(appearance::prefs::FILE_NAME), appearance_json).unwrap();
+    std::fs::write(dir.join(appearance::themes::FILE_NAME), themes_json).unwrap();
+    let before = Local::load(&dir);
+    let mut l = before.clone();
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    });
+    l.save_styles().unwrap();
+    assert_eq!(
+        std::fs::read(dir.join(appearance::prefs::FILE_NAME)).unwrap(),
+        appearance_json,
+        "Calm's messages are the Flat already there: appearance.json is not written"
+    );
+    assert_eq!(
+        std::fs::read(dir.join(appearance::themes::FILE_NAME)).unwrap(),
+        themes_json
+    );
+    let back = Local::load(&dir);
+    assert_eq!(back.appearance, before.appearance);
+    assert_eq!(back.themes, before.themes);
+    assert_eq!(back.styles, l.styles);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// From L5 the style owns the message style: every save writes it back to appearance.json
+/// (Dense lines as `compact`), so an older build shows the same messages; the other fields stay.
+#[test]
+fn save_styles_writes_the_message_style_back_for_older_builds() {
+    use appearance::MessageStyle;
+    use appearance::styles::Messages;
+    let dir = tempfile_dir("styles-write-back");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(appearance::prefs::FILE_NAME),
+        br#"{"theme": "light", "message_style": "bubbles", "show_avatars": false}"#,
+    )
+    .unwrap();
+    let mut l = Local::load(&dir);
+    let calm = appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    };
+    for (choice, want) in [
+        (
+            classic_with(Some(Messages::DenseLines)),
+            MessageStyle::Compact,
+        ),
+        (calm, MessageStyle::Flat),
+        (classic_with(None), MessageStyle::Bubbles),
+    ] {
+        l.styles.choice = Some(choice);
+        l.save_styles().unwrap();
+        let back = Local::load(&dir);
+        assert_eq!(back.appearance.message_style, want);
+        assert_eq!(back.appearance.theme, appearance::Theme::Light);
+        assert!(!back.appearance.show_avatars, "the other fields stay");
+        assert_eq!(back.styles, l.styles);
+    }
+    // A trial is not the saved style: it is not written back either.
+    l.style_trial = Some(classic_with(Some(Messages::Flat)));
+    l.save_styles().unwrap();
+    assert_eq!(
+        Local::load(&dir).appearance.message_style,
+        MessageStyle::Bubbles
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_corrupt_styles_json_becomes_bad_and_classic_applies() {
+    let dir = tempfile_dir("styles-corrupt");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(appearance::styles_file::FILE_NAME);
+    std::fs::write(&path, b"{ \"choice\": ").unwrap();
+    let l = Local::load(&dir);
+    assert_eq!(l.styles, appearance::StylesFile::default());
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read(dir.join("styles.json.bad")).unwrap(),
+        b"{ \"choice\": "
+    );
+    // No choice and the default message style: plain Classic.
+    assert_eq!(
+        appearance::styles_file::from_legacy(l.appearance.message_style),
+        classic_with(None)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_style_trial_is_never_written() {
+    let dir = tempfile_dir("styles-trial");
+    let mut l = Local::load(&dir);
+    l.style_trial = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    });
+    l.save_styles().unwrap();
+    let text = std::fs::read_to_string(dir.join(appearance::styles_file::FILE_NAME)).unwrap();
+    assert!(!text.contains("calm"), "{text}");
+    let back = Local::load(&dir);
+    assert_eq!(back.style_trial, None);
+    assert_eq!(back.styles.choice, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reset_look_files_picks_classic_and_keeps_custom_styles() {
+    let dir = tempfile_dir("reset-look");
+    let mut l = Local::load(&dir);
+    let custom = l.styles.add("Mine", appearance::styles::classic()).unwrap();
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: custom.clone(),
+        changes: appearance::StyleChanges {
+            spacing: Some(0),
+            ..Default::default()
+        },
+    });
+    l.save_styles().unwrap();
+    reset_look_files(&dir).unwrap();
+    let back = Local::load(&dir);
+    assert_eq!(back.styles.choice, Some(classic_with(None)));
+    assert_eq!(back.styles.custom.len(), 1, "custom styles stay");
+    assert_eq!(back.styles.custom[0].id, custom);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn look_uses_the_account_entry_and_the_clock() {
     let mut l = Local::load(&tempfile_dir("look-account"));
@@ -472,13 +650,70 @@ fn find_matches_labels_pages_and_keywords() {
     assert!(find("zzz").is_empty());
 }
 
+/// From L5 the message style is the Messages row of Customize, under Look: the search finds it
+/// there in both languages, and the old row's entry is gone.
 #[test]
-fn the_message_style_is_found_on_the_appearance_page() {
-    for q in ["message style", "bubble", "flat", "slack"] {
+fn the_message_style_is_found_under_customize() {
+    for q in [
+        "message style",
+        "messages",
+        "bubble",
+        "flat",
+        "dense lines",
+        "slack",
+        "الرسائل",
+        "فقاعات",
+        "مسطحة",
+        "سطور متقاربة",
+    ] {
         assert!(
             find(q)
                 .iter()
-                .any(|f| f.page == "appearance" && f.label == "Message style"),
+                .any(|f| f.page == "appearance" && f.label == "Customize"),
+            "{q}"
+        );
+    }
+    assert!(
+        find("message style")
+            .iter()
+            .all(|f| f.label != "Message style"),
+        "the old row's entry is gone"
+    );
+}
+
+#[test]
+fn the_look_and_its_recovery_are_found_in_both_languages() {
+    for (q, label) in [
+        ("look", "Look"),
+        ("classic", "Look"),
+        ("الشكل", "Look"),
+        ("كلاسيكي", "Look"),
+        ("back to default", "Back to default"),
+        ("reset look", "Back to default"),
+        ("رجوع للافتراضي", "Back to default"),
+        ("إعادة ضبط الشكل", "Back to default"),
+        ("calm", "Look"),
+        ("هادئ", "Look"),
+        ("customize", "Customize"),
+        ("corners", "Customize"),
+        ("save as my own", "Customize"),
+        ("تخصيص", "Customize"),
+        ("الزوايا", "Customize"),
+        ("الحركة", "Customize"),
+        ("cards", "Chat list"),
+        ("chat list lines", "Chat list"),
+        ("كروت", "Chat list"),
+        ("copy look", "Copy look"),
+        ("share look", "Copy look"),
+        ("انسخ الشكل", "Copy look"),
+        ("import look", "Import look"),
+        ("paste", "Import look"),
+        ("استيراد", "Import look"),
+    ] {
+        assert!(
+            find(q)
+                .iter()
+                .any(|f| f.page == "appearance" && f.label == label),
             "{q}"
         );
     }
@@ -511,7 +746,23 @@ fn the_app_bar_settings_are_found_on_the_appearance_page() {
         assert_eq!(hits.len(), 1, "{q}");
         assert_eq!(hits[0].page, "appearance");
     }
-    assert!(find("app bar").iter().any(|f| f.label == "Show app names"));
+    // The App bar choice of the Customize sheet replaced "Show app names" (PR L1).
+    assert!(find("app bar").iter().all(|f| f.label != "Show app names"));
+    for q in [
+        "app bar",
+        "app names",
+        "top",
+        "icons",
+        "شريط التطبيقات",
+        "أيقونات",
+    ] {
+        assert!(
+            find(q)
+                .iter()
+                .any(|f| f.page == "appearance" && f.label == "Customize"),
+            "{q}"
+        );
+    }
 }
 
 #[test]
@@ -1301,4 +1552,63 @@ fn a_work_account_whose_organizations_were_never_read_has_one_entry() {
         summary(&rows),
         ["default|-|", "default|guest-x| *", "second|-|"]
     );
+}
+
+#[test]
+fn look_carries_the_style_and_its_equality_includes_it() {
+    let mut l = Local::load(&tempfile_dir("look-style"));
+    let classic = look(&l, None, None, 0);
+    assert_eq!(classic.style_id, appearance::styles::CLASSIC_ID);
+    assert_eq!(classic.style.motion.0, 100);
+    assert_eq!(look(&l, None, None, 0), classic, "a repeat is equal");
+    // A trial is drawn while it lasts, and the look differs.
+    l.style_trial = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    });
+    let calm = look(&l, None, None, 0);
+    assert_eq!(calm.style_id, appearance::styles::CALM_ID);
+    assert_ne!(calm, classic);
+    assert_eq!(
+        (&calm.content, &calm.theme_id),
+        (&classic.content, &classic.theme_id),
+        "the colours stay"
+    );
+    // Reduce motion reaches the style.
+    l.a11y.reduced_motion = AutoSwitch::On;
+    assert_eq!(look(&l, None, None, 0).style.motion.0, 0);
+}
+
+#[test]
+fn the_style_section_of_the_problem_report() {
+    let dir = tempfile_dir("style-bundle");
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(
+        style_bundle_text(&dir),
+        "style: builtin:classic\nsaved: no (derived from appearance.json)\nchanged: no\nclamps: 0\n"
+    );
+    let mut l = Local::load(&dir);
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: appearance::StyleChanges {
+            spacing: Some(0),
+            ..Default::default()
+        },
+    });
+    l.save_styles().unwrap();
+    assert!(
+        style_bundle_text(&dir).starts_with("style: builtin:calm\nsaved: yes\nchanged: yes\n"),
+        "{}",
+        style_bundle_text(&dir)
+    );
+    l.styles.choice = Some(appearance::StyleChoice {
+        id: "custom:gone".into(),
+        changes: Default::default(),
+    });
+    l.save_styles().unwrap();
+    assert_eq!(
+        style_bundle_text(&dir),
+        "style: builtin:classic\nsaved: yes\nchanged: no\nclamps: 0\nmissing: custom:gone (Classic is drawn)\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

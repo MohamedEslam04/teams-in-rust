@@ -210,6 +210,10 @@ impl Engine {
         if d.activity || d.chats || d.messages {
             self.render_activity(d.activity || d.chats, d.activity || d.messages);
         }
+        // "Waiting on me": a sync, a read, a reaction, a reply or the activity feed can change it.
+        if d.activity || d.chats || d.messages {
+            self.render_waiting();
+        }
         if d.messages {
             self.render_popout();
             self.render_split();
@@ -1357,6 +1361,8 @@ impl Engine {
         // Where a file card opens (Settings > Files and links), read once and only when needed.
         let open_in = std::cell::OnceCell::new();
         let mut built = 0usize;
+        // The learned ticket ids (`tickets.rs`): one snapshot for the whole build.
+        let tickets = self.tickets_snapshot();
         for (i, r) in visible.iter().copied().enumerate() {
             let system = system_text(r);
             // Off screen: the row's pictures keep their size but hold no pixels.
@@ -1367,13 +1373,17 @@ impl Engine {
             let html = shown.as_deref().unwrap_or(&r.content_html);
             // The text's parse is kept per row and version (`msg_memo`): only new or changed
             // rows are parsed. Pictures, names and marks below are read on every build.
-            // Mentions are drawn in the theme's colour: a new look is a new version.
-            let version =
-                msg_memo::version(r, html) ^ crate::markdown::mention_color().map_or(0, u64::from);
+            // Mentions and the notes after links are drawn in the theme's colours: a new look is a
+            // new version.
+            // The ticket ids that are links come from what was learned: a new answer for a prefix is
+            // a new version.
+            let version = msg_memo::version(r, html)
+                ^ crate::markdown::look_version()
+                ^ msg_memo::tickets_version(&tickets);
             let memo = self.msg_memo.lock().unwrap().get(&r.id, version);
             let text = memo.unwrap_or_else(|| {
                 built += 1;
-                let p = Arc::new(msg_memo::parse(html, &r.reactions_json));
+                let p = Arc::new(msg_memo::parse(html, &r.reactions_json, &tickets));
                 self.msg_memo
                     .lock()
                     .unwrap()
@@ -1551,6 +1561,7 @@ impl Engine {
                 show_header,
                 edited: r.edited_ms.is_some(),
                 deleted: r.deleted,
+                undoable: r.deleted && mine && self.can_undelete(&r.id),
                 plain: system.clone().unwrap_or(parsed.plain),
                 system: system.is_some(),
                 subject: props

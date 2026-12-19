@@ -14,16 +14,19 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use stt::db::{Status, Stored, StoredSegment};
 use teams_proto::activity::{ActivityItem, ActivityKind};
+use teams_proto::calllog::{CallDirection, CallOutcome, CallRecord};
 use teams_proto::chatsvc::HistoryPage;
 use teams_proto::model::{Conversation, ConversationKind, FileRef, Message};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
-use teams_proto::recaps::Cue;
+use teams_proto::recaps::{ChatRecording, Cue};
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
 
 pub const ALLOWED: &str = "19:allowed@thread.v2";
 pub const BLOCKED: &str = "19:blocked@thread.v2";
 pub const NOTES: &str = "48:notes";
+/// A group chat with no topic, members Me, Sam, an app and Pat ([`PEER_MRI`]).
+pub const GROUP_NO_TOPIC: &str = "19:notopic@thread.v2";
 /// A channel the tests may allow, and one they always leave blocked.
 pub const CHANNEL: &str = "19:chan@thread.tacv2";
 pub const CHANNEL_BLOCKED: &str = "19:hidden@thread.tacv2";
@@ -171,6 +174,60 @@ pub fn stored(object: &str, status: Status) -> Stored {
         engine: stt::db::ENGINE_WHISPER.into(),
         segments,
     }
+}
+
+/// What a meeting transcript says, by default.
+pub const MEETING_SAID: &str = "we ship the release on Thursday";
+
+/// The default transcript of every meeting recording: two speakers.
+pub fn meeting_cues() -> Vec<Cue> {
+    vec![
+        Cue {
+            start_ms: 5_000,
+            speaker: "Alex Example".into(),
+            text: MEETING_SAID.into(),
+        },
+        Cue {
+            start_ms: 65_000,
+            speaker: "Sam Example".into(),
+            text: "sounds good".into(),
+        },
+    ]
+}
+
+/// The SharePoint page of the recording of call `call` (an invented tenant).
+pub fn recording_link(call: &str) -> String {
+    format!("https://contoso-my.sharepoint.com/personal/organizer/Documents/Recordings/{call}.mp4")
+}
+
+/// A `RichText/Media_CallRecording` message of `conv` for call `call` in state `status`
+/// (`Initial`, `ChunkFinished`, `Success`, `Failure`), sent at `at`. The shape of a live one, every
+/// id and name invented; only `Success` has its link, drive and item.
+pub fn recording_message(conv: &str, at: i64, status: &str, call: &str) -> Message {
+    let (href, duration, types) = if status == "Success" {
+        (recording_link(call), "0:19:02.3", "Recording+Transcript")
+    } else {
+        (String::new(), "0:00:00", "Recording")
+    };
+    let mut m = msg(conv, OTHER, "", at);
+    m.sender_name = String::new();
+    m.message_type = "RichText/Media_CallRecording".into();
+    m.content = format!(
+        r#"<URIObject format_version="1.1" type="Video.2/CallRecording.1" url_thumbnail="" uri="" version="1.0"><RecordingStatus status="{status}" code="200" shortChunk="False"><amsErrorResult /></RecordingStatus><Title>Weekly sync</Title><a href="{href}">Play</a><OriginalName v="Weekly sync-20261201_100000-Meeting Recording.mp4" /><RecordingInitiatorId value="{OTHER}" isAutoRecording="False" /><Identifiers><Id type="callId" value="{call}" /><Id type="chunkIndex" value="0" /><Id type="AMSDocumentID" value="0-doc-{call}" /></Identifiers><RecordingContent contentTypes="{types}" timestamp="2026-12-01T10:00:00Z" duration="{duration}" canVideoExpire="True"><item type="video" uri="" /><item type="onedriveForBusinessVideo" uri="{href}" driveId="b!drive-{call}" driveItemId="item-{call}" /></RecordingContent></URIObject>"#
+    );
+    m
+}
+
+/// A `RichText/Media_CallTranscript` message of `conv` for call `call`, as Teams sends it when
+/// transcription starts (escaped JSON, every id invented).
+pub fn transcript_message(conv: &str, at: i64, call: &str) -> Message {
+    let mut m = msg(conv, OTHER, "", at);
+    m.sender_name = String::new();
+    m.message_type = "RichText/Media_CallTranscript".into();
+    m.content = format!(
+        r#"{{\"scopeId\":\"{call}\",\"storageId\":\"organizer@tenant\",\"callId\":\"{call}\",\"iCalUid\":\"uid-1\",\"meetingOrganizerId\":\"{OTHER}\",\"isDeleted\":false,\"isExportedToOdsp\":true}}"#
+    );
+    m
 }
 
 fn cue(text: &str) -> Cue {
@@ -334,8 +391,12 @@ pub struct Fake {
     pub names_fail: std::sync::atomic::AtomicBool,
     /// When set, every page of messages is these (a watch's polls), whatever the conversation.
     pub page: Mutex<Option<Vec<Message>>>,
+    /// When set, the account's conversation list is these, instead of the fixtures.
+    pub chats: Mutex<Option<Vec<Conversation>>>,
     /// The user's scheduled messages, in every conversation.
     pub scheduled: Mutex<Vec<teams_proto::scheduled::ScheduledMessage>>,
+    /// The user's call log, as the backend hands it over (newest first is not required).
+    pub call_log: Mutex<Vec<CallRecord>>,
     /// When set, every page of messages fails with this.
     pub messages_error: Mutex<Option<ServiceError>>,
     /// The bytes of every `.mp4` or `.mov` file on SharePoint (one whose name holds `huge` is over
@@ -343,6 +404,10 @@ pub struct Fake {
     pub video: Mutex<Option<Vec<u8>>>,
     /// A transcript is stored for every video's sound.
     pub sound_stored: std::sync::atomic::AtomicBool,
+    /// What every meeting recording's transcript request answers; by default [`meeting_cues`].
+    pub meeting_transcript: Mutex<Option<BResult<Option<Vec<Cue>>>>>,
+    /// Run once, inside the next meeting transcript request, before it answers.
+    pub during_meeting_transcript: Mutex<Option<Hook>>,
 }
 
 impl Fake {
@@ -356,6 +421,33 @@ impl Fake {
 
     fn note(&self, s: String) {
         self.calls.lock().unwrap().push(s);
+    }
+}
+
+/// One entry of the call log: an answered call (`Accepted`, 60 s) unless `outcome` says
+/// otherwise. `thread` is the chat the log names (a meeting or group call), `other` the other
+/// side's MRI (a 1:1 call).
+pub fn call_record(
+    id: &str,
+    thread: Option<&str>,
+    other: Option<&str>,
+    group: bool,
+    outcome: CallOutcome,
+    start_ms: i64,
+) -> CallRecord {
+    CallRecord {
+        id: id.into(),
+        start_ms,
+        end_ms: Some(start_ms + 60_000),
+        duration_secs: (outcome == CallOutcome::Accepted).then_some(60),
+        direction: CallDirection::Outgoing,
+        outcome,
+        other_mri: other.map(str::to_string),
+        other_name: None,
+        is_group: group,
+        thread_id: thread.map(str::to_string),
+        participants: Vec::new(),
+        voicemail_message_id: None,
     }
 }
 
@@ -530,6 +622,9 @@ fn hit(conv: &str, root: &str, text: &str, at: i64) -> MessageHit {
 impl Backend for Fake {
     async fn conversations(&self, since_ms: i64, page: u32) -> BResult<Vec<Conversation>> {
         self.note(format!("conversations since={since_ms} page={page}"));
+        if let Some(chats) = self.chats.lock().unwrap().clone() {
+            return Ok(chats);
+        }
         let mut all = vec![
             conv(
                 ALLOWED,
@@ -581,6 +676,11 @@ impl Backend for Fake {
             ]);
         }
         Ok(all)
+    }
+
+    async fn call_log(&self, since_ms: i64) -> BResult<Vec<CallRecord>> {
+        self.note(format!("call_log since={since_ms}"));
+        Ok(self.call_log.lock().unwrap().clone())
     }
 
     async fn messages(&self, id: &str, _before: Option<i64>, n: u32) -> BResult<HistoryPage> {
@@ -699,6 +799,11 @@ impl Backend for Fake {
 
     async fn thread_members(&self, id: &str) -> BResult<(Vec<String>, Option<String>)> {
         self.note(format!("thread_members {id}"));
+        if id == GROUP_NO_TOPIC {
+            // Me, Sam, an app and Pat (whom only Teams' profiles name), and no topic.
+            let members = [ME, OTHER, "28:linear", PEER_MRI];
+            return Ok((members.map(String::from).into(), None));
+        }
         Ok((vec![ME.into(), OTHER.into()], Some(ALLOWED_TITLE.into())))
     }
 
@@ -866,6 +971,23 @@ impl Backend for Fake {
             .unwrap()
             .take()
             .unwrap_or_else(|| Transcription::Done(stored(object_id, Status::Done))))
+    }
+
+    /// A meeting recording's transcript: [`meeting_cues`], or what `meeting_transcript` says.
+    async fn meeting_transcript(&self, recording: &ChatRecording) -> BResult<Option<Vec<Cue>>> {
+        self.note(format!(
+            "meeting_transcript {}",
+            recording.item_id.as_deref().unwrap_or("-")
+        ));
+        let hook = self.during_meeting_transcript.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        self.meeting_transcript
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| Ok(Some(meeting_cues())))
     }
 
     /// The engine of Settings on a video's sound, faked like `transcribe_voice`.

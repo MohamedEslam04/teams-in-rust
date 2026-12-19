@@ -1,0 +1,3 @@
+count atoms/new.slint 2 0 0 0 0 0 0
+exit 1
+out atoms/new.slint has 2 radius literals, the base has 1

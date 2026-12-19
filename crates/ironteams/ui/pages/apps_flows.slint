@@ -17,6 +17,7 @@ import { Fixed } from "../tokens/fixed.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { FlowsStore, FlowRow, AppNav } from "../stores/apps_store.slint";
 import { KitNote } from "../molecules/apps_kit.slint";
+import { CardRail } from "../molecules/card_rail.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Badge, BadgeVariant } from "../atoms/chip.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
@@ -33,8 +34,8 @@ component FlowTab inherits Rectangle {
     accessible-label: root.label;
     accessible-checked: root.active;
     accessible-action-default => { root.clicked(); }
-    tab-text := Text { text: root.label; color: root.active ? Theme.fg : Theme.fg-muted; font-size: 13px * Theme.font-scale; font-weight: root.active ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
-    Rectangle { y: parent.height - 3px; height: 3px; x: 8px; width: parent.width - 16px; border-radius: 1px; background: root.active ? Theme.accent : transparent; }
+    tab-text := Text { text: root.label; color: root.active ? Theme.fg : Theme.fg-muted; font-size: Theme.text-flow-tab; font-weight: root.active ? Theme.weight-flow-tab-active : Theme.weight-flow-tab; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    Rectangle { y: parent.height - 3px; height: 3px; x: 8px; width: parent.width - 16px; border-radius: Theme.radius-flow-tab-underline; background: root.active ? Theme.accent : transparent; }
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -50,21 +51,21 @@ component FlowRowView inherits Rectangle {
     accessible-description: (root.f.on ? @tr("On") : @tr("Off")) + ", " + FlowsStore.meta-line(root.f);
     accessible-action-default => { root.clicked(); }
     body := Rectangle {
-        border-radius: 6px;
+        border-radius: Theme.radius-flow-row;
         border-width: 1px;
         border-color: Theme.border;
         background: touch.has-hover ? Theme.surface-hover : Theme.panel;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 8px;
-        spacing: 12px;
+        padding-left: Theme.pad-flow-row-start;
+        padding-right: Theme.pad-flow-row-end;
+        spacing: Theme.gap-flow-row;
         Rectangle {
             width: 32px;
             height: 32px;
             y: 16px;
-            border-radius: 6px;
+            border-radius: Theme.radius-flow-icon;
             background: Theme.accent-strong;
             Icon { source: @image-url("../icons/bolt.svg"); tint: Fixed.white; width: 18px; height: 18px; }
         }
@@ -72,9 +73,9 @@ component FlowRowView inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             min-width: 0px;
-            spacing: 2px;
-            Text { text: root.f.title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; overflow: elide; accessible-role: none; }
-            Text { text: FlowsStore.meta-line(root.f); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; accessible-role: none; }
+            spacing: Theme.gap-flow-row-text;
+            Text { text: root.f.title; color: Theme.fg; font-size: Theme.text-flow-row-name; font-weight: Theme.weight-flow-row-name; overflow: elide; accessible-role: none; }
+            Text { text: FlowsStore.meta-line(root.f); color: Theme.fg-muted; font-size: Theme.text-flow-row-meta; overflow: elide; accessible-role: none; }
         }
         Badge { variant: BadgeVariant.status; y: 22px; text: root.f.on ? @tr("On") : @tr("Off"); tone: root.f.on ? "ok" : ""; }
         IconButton {
@@ -101,22 +102,22 @@ component TemplateCard inherits Rectangle {
     accessible-description: root.external ? @tr("Opens in Power Automate") : root.description;
     accessible-action-default => { root.clicked(); }
     body := Rectangle {
-        border-radius: 6px;
+        border-radius: Theme.radius-flow-template;
         border-width: 1px;
         border-color: Theme.border;
         background: touch.has-hover ? Theme.surface-hover : Theme.panel;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     VerticalLayout {
-        padding: 12px;
-        spacing: 6px;
+        padding: Theme.pad-flow-template;
+        spacing: Theme.gap-flow-template;
         HorizontalLayout {
             height: 28px;
-            spacing: 8px;
+            spacing: Theme.gap-flow-template-head;
             Rectangle {
                 width: 28px;
                 height: 28px;
-                border-radius: 6px;
+                border-radius: Theme.radius-flow-template-icon;
                 background: Theme.accent-strong;
                 Icon { source: root.icon; tint: Fixed.white; width: 16px; height: 16px; }
             }
@@ -124,15 +125,15 @@ component TemplateCard inherits Rectangle {
             if root.external: Icon { source: @image-url("../icons/open.svg"); tint: Theme.fg-subtle; width: 14px; height: 14px; y: 2px; }
         }
         // Two lines of title and two of description at most, each cut with "…".
-        Text { height: 36px; text: root.title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; wrap: word-wrap; overflow: elide; accessible-role: none; }
-        Text { height: 32px; text: FlowsStore.words(root.description); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; overflow: elide; accessible-role: none; }
+        Text { height: 36px; text: root.title; color: Theme.fg; font-size: Theme.text-flow-template-title; font-weight: Theme.weight-flow-template-title; wrap: word-wrap; overflow: elide; accessible-role: none; }
+        Text { height: 32px; text: FlowsStore.words(root.description); color: Theme.fg-muted; font-size: Theme.text-flow-template-desc; wrap: word-wrap; overflow: elide; accessible-role: none; }
     }
 }
 
 component SectionTitle inherits Text {
     color: Theme.fg;
-    font-size: 15px * Theme.font-scale;
-    font-weight: 600;
+    font-size: Theme.text-flow-section;
+    font-weight: Theme.weight-flow-section;
     vertical-alignment: center;
 }
 
@@ -145,32 +146,30 @@ component FlowNotes inherits VerticalLayout {
 }
 
 // "Create a workflow": the template cards (the ones the app builds first) and Build from scratch,
-// in a row that scrolls sideways. While the templates load, a quiet note; when they could not be
+// in a row of whole cards with arrows when they do not all fit. While the templates load, a quiet note; when they could not be
 // read, a short line (Build from scratch still works).
 component CreateSection inherits VerticalLayout {
-    spacing: 4px;
+    spacing: Theme.gap-flow-create;
     SectionTitle { height: 32px; text: @tr("Create a workflow"); }
     if FlowsStore.templates-state == "loading": KitNote { text: @tr("Loading templates…"); busy: true; }
     if FlowsStore.templates-state == "failed": KitNote { text: @tr("Templates could not be loaded. Select Refresh to try again."); }
-    if FlowsStore.templates-state != "loading" && FlowsStore.can-scratch: ScrollView {
-        height: 144px;
-        HorizontalLayout {
-            height: 132px;
-            spacing: 8px;
-            alignment: start;
-            for t in FlowsStore.templates: TemplateCard {
-                title: t.title;
-                description: t.description;
-                external: !t.native;
-                clicked => { FlowsStore.command("flow-create", t.id); }
-            }
-            TemplateCard {
-                title: @tr("Build from scratch");
-                description: @tr("Start with an empty workflow in Power Automate");
-                external: true;
-                icon: @image-url("../icons/plus.svg");
-                clicked => { FlowsStore.command("flow-create-scratch", ""); }
-            }
+    if FlowsStore.templates-state != "loading" && FlowsStore.can-scratch: CardRail {
+        height: 132px;
+        count: FlowsStore.templates.length + 1;
+        card-width: 200px;
+        gap: 8px;
+        for t in FlowsStore.templates: TemplateCard {
+            title: t.title;
+            description: t.description;
+            external: !t.native;
+            clicked => { FlowsStore.command("flow-create", t.id); }
+        }
+        TemplateCard {
+            title: @tr("Build from scratch");
+            description: @tr("Start with an empty workflow in Power Automate");
+            external: true;
+            icon: @image-url("../icons/plus.svg");
+            clicked => { FlowsStore.command("flow-create-scratch", ""); }
         }
     }
 }
@@ -178,30 +177,30 @@ component CreateSection inherits VerticalLayout {
 // The list page.
 component FlowsListPage inherits VerticalLayout {
     callback more(string, length, length);
-    padding-left: 24px;
-    padding-right: 24px;
-    padding-top: 16px;
-    spacing: 4px;
+    padding-left: Theme.pad-flow-list-side;
+    padding-right: Theme.pad-flow-list-side;
+    padding-top: Theme.pad-flow-list-top;
+    spacing: Theme.gap-flow-list;
     HorizontalLayout {
         height: 52px;
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: @tr("Workflows"); color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; }
-            Text { text: FlowsStore.scope-name != "" ? FlowsStore.scope-name : FlowsStore.environment; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; overflow: elide; }
+            Text { text: @tr("Workflows"); color: Theme.fg; font-size: Theme.text-flow-title; font-weight: Theme.weight-flow-title; }
+            Text { text: FlowsStore.scope-name != "" ? FlowsStore.scope-name : FlowsStore.environment; color: Theme.fg-subtle; font-size: Theme.text-flow-list-scope; overflow: elide; }
         }
     }
     CreateSection { }
     HorizontalLayout {
         height: 44px;
-        spacing: 8px;
+        spacing: Theme.gap-flow-list-head;
         SectionTitle { text: @tr("Your workflows"); horizontal-stretch: 1; }
         Button { variant: ButtonVariant.kit; y: 6px; icon: @image-url("../icons/sync.svg"); label: @tr("Refresh"); clicked => { FlowsStore.command("flows-refresh", ""); } }
     }
     if FlowsStore.scope-mode != "": HorizontalLayout {
         height: 36px;
         alignment: start;
-        spacing: 4px;
+        spacing: Theme.gap-flow-tabs;
         FlowTab { label: @tr("Available in this channel"); active: FlowsStore.scope-mode == "here"; clicked => { FlowsStore.command("flows-scope", "here"); } }
         FlowTab { label: @tr("Workflows"); active: FlowsStore.scope-mode == "all"; clicked => { FlowsStore.command("flows-scope", "all"); } }
     }
@@ -211,9 +210,9 @@ component FlowsListPage inherits VerticalLayout {
         vertical-stretch: 1;
         VerticalLayout {
             width: parent.width - 12px;
-            padding-top: 8px;
-            padding-bottom: 16px;
-            spacing: 8px;
+            padding-top: Theme.pad-flow-rows-top;
+            padding-bottom: Theme.pad-flow-rows-bottom;
+            spacing: Theme.gap-flow-rows;
             alignment: start;
             for f in FlowsStore.flows: FlowRowView {
                 f: f;
@@ -227,7 +226,7 @@ component FlowsListPage inherits VerticalLayout {
 // A label over a value or a control of the create form.
 component FormLabel inherits Text {
     color: Theme.fg-muted;
-    font-size: 12px * Theme.font-scale;
+    font-size: Theme.text-flow-form-label;
 }
 
 // The create form, for a template the app builds.
@@ -240,22 +239,22 @@ component FlowCreatePage inherits VerticalLayout {
     property <string> prefill: FlowsStore.create-name;
     changed prefill => { name-box.text = root.prefill; }
     alignment: start;
-    padding-left: 24px;
-    padding-right: 24px;
-    padding-top: 12px;
-    spacing: 6px;
+    padding-left: Theme.pad-flow-page-side;
+    padding-right: Theme.pad-flow-page-side;
+    padding-top: Theme.pad-flow-page-top;
+    spacing: Theme.gap-flow-page;
     HorizontalLayout {
         height: 36px;
-        spacing: 4px;
+        spacing: Theme.gap-flow-back;
         alignment: start;
         IconButton { y: 2px; icon: @image-url("../icons/back.svg"); tooltip: @tr("Back to your workflows"); clicked => { FlowsStore.command("flow-create-back", ""); } }
-        Text { text: @tr("Create a workflow"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+        Text { text: @tr("Create a workflow"); color: Theme.fg-muted; font-size: Theme.text-flow-back; vertical-alignment: center; }
     }
-    Text { text: FlowsStore.create-title; color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
-    if FlowsStore.create-description != "": Text { text: FlowsStore.words(FlowsStore.create-description); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+    Text { text: FlowsStore.create-title; color: Theme.fg; font-size: Theme.text-flow-title; font-weight: Theme.weight-flow-title; wrap: word-wrap; }
+    if FlowsStore.create-description != "": Text { text: FlowsStore.words(FlowsStore.create-description); color: Theme.fg-muted; font-size: Theme.text-flow-description; wrap: word-wrap; }
     VerticalLayout {
-        padding-top: 12px;
-        spacing: 6px;
+        padding-top: Theme.pad-flow-form-top;
+        spacing: Theme.gap-flow-form;
         alignment: start;
         name-box := Field {
             variant: FieldVariant.kit;
@@ -266,25 +265,25 @@ component FlowCreatePage inherits VerticalLayout {
             edited => { FlowsStore.command("flow-create-typed", ""); }
             accepted(t) => { FlowsStore.command("flow-create-save", t); }
         }
-        if FlowsStore.create-name-error != "": Text { text: FlowsStore.words(FlowsStore.create-name-error); color: Theme.danger; font-size: 12px * Theme.font-scale; }
+        if FlowsStore.create-name-error != "": Text { text: FlowsStore.words(FlowsStore.create-name-error); color: Theme.danger; font-size: Theme.text-flow-error; }
         // From a channel: the team and the channel are that channel's.
         if FlowsStore.create-fixed: VerticalLayout {
-            padding-top: 6px;
-            spacing: 2px;
+            padding-top: Theme.pad-flow-field-top;
+            spacing: Theme.gap-flow-field;
             FormLabel { text: @tr("Team"); }
-            Text { text: FlowsStore.create-team; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
+            Text { text: FlowsStore.create-team; color: Theme.fg; font-size: Theme.text-flow-field-value; overflow: elide; }
         }
         if FlowsStore.create-fixed: VerticalLayout {
-            padding-top: 6px;
-            spacing: 2px;
+            padding-top: Theme.pad-flow-field-top;
+            spacing: Theme.gap-flow-field;
             FormLabel { text: @tr("Channel"); }
-            Text { text: FlowsStore.create-channel; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
+            Text { text: FlowsStore.create-channel; color: Theme.fg; font-size: Theme.text-flow-field-value; overflow: elide; }
         }
         // From the app bar: the team, then the channel, picked from the app's own teams.
         if !FlowsStore.create-fixed && FlowsStore.create-teams.length == 0: KitNote { text: @tr("Your teams are not here yet. Open Teams once, then try again."); }
         if !FlowsStore.create-fixed && FlowsStore.create-teams.length > 0: VerticalLayout {
-            padding-top: 6px;
-            spacing: 4px;
+            padding-top: Theme.pad-flow-field-top;
+            spacing: Theme.gap-flow-picker;
             alignment: start;
             FormLabel { text: @tr("Team"); }
             HorizontalLayout {
@@ -298,8 +297,8 @@ component FlowCreatePage inherits VerticalLayout {
             }
         }
         if !FlowsStore.create-fixed && FlowsStore.create-team-id != "": VerticalLayout {
-            padding-top: 6px;
-            spacing: 4px;
+            padding-top: Theme.pad-flow-field-top;
+            spacing: Theme.gap-flow-picker;
             alignment: start;
             FormLabel { text: @tr("Channel"); }
             HorizontalLayout {
@@ -312,14 +311,14 @@ component FlowCreatePage inherits VerticalLayout {
                 }
             }
         }
-        if FlowsStore.create-pick-error != "": Text { text: FlowsStore.words(FlowsStore.create-pick-error); color: Theme.danger; font-size: 12px * Theme.font-scale; }
+        if FlowsStore.create-pick-error != "": Text { text: FlowsStore.words(FlowsStore.create-pick-error); color: Theme.danger; font-size: Theme.text-flow-error; }
     }
     // A refused create: the reason in plain words, and the way to fix it when there is one.
     if FlowsStore.create-error != "": VerticalLayout {
-        padding-top: 8px;
-        spacing: 6px;
+        padding-top: Theme.pad-flow-refused-top;
+        spacing: Theme.gap-flow-refused;
         alignment: start;
-        Text { text: FlowsStore.words(FlowsStore.create-error); color: Theme.danger; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+        Text { text: FlowsStore.words(FlowsStore.create-error); color: Theme.danger; font-size: Theme.text-flow-refused; wrap: word-wrap; }
         if FlowsStore.create-error-action != "": HorizontalLayout {
             alignment: start;
             Button {
@@ -332,8 +331,8 @@ component FlowCreatePage inherits VerticalLayout {
     }
     HorizontalLayout {
         height: 52px;
-        padding-top: 12px;
-        spacing: 8px;
+        padding-top: Theme.pad-flow-buttons-top;
+        spacing: Theme.gap-flow-buttons;
         alignment: start;
         Button {
             variant: ButtonVariant.kit;
@@ -356,22 +355,22 @@ component FlowDetailsPage inherits VerticalLayout {
             : s == "Cancelled" ? @tr("Cancelled")
             : s;
     }
-    padding-left: 24px;
-    padding-right: 24px;
-    padding-top: 12px;
-    spacing: 6px;
+    padding-left: Theme.pad-flow-page-side;
+    padding-right: Theme.pad-flow-page-side;
+    padding-top: Theme.pad-flow-page-top;
+    spacing: Theme.gap-flow-page;
     HorizontalLayout {
         height: 36px;
-        spacing: 4px;
+        spacing: Theme.gap-flow-back;
         alignment: start;
         IconButton { y: 2px; icon: @image-url("../icons/back.svg"); tooltip: @tr("Back to your workflows"); clicked => { FlowsStore.command("flows-back", ""); } }
-        Text { text: @tr("Your workflows"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+        Text { text: @tr("Your workflows"); color: Theme.fg-muted; font-size: Theme.text-flow-back; vertical-alignment: center; }
     }
     if !FlowsStore.renaming: HorizontalLayout {
         height: 40px;
-        spacing: 8px;
+        spacing: Theme.gap-flow-title-row;
         alignment: start;
-        Text { text: FlowsStore.selected-name; color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; min-width: 0px; }
+        Text { text: FlowsStore.selected-name; color: Theme.fg; font-size: Theme.text-flow-title; font-weight: Theme.weight-flow-title; vertical-alignment: center; overflow: elide; min-width: 0px; }
         Button { variant: ButtonVariant.kit; y: 4px; icon: @image-url("../icons/edit.svg"); label: @tr("Rename"); clicked => { FlowsStore.command("flow-rename", FlowsStore.selected-id); } }
     }
     if FlowsStore.renaming: FocusScope {
@@ -384,7 +383,7 @@ component FlowDetailsPage inherits VerticalLayout {
             reject
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-flow-rename;
             alignment: start;
             name-box := Field {
                 variant: FieldVariant.bare;
@@ -400,33 +399,33 @@ component FlowDetailsPage inherits VerticalLayout {
             IconButton { y: 4px; icon: @image-url("../icons/close.svg"); tooltip: @tr("Cancel renaming"); clicked => { FlowsStore.command("flow-rename-cancel", ""); } }
         }
     }
-    if FlowsStore.renaming && FlowsStore.rename-error != "": Text { text: FlowsStore.words(FlowsStore.rename-error); color: Theme.danger; font-size: 12px * Theme.font-scale; }
+    if FlowsStore.renaming && FlowsStore.rename-error != "": Text { text: FlowsStore.words(FlowsStore.rename-error); color: Theme.danger; font-size: Theme.text-flow-error; }
     HorizontalLayout {
         height: 28px;
-        spacing: 8px;
+        spacing: Theme.gap-flow-status-row;
         alignment: start;
         Badge { variant: BadgeVariant.status; y: 4px; text: FlowsStore.selected-on ? @tr("On") : @tr("Off"); tone: FlowsStore.selected-on ? "ok" : ""; }
-        Text { text: FlowsStore.meta-line(FlowsStore.selected-flow); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; min-width: 0px; }
+        Text { text: FlowsStore.meta-line(FlowsStore.selected-flow); color: Theme.fg-muted; font-size: Theme.text-flow-status; vertical-alignment: center; overflow: elide; min-width: 0px; }
     }
     // Right after a create: the webhook is ready, and copying its link comes first.
     if FlowsStore.created: Rectangle {
         height: 56px;
-        border-radius: 6px;
+        border-radius: Theme.radius-flow-created;
         border-width: 1px;
         border-color: Theme.success;
         background: Theme.success-soft;
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 10px;
+            padding-left: Theme.pad-flow-created-side;
+            padding-right: Theme.pad-flow-created-side;
+            spacing: Theme.gap-flow-created;
             Icon { source: @image-url("../icons/check.svg"); tint: Theme.success; width: 18px; height: 18px; y: 19px; }
-            Text { text: @tr("Your webhook is ready — copy the link"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+            Text { text: @tr("Your webhook is ready — copy the link"); color: Theme.fg; font-size: Theme.text-flow-created; font-weight: Theme.weight-flow-created; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
             if FlowsStore.can-copy-link: Button { variant: ButtonVariant.kit; y: 12px; primary: true; icon: @image-url("../icons/copy.svg"); label: @tr("Copy webhook link"); clicked => { FlowsStore.command("flow-copy-link", FlowsStore.selected-id); } }
         }
     }
     HorizontalLayout {
         height: 44px;
-        spacing: 8px;
+        spacing: Theme.gap-flow-actions;
         alignment: start;
         if FlowsStore.can-run: Button { variant: ButtonVariant.kit; y: 6px; label: @tr("Run"); primary: true; clicked => { FlowsStore.command("flow-run", FlowsStore.selected-id); } }
         if FlowsStore.can-toggle: Button { variant: ButtonVariant.kit; y: 6px; label: FlowsStore.selected-on ? @tr("Turn off") : @tr("Turn on"); clicked => { FlowsStore.command("flow-toggle", FlowsStore.selected-id); } }
@@ -435,21 +434,21 @@ component FlowDetailsPage inherits VerticalLayout {
         Button { variant: ButtonVariant.kit; y: 6px; danger: true; label: @tr("Delete"); clicked => { FlowsStore.command("flow-delete", FlowsStore.selected-id); } }
     }
     if FlowsStore.how-to-run != "": VerticalLayout {
-        padding-top: 8px;
-        spacing: 4px;
+        padding-top: Theme.pad-flow-howto-top;
+        spacing: Theme.gap-flow-howto;
         SectionTitle { text: @tr("How to run this workflow"); }
         Text {
             text: FlowsStore.how-to-run == "webhook" ? @tr("This workflow starts when a card is sent to its webhook link. The request has to carry an Adaptive Card or a message card. Only POST requests are accepted, and a request can be 256 KB at most.")
                 : FlowsStore.how-to-run == "manual" ? @tr("This workflow starts when you select Run.")
                 : @tr("This workflow starts on its schedule.");
             color: Theme.fg-muted;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-flow-howto;
             wrap: word-wrap;
         }
     }
     HorizontalLayout {
         height: 44px;
-        padding-top: 8px;
+        padding-top: Theme.pad-flow-history-top;
         SectionTitle { text: @tr("Run history"); horizontal-stretch: 1; }
         IconButton { icon: @image-url("../icons/sync.svg"); tooltip: @tr("Refresh run history"); clicked => { FlowsStore.command("flow-details", FlowsStore.selected-id); } }
     }
@@ -458,19 +457,19 @@ component FlowDetailsPage inherits VerticalLayout {
     // headers take the same insets so each one stands over its column.
     if FlowsStore.runs.length > 0: HorizontalLayout {
         height: 28px;
-        padding-left: 14px;
-        padding-right: 14px;
-        spacing: 12px;
-        Text { text: @tr("Start time"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 150px; }
-        Text { text: @tr("Duration"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 70px; }
-        Text { text: @tr("Started by"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
-        Text { text: @tr("Status"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+        padding-left: Theme.pad-flow-runs-head-side;
+        padding-right: Theme.pad-flow-runs-head-side;
+        spacing: Theme.gap-flow-runs-head;
+        Text { text: @tr("Start time"); color: Theme.fg-subtle; font-size: Theme.text-flow-runs-head; vertical-alignment: center; width: 150px; }
+        Text { text: @tr("Duration"); color: Theme.fg-subtle; font-size: Theme.text-flow-runs-head; vertical-alignment: center; width: 70px; }
+        Text { text: @tr("Started by"); color: Theme.fg-subtle; font-size: Theme.text-flow-runs-head; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: @tr("Status"); color: Theme.fg-subtle; font-size: Theme.text-flow-runs-head; vertical-alignment: center; }
     }
     ScrollView {
         vertical-stretch: 1;
         VerticalLayout {
             width: parent.width - 12px;
-            padding-bottom: 12px;
+            padding-bottom: Theme.pad-flow-runs-bottom;
             alignment: start;
             for r in FlowsStore.runs: Rectangle {
                 height: 44px;
@@ -478,12 +477,12 @@ component FlowDetailsPage inherits VerticalLayout {
                 accessible-label: r.title;
                 accessible-description: root.status-text(r.badge) + ", " + r.subtitle;
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 12px;
-                    Text { text: r.title; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; width: 150px; overflow: elide; }
-                    Text { text: r.subtitle; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 70px; overflow: elide; }
-                    Text { text: r.meta; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    padding-left: Theme.pad-flow-run-side;
+                    padding-right: Theme.pad-flow-run-side;
+                    spacing: Theme.gap-flow-run;
+                    Text { text: r.title; color: Theme.fg; font-size: Theme.text-flow-run-start; vertical-alignment: center; width: 150px; overflow: elide; }
+                    Text { text: r.subtitle; color: Theme.fg-muted; font-size: Theme.text-flow-run-detail; vertical-alignment: center; width: 70px; overflow: elide; }
+                    Text { text: r.meta; color: Theme.fg-subtle; font-size: Theme.text-flow-run-detail; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                     Badge { variant: BadgeVariant.status; y: 12px; text: root.status-text(r.badge); tone: r.tone; }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }

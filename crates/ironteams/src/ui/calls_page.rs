@@ -179,6 +179,35 @@ mod tests {
     }
 
     #[test]
+    fn the_time_column_is_in_the_same_place_in_every_history_row() {
+        let app = app();
+        app.set_view("calls".into());
+        let mut group = row("g", "", false);
+        group.when = "Yesterday".into();
+        let mut direct = row("a", "8:orgid:a", false);
+        direct.when = "Yesterday".into();
+        set(
+            &app,
+            CallsData {
+                filter: "all".into(),
+                history: vec![direct, group],
+                ..Default::default()
+            },
+        );
+        let xs: Vec<f32> = ElementHandle::find_by_element_type_name(&app, "Text")
+            .filter(|t| t.accessible_label().as_deref() == Some("Yesterday"))
+            .map(|t| t.absolute_position().x + t.size().width)
+            .collect();
+        assert_eq!(xs.len(), 2, "a time in each row");
+        assert!(
+            (xs[0] - xs[1]).abs() < 0.5,
+            "the group call's time ends at {} and the other's at {}",
+            xs[1],
+            xs[0]
+        );
+    }
+
+    #[test]
     fn the_voicemail_filter_lists_voicemail_with_play() {
         let app = app();
         app.set_view("calls".into());

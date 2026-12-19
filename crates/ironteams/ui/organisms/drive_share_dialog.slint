@@ -21,55 +21,55 @@ export component DriveShareDialog inherits DialogFrame {
         vertical-stretch: 1;
         content-height: body.preferred-height;
         body := VerticalLayout {
-            spacing: 8px;
-            Text { text: DriveStore.share-status; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Share status {}", DriveStore.share-status); }
-            Text { text: @tr("Share with people"); color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; }
+            spacing: Theme.gap-drive-share;
+            Text { text: DriveStore.share-status; color: Theme.fg-muted; font-size: Theme.text-drive-share-status; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Share status {}", DriveStore.share-status); }
+            Text { text: @tr("Share with people"); color: Theme.fg; font-size: Theme.text-drive-share-heading; font-weight: Theme.weight-drive-share-heading; }
             SearchBox { clip-placeholder: true;
                 placeholder: @tr("Search for people");
                 label: @tr("Search for people");
                 edited(t) => { DriveStore.command("share-search", t); }
             }
             if DriveStore.share-picked.length > 0: HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-drive-share-chips;
                 alignment: start;
                 for p in DriveStore.share-picked: Rectangle {
                     height: 24px;
                     width: min(pn.preferred-width, 160px) + 26px;
-                    border-radius: 12px;
+                    border-radius: Theme.radius-drive-share-chip;
                     background: Theme.dark ? Fixed.share-tint-dark : Fixed.share-tint-light;
                     accessible-role: button;
                     accessible-label: @tr("Remove {}", p.name);
-                    pn := Text { x: 10px; width: parent.width - 26px; text: p.name; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                    Text { x: parent.width - 16px; text: "×"; color: Theme.fg-muted; font-size: 14px * Theme.font-scale; vertical-alignment: center; }
+                    pn := Text { x: 10px; width: parent.width - 26px; text: p.name; color: Theme.fg; font-size: Theme.text-drive-share-chip; vertical-alignment: center; overflow: elide; }
+                    Text { x: parent.width - 16px; text: "×"; color: Theme.fg-muted; font-size: Theme.text-drive-share-chip-remove; vertical-alignment: center; }
                     TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("share-pick", p.id); } }
                 }
             }
             for p in DriveStore.share-results: Rectangle {
                 height: 36px;
-                border-radius: 4px;
+                border-radius: Theme.radius-drive-share-result;
                 background: ph.has-hover ? Theme.surface-hover : transparent;
                 accessible-role: checkbox;
                 accessible-label: p.name;
                 accessible-checked: p.picked;
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 10px;
-                    Text { text: p.name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    Text { text: p.detail; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    Text { text: p.picked ? "✓" : ""; color: Theme.accent; font-size: 15px * Theme.font-scale; vertical-alignment: center; }
+                    padding-left: Theme.pad-drive-share-result;
+                    padding-right: Theme.pad-drive-share-result;
+                    spacing: Theme.gap-drive-share-result;
+                    Text { text: p.name; color: Theme.fg; font-size: Theme.text-drive-share-result-name; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: p.detail; color: Theme.fg-subtle; font-size: Theme.text-drive-share-result-detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: p.picked ? "✓" : ""; color: Theme.accent; font-size: Theme.text-drive-share-result-check; vertical-alignment: center; }
                 }
                 ph := TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("share-pick", p.id); } }
             }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-drive-share-pills;
                 alignment: start;
                 Pill { label: @tr("Can edit"); active: DriveStore.share-role == "write"; clicked => { DriveStore.command("share-role", "write"); } }
                 Pill { label: @tr("Can view"); active: DriveStore.share-role == "read"; clicked => { DriveStore.command("share-role", "read"); } }
             }
             Rectangle {
                 height: 32px;
-                border-radius: 4px;
+                border-radius: Theme.radius-drive-share-note;
                 background: Theme.panel;
                 border-width: 1px;
                 border-color: note.has-focus ? Theme.accent : Theme.border;
@@ -77,13 +77,13 @@ export component DriveShareDialog inherits DialogFrame {
                     x: 10px;
                     width: parent.width - 20px;
                     color: Theme.fg;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-drive-share-note;
                     single-line: true;
                     vertical-alignment: center;
                     accessible-role: text-input;
                     accessible-label: @tr("Message");
                 }
-                if note.text == "": Text { x: 10px; text: @tr("Add a message (optional)"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                if note.text == "": Text { x: 10px; text: @tr("Add a message (optional)"); color: Theme.fg-subtle; font-size: Theme.text-drive-share-note; vertical-alignment: center; }
             }
             HorizontalLayout {
                 alignment: end;
@@ -95,23 +95,23 @@ export component DriveShareDialog inherits DialogFrame {
                 }
             }
             Rectangle { height: 1px; background: Theme.border; }
-            Text { text: @tr("Link settings"); color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; }
+            Text { text: @tr("Link settings"); color: Theme.fg; font-size: Theme.text-drive-share-heading; font-weight: Theme.weight-drive-share-heading; }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-drive-share-pills;
                 alignment: start;
                 Pill { label: @tr("Anyone"); active: root.link-scope == "anyone"; clicked => { root.link-scope = "anyone"; } }
                 Pill { label: @tr("People in your organization"); active: root.link-scope == "organization"; clicked => { root.link-scope = "organization"; } }
                 Pill { label: @tr("Specific people"); active: root.link-scope == "users"; clicked => { root.link-scope = "users"; } }
             }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-drive-share-pills;
                 alignment: start;
                 Pill { label: @tr("View"); active: root.link-type == "view"; clicked => { root.link-type = "view"; } }
                 Pill { label: @tr("Edit"); active: root.link-type == "edit"; clicked => { root.link-type = "edit"; root.link-block = false; } }
                 if root.link-type == "view": Pill { label: @tr("Block download"); active: root.link-block; clicked => { root.link-block = !root.link-block; } }
             }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-drive-share-pills;
                 alignment: start;
                 Pill { label: @tr("No expiry"); active: root.link-days == 0; clicked => { root.link-days = 0; } }
                 Pill { label: @tr("7 days"); active: root.link-days == 7; clicked => { root.link-days = 7; } }
@@ -125,27 +125,27 @@ export component DriveShareDialog inherits DialogFrame {
                 }
             }
             Rectangle { height: 1px; background: Theme.border; }
-            Text { text: @tr("Manage access"); color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; }
+            Text { text: @tr("Manage access"); color: Theme.fg; font-size: Theme.text-drive-share-heading; font-weight: Theme.weight-drive-share-heading; }
             for p in DriveStore.share-perms: Rectangle {
                 height: 40px;
                 accessible-role: list-item;
                 accessible-label: p.who;
                 accessible-description: p.role + (p.detail != "" ? ", " + p.detail : "");
                 HorizontalLayout {
-                    padding-left: 4px;
-                    spacing: 8px;
+                    padding-left: Theme.pad-drive-share-perm;
+                    spacing: Theme.gap-drive-share-perm;
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
-                        Text { text: p.who; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-                        if p.detail != "": Text { text: p.detail; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+                        Text { text: p.who; color: Theme.fg; font-size: Theme.text-drive-share-perm-who; overflow: elide; }
+                        if p.detail != "": Text { text: p.detail; color: Theme.fg-subtle; font-size: Theme.text-drive-share-perm-detail; overflow: elide; }
                     }
                     if p.editable: Pill {
                         y: 7px;
                         label: p.role == "write" ? @tr("Can edit") : @tr("Can view");
                         clicked => { DriveStore.command("share-perm-role", p.id + "|" + (p.role == "write" ? "read" : "write")); }
                     }
-                    if !p.editable: Text { text: p.role == "owner" ? @tr("Owner") : (p.role == "write" ? @tr("Can edit") : @tr("Can view")); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                    if !p.editable: Text { text: p.role == "owner" ? @tr("Owner") : (p.role == "write" ? @tr("Can edit") : @tr("Can view")); color: Theme.fg-muted; font-size: Theme.text-drive-share-perm-role; vertical-alignment: center; }
                     if p.editable: IconButton {
                         y: 7px;
                         icon: @image-url("../icons/close.svg");
@@ -155,7 +155,7 @@ export component DriveShareDialog inherits DialogFrame {
                     }
                 }
             }
-            if DriveStore.share-perms.length == 0: Text { text: @tr("Only you have access."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; }
+            if DriveStore.share-perms.length == 0: Text { text: @tr("Only you have access."); color: Theme.fg-subtle; font-size: Theme.text-drive-share-empty; }
         }
     }
 }

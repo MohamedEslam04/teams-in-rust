@@ -165,12 +165,14 @@ export component AiAccessChip inherits Rectangle {
     in property <string> paused-text;
     // A second line when nothing pauses it, such as "No AI app set up" (or "").
     in property <string> app-note;
+    // Just "AI", for a header with no room for the words; the accessible label keeps them.
+    in property <bool> short: false;
     callback clicked();
     property <string> words: @tr("AI: {}", AiAccessWords.level(root.level));
     property <bool> paused: root.paused-text != "";
     width: chip-lay.preferred-width;
     height: 36px;
-    border-radius: 6px;
+    border-radius: Theme.radius-ai-chip;
     border-width: 1px;
     border-color: Theme.border;
     background: chip-touch.has-hover ? Theme.surface-hover : transparent;
@@ -178,26 +180,26 @@ export component AiAccessChip inherits Rectangle {
     accessible-label: root.paused ? root.words + ". " + root.paused-text : root.app-note != "" ? root.words + ". " + root.app-note : root.words;
     accessible-action-default => { root.clicked(); }
     chip-lay := VerticalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: Theme.pad-ai-chip;
+        padding-right: Theme.pad-ai-chip;
         alignment: center;
         Text {
-            text: root.words;
+            text: root.short ? @tr("AI") : root.words;
             color: root.paused ? Theme.fg-subtle : root.level == "blocked" ? Theme.fg-muted : Theme.accent;
-            font-size: 13px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-ai-chip;
+            font-weight: Theme.weight-ai-chip;
             accessible-role: none;
         }
-        if root.paused: Text {
+        if root.paused && !root.short: Text {
             text: root.paused-text;
             color: Theme.fg-subtle;
-            font-size: 10px * Theme.font-scale;
+            font-size: Theme.text-ai-chip-note;
             accessible-role: none;
         }
-        if !root.paused && root.app-note != "": Text {
+        if !root.paused && root.app-note != "" && !root.short: Text {
             text: root.app-note;
             color: Theme.warning;
-            font-size: 10px * Theme.font-scale;
+            font-size: Theme.text-ai-chip-note;
             accessible-role: none;
         }
     }
@@ -236,7 +238,7 @@ export component AiAttachmentsToggle inherits Rectangle {
     // The state the user asked for.
     callback toggled(bool);
     height: att-col.preferred-height + 12px;
-    border-radius: 4px;
+    border-radius: Theme.radius-ai-attachments;
     background: att-touch.has-hover ? root.c.surface-hover : transparent;
     accessible-role: switch;
     accessible-label: AiAccessWords.attachments();
@@ -250,9 +252,9 @@ export component AiAttachmentsToggle inherits Rectangle {
         width: root.width - 10px - 8px - 40px - 10px;
         height: root.height - 12px;
         alignment: start;
-        spacing: 2px;
-        Text { text: AiAccessWords.attachments(); color: root.c.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: none; }
-        Text { text: AiAccessWords.attachments-warning(); color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; wrap: word-wrap; accessible-role: none; }
+        spacing: Theme.gap-ai-attachments;
+        Text { text: AiAccessWords.attachments(); color: root.c.fg; font-size: Theme.text-ai-attachments; wrap: word-wrap; accessible-role: none; }
+        Text { text: AiAccessWords.attachments-warning(); color: root.c.fg-subtle; font-size: Theme.text-ai-attachments-warning; wrap: word-wrap; accessible-role: none; }
     }
     SwitchTrack {
         c: root.c;
@@ -279,13 +281,13 @@ export component AiAccessMenu inherits Rectangle {
     callback done();
     out property <length> menu-height: menu-lay.preferred-height + 2px;
     background: Theme.surface;
-    border-radius: 6px;
+    border-radius: Theme.radius-ai-menu;
     border-width: 1px;
     border-color: Theme.border;
     accessible-role: groupbox;
     accessible-label: @tr("AI access");
     menu-lay := VerticalLayout {
-        padding: 4px;
+        padding: Theme.pad-ai-menu;
         AiAccessLevels {
             level: root.level;
             channel: root.channel;
@@ -347,6 +349,8 @@ export component AiAccessControl inherits Rectangle {
     in property <bool> attachments: false;
     // The chip's second line when nothing pauses it (the main window: no AI app set up).
     in property <string> app-note;
+    // The chip says just "AI" (a narrow header).
+    in property <bool> short: false;
     callback picked(string);
     callback attachments-toggled(bool);
     property <length> popup-width: 420px;
@@ -356,6 +360,7 @@ export component AiAccessControl inherits Rectangle {
         level: root.level;
         paused-text: root.paused-text;
         app-note: root.app-note;
+        short: root.short;
         clicked => { ai-popup.show(); }
     }
     ai-popup := PopupWindow {
@@ -382,6 +387,7 @@ export component AiAccessControl inherits Rectangle {
 // pauses; a pick sets the open conversation's level. `channel` for a channel.
 export component AiAccessHeaderChip inherits Rectangle {
     in property <bool> channel: false;
+    in property <bool> short: false;
     width: ctl.width;
     height: ctl.height;
     horizontal-stretch: 0;
@@ -391,6 +397,7 @@ export component AiAccessHeaderChip inherits Rectangle {
         // Shared with the AI, but no AI app can read it yet: say so where the user looks.
         app-note: AiAccessStore.target-level != "blocked" && AiAccessStore.app-state == "none" ? @tr("No AI app set up") : "";
         full: true;
+        short: root.short;
         channel: root.channel;
         attachments: AiAccessStore.target-attachments;
         picked(l) => { AiAccessStore.command("set-level", AiAccessStore.target-id + "\u{9}" + l); }
@@ -405,7 +412,7 @@ export component AiAccessHeaderChip inherits Rectangle {
 // it appears and when the event changes, and shows a level only if it is that chat's.
 export component AiMeetingAccess inherits VerticalLayout {
     in property <string> chat;
-    spacing: 4px;
+    spacing: Theme.gap-ai-meeting;
     function ask() {
         if (root.chat != "") {
             AiAccessStore.command("open-meeting", root.chat);
@@ -416,13 +423,13 @@ export component AiMeetingAccess inherits VerticalLayout {
     if root.chat == "": Text {
         text: @tr("AI access: not available for this meeting (no Teams chat)");
         color: Theme.fg-subtle;
-        font-size: 13px * Theme.font-scale;
+        font-size: Theme.text-ai-meeting-none;
         wrap: word-wrap;
         accessible-role: text;
     }
     if root.chat != "": HorizontalLayout {
         alignment: start;
-        spacing: 10px;
+        spacing: Theme.gap-ai-meeting-row;
         AiAccessControl {
             level: AiAccessStore.meeting-id == root.chat ? AiAccessStore.meeting-level : "blocked";
             paused-text: AiAccessWords.paused(AiAccessStore.master-paused, AiAccessStore.account-paused);
@@ -435,7 +442,7 @@ export component AiMeetingAccess inherits VerticalLayout {
         Text {
             text: AiAccessStore.calendar-people ? @tr("The AI reaches this meeting through its Teams chat.") : @tr("The AI also needs Calendar and people to be allowed.");
             color: Theme.fg-subtle;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-ai-meeting-note;
             wrap: word-wrap;
             horizontal-stretch: 1;
             vertical-alignment: center;
@@ -450,22 +457,22 @@ export component AiMeetingAccess inherits VerticalLayout {
 export component AiOverviewCard inherits Rectangle {
     width: 520px;
     height: 480px;
-    border-radius: 8px;
+    border-radius: Theme.radius-ai-card;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-ai-card;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
     accessible-label: @tr("AI access");
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        Text { text: @tr("AI access"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; accessible-role: text; }
+        padding: Theme.pad-ai-card;
+        spacing: Theme.gap-ai-card;
+        Text { text: @tr("AI access"); color: Theme.fg; font-size: Theme.text-ai-card-title; font-weight: Theme.weight-ai-card-title; accessible-role: text; }
         Text {
             text: AiAccessStore.rows.length == 1 ? @tr("1 conversation visible to AI") : @tr("{} conversations visible to AI", "" + AiAccessStore.rows.length);
             color: Theme.fg-muted;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-ai-card-body;
             accessible-role: text;
         }
         Switch {
@@ -484,18 +491,18 @@ export component AiOverviewCard inherits Rectangle {
         Text {
             text: @tr("A row's switch lets AI open that chat's or channel's images, files and voice messages. {}", AiAccessWords.attachments-warning());
             color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-ai-card-note;
             wrap: word-wrap;
             accessible-role: text;
         }
         // After the Team menu's "Let AI read all channels…": one undo of it.
         if AiAccessStore.can-undo-bulk: HorizontalLayout {
             height: 32px;
-            spacing: 8px;
+            spacing: Theme.gap-ai-undo-bar;
             Text {
                 text: @tr("The last change to a team's channels can be undone.");
                 color: Theme.fg-muted;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-ai-undo;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
@@ -505,7 +512,7 @@ export component AiOverviewCard inherits Rectangle {
         }
         Rectangle {
             vertical-stretch: 1;
-            border-radius: 4px;
+            border-radius: Theme.radius-ai-list;
             background: Theme.panel;
             clip: true;
             ListView {
@@ -514,17 +521,17 @@ export component AiOverviewCard inherits Rectangle {
                     accessible-role: list-item;
                     accessible-label: r.last-read != "" ? r.title + ", " + AiAccessWords.level(r.level) + ", " + r.last-read : r.title + ", " + AiAccessWords.level(r.level);
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 10px;
+                        padding-left: Theme.pad-ai-row;
+                        padding-right: Theme.pad-ai-row;
+                        spacing: Theme.gap-ai-row;
                         VerticalLayout {
                             alignment: center;
                             horizontal-stretch: 1;
-                            Text { text: r.title; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; accessible-role: none; }
+                            Text { text: r.title; color: Theme.fg; font-size: Theme.text-ai-row-title; overflow: elide; accessible-role: none; }
                             Text {
                                 text: r.last-read != "" ? AiAccessWords.level(r.level) + ", " + r.last-read : AiAccessWords.level(r.level);
                                 color: Theme.fg-subtle;
-                                font-size: 11px * Theme.font-scale;
+                                font-size: Theme.text-ai-row-detail;
                                 overflow: elide;
                                 accessible-role: none;
                             }
@@ -535,7 +542,7 @@ export component AiOverviewCard inherits Rectangle {
                             Rectangle {
                                 width: 48px;
                                 height: 28px;
-                                border-radius: 4px;
+                                border-radius: Theme.radius-ai-row-switch;
                                 background: att-touch.has-hover ? Theme.surface-hover : transparent;
                                 accessible-role: switch;
                                 accessible-label: @tr("{}: {}", AiAccessWords.attachments(), r.title);
@@ -556,14 +563,14 @@ export component AiOverviewCard inherits Rectangle {
                             Rectangle {
                                 width: 64px;
                                 height: 28px;
-                                border-radius: 4px;
+                                border-radius: Theme.radius-ai-row-block;
                                 border-width: 1px;
                                 border-color: Theme.border;
                                 background: block-touch.has-hover ? Theme.surface-hover : transparent;
                                 accessible-role: button;
                                 accessible-label: @tr("Block {}", r.title);
                                 accessible-action-default => { AiAccessStore.command("block", r.id); }
-                                Text { text: @tr("Block"); color: Theme.fg; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                                Text { text: @tr("Block"); color: Theme.fg; font-size: Theme.text-ai-row-block; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                                 block-touch := TouchArea { mouse-cursor: pointer; clicked => { AiAccessStore.command("block", r.id); } }
                             }
                         }
@@ -573,7 +580,7 @@ export component AiOverviewCard inherits Rectangle {
             if AiAccessStore.rows.length == 0: Text {
                 text: @tr("No conversation is visible to the AI.");
                 color: Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-ai-empty;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 accessible-role: text;
@@ -581,7 +588,7 @@ export component AiOverviewCard inherits Rectangle {
         }
         HorizontalLayout {
             height: 32px;
-            spacing: 8px;
+            spacing: Theme.gap-ai-buttons;
             Button { variant: ButtonVariant.dialog; label: @tr("Block all"); enabled: AiAccessStore.rows.length > 0; clicked => { AiAccessStore.command("block-all", ""); } }
             Button {
                 variant: ButtonVariant.dialog;
@@ -602,26 +609,26 @@ export component AiOverviewCard inherits Rectangle {
 export component AiExplainerCard inherits Rectangle {
     width: 440px;
     height: AiAccessStore.app-state == "none" ? 380px : 330px;
-    border-radius: 8px;
+    border-radius: Theme.radius-ai-card;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-ai-card;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
     accessible-label: @tr("Let an AI app read this chat?");
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        Text { text: @tr("Let an AI app read this chat?"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; }
-        Text { text: @tr("What the AI app reads goes to its AI provider (Anthropic for Claude)."); color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; }
-        Text { text: @tr("A work account's policy may forbid this."); color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; }
-        Text { text: @tr("Content that is sent cannot be recalled."); color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; }
-        Text { text: @tr("Turning access off stops new reads. It does not remove what the AI app already read."); color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; vertical-stretch: 1; accessible-role: text; }
-        if AiAccessStore.app-state == "none": Text { text: @tr("No AI app is set up on this computer yet. After Continue, IronTeams shows how to set one up."); color: Theme.warning; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; }
+        padding: Theme.pad-ai-card;
+        spacing: Theme.gap-ai-card;
+        Text { text: @tr("Let an AI app read this chat?"); color: Theme.fg; font-size: Theme.text-ai-card-title; font-weight: Theme.weight-ai-card-title; wrap: word-wrap; accessible-role: text; }
+        Text { text: @tr("What the AI app reads goes to its AI provider (Anthropic for Claude)."); color: Theme.fg; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; accessible-role: text; }
+        Text { text: @tr("A work account's policy may forbid this."); color: Theme.fg; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; accessible-role: text; }
+        Text { text: @tr("Content that is sent cannot be recalled."); color: Theme.fg; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; accessible-role: text; }
+        Text { text: @tr("Turning access off stops new reads. It does not remove what the AI app already read."); color: Theme.fg; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; vertical-stretch: 1; accessible-role: text; }
+        if AiAccessStore.app-state == "none": Text { text: @tr("No AI app is set up on this computer yet. After Continue, IronTeams shows how to set one up."); color: Theme.warning; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; accessible-role: text; }
         HorizontalLayout {
             height: 32px;
-            spacing: 8px;
+            spacing: Theme.gap-ai-buttons;
             alignment: end;
             Button {
                 variant: ButtonVariant.dialog;
@@ -656,28 +663,28 @@ export component AiBulkCard inherits Rectangle {
     property <string> question: AiAccessStore.bulk-count == 1 ? @tr("Let AI read 1 channel of {}?", AiAccessStore.bulk-team) : @tr("Let AI read {} channels of {}?", "" + AiAccessStore.bulk-count, AiAccessStore.bulk-team);
     width: 440px;
     height: 420px;
-    border-radius: 8px;
+    border-radius: Theme.radius-ai-card;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-ai-card;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
     accessible-label: root.question;
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        Text { text: root.question; color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; }
+        padding: Theme.pad-ai-card;
+        spacing: Theme.gap-ai-card;
+        Text { text: root.question; color: Theme.fg; font-size: Theme.text-ai-card-title; font-weight: Theme.weight-ai-card-title; wrap: word-wrap; accessible-role: text; }
         Text {
             text: @tr("The AI will be able to read these channels, not draft in them. Channels added later stay Blocked.");
             color: Theme.fg-muted;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-ai-card-body;
             wrap: word-wrap;
             accessible-role: text;
         }
         Rectangle {
             vertical-stretch: 1;
-            border-radius: 4px;
+            border-radius: Theme.radius-ai-list;
             background: Theme.panel;
             clip: true;
             ListView {
@@ -686,16 +693,16 @@ export component AiBulkCard inherits Rectangle {
                     accessible-role: list-item;
                     accessible-label: name;
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        Text { text: name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; accessible-role: none; }
+                        padding-left: Theme.pad-ai-row;
+                        padding-right: Theme.pad-ai-row;
+                        Text { text: name; color: Theme.fg; font-size: Theme.text-ai-row-title; vertical-alignment: center; overflow: elide; accessible-role: none; }
                     }
                 }
             }
         }
         HorizontalLayout {
             height: 32px;
-            spacing: 8px;
+            spacing: Theme.gap-ai-buttons;
             alignment: end;
             Button {
                 variant: ButtonVariant.dialog;
@@ -725,7 +732,7 @@ export component AiBulkCard inherits Rectangle {
 // Each button changes only the server's own entry and that rule.
 component StepText inherits Text {
     color: Theme.fg;
-    font-size: 13px * Theme.font-scale;
+    font-size: Theme.text-ai-step;
     wrap: word-wrap;
     accessible-role: text;
 }
@@ -736,22 +743,22 @@ export component AiConnectCard inherits Rectangle {
     property <bool> show-commands;
     width: 600px;
     height: 600px;
-    border-radius: 8px;
+    border-radius: Theme.radius-ai-card;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-ai-card;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
     accessible-label: @tr("Connect an AI app");
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
-        Text { text: @tr("Connect an AI app"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; accessible-role: text; }
+        padding: Theme.pad-ai-card;
+        spacing: Theme.gap-ai-connect;
+        Text { text: @tr("Connect an AI app"); color: Theme.fg; font-size: Theme.text-ai-card-title; font-weight: Theme.weight-ai-card-title; accessible-role: text; }
         // Where things stand, first: set up or not, and when it was last used.
         Rectangle {
             height: status-text.preferred-height + 16px;
-            border-radius: 6px;
+            border-radius: Theme.radius-ai-status;
             background: AiAccessStore.app-state == "none" ? Theme.warning-soft : Theme.success-soft;
             accessible-role: text;
             accessible-label: AiAppWords.status();
@@ -760,7 +767,7 @@ export component AiConnectCard inherits Rectangle {
                 width: parent.width - 20px;
                 text: AiAppWords.status();
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-ai-status;
                 wrap: word-wrap;
                 accessible-role: none;
             }
@@ -768,8 +775,8 @@ export component AiConnectCard inherits Rectangle {
         if AiAccessStore.setup-result != "": Text {
             text: AiAccessStore.setup-result;
             color: AiAccessStore.setup-ok ? Theme.success : Theme.danger-text;
-            font-size: 13px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-ai-status;
+            font-weight: Theme.weight-ai-status;
             wrap: word-wrap;
             accessible-role: text;
         }
@@ -784,9 +791,9 @@ export component AiConnectCard inherits Rectangle {
                     x: 0px;
                     y: 0px;
                     width: steps-scroll.width;
-                    spacing: 8px;
+                    spacing: Theme.gap-ai-steps;
                     // The Claude app: no terminal at all.
-                    Text { text: @tr("With the Claude app (easiest, no terminal)"); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; }
+                    Text { text: @tr("With the Claude app (easiest, no terminal)"); color: Theme.fg; font-size: Theme.text-ai-step-heading; font-weight: Theme.weight-ai-step-heading; wrap: word-wrap; accessible-role: text; }
                     StepText { text: @tr("1. Install the Claude app from claude.ai/download and sign in. Skip this if you already have it."); }
                     StepText { text: @tr("2. Press the button below. IronTeams adds itself to the Claude app's settings."); }
                     HorizontalLayout {
@@ -810,11 +817,11 @@ export component AiConnectCard inherits Rectangle {
                     StepText { text: @tr("5. The AI only sees the chats you allow here: open a chat, press the AI button at its top, and choose Can read."); }
                     Rectangle { height: 1px; background: Theme.border; }
                     // Claude Code: for terminal users.
-                    Text { text: @tr("With Claude Code (for people who use a terminal)"); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; }
+                    Text { text: @tr("With Claude Code (for people who use a terminal)"); color: Theme.fg; font-size: Theme.text-ai-step-heading; font-weight: Theme.weight-ai-step-heading; wrap: word-wrap; accessible-role: text; }
                     StepText { text: @tr("Press Set up Claude Code, or copy the prompt and paste it into Claude Code: Claude then does the setup and checks it. Start a new Claude Code session afterwards."); }
                     HorizontalLayout {
                         height: 36px;
-                        spacing: 8px;
+                        spacing: Theme.gap-ai-buttons;
                         alignment: start;
                         Button {
                             variant: ButtonVariant.dialog;
@@ -840,13 +847,13 @@ export component AiConnectCard inherits Rectangle {
                     if root.show-commands: Text {
                         text: AiAccessStore.account-label != "" ? @tr("The commands, for the account {}:", AiAccessStore.account-label) : @tr("The commands:");
                         color: Theme.fg-muted;
-                        font-size: 13px * Theme.font-scale;
+                        font-size: Theme.text-ai-step;
                         wrap: word-wrap;
                         accessible-role: text;
                     }
                     if root.show-commands: Rectangle {
                         height: connect-input.preferred-height + 16px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-ai-command;
                         background: Theme.panel;
                         border-width: 1px;
                         border-color: Theme.border;
@@ -858,7 +865,7 @@ export component AiConnectCard inherits Rectangle {
                             read-only: true;
                             wrap: word-wrap;
                             color: Theme.fg;
-                            font-size: 12px * Theme.font-scale;
+                            font-size: Theme.text-ai-command;
                             font-family: Theme.font-code;
                             accessible-role: text-input;
                             accessible-label: @tr("Connect commands");
@@ -870,7 +877,7 @@ export component AiConnectCard inherits Rectangle {
         }
         HorizontalLayout {
             height: 32px;
-            spacing: 8px;
+            spacing: Theme.gap-ai-buttons;
             Button {
                 variant: ButtonVariant.dialog;
                 label: root.show-commands ? @tr("Hide the commands") : @tr("Show the commands");

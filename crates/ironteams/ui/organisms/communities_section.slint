@@ -2,25 +2,26 @@
 import { Theme } from "../tokens/theme.slint";
 import { TeamsStore } from "../stores/teams_store.slint";
 import { Tokens } from "../tokens/types.slint";
-import { Fixed } from "../tokens/fixed.slint";
+import { Avatar } from "../atoms/avatar.slint";
 
 // The Communities section of the chat list: one row per community; a click opens its feed.
 export component CommunitiesSection inherits VerticalLayout {
     in property <Tokens> c: Theme.nav;
     callback open(string);
-    for c in TeamsStore.communities: Rectangle {
+    for comm in TeamsStore.communities: Rectangle {
         height: 40px;
-        border-radius: 4px;
+        border-radius: Theme.radius-community-row;
         background: ct.has-hover ? root.c.surface-hover : transparent;
         accessible-role: list-item;
-        accessible-label: c.name;
-        accessible-action-default => { root.open(c.id); }
+        accessible-label: comm.name;
+        accessible-action-default => { root.open(comm.id); }
         HorizontalLayout {
-            padding-left: 12px;
-            spacing: 10px;
-            Rectangle { width: 24px; height: 24px; y: 8px; border-radius: 12px; background: Fixed.community; Text { text: "C"; color: Fixed.white; font-size: 11px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; } }
-            Text { text: c.name; color: root.c.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+            padding-left: Theme.pad-community-row;
+            spacing: Theme.gap-community-row;
+            // The community's letters on a tone of its own, as the chat rows' pictures have.
+            Avatar { c: root.c; size: 24px; y: 8px; initials: comm.initials; tone: comm.color; text-size: 10px * Theme.font-scale; text-weight: 700; }
+            Text { text: comm.name; color: root.c.fg; font-size: Theme.text-community-row; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; }
         }
-        ct := TouchArea { mouse-cursor: pointer; clicked => { root.open(c.id); } }
+        ct := TouchArea { mouse-cursor: pointer; clicked => { root.open(comm.id); } }
     }
 }

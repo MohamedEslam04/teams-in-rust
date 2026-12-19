@@ -21,7 +21,7 @@ export component AudioMenu inherits Rectangle {
     in property <length> avail-height: 600px;
     width: 300px;
     height: min(col.preferred-height, root.avail-height);
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-call-audio-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -35,8 +35,8 @@ export component AudioMenu inherits Rectangle {
         content-width: self.width;
         col := VerticalLayout {
             width: parent.width;
-            padding: 12px;
-            spacing: 4px;
+            padding: Theme.pad-call-menu;
+            spacing: Theme.gap-call-menu;
             Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Speaker"); height: 24px; vertical-alignment: center; }
             for name[i] in CallStore.speakers: RadioRow {
                 c: root.c;
@@ -46,9 +46,9 @@ export component AudioMenu inherits Rectangle {
             }
             HorizontalLayout {
                 height: 30px;
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 10px;
+                padding-left: Theme.pad-call-menu-row-side;
+                padding-right: Theme.pad-call-menu-row-side;
+                spacing: Theme.gap-call-menu-row;
                 VerticalLayout {
                     alignment: center;
                     Icon { c: root.c; source: @image-url("../icons/volume.svg"); tint: root.c.fg; width: 18px; height: 18px; }
@@ -78,9 +78,9 @@ export component AudioMenu inherits Rectangle {
             }
             HorizontalLayout {
                 height: 30px;
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 10px;
+                padding-left: Theme.pad-call-menu-row-side;
+                padding-right: Theme.pad-call-menu-row-side;
+                spacing: Theme.gap-call-menu-row;
                 VerticalLayout {
                     alignment: center;
                     Icon {

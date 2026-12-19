@@ -13,7 +13,7 @@ export component VideoEffectsButton inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: row.preferred-width + 20px;
     height: 32px;
-    border-radius: 16px;
+    border-radius: self.height / 2;
     background: touch.has-hover || VideoFxStore.open ? Fixed.black-cc : Fixed.black-99;
     accessible-role: button;
     accessible-label: @tr("Video effects");
@@ -22,7 +22,7 @@ export component VideoEffectsButton inherits Rectangle {
     accessible-action-default => { VideoFxStore.open = !VideoFxStore.open; }
     row := HorizontalLayout {
         x: 10px;
-        spacing: 6px;
+        spacing: Theme.gap-call-fx-button;
         alignment: center;
         Icon {
             c: root.c;
@@ -50,7 +50,7 @@ export component VideoPreview inherits Rectangle {
     // Also while only the Video effects panel's Preview runs (the camera is not sent).
     property <bool> live: VideoFxStore.has-preview;
     height: 220px;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-video-preview;
     clip: true;
     background: root.c.rail;
     if root.live: Image {
@@ -63,9 +63,9 @@ export component VideoPreview inherits Rectangle {
     }
     if !root.live: VerticalLayout {
         alignment: center;
-        spacing: 10px;
-        padding-left: 16px;
-        padding-right: 16px;
+        spacing: Theme.gap-call-preview-off;
+        padding-left: Theme.pad-call-preview-off-side;
+        padding-right: Theme.pad-call-preview-off-side;
         HorizontalLayout {
             alignment: center;
             Avatar { c: root.c; initials: CallStore.my-initials; size: 72px; }

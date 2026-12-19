@@ -45,22 +45,22 @@ export component TopBar inherits Rectangle {
     height: 62px;
     background: root.c.topbar;
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 8px;
-        padding-top: 6px;
-        padding-bottom: 6px;
-        spacing: 4px;
+        padding-left: Theme.pad-call-topbar-start;
+        padding-right: Theme.pad-call-topbar-end;
+        padding-top: Theme.pad-call-topbar-y;
+        padding-bottom: Theme.pad-call-topbar-y;
+        spacing: Theme.gap-call-topbar;
         // The timer keeps its width; the title takes the rest (both stretching put the title in
         // the middle of a wide window, far from the timer).
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-call-topbar-title;
             horizontal-stretch: 0;
             if CallStore.recording: VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: 10px;
                     height: 10px;
-                    border-radius: 5px;
+                    border-radius: self.height / 2;
                     background: root.c.danger;
                     accessible-role: text;
                     accessible-label: @tr("Recording");
@@ -290,7 +290,7 @@ export component LeaveMenu inherits Rectangle {
     property <bool> confirm: false;
     width: 260px;
     height: card.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-leave-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -299,8 +299,8 @@ export component LeaveMenu inherits Rectangle {
     accessible-role: list;
     accessible-label: @tr("Leave options");
     card := VerticalLayout {
-        padding: 6px;
-        spacing: 2px;
+        padding: Theme.pad-call-menu-card;
+        spacing: Theme.gap-call-menu-card;
         if !root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
             label: @tr("Leave");
             clicked => {
@@ -342,7 +342,7 @@ export component LeaveConfirm inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 260px;
     height: card.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-leave-confirm;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -351,13 +351,13 @@ export component LeaveConfirm inherits Rectangle {
     accessible-role: list;
     accessible-label: @tr("Leave the meeting?");
     card := VerticalLayout {
-        padding: 6px;
-        spacing: 2px;
+        padding: Theme.pad-call-menu-card;
+        spacing: Theme.gap-call-menu-card;
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            padding-top: 4px;
-            padding-bottom: 4px;
+            padding-left: Theme.pad-call-menu-heading-side;
+            padding-right: Theme.pad-call-menu-heading-side;
+            padding-top: Theme.pad-call-menu-heading-y;
+            padding-bottom: Theme.pad-call-menu-heading-y;
             Text {
                 text: @tr("Leave the meeting?");
                 color: root.c.fg;
@@ -400,14 +400,14 @@ component ShareTile inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     // The look is on this child, not the root (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 6px;
+        border-radius: Theme.radius-call-share-tile;
         background: touch.has-hover ? root.c.surface-hover : transparent;
         VerticalLayout {
-            padding: 4px;
-            spacing: 2px;
+            padding: Theme.pad-call-share-tile;
+            spacing: Theme.gap-call-share-tile;
             Rectangle {
                 height: 76px;
-                border-radius: 4px;
+                border-radius: Theme.radius-call-share-picture;
                 background: root.c.border;
                 clip: true;
                 if root.has-picture: Image {
@@ -451,7 +451,7 @@ export component SharePicker inherits Rectangle {
     in property <length> avail-height: 600px;
     width: CallStore.share-lists ? 320px : 280px;
     height: min(card.preferred-height, root.avail-height);
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-share-picker;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -468,12 +468,12 @@ export component SharePicker inherits Rectangle {
         content-width: self.width;
         card := VerticalLayout {
             width: parent.width;
-            padding: 6px;
-            spacing: 2px;
+            padding: Theme.pad-call-menu-card;
+            spacing: Theme.gap-call-menu-card;
             // Lined up with the items' labels.
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
+                padding-left: Theme.pad-call-menu-heading-side;
+                padding-right: Theme.pad-call-menu-heading-side;
                 Text {
                     text: CallStore.share-lists ? @tr("Screens") : @tr("Share");
                     color: root.c.fg-subtle;
@@ -499,8 +499,8 @@ export component SharePicker inherits Rectangle {
                 }
             }
             if CallStore.share-lists && CallStore.share-listing: HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
+                padding-left: Theme.pad-call-menu-heading-side;
+                padding-right: Theme.pad-call-menu-heading-side;
                 Text {
                     text: @tr("Finding screens and windows…");
                     color: root.c.fg-subtle;
@@ -528,8 +528,8 @@ export component SharePicker inherits Rectangle {
                 }
             }
             if CallStore.share-lists && CallStore.share-windows.length > 0: HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
+                padding-left: Theme.pad-call-menu-heading-side;
+                padding-right: Theme.pad-call-menu-heading-side;
                 Text {
                     text: @tr("share picker" => "Windows");
                     color: root.c.fg-subtle;
@@ -577,7 +577,7 @@ export component ShareMenu inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 240px;
     height: card.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-share-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -586,8 +586,8 @@ export component ShareMenu inherits Rectangle {
     accessible-role: list;
     accessible-label: @tr("Sharing options");
     card := VerticalLayout {
-        padding: 6px;
-        spacing: 2px;
+        padding: Theme.pad-call-menu-card;
+        spacing: Theme.gap-call-menu-card;
         // Only where the computer sound can be captured: no greyed-out row elsewhere.
         if CallStore.computer-sound-supported: MenuItem { c: root.c; variant: MenuItemVariant.parity;
             label: @tr("Include computer sound");
@@ -635,11 +635,11 @@ export component Banner inherits Rectangle {
     accessible-role: text;
     accessible-label: root.message;
     row := HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 8px;
-        padding-top: 7px;
-        padding-bottom: 7px;
-        spacing: 8px;
+        padding-left: Theme.pad-call-banner-start;
+        padding-right: Theme.pad-call-banner-end;
+        padding-top: Theme.pad-call-banner-y;
+        padding-bottom: Theme.pad-call-banner-y;
+        spacing: Theme.gap-call-banner;
         Text {
             text: root.message;
             color: Fixed.white;
@@ -683,11 +683,11 @@ export component ControlBanner inherits Rectangle {
         }
     }
     row := HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 8px;
-        padding-top: 7px;
-        padding-bottom: 7px;
-        spacing: 8px;
+        padding-left: Theme.pad-call-banner-start;
+        padding-right: Theme.pad-call-banner-end;
+        padding-top: Theme.pad-call-banner-y;
+        padding-bottom: Theme.pad-call-banner-y;
+        spacing: Theme.gap-call-banner;
         msg := Text {
             text: root.mode == "controlled" ? @tr("{} is controlling your screen", root.who)
                 : root.mode == "controlling" ? @tr("You're controlling {}'s screen", root.who)

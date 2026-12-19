@@ -612,10 +612,10 @@ msgid "Whisper runs on this computer; no audio leaves it."
 msgstr "يعمل Whisper على هذا الكمبيوتر؛ ولا يغادره أي صوت."
 
 msgid "Whisper, on this computer"
-msgstr "Whisper، على هذا الكمبيوتر"
+msgstr "‏Whisper، على هذا الكمبيوتر"
 
 msgid "ElevenLabs, with your key"
-msgstr "ElevenLabs، بمفتاحك"
+msgstr "‏ElevenLabs، بمفتاحك"
 
 msgid "ElevenLabs key"
 msgstr "مفتاح ElevenLabs"
@@ -693,7 +693,7 @@ msgid "Delete transcripts"
 msgstr "حذف النصوص المفرّغة"
 
 msgid "IronTeams downloads new versions from its GitHub releases in the background and installs them when you restart or quit it. A stopped download goes on from where it stopped. Updates are required and cannot be turned off."
-msgstr "IronTeams بينزّل النسخ الجديدة من GitHub releases بتاعته في الخلفية، وبيسطّبها لما تعيد تشغيله أو تقفله. لو التحميل وقف، بيكمّل من مكان ما وقف. التحديثات إجبارية ومينفعش تتقفل."
+msgstr "‏IronTeams بينزّل النسخ الجديدة من GitHub releases بتاعته في الخلفية، وبيسطّبها لما تعيد تشغيله أو تقفله. لو التحميل وقف، بيكمّل من مكان ما وقف. التحديثات إجبارية ومينفعش تتقفل."
 
 msgid "IronTeams asks api.github.com for the latest release when it starts and cannot turn this off. The request has no cookies, no account and nothing about you. This copy cannot replace itself: update it the way you installed it (package manager, Flatpak, a new download)."
 msgstr "يسأل IronTeams موقع api.github.com عن أحدث إصدار عند بدء التشغيل، ولا يمكن إيقاف ذلك. لا يحتوي الطلب على ملفات تعريف ارتباط أو حساب أو أي معلومة عنك. لا تستطيع هذه النسخة استبدال نفسها: حدّثها بالطريقة التي ثبّتّها بها (مدير الحزم أو Flatpak أو تنزيل جديد)."
@@ -2168,6 +2168,31 @@ msgstr "فتح في {}"
 msgid "Open link"
 msgstr "فتح الارتباط"
 
+# Link, file and picture cards in a message (UI audit 2026-12-17, wave 3).
+msgid "Open link {}"
+msgstr "فتح الارتباط {}"
+
+msgid "Save image"
+msgstr "حفظ الصورة"
+
+msgid "This image could not be loaded."
+msgstr "تعذر تحميل هذه الصورة."
+
+msgid "Picture {} of {}"
+msgstr "الصورة {} من {}"
+
+msgid "Previous image"
+msgstr "الصورة السابقة"
+
+msgid "Next image"
+msgstr "الصورة التالية"
+
+msgid "Card"
+msgstr "بطاقة"
+
+msgid "Announcement {}"
+msgstr "إعلان {}"
+
 msgid "Open {} in Loop"
 msgstr "فتح {} في Loop"
 
@@ -2623,6 +2648,134 @@ msgstr "↑ رسائل جديدة · {}"
 msgid "Jump to first message"
 msgstr "الانتقال إلى الرسالة الأولى"
 
+# Message list, composer and formatting bar (UI audit wave 4).
+
+msgid "Actions and apps"
+msgstr "الإجراءات والتطبيقات"
+
+msgid "Apps for this chat"
+msgstr "التطبيقات الخاصة بهذه الدردشة"
+
+msgid "Aqua"
+msgstr "أزرق مائي"
+
+msgid "Back to new messages"
+msgstr "العودة إلى الرسائل الجديدة"
+
+msgid "Cancel form"
+msgstr "إلغاء النموذج"
+
+msgid "Close apps"
+msgstr "إغلاق التطبيقات"
+
+msgid "Copied"
+msgstr "تم النسخ"
+
+msgid "Delete unsent message"
+msgstr "حذف الرسالة غير المرسلة"
+
+msgid "Discard preview"
+msgstr "تجاهل المعاينة"
+
+msgid "Edit preview"
+msgstr "تعديل المعاينة"
+
+msgid "Emoji"
+msgstr "رموز تعبيرية"
+
+msgid "Gold"
+msgstr "ذهبي"
+
+msgid "Gray"
+msgstr "رمادي"
+
+msgid "In your message: {}"
+msgstr "في رسالتك: {}"
+
+msgid "Jump to the first message"
+msgstr "الانتقال إلى الرسالة الأولى"
+
+msgid "Jump to the newest message"
+msgstr "الانتقال إلى أحدث رسالة"
+
+msgid "Lilac"
+msgstr "ليلكي"
+
+msgid "Lime"
+msgstr "ليموني"
+
+msgid "Looking for the apps in this chat…"
+msgstr "جارٍ البحث عن التطبيقات في هذه الدردشة…"
+
+msgid "Magenta"
+msgstr "ماجنتا"
+
+msgid "Mention"
+msgstr "إشارة"
+
+msgid "Mint"
+msgstr "نعناعي"
+
+msgid "No messages yet"
+msgstr "لا توجد رسائل بعد"
+
+msgid "No reactions found"
+msgstr "لم يتم العثور على تفاعلات"
+
+msgid "Opens a form"
+msgstr "يفتح نموذجًا"
+
+msgid "Peach"
+msgstr "خوخي"
+
+msgid "Preview of your message"
+msgstr "معاينة رسالتك"
+
+msgid "React with {}"
+msgstr "التفاعل بـ {}"
+
+msgid "Red"
+msgstr "أحمر"
+
+msgid "Retry sending"
+msgstr "إعادة محاولة الإرسال"
+
+msgid "Rose"
+msgstr "وردي"
+
+msgid "Say hello to {}"
+msgstr "قل مرحبًا لـ {}"
+
+msgid "Searching for more…"
+msgstr "جارٍ البحث عن المزيد…"
+
+msgid "Searching for people…"
+msgstr "جارٍ البحث عن أشخاص…"
+
+msgid "Search reactions"
+msgstr "البحث في التفاعلات"
+
+msgid "Search text"
+msgstr "نص البحث"
+
+msgid "Send preview"
+msgstr "إرسال المعاينة"
+
+msgid "Sky"
+msgstr "أزرق سماوي"
+
+msgid "Start a meeting right away and get its link"
+msgstr "ابدأ اجتماعًا فورًا واحصل على رابطه"
+
+msgid "Undo delete"
+msgstr "التراجع عن الحذف"
+
+msgid "White"
+msgstr "أبيض"
+
+msgid "Yellow"
+msgstr "أصفر"
+
 msgid "Jump to a date"
 msgstr "الانتقال إلى تاريخ"
 
@@ -3025,6 +3178,15 @@ msgstr "نسخ ارتباط الرسالة"
 
 msgid "Copy text"
 msgstr "نسخ النص"
+
+msgid "Copy link address"
+msgstr "نسخ عنوان الارتباط"
+
+msgid "Copy link text"
+msgstr "نسخ نص الارتباط"
+
+msgid "Message actions"
+msgstr "إجراءات الرسالة"
 
 msgid "Copy code"
 msgstr "نسخ التعليمات البرمجية"
@@ -3664,7 +3826,7 @@ msgid "Accent colour"
 msgstr "لون التمييز"
 
 msgid "Now: {}."
-msgstr "الحالي: {}."
+msgstr "الحالي: {}.‎"
 
 msgid "Desktop accent"
 msgstr "لون سطح المكتب"
@@ -3693,29 +3855,11 @@ msgstr "لون التمييز: {}"
 msgid "Layout"
 msgstr "التخطيط"
 
-msgid "Message density"
-msgstr "كثافة الرسائل"
-
-msgid "Comfy"
-msgstr "مريحة"
-
 msgid "Compact"
 msgstr "مضغوطة"
 
 msgid "Messages"
 msgstr "الرسائل"
-
-msgid "Message style"
-msgstr "نمط الرسائل"
-
-msgid "Bubbles is the usual look. Flat and Compact draw every message, yours too, as a line with the photo and name on the left. Compact also tightens the spacing."
-msgstr "«فقاعات» هو الشكل المعتاد. أما «مسطّح» و«مضغوط» فيعرضان كل رسالة، ورسائلك أيضًا، في سطر تظهر على يساره الصورة والاسم. ويقلّل «مضغوط» المسافات كذلك."
-
-msgid "Bubbles"
-msgstr "فقاعات"
-
-msgid "Flat"
-msgstr "مسطّح"
 
 msgid "Show avatars"
 msgstr "إظهار الصور الرمزية"
@@ -4428,6 +4572,31 @@ msgstr "لوحة الأوامر"
 msgid "Catch up · {}"
 msgstr "اللحاق · {}"
 
+# "Waiting on me" (docs/designs/waiting-on-me.md): Egyptian wording, as the approved mockup.
+msgid "Waiting on me · {}"
+msgstr "مستنيين ردك · {}"
+
+msgid "Waiting on me"
+msgstr "مستنيين ردك"
+
+msgid "Read, not answered"
+msgstr "قريتها ومردتش"
+
+msgid "Nobody is waiting on you."
+msgstr "مفيش حد مستني رد منك."
+
+msgid "Mentioned you in {}"
+msgstr "عملك منشن في {}"
+
+msgid "1:1 chat"
+msgstr "شات 1:1"
+
+msgid "waiting {}h"
+msgstr "من {} س"
+
+msgid "waiting {}h {}m"
+msgstr "من {} س و{} د"
+
 msgid "You're all caught up"
 msgstr "لا توجد رسائل غير مقروءة"
 
@@ -4813,10 +4982,10 @@ msgid "How each kind of activity reaches you: a banner and the Activity feed, th
 msgstr "كيف يصلك كل نوع من النشاط: إشعار منبثق وموجز النشاط، أو الموجز فقط، أو لا شيء."
 
 msgid "IronTeams Dark"
-msgstr "IronTeams داكن"
+msgstr "‏IronTeams داكن"
 
 msgid "IronTeams Light"
-msgstr "IronTeams فاتح"
+msgstr "‏IronTeams فاتح"
 
 msgid "Dusk"
 msgstr "الغسق"
@@ -5202,6 +5371,125 @@ msgstr "العودة إلى المفاتيح التي يأتي بها IronTeams.
 msgid "Reset all"
 msgstr "إعادة ضبط الكل"
 
+# Global shortcuts (Settings > Shortcuts, the notice after a press).
+
+msgid "Global shortcuts"
+msgstr "الاختصارات العامة"
+
+msgid "These work while another app is in front, without switching to IronTeams. The keys inside the app stay as they are."
+msgstr "تعمل هذه الاختصارات أثناء استخدام تطبيق آخر، دون الانتقال إلى IronTeams. تبقى مفاتيح التطبيق الداخلية كما هي."
+
+msgid "Your desktop does not let apps listen for keys while another app is in front, so global shortcuts cannot work here."
+msgstr "لا يسمح سطح المكتب للتطبيقات بالاستماع إلى المفاتيح أثناء استخدام تطبيق آخر، لذا لا يمكن أن تعمل الاختصارات العامة هنا."
+
+msgid "Use global shortcuts"
+msgstr "استخدام الاختصارات العامة"
+
+msgid "Your desktop asks you to confirm them the first time."
+msgstr "سيطلب منك سطح المكتب تأكيدها في المرة الأولى."
+
+msgid "Reset all global shortcuts"
+msgstr "إعادة ضبط كل الاختصارات العامة"
+
+msgid "Microphone on or off"
+msgstr "تشغيل الميكروفون أو إيقافه"
+
+msgid "Camera on or off"
+msgstr "تشغيل الكاميرا أو إيقافها"
+
+msgid "Answer a call (audio only)"
+msgstr "الرد على مكالمة (صوت فقط)"
+
+msgid "Decline a call"
+msgstr "رفض مكالمة"
+
+msgid "Bring IronTeams to the front"
+msgstr "إظهار IronTeams في المقدمة"
+
+msgid "Microphone on"
+msgstr "الميكروفون قيد التشغيل"
+
+msgid "Microphone off"
+msgstr "الميكروفون متوقف"
+
+msgid "Camera on"
+msgstr "الكاميرا قيد التشغيل"
+
+msgid "Camera off"
+msgstr "الكاميرا متوقفة"
+
+msgid "No call"
+msgstr "لا توجد مكالمة"
+
+msgid "No camera in this call"
+msgstr "لا توجد كاميرا في هذه المكالمة"
+
+msgid "No incoming call"
+msgstr "لا توجد مكالمة واردة"
+
+msgid "Answering with audio"
+msgstr "جارٍ الرد بالصوت"
+
+msgid "Call declined"
+msgstr "تم رفض المكالمة"
+
+msgid "You're in a call. Answer the new one in IronTeams."
+msgstr "أنت في مكالمة. أجب عن المكالمة الجديدة من IronTeams."
+
+msgid "Shortcut note"
+msgstr "ملاحظة الاختصار"
+
+msgid "Hold at least two of Ctrl, Alt, Shift and the Windows or Cmd key, so typing in other apps is not affected."
+msgstr "اضغط مفتاحين على الأقل من Ctrl وAlt وShift ومفتاح Windows أو Cmd، حتى لا تتأثر الكتابة في التطبيقات الأخرى."
+
+msgid "Your system already uses that combination."
+msgstr "يستخدم النظام هذه التوليفة بالفعل."
+
+msgid "IronTeams already uses that combination inside its window."
+msgstr "يستخدم IronTeams هذه التوليفة بالفعل داخل نافذته."
+
+msgid "Use a letter, a digit or F1 to F12."
+msgstr "استخدم حرفًا أو رقمًا أو أحد المفاتيح من F1 إلى F12."
+
+msgid "Another app already uses these keys, so this shortcut does not work. Pick other keys."
+msgstr "يستخدم تطبيق آخر هذه المفاتيح بالفعل، لذا لا يعمل هذا الاختصار. اختر مفاتيح أخرى."
+
+msgid "Your desktop gave this shortcut no keys. Set them in your desktop's settings."
+msgstr "لم يمنح سطح المكتب هذا الاختصار أي مفاتيح. عيّنها من إعدادات سطح المكتب."
+
+msgid "These keys could not be set up. Pick other keys."
+msgstr "تعذر إعداد هذه المفاتيح. اختر مفاتيح أخرى."
+
+msgid "Another IronTeams window has these shortcuts. They act on that window's calls."
+msgstr "نافذة IronTeams أخرى تستخدم هذه الاختصارات، وهي تعمل على مكالمات تلك النافذة."
+
+msgid "Your desktop has no service for global shortcuts, so these keys only work while an X11 app is in front."
+msgstr "لا تتوفر في سطح المكتب خدمة للاختصارات العامة، لذا تعمل هذه المفاتيح فقط أثناء استخدام تطبيق X11."
+
+msgid "Your desktop is asking you to confirm the shortcuts."
+msgstr "يطلب منك سطح المكتب تأكيد الاختصارات."
+
+msgid "The shortcuts were not confirmed in your desktop's dialog. Turn them off and on again to be asked again."
+msgstr "لم يتم تأكيد الاختصارات في نافذة سطح المكتب. أوقفها ثم شغّلها مرة أخرى ليُطلب منك التأكيد من جديد."
+
+msgid "Your desktop could not set up the shortcuts."
+msgstr "تعذر على سطح المكتب إعداد الاختصارات."
+
+msgid "No keys"
+msgstr "لا توجد مفاتيح"
+
+msgid "Change the keys"
+msgstr "تغيير المفاتيح"
+
+msgid "Your desktop keeps these keys. Change them in its shortcut settings."
+msgstr "يحتفظ سطح المكتب بهذه المفاتيح. غيّرها من إعدادات الاختصارات فيه."
+
+msgid "Open desktop settings"
+msgstr "فتح إعدادات سطح المكتب"
+
+msgid "Your desktop keeps these keys. Change them in its keyboard shortcut settings."
+msgstr "يحتفظ سطح المكتب بهذه المفاتيح. غيّرها من إعدادات اختصارات لوحة المفاتيح فيه."
+
 msgid "Shortcut error"
 msgstr "خطأ في الاختصار"
 
@@ -5218,12 +5506,6 @@ msgstr "غير المقروءة: كل رسالة غير مقروءة"
 
 msgid "App bar"
 msgstr "شريط التطبيقات"
-
-msgid "Show app names"
-msgstr "إظهار أسماء التطبيقات"
-
-msgid "The names under the app bar's icons (the bar's own Collapse does the same)."
-msgstr "الأسماء أسفل أيقونات شريط التطبيقات (زر الطي في الشريط يفعل الشيء نفسه)."
 
 msgid "Auto collapse app bar"
 msgstr "طي شريط التطبيقات تلقائيًا"
@@ -5304,7 +5586,7 @@ msgid "Checking the download…"
 msgstr "بنتأكد من الملف اللي نزل…"
 
 msgid "IronTeams {} is ready. Restart to update."
-msgstr "IronTeams {} جاهز. أعد التشغيل عشان يتحدّث."
+msgstr "‏IronTeams {} جاهز. أعد التشغيل عشان يتحدّث."
 
 msgid "The download stopped: no connection to the update server. It goes on from where it stopped."
 msgstr "التحميل وقف: مفيش اتصال بسيرفر التحديثات. هيكمّل من مكان ما وقف."
@@ -5545,7 +5827,7 @@ msgid "Try again"
 msgstr "حاول مرة أخرى"
 
 msgid "Teams free"
-msgstr "Teams المجاني"
+msgstr "‏Teams المجاني"
 
 # Sign-in screen (ui/pages/login.slint).
 
@@ -7890,3 +8172,1039 @@ msgstr "متوقفة في هذا التشغيل بسبب IRONTEAMS_DESKTOP_CALL=
 
 msgid "Not available while IronTeams runs as a Wayland window."
 msgstr "غير متاحة أثناء تشغيل IronTeams كنافذة Wayland."
+
+# Wave 6a: dialogs, calendar and the incoming call.
+
+msgid "Archive"
+msgstr "أرشفة"
+
+msgid "Archive team"
+msgstr "أرشفة الفريق"
+
+msgid "Delete tag"
+msgstr "حذف العلامة"
+
+msgid "Delete team"
+msgstr "حذف الفريق"
+
+msgid "Delete the team"
+msgstr "حذف الفريق"
+
+msgid "Delete {}? Its group stays in the recycle bin for 30 days."
+msgstr "هل تريد حذف {}؟ تبقى مجموعته في سلة المحذوفات لمدة 30 يومًا."
+
+msgid "Get link to team"
+msgstr "الحصول على رابط الفريق"
+
+msgid "Go to {}"
+msgstr "الانتقال إلى {}"
+
+msgid "Hide team"
+msgstr "إخفاء الفريق"
+
+msgid "Join options"
+msgstr "خيارات الانضمام"
+
+msgid "Leave team"
+msgstr "مغادرة الفريق"
+
+msgid "Leave the team"
+msgstr "مغادرة الفريق"
+
+msgid "Let AI read all channels…"
+msgstr "السماح للذكاء الاصطناعي بقراءة كل القنوات…"
+
+msgid "Manage team"
+msgstr "إدارة الفريق"
+
+msgid "Manage team tags"
+msgstr "إدارة علامات الفريق"
+
+msgid "New channel"
+msgstr "قناة جديدة"
+
+msgid "No saved views yet"
+msgstr "لا توجد طرق عرض محفوظة بعد"
+
+msgid "Nothing scheduled"
+msgstr "لا شيء مجدول"
+
+msgid "Restore channel"
+msgstr "استعادة القناة"
+
+msgid "Restore team"
+msgstr "استعادة الفريق"
+
+msgid "Restore team from the archive"
+msgstr "استعادة الفريق من الأرشيف"
+
+msgid "Save the current view to bring it back later."
+msgstr "احفظ طريقة العرض الحالية لتعود إليها لاحقًا."
+
+msgid "Show team"
+msgstr "إظهار الفريق"
+
+msgid "There are no events in the days you are looking at."
+msgstr "لا توجد أحداث في الأيام التي تتصفحها."
+
+msgid "There are no events in the days you are looking at. Double-click a time to add one."
+msgstr "لا توجد أحداث في الأيام التي تتصفحها. انقر نقرًا مزدوجًا على وقت لإضافة حدث."
+
+msgid "Current"
+msgstr "الحالي"
+
+msgid "Pin {}"
+msgstr "تثبيت {}"
+
+msgid "Expand the bar"
+msgstr "توسيع الشريط"
+
+msgid "Collapse the bar"
+msgstr "طيّ الشريط"
+
+msgid "Search apps"
+msgstr "البحث في التطبيقات"
+
+msgid "Loading your apps…"
+msgstr "جارٍ تحميل تطبيقاتك…"
+
+msgid "No more apps. Everything you have is on the bar."
+msgstr "لا توجد تطبيقات أخرى. كل تطبيقاتك على الشريط."
+
+msgid "No apps match."
+msgstr "لا توجد تطبيقات مطابقة."
+
+msgid "No results"
+msgstr "لا توجد نتائج"
+
+msgid "Previous match"
+msgstr "النتيجة السابقة"
+
+msgid "Next match"
+msgstr "النتيجة التالية"
+
+msgid "Close find"
+msgstr "إغلاق البحث"
+
+msgid "In this chat"
+msgstr "في هذه الدردشة"
+
+msgid "Close details"
+msgstr "إغلاق التفاصيل"
+
+msgid "Nothing has been shared here yet"
+msgstr "لم تتم مشاركة أي شيء هنا بعد"
+
+msgid "AI access"
+msgstr "وصول الذكاء الاصطناعي"
+
+msgid "More filters: {}"
+msgstr "المزيد من عوامل التصفية: {}"
+
+msgid "Clear filter"
+msgstr "إزالة التصفية"
+
+msgid "No unread chats"
+msgstr "لا توجد دردشات غير مقروءة"
+
+msgid "No channels"
+msgstr "لا توجد قنوات"
+
+msgid "No meeting chats"
+msgstr "لا توجد دردشات اجتماعات"
+
+msgid "No drafts"
+msgstr "لا توجد مسودات"
+
+msgid "No chats"
+msgstr "لا توجد دردشات"
+
+msgid "Chat list rows"
+msgstr "صفوف قائمة الدردشات"
+
+msgid "Compact: one line per chat with a small picture, and no preview."
+msgstr "مضغوط: سطر واحد لكل دردشة مع صورة صغيرة ومن دون معاينة."
+
+msgid "Comfortable"
+msgstr "مريح"
+
+msgid "When I jump to a chat with something new"
+msgstr "عندما أنتقل إلى دردشة فيها جديد"
+
+msgid "Catch up, and a click on a notification or message card. Only show it in the list: the chat is marked in the list and stays closed, so it is not read and no one sees you read it. Press Enter to open it."
+msgstr "اللحاق بالجديد، والنقر على إشعار أو بطاقة رسالة. «إظهارها في القائمة فقط»: تُوضَع علامة على الدردشة في القائمة وتبقى مغلقة، فلا تُقرأ ولا يرى أحد أنك قرأتها. اضغط Enter لفتحها."
+
+msgid "Open the chat"
+msgstr "فتح الدردشة"
+
+msgid "Only show it in the list"
+msgstr "إظهارها في القائمة فقط"
+
+msgid "No teams to show"
+msgstr "لا توجد فرق لعرضها"
+
+msgid "Search for a public team by name, or join one with a code."
+msgstr "ابحث عن فريق عام بالاسم، أو انضم إلى فريق برمز."
+
+msgid "No pending invites"
+msgstr "لا توجد دعوات معلّقة"
+
+msgid "Requests to join your teams, and the ones you sent, show up here."
+msgstr "طلبات الانضمام إلى فرقك والطلبات التي أرسلتها تظهر هنا."
+
+msgid "The communities you join show up here."
+msgstr "المجتمعات التي تنضم إليها تظهر هنا."
+
+msgid "You are not in any team yet"
+msgstr "لست في أي فريق بعد"
+
+msgid "Find a public team, or join one with a code."
+msgstr "ابحث عن فريق عام، أو انضم إلى فريق برمز."
+
+msgid "No teams match"
+msgstr "لا توجد فرق مطابقة"
+
+msgid "No team fits this filter or search."
+msgstr "لا يوجد فريق يطابق هذا التصفية أو البحث."
+
+msgid "Announcement"
+msgstr "إعلان"
+
+msgid "Headline"
+msgstr "العنوان الرئيسي"
+
+msgid "Type a headline"
+msgstr "اكتب عنوانًا رئيسيًا"
+
+msgid "Banner color {}"
+msgstr "لون اللافتة {}"
+
+msgid "Post in channel"
+msgstr "النشر في القناة"
+
+msgid "Posts options"
+msgstr "خيارات المنشورات"
+
+msgid "No posts yet"
+msgstr "لا توجد منشورات بعد"
+
+msgid "Start the conversation with Post in channel."
+msgstr "ابدأ المحادثة بالنشر في القناة."
+
+msgid "See new posts at top"
+msgstr "عرض المنشورات الجديدة في الأعلى"
+
+msgid "Open chat"
+msgstr "فتح المحادثة"
+
+msgid "Mentions, replies and reactions to your messages show up here."
+msgstr "الإشارات والردود والتفاعلات مع رسائلك تظهر هنا."
+
+msgid "Nothing in your activity fits this filter or search."
+msgstr "لا يوجد في نشاطك ما يطابق هذه التصفية أو البحث."
+
+msgid "Mark {} as not completed"
+msgstr "وضع علامة غير مكتملة على {}"
+
+msgid "Complete {}"
+msgstr "إكمال {}"
+
+msgid "Edit {}"
+msgstr "تعديل {}"
+
+msgid "Delete {}"
+msgstr "حذف {}"
+
+msgid "Tasks"
+msgstr "المهام"
+
+msgid "New task"
+msgstr "مهمة جديدة"
+
+msgid "List"
+msgstr "قائمة"
+
+msgid "Board"
+msgstr "لوحة"
+
+msgid "Refresh tasks"
+msgstr "تحديث المهام"
+
+msgid "Completed"
+msgstr "مكتملة"
+
+msgid "Loading tasks…"
+msgstr "جارٍ تحميل المهام…"
+
+msgid "IronTeams has no screen for this app. Its tabs open in IronTeams's web window; Open in Teams on the web uses your browser."
+msgstr "ليس في IronTeams شاشة لهذا التطبيق. تُفتح علاماته في نافذة الويب الخاصة بـ IronTeams؛ أما «فتح في Teams على الويب» فيستخدم المتصفح."
+
+msgid "Open in Teams on the web"
+msgstr "فتح في Teams على الويب"
+
+msgid "Posting is not available yet"
+msgstr "النشر غير متاح بعد"
+
+msgid "Posting…"
+msgstr "جارٍ النشر…"
+
+msgid "replied · {}"
+msgstr "ردّ · {}"
+
+msgid "1 like"
+msgstr "إعجاب واحد"
+
+msgid "{} likes"
+msgstr "{} إعجابات"
+
+msgid "1 attachment"
+msgstr "مرفق واحد"
+
+msgid "{} attachments"
+msgstr "{} مرفقات"
+
+msgid "Write a reply"
+msgstr "اكتب ردًا"
+
+msgid "Close community"
+msgstr "إغلاق المجتمع"
+
+msgid "Post"
+msgstr "نشر"
+
+msgid "Notice: {}"
+msgstr "تنبيه: {}"
+
+msgid "Posts in this community show up here."
+msgstr "منشورات هذا المجتمع تظهر هنا."
+
+msgid "Older posts"
+msgstr "منشورات أقدم"
+
+msgid "Clear {}"
+msgstr "مسح {}"
+
+msgid "Back to chat"
+msgstr "العودة إلى المحادثة"
+
+msgid "Search messages, files, people and chats"
+msgstr "ابحث في الرسائل والملفات والأشخاص والمحادثات"
+
+msgid "Group chats"
+msgstr "المحادثات الجماعية"
+
+msgid "In"
+msgstr "في"
+
+msgid "Person"
+msgstr "الشخص"
+
+msgid "Any time"
+msgstr "أي وقت"
+
+msgid "Past 24 hours"
+msgstr "آخر 24 ساعة"
+
+msgid "Past week"
+msgstr "آخر أسبوع"
+
+msgid "Past month"
+msgstr "آخر شهر"
+
+msgid "Show more messages"
+msgstr "عرض المزيد من الرسائل"
+
+msgid "Show more results"
+msgstr "عرض المزيد من النتائج"
+
+msgid "We couldn't find any results"
+msgstr "لم نعثر على أي نتائج"
+
+msgid "Check your spelling or try different keywords."
+msgstr "تحقق من الإملاء أو جرّب كلمات أخرى."
+
+msgid "Type a word or phrase and press Enter"
+msgstr "اكتب كلمة أو عبارة ثم اضغط Enter"
+
+msgid "Popular posts from your teams in the last 7 days, ranked by reactions and replies. Built from the channel messages IronTeams has stored, not from Teams' Discover feed."
+msgstr "أبرز منشورات فرقك في آخر 7 أيام، مرتبة حسب التفاعلات والردود. مبنية من رسائل القنوات التي خزّنها IronTeams، وليست من «اكتشاف» في Teams."
+
+msgid "Unfollow"
+msgstr "إلغاء المتابعة"
+
+msgid "Unsave"
+msgstr "إلغاء الحفظ"
+
+msgid "No one has mentioned you yet"
+msgstr "لم يشر إليك أحد بعد"
+
+msgid "No saved messages"
+msgstr "لا توجد رسائل محفوظة"
+
+msgid "No channel posts from the last 7 days"
+msgstr "لا توجد منشورات قنوات من آخر 7 أيام"
+
+msgid "You are not following any threads"
+msgstr "أنت لا تتابع أي سلسلة"
+
+msgid "No missed calls"
+msgstr "لا توجد مكالمات فائتة"
+
+msgid "No incoming calls"
+msgstr "لا توجد مكالمات واردة"
+
+msgid "No outgoing calls"
+msgstr "لا توجد مكالمات صادرة"
+
+msgid "No calls yet"
+msgstr "لا توجد مكالمات بعد"
+
+msgid "Calls you make and answer show up here."
+msgstr "المكالمات التي تجريها وتردّ عليها تظهر هنا."
+
+msgid "Show all calls"
+msgstr "عرض كل المكالمات"
+
+msgid "Voicemail left for you shows up here."
+msgstr "الرسائل الصوتية المتروكة لك تظهر هنا."
+
+msgid "Recap: {}"
+msgstr "ملخص: {}"
+
+msgid "Meeting Recaps"
+msgstr "ملخصات الاجتماعات"
+
+msgid "Refresh meetings"
+msgstr "تحديث الاجتماعات"
+
+msgid "Search for meetings"
+msgstr "البحث عن اجتماعات"
+
+msgid "Loading your meetings…"
+msgstr "جارٍ تحميل اجتماعاتك…"
+
+msgid "Plays in an IronTeams window, with the transcript beside the video."
+msgstr "يُشغَّل في نافذة IronTeams، والنص المكتوب بجانب الفيديو."
+
+msgid "Shared files"
+msgstr "الملفات المشتركة"
+
+msgid "Notes"
+msgstr "الملاحظات"
+
+msgid "Transcript"
+msgstr "النص المكتوب"
+
+msgid "Open meeting notes"
+msgstr "فتح ملاحظات الاجتماع"
+
+msgid "Open transcript"
+msgstr "فتح النص المكتوب"
+
+msgid "Transcript text"
+msgstr "نص التفريغ"
+
+msgid "Back to Meeting Recaps"
+msgstr "العودة إلى ملخصات الاجتماعات"
+
+msgid "Meeting {}"
+msgstr "اجتماع {}"
+
+msgid "Watch"
+msgstr "مشاهدة"
+
+msgid "Reading the meeting chat…"
+msgstr "جارٍ قراءة محادثة الاجتماع…"
+
+msgid "Meeting recap"
+msgstr "ملخص الاجتماع"
+
+msgid "Loading the recap…"
+msgstr "جارٍ تحميل الملخص…"
+
+msgid "NOTEBOOKS"
+msgstr "دفاتر الملاحظات"
+
+msgid "SECTIONS"
+msgstr "الأقسام"
+
+msgid "PAGES"
+msgstr "الصفحات"
+
+msgid "New page"
+msgstr "صفحة جديدة"
+
+msgid "Open in OneNote on the web"
+msgstr "فتح في OneNote على الويب"
+
+msgid "New page adds a page with a title and a first line. Edit a page's content in OneNote."
+msgstr "«صفحة جديدة» تضيف صفحة بعنوان وسطر أول. عدّل محتوى الصفحة في OneNote."
+
+msgid "SITES"
+msgstr "المواقع"
+
+msgid "LISTS"
+msgstr "القوائم"
+
+msgid "New item"
+msgstr "عنصر جديد"
+
+msgid "item"
+msgstr "عنصر"
+
+msgid "New item and Edit fill in the first columns. Delete items in Lists on the web."
+msgstr "«عنصر جديد» و«تعديل» تملآن الأعمدة الأولى. احذف العناصر من Lists على الويب."
+
+msgid "Close shortcuts"
+msgstr "إغلاق الاختصارات"
+
+msgid "Close the thread, popup or reply"
+msgstr "إغلاق السلسلة أو النافذة المنبثقة أو الرد"
+
+msgid "Navigation"
+msgstr "التنقل"
+
+msgid "Back, forward"
+msgstr "رجوع، تقدّم"
+
+msgid "Open the nth app of the app bar"
+msgstr "فتح التطبيق رقم n من شريط التطبيقات"
+
+msgid "Record a voice message (Esc deletes it, Enter sends it)"
+msgstr "تسجيل رسالة صوتية (Esc يحذفها وEnter يرسلها)"
+
+msgid "Mark the next message as important"
+msgstr "وضع علامة «مهمة» على الرسالة التالية"
+
+msgid "Edit your last message"
+msgstr "تعديل آخر رسالة لك"
+
+msgid "In a message menu: reply, forward, save, pin, mark unread"
+msgstr "في قائمة الرسالة: ردّ، إعادة توجيه، حفظ، تثبيت، وضع علامة غير مقروءة"
+
+msgid "During a call"
+msgstr "أثناء المكالمة"
+
+msgid "Mute or unmute"
+msgstr "كتم الصوت أو إلغاء الكتم"
+
+msgid "Turn the camera on or off"
+msgstr "تشغيل الكاميرا أو إيقافها"
+
+msgid "Raise or lower your hand"
+msgstr "رفع اليد أو خفضها"
+
+msgid "Start or stop sharing your screen"
+msgstr "بدء مشاركة الشاشة أو إيقافها"
+
+msgid "Leave the call"
+msgstr "مغادرة المكالمة"
+
+msgid "Leave full screen"
+msgstr "الخروج من ملء الشاشة"
+
+msgid "Formatting"
+msgstr "التنسيق"
+
+msgid "Bold, italic, underline"
+msgstr "غامق، مائل، تسطير"
+
+msgid "Heading 1, 2, 3"
+msgstr "عنوان 1، 2، 3"
+
+msgid "Numbered list, bullet list"
+msgstr "قائمة مرقمة، قائمة نقطية"
+
+msgid "Undo, redo"
+msgstr "تراجع، إعادة"
+
+msgid "Choose Save this message in a message's \"…\" menu."
+msgstr "اختر «حفظ هذه الرسالة» من قائمة «…» الخاصة بالرسالة."
+
+msgid "Follow a channel post from its \"…\" menu."
+msgstr "تابع منشور قناة من قائمة «…» الخاصة به."
+
+msgid "Ticket links"
+msgstr "روابط التذاكر"
+
+msgid "Linear ticket ids such as AGH-123 show as links. IronTeams learns each prefix from Linear links sent by you or by people in your organization."
+msgstr "أرقام تذاكر Linear زي AGH-123 بتبقى روابط. IronTeams بيتعلم كل بادئة من روابط Linear اللي بعتها انت أو حد من شركتك."
+
+msgid "No ticket links yet. They appear after someone in your organization sends a Linear link."
+msgstr "لسه مفيش روابط تذاكر. هتظهر لما حد من شركتك يبعت رابط Linear."
+
+msgid "A prefix with two workspaces has its links off until you remove one."
+msgstr "البادئة اللي ليها اتنين workspace روابطها متوقفة لحد ما تشيل واحد."
+
+msgid "Conflict: links are off until one is removed"
+msgstr "تعارض: الروابط متوقفة لحد ما تشيل واحد"
+
+msgid "Seen: {}"
+msgstr "اتشافت: {}"
+
+# The Look section, the Keep/Revert bar and Reset look (UI presets, PR U1a). Context "look": each
+# string has its own entry, so a later "Keep" or "Classic" elsewhere can differ. "الشكل" is
+# masculine: the words that refer to it agree with it.
+msgctxt "look"
+msgid "Look"
+msgstr "الشكل"
+
+msgctxt "look"
+msgid "Classic"
+msgstr "كلاسيكي"
+
+msgctxt "look"
+msgid "Today's look, unchanged"
+msgstr "الشكل الحالي زي ما هو"
+
+msgctxt "look"
+msgid "Now: {}"
+msgstr "الحالي: {}"
+
+msgctxt "look"
+msgid "{} (changed)"
+msgstr "{} (متعدّل)"
+
+msgctxt "look"
+msgid "Look: {}"
+msgstr "الشكل: {}"
+
+msgctxt "look"
+msgid "Back to default"
+msgstr "رجوع للافتراضي"
+
+msgctxt "look"
+msgid "Keep this look?"
+msgstr "تحتفظ بالشكل ده؟"
+
+msgctxt "look"
+msgid "Keep this look? It goes back in"
+msgstr "تحتفظ بالشكل ده؟ هيرجع لوحده بعد"
+
+msgctxt "look"
+msgid "{} s"
+msgstr "{} ث"
+
+msgctxt "look"
+msgid "Keep"
+msgstr "احتفظ"
+
+msgctxt "look"
+msgid "Revert"
+msgstr "رجّع"
+
+msgctxt "look"
+msgid "Reset look"
+msgstr "إعادة ضبط الشكل"
+
+# Sharing a look (UI presets, PR U2): Copy look, Import, the chat chip of a look line and the
+# sentences for a look line that cannot be read. Context "look" as above ("الشكل" is masculine).
+msgctxt "look"
+msgid "Copy look"
+msgstr "انسخ الشكل"
+
+msgctxt "look"
+msgid "Import"
+msgstr "استيراد"
+
+msgctxt "look"
+msgid "Import look"
+msgstr "استيراد شكل"
+
+msgctxt "look"
+msgid "Paste the look line you were sent."
+msgstr "الصق سطر الشكل اللي وصلك."
+
+msgctxt "look"
+msgid "Look line"
+msgstr "سطر الشكل"
+
+msgctxt "look"
+msgid "IronTeams look"
+msgstr "شكل IronTeams"
+
+msgctxt "look"
+msgid "Keep “{}”? It goes back in"
+msgstr "تحتفظ بـ «{}»؟ هيرجع لوحده بعد"
+
+msgctxt "look"
+msgid "Not known to this version: {}"
+msgstr "مش معروف للنسخة دي: {}"
+
+msgctxt "look"
+msgid "This is not an IronTeams look line."
+msgstr "ده مش سطر شكل من IronTeams."
+
+msgctxt "look"
+msgid "This look line is damaged; its values cannot be read."
+msgstr "سطر الشكل ده بايظ، ومش ممكن تتقري قيمه."
+
+msgctxt "look"
+msgid "The line is longer than 300 characters."
+msgstr "السطر أطول من 300 حرف."
+
+msgctxt "look"
+msgid "This look line comes from a newer IronTeams."
+msgstr "سطر الشكل ده من نسخة أحدث من IronTeams."
+
+# The Customize sheet, Calm's tile and the custom looks (UI presets, PR U1b). Context "look" as
+# above ("الشكل" is masculine: the words that refer to it agree with it); context "look step" is a
+# step of a Customize row, which agrees with its row (الزوايا, المسافات, الحركة are feminine).
+msgctxt "look"
+msgid "Calm"
+msgstr "هادئ"
+
+msgctxt "look"
+msgid "More space, softer corners, quiet lines"
+msgstr "مساحة أكتر، زوايا ناعمة، خطوط أهدى"
+
+msgctxt "look"
+msgid "Customize"
+msgstr "تخصيص"
+
+msgctxt "look"
+msgid "Go back to {}"
+msgstr "ارجع لـ {}"
+
+msgctxt "look"
+msgid "Save as my own"
+msgstr "احفظه باسمي"
+
+msgctxt "look"
+msgid "Use {} too"
+msgstr "استخدم {} كمان"
+
+msgctxt "look"
+msgid "Switch anyway"
+msgstr "غيّره برضه"
+
+msgctxt "look"
+msgid "Your changes are not saved as your own look."
+msgstr "تعديلاتك مش متسجلة كشكل خاص بيك."
+
+msgctxt "look"
+msgid "Shape"
+msgstr "الشكل"
+
+msgctxt "look"
+msgid "Space"
+msgstr "المسافات"
+
+msgctxt "look"
+msgid "More"
+msgstr "المزيد"
+
+msgctxt "look"
+msgid "Corners"
+msgstr "الزوايا"
+
+msgctxt "look"
+msgid "Edges"
+msgstr "الحواف"
+
+msgctxt "look"
+msgid "Spacing"
+msgstr "المسافات"
+
+msgctxt "look"
+msgid "Layout"
+msgstr "الترتيب"
+
+msgctxt "look"
+msgid "Message box"
+msgstr "خانة الرسالة"
+
+msgctxt "look"
+msgid "Chat list"
+msgstr "قائمة الشات"
+
+msgctxt "look"
+msgid "Motion"
+msgstr "الحركة"
+
+msgctxt "look"
+msgid "List width"
+msgstr "عرض القائمة"
+
+msgctxt "look"
+msgid "Header"
+msgstr "رأس الشات"
+
+msgctxt "look"
+msgid "Tidy sizes"
+msgstr "توحيد المقاسات"
+
+msgctxt "look"
+msgid "Text"
+msgstr "النص"
+
+msgctxt "look"
+msgid "Messages"
+msgstr "الرسائل"
+
+msgctxt "look"
+msgid "High contrast draws lines with every look except Classic"
+msgstr "التباين العالي بيرسم خطوط مع كل شكل ما عدا الكلاسيكي"
+
+msgctxt "look"
+msgid "Animations are off in Accessibility"
+msgstr "الحركة مقفولة من إمكانية الوصول"
+
+msgctxt "look"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgctxt "look"
+msgid "Rename look"
+msgstr "تغيير اسم الشكل"
+
+msgctxt "look"
+msgid "Delete look"
+msgstr "مسح الشكل"
+
+msgctxt "look"
+msgid "Delete “{}”? Classic takes its place."
+msgstr "تمسح «{}»؟ الكلاسيكي هياخد مكانه."
+
+msgctxt "look"
+msgid "The look has no name."
+msgstr "الشكل مالوش اسم."
+
+msgctxt "look"
+msgid "You have 50 custom looks, the most IronTeams keeps. Delete one first."
+msgstr "عندك 50 شكل خاص بيك، ودي أقصى حاجة IronTeams بيحتفظ بيها. امسح واحد الأول."
+
+msgctxt "look step"
+msgid "Square"
+msgstr "حادة"
+
+msgctxt "look step"
+msgid "Slight"
+msgstr "خفيفة"
+
+msgctxt "look step"
+msgid "Classic"
+msgstr "كلاسيك"
+
+msgctxt "look step"
+msgid "Soft"
+msgstr "ناعمة"
+
+msgctxt "look step"
+msgid "Round"
+msgstr "دائرية"
+
+msgctxt "look step"
+msgid "Lines"
+msgstr "خطوط"
+
+msgctxt "look step"
+msgid "Tight"
+msgstr "ضيقة"
+
+msgctxt "look step"
+msgid "Roomy"
+msgstr "واسعة"
+
+# The chat list's Lines: rows ("سطور"), not the Edges step's lines ("خطوط").
+msgctxt "look step: chat list"
+msgid "Lines"
+msgstr "سطور"
+
+msgctxt "look step"
+msgid "Cards"
+msgstr "كروت"
+
+msgctxt "look step"
+msgid "Narrow"
+msgstr "ضيق"
+
+msgctxt "look step"
+msgid "Medium"
+msgstr "متوسط"
+
+msgctxt "look step"
+msgid "Wide"
+msgstr "عريض"
+
+msgctxt "look step"
+msgid "Tall"
+msgstr "عالي"
+
+msgctxt "look step"
+msgid "Slim"
+msgstr "رفيع"
+
+msgctxt "look step"
+msgid "Bar"
+msgstr "شريط"
+
+msgctxt "look step"
+msgid "Floating"
+msgstr "عايمة"
+
+msgctxt "look step"
+msgid "Calmer"
+msgstr "أهدى"
+
+msgctxt "look step"
+msgid "Livelier"
+msgstr "أنشط"
+
+msgctxt "look step"
+msgid "Off"
+msgstr "لأ"
+
+msgctxt "look step"
+msgid "On"
+msgstr "أيوه"
+
+msgctxt "look step"
+msgid "Bubbles"
+msgstr "فقاعات"
+
+msgctxt "look step"
+msgid "Flat"
+msgstr "مسطحة"
+
+msgctxt "look step"
+msgid "Dense lines"
+msgstr "سطور متقاربة"
+
+msgctxt "look step"
+msgid "Square corners"
+msgstr "زوايا حادة"
+
+msgctxt "look step"
+msgid "Slightly rounded corners"
+msgstr "زوايا مدورة شوية"
+
+msgctxt "look step"
+msgid "Corners as today"
+msgstr "الزوايا زي ما هي"
+
+msgctxt "look step"
+msgid "Softer, rounder corners"
+msgstr "زوايا أنعم ومدورة أكتر"
+
+msgctxt "look step"
+msgid "The roundest corners"
+msgstr "أكتر زوايا مدورة"
+
+msgctxt "look step"
+msgid "Lines and shadows as today"
+msgstr "الخطوط والظلال زي ما هي"
+
+msgctxt "look step"
+msgid "A thin line around every surface"
+msgstr "خط رفيع حوالين كل جزء"
+
+msgctxt "look step"
+msgid "Less room around things"
+msgstr "مسافات أقل حوالين العناصر"
+
+msgctxt "look step"
+msgid "Spacing as today"
+msgstr "المسافات زي ما هي"
+
+msgctxt "look step"
+msgid "More room around things"
+msgstr "مسافات أكتر حوالين العناصر"
+
+msgctxt "look step"
+msgid "A narrower chat list"
+msgstr "قائمة شات أضيق"
+
+msgctxt "look step"
+msgid "The chat list as wide as today"
+msgstr "عرض القائمة زي ما هو"
+
+msgctxt "look step"
+msgid "A wider chat list"
+msgstr "قائمة شات أعرض"
+
+msgctxt "look step"
+msgid "The chat header as today"
+msgstr "رأس الشات زي ما هو"
+
+msgctxt "look step"
+msgid "A shorter chat header"
+msgstr "رأس شات أقصر"
+
+msgctxt "look step"
+msgid "The message box as today"
+msgstr "خانة الرسالة زي ما هي"
+
+msgctxt "look step"
+msgid "The message box as a card with a shadow"
+msgstr "خانة الرسالة ككارت عايم"
+
+msgctxt "look step"
+msgid "Chats in rows, as today"
+msgstr "الشاتات في صفوف زي ما هي"
+
+msgctxt "look step"
+msgid "Each chat on a card of its own"
+msgstr "كل شات في كارت لوحده"
+
+msgctxt "look step"
+msgid "Shorter animations"
+msgstr "حركة أقصر"
+
+msgctxt "look step"
+msgid "Animations as today"
+msgstr "الحركة زي ما هي"
+
+msgctxt "look step"
+msgid "Longer animations"
+msgstr "حركة أطول"
+
+msgctxt "look step"
+msgid "Each size as it is today"
+msgstr "كل مقاس زي ما هو"
+
+msgctxt "look step"
+msgid "Every size on one even scale"
+msgstr "كل المقاسات على مقياس واحد منتظم"
+
+# The App bar row of the Customize sheet (UI presets, PR L1), in its Layout group. "شريط
+# التطبيقات" is masculine.
+msgctxt "look"
+msgid "App bar"
+msgstr "شريط التطبيقات"
+
+msgctxt "look step"
+msgid "Side"
+msgstr "جنب"
+
+msgctxt "look step"
+msgid "Top"
+msgstr "فوق"
+
+msgctxt "look step"
+msgid "Icons"
+msgstr "أيقونات"
+
+msgctxt "look step"
+msgid "Down the side, with the names"
+msgstr "على الجنب، بالأسماء"
+
+msgctxt "look step"
+msgid "Across the top, icons only"
+msgstr "فوق، أيقونات بس"
+
+msgctxt "look step"
+msgid "Down the side, icons only"
+msgstr "على الجنب، أيقونات بس"
+
+msgctxt "look step"
+msgid "Messages in bubbles, as today"
+msgstr "الرسائل في فقاعات زي ما هي"
+
+msgctxt "look step"
+msgid "Every message as a line with the photo and name"
+msgstr "كل رسالة في سطر بالصورة والاسم"
+
+msgctxt "look step"
+msgid "Lines with less room between them"
+msgstr "سطور بمسافات أقل بينها"

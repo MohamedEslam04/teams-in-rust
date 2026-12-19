@@ -27,6 +27,18 @@ export struct SFind { page: string, page-title: string, label: string }
 // A theme of the gallery: its id (`builtin:dusk`, `custom:<uuid>`), name, kind (light | dark) and
 // the colours its tile draws. `low-contrast`: the contrast check could not pass every pair.
 export struct STheme { id: string, name: string, kind: string, nav: color, content: color, accent: color, bubble: color, custom: bool, low-contrast: bool }
+// A look of the Look section (docs/designs/ui-presets-release2.md, Technical Plan, section 6): its
+// id (`builtin:classic`, `custom:<uuid>`), name and whether it is the one drawn, then what its tile
+// draws: corners of 2 px times `shape`, gaps of 4 px plus 2 px times `spacing`, lines or a shadow,
+// the app bar (`bar`: side | top | icons), a floating message box, and chat list rows as cards.
+export struct LookTile { id: string, name: string, active: bool, custom: bool, shape: int, spacing: int, lines: bool, bar: string, floating: bool, cards: bool }
+// One step of a Customize row: the value (`v`, the share-line value), its label and its one-line
+// description, in English; `look-step` translates them.
+export struct LookStep { v: string, l: string, d: string }
+// One row of the Customize sheet: the share-line key it sets (`look-set key=value`), the group it
+// opens ("" for a row inside the group above), its label, the value drawn and its steps. `note`,
+// when set, replaces the picker (the high contrast and Reduce motion sentences).
+export struct LookRow { key: string, group: string, label: string, value: string, steps: [LookStep], note: string }
 
 // The custom theme editor (`ui/settings/themes.rs`): one base colour with its hex and the picker's
 // slider positions (0 to 100 each: lightness, chroma, hue), a contrast pair that fails (names and
@@ -50,9 +62,10 @@ export global SettingsStore {
     in-out property <string> page: "general";
     in-out property <string> query;
     // The setting a Find result opened (its label), and where its row is once the page is up
-    // (window y); the page list scrolls it into view (settings.slint).
+    // (window y, negative for a row scrolled off the top); the page list scrolls it into view
+    // (settings.slint). -1000000px: no row waits.
     in-out property <string> target;
-    in-out property <length> target-y: -1px;
+    in-out property <length> target-y: -1000000px;
     in-out property <[SFind]> found;
     // A short message at the bottom of the page (saved, dry run).
     in-out property <string> notice;
@@ -179,7 +192,10 @@ export global SettingsStore {
         root.editor-typing = -1;
     }
     // The Import dialog, the Rename dialog (the theme and the name it starts with) and the limit.
+    // The Import dialog takes a theme line or a look line; `import-look` is set when it was opened
+    // from the Look section (its title and hint speak of a look).
     in-out property <bool> import-open: false;
+    in-out property <bool> import-look: false;
     in-out property <string> rename-id;
     in-out property <string> rename-name;
     // The "..." menu of a custom theme's tile (ThemeTileMenuLayer): the theme, where its button is
@@ -190,19 +206,46 @@ export global SettingsStore {
     in-out property <length> tile-menu-y;
     in-out property <bool> tile-menu-confirm: false;
     in-out property <bool> themes-full: false;
+    // The Look section (`ui/settings/look.rs`): the tiles, the name of the look drawn (a built-in
+    // in English, translated by `look-name`) and whether it has changes on top, and the seconds
+    // left of a look being tried (0 when none; the Keep/Revert bar shows while it is above 0).
+    in-out property <[LookTile]> look-tiles;
+    in-out property <string> look-status: "Classic";
+    in-out property <bool> look-changed: false;
+    in-out property <int> look-trial-seconds: 0;
+    // The look drawn (its id; whether it is a custom look), and the look a pick over unsaved
+    // changes waits on ("" for none): the same pick again goes ahead.
+    in-out property <string> look-active-id: "builtin:classic";
+    in-out property <bool> look-custom: false;
+    in-out property <string> look-pick-ask;
+    // The Customize sheet (organisms/look_sheet.slint): open or not, its rows, and the theme the
+    // look suggests when another is drawn (its id, "" for none; "Use <theme> too").
+    in-out property <bool> look-sheet-open: false;
+    in-out property <[LookRow]> look-values;
+    in-out property <string> look-suggest-theme;
+    // The name dialog of a custom look: "save" (Save as my own), "rename" or "delete" ("" closed),
+    // the name it starts with, and why a name was refused (a `share` name code or `look-limit`).
+    in-out property <string> look-ask;
+    in-out property <string> look-ask-name;
+    in-out property <string> look-ask-error;
+    // A look line being tried (Import, or Preview on a chat chip): its name ("" for any other
+    // trial), and the keys this version left out, joined with ", " ("" for none): unknown keys,
+    // a theme that is not built in, and values that took Classic's (`key=value`).
+    in-out property <string> look-trial-name;
+    in-out property <string> look-ignored-keys;
     // The theme of the call screen and its menus: a theme id, or "" for the app's.
     in-out property <string> call-theme;
     in-out property <bool> accent-enabled: true;
     in-out property <string> accent: "";      // #rrggbb, "" follows the desktop
     in-out property <string> accent-shown;
-    in-out property <string> density: "comfy"; // comfy | compact
     in-out property <float> font-scale: 1.0;
     // The fonts (Appearance > Text): the installed families the pickers list after "Default"
     // (filled when the page first opens), and the saved code and interface families ("" default).
     in-out property <[string]> font-families;
     in-out property <string> font-code;
     in-out property <string> font-ui;
-    // How a message is drawn (organisms/message_row.slint): bubbles | flat | compact.
+    // How a message is drawn (organisms/message_row.slint): bubbles | flat | compact (Dense
+    // lines). Set from the look drawn (`settings/push.rs`, `show_look`), not from a control.
     in-out property <string> message-style: "bubbles";
     in-out property <bool> show-avatars: true;
     in-out property <bool> show-timestamps: true;
@@ -225,6 +268,9 @@ export global SettingsStore {
     // When a chat opens: last-read (at the first unread message) | newest.
     in-out property <string> open-chat-at: "last-read";
     in-out property <bool> link-previews: true;
+    // "When I jump to a chat with something new" (the Catch up chip and keys, a click on a
+    // notification or message card): false opens the chat; true only marks it in the chat list.
+    in-out property <bool> jump-in-list: false;
     // How far a mouse wheel notch scrolls the conversation lists: the notch times this (1 to 5).
     in-out property <float> wheel-speed: 2.5;
     // The reactions on a message's hover bar, up to six (Chats > Quick reactions). Teams' four
@@ -547,6 +593,112 @@ export global SettingsStore {
             : id == "builtin:aubergine-night" ? @tr("Aubergine Night")
             : name;
     }
+    // The name a look shows: the built-in names are translated, a custom look keeps its own (a
+    // custom look cannot take a built-in's name).
+    pure public function look-name(name: string) -> string {
+        return name == "Classic" ? @tr("look" => "Classic")
+            : name == "Calm" ? @tr("look" => "Calm")
+            : name;
+    }
+    // The line under a look's name on its tile.
+    pure public function look-blurb(id: string) -> string {
+        return id == "builtin:classic" ? @tr("look" => "Today's look, unchanged")
+            : id == "builtin:calm" ? @tr("look" => "More space, softer corners, quiet lines")
+            : "";
+    }
+    // A group title, a row label or a note of the Customize sheet, sent in English by Rust.
+    pure public function look-text(s: string) -> string {
+        return s == "Shape" ? @tr("look" => "Shape")
+            : s == "Space" ? @tr("look" => "Space")
+            : s == "Layout" ? @tr("look" => "Layout")
+            : s == "Text" ? @tr("look" => "Text")
+            : s == "More" ? @tr("look" => "More")
+            : s == "Corners" ? @tr("look" => "Corners")
+            : s == "Edges" ? @tr("look" => "Edges")
+            : s == "Spacing" ? @tr("look" => "Spacing")
+            : s == "List width" ? @tr("look" => "List width")
+            : s == "Header" ? @tr("look" => "Header")
+            : s == "Message box" ? @tr("look" => "Message box")
+            : s == "Chat list" ? @tr("look" => "Chat list")
+            : s == "Motion" ? @tr("look" => "Motion")
+            : s == "Tidy sizes" ? @tr("look" => "Tidy sizes")
+            : s == "App bar" ? @tr("look" => "App bar")
+            : s == "Messages" ? @tr("look" => "Messages")
+            : s == "High contrast draws lines with every look except Classic" ? @tr("look" => "High contrast draws lines with every look except Classic")
+            : s == "Animations are off in Accessibility" ? @tr("look" => "Animations are off in Accessibility")
+            : s;
+    }
+    // A step's label or description in the Customize sheet, sent in English by Rust.
+    pure public function look-step(s: string) -> string {
+        return s == "Square" ? @tr("look step" => "Square")
+            : s == "Slight" ? @tr("look step" => "Slight")
+            : s == "Classic" ? @tr("look step" => "Classic")
+            : s == "Soft" ? @tr("look step" => "Soft")
+            : s == "Round" ? @tr("look step" => "Round")
+            : s == "Lines" ? @tr("look step" => "Lines")
+            : s == "Tight" ? @tr("look step" => "Tight")
+            : s == "Roomy" ? @tr("look step" => "Roomy")
+            : s == "Narrow" ? @tr("look step" => "Narrow")
+            : s == "Medium" ? @tr("look step" => "Medium")
+            : s == "Wide" ? @tr("look step" => "Wide")
+            : s == "Tall" ? @tr("look step" => "Tall")
+            : s == "Slim" ? @tr("look step" => "Slim")
+            : s == "Bar" ? @tr("look step" => "Bar")
+            : s == "Floating" ? @tr("look step" => "Floating")
+            : s == "Row lines" ? @tr("look step: chat list" => "Lines")
+            : s == "Cards" ? @tr("look step" => "Cards")
+            : s == "Calmer" ? @tr("look step" => "Calmer")
+            : s == "Livelier" ? @tr("look step" => "Livelier")
+            : s == "Off" ? @tr("look step" => "Off")
+            : s == "On" ? @tr("look step" => "On")
+            : s == "Bubbles" ? @tr("look step" => "Bubbles")
+            : s == "Flat" ? @tr("look step" => "Flat")
+            : s == "Dense lines" ? @tr("look step" => "Dense lines")
+            : s == "Square corners" ? @tr("look step" => "Square corners")
+            : s == "Slightly rounded corners" ? @tr("look step" => "Slightly rounded corners")
+            : s == "Corners as today" ? @tr("look step" => "Corners as today")
+            : s == "Softer, rounder corners" ? @tr("look step" => "Softer, rounder corners")
+            : s == "The roundest corners" ? @tr("look step" => "The roundest corners")
+            : s == "Lines and shadows as today" ? @tr("look step" => "Lines and shadows as today")
+            : s == "A thin line around every surface" ? @tr("look step" => "A thin line around every surface")
+            : s == "Less room around things" ? @tr("look step" => "Less room around things")
+            : s == "Spacing as today" ? @tr("look step" => "Spacing as today")
+            : s == "More room around things" ? @tr("look step" => "More room around things")
+            : s == "A narrower chat list" ? @tr("look step" => "A narrower chat list")
+            : s == "The chat list as wide as today" ? @tr("look step" => "The chat list as wide as today")
+            : s == "A wider chat list" ? @tr("look step" => "A wider chat list")
+            : s == "The chat header as today" ? @tr("look step" => "The chat header as today")
+            : s == "A shorter chat header" ? @tr("look step" => "A shorter chat header")
+            : s == "The message box as today" ? @tr("look step" => "The message box as today")
+            : s == "The message box as a card with a shadow" ? @tr("look step" => "The message box as a card with a shadow")
+            : s == "Chats in rows, as today" ? @tr("look step" => "Chats in rows, as today")
+            : s == "Each chat on a card of its own" ? @tr("look step" => "Each chat on a card of its own")
+            : s == "Shorter animations" ? @tr("look step" => "Shorter animations")
+            : s == "Animations as today" ? @tr("look step" => "Animations as today")
+            : s == "Longer animations" ? @tr("look step" => "Longer animations")
+            : s == "Each size as it is today" ? @tr("look step" => "Each size as it is today")
+            : s == "Every size on one even scale" ? @tr("look step" => "Every size on one even scale")
+            : s == "Side" ? @tr("look step" => "Side")
+            : s == "Top" ? @tr("look step" => "Top")
+            : s == "Icons" ? @tr("look step" => "Icons")
+            : s == "Down the side, with the names" ? @tr("look step" => "Down the side, with the names")
+            : s == "Across the top, icons only" ? @tr("look step" => "Across the top, icons only")
+            : s == "Down the side, icons only" ? @tr("look step" => "Down the side, icons only")
+            : s == "Messages in bubbles, as today" ? @tr("look step" => "Messages in bubbles, as today")
+            : s == "Every message as a line with the photo and name" ? @tr("look step" => "Every message as a line with the photo and name")
+            : s == "Lines with less room between them" ? @tr("look step" => "Lines with less room between them")
+            : s;
+    }
+    // Why a custom look's name was refused, "" for none.
+    pure public function look-ask-problem() -> string {
+        return root.look-ask-error == "name-empty" ? @tr("look" => "The look has no name.")
+            : root.look-ask-error == "look-limit" ? @tr("look" => "You have 50 custom looks, the most IronTeams keeps. Delete one first.")
+            : root.share-error(root.look-ask-error);
+    }
+    // "Now: Classic", or "Now: Classic (changed)".
+    pure public function look-now() -> string {
+        return @tr("look" => "Now: {}", root.look-changed ? @tr("look" => "{} (changed)", root.look-name(root.look-status)) : root.look-name(root.look-status));
+    }
     // The sentence for a refused theme line or name (`appearance::share` codes), "" for no error.
     pure public function share-error(code: string) -> string {
         return code == "too-long" ? @tr("The line is longer than 200 characters.")
@@ -558,6 +710,11 @@ export global SettingsStore {
             : code == "name-hidden" ? @tr("The name contains hidden or control characters.")
             : code == "colours" ? @tr("The line must hold exactly 8 colours written as #rrggbb.")
             : code == "limit" ? @tr("You have 50 custom themes, the most IronTeams keeps. Delete one first.")
+            : code == "not-a-style" ? @tr("look" => "This is not an IronTeams look line.")
+            : code == "bad-keys" ? @tr("look" => "This look line is damaged; its values cannot be read.")
+            : code == "look-too-long" ? @tr("look" => "The line is longer than 300 characters.")
+            : code == "look-version" ? @tr("look" => "This look line comes from a newer IronTeams.")
+            : code == "look-name-empty" ? @tr("look" => "The look has no name.")
             : "";
     }
     pure public function j2(a: string, b: string) -> string { return a + "\u{1f}" + b; }
@@ -566,6 +723,10 @@ export global SettingsStore {
 
     // Opens the Settings page on `p`.
     public function show(p: string) {
+        // The Customize sheet closes (a look being tried goes back) when Settings opens.
+        if root.look-sheet-open {
+            root.command("look-sheet-close", "");
+        }
         root.page = p;
         root.query = "";
         root.profile-open = false;

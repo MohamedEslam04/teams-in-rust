@@ -19,6 +19,9 @@ use std::path::Path;
 use std::sync::LazyLock;
 use uuid::Uuid;
 
+/// Moved to `store`, shared with `styles.json`; kept here so `themes::LoadNote` still names it.
+pub use crate::store::LoadNote;
+
 pub const FILE_NAME: &str = "themes.json";
 /// The most custom themes `themes.json` keeps.
 pub const MAX_CUSTOM: usize = 50;
@@ -687,15 +690,6 @@ pub struct ThemesFile {
     pub custom: Vec<ThemeDef>,
 }
 
-/// What the loader dropped, for the caller to log.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct LoadNote {
-    /// Custom entries left out (unreadable, a bad id or name, a repeated id, or over the limit).
-    pub skipped: usize,
-    /// The file could not be read as JSON and was renamed `themes.json.bad`.
-    pub renamed_bad: bool,
-}
-
 /// Why a theme could not be added or changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeError {
@@ -707,36 +701,11 @@ pub enum ThemeError {
 
 impl ThemesFile {
     /// Reads the file. A field of the wrong shape takes its default and a bad custom entry is
-    /// skipped; a file that is not a JSON object is renamed `.bad` first, so the themes in it
-    /// are never overwritten. A missing file gives the defaults.
+    /// skipped; a file over 1 MiB or not a JSON object is renamed `.bad` first, so the themes in
+    /// it are never overwritten. A missing file gives the defaults (`store::read_object_or_bad`).
     pub fn load_from(path: &Path) -> (ThemesFile, LoadNote) {
-        let mut note = LoadNote::default();
-        let bytes = match std::fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(err) => {
-                if err.kind() == std::io::ErrorKind::NotFound {
-                    tracing::debug!("appearance: no themes file yet, using the defaults");
-                } else {
-                    tracing::warn!(%err, "appearance: cannot read the themes file, using the defaults");
-                }
-                return (ThemesFile::default(), note);
-            }
-        };
-        let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(&bytes) else {
-            let mut bad = path.as_os_str().to_owned();
-            bad.push(".bad");
-            match std::fs::rename(path, bad) {
-                Ok(()) => {
-                    note.renamed_bad = true;
-                    tracing::warn!(
-                        "appearance: the themes file is not a JSON object, kept as themes.json.bad"
-                    );
-                }
-                Err(err) => tracing::warn!(
-                    %err,
-                    "appearance: the themes file is not a JSON object and could not be renamed"
-                ),
-            }
+        let (obj, mut note) = store::read_object_or_bad(path);
+        let Some(obj) = obj else {
             return (ThemesFile::default(), note);
         };
         let field = |key: &str| obj.get(key).cloned();
@@ -1214,7 +1183,7 @@ mod tests {
             &[
                 ("fg", "accent-soft", 10.17),
                 ("fg-muted", "bubble-mine", 5.75),
-                ("fg-subtle", "bubble-mine", 3.74),
+                ("fg-subtle", "bubble-mine", 4.59),
                 ("accent", "surface", 4.56),
                 ("mention", "bubble-mine", 6.91),
                 ("on-accent", "accent", 3.19),
@@ -1232,7 +1201,7 @@ mod tests {
             &[
                 ("fg", "selected", 13.58),
                 ("fg-muted", "selected", 6.05),
-                ("fg-subtle", "selected", 3.93),
+                ("fg-subtle", "selected", 4.83),
                 ("on-badge", "unread-badge", 5.40),
             ],
         );
@@ -1253,18 +1222,19 @@ mod tests {
             &report,
             Content,
             &[
-                ("fg", "accent-faint", 1.13),
+                ("fg", "accent-faint", 14.43),
+                ("fg", "accent-soft", 12.04),
                 ("fg-muted", "selected", 5.63),
                 ("fg-subtle", "selected", 4.30),
                 ("accent", "surface", 4.72),
                 ("mention", "bubble-mine", 5.56),
                 ("on-accent", "accent", 5.38),
                 ("on-badge", "unread-badge", 5.40),
-                ("on-danger", "danger-hover", 3.99),
-                ("fg-strong", "success-soft", 14.08),
-                ("danger-text", "surface", 1.99),
-                ("warning", "surface", 1.51),
-                ("success", "surface", 1.57),
+                ("on-danger", "danger-hover", 7.26),
+                ("fg-strong", "success-soft", 13.30),
+                ("danger-text", "surface", 6.25),
+                ("warning", "surface", 5.20),
+                ("success", "surface", 4.60),
             ],
         );
         check_ratios(
@@ -1277,26 +1247,87 @@ mod tests {
                 ("on-badge", "unread-badge", 5.40),
             ],
         );
-        assert_eq!(
-            failing(&report, Content),
-            sorted(vec![
-                ("fg", "bubble-mention"),
-                ("fg", "accent-soft"),
-                ("fg", "accent-subtle"),
-                ("fg", "accent-muted"),
-                ("fg", "accent-faint"),
-                ("on-danger", "danger-hover"),
-                ("danger-text", "bg"),
-                ("danger-text", "surface"),
-                ("danger-text", "panel"),
-                ("warning", "bg"),
-                ("warning", "surface"),
-                ("warning", "panel"),
-                ("success", "bg"),
-                ("success", "surface"),
-                ("success", "panel"),
-            ])
+        // Every pair passes: the light palette no longer keeps dark-palette values (white
+        // `fg-strong`, navy accent backgrounds, pink danger text, near-black calendar cells).
+        assert!(
+            failing(&report, Content).is_empty(),
+            "{:?}",
+            failing(&report, Content)
         );
+        assert!(failing(&report, Nav).is_empty());
+    }
+
+    /// The light literal palettes (IronTeams Light and its high-contrast form) hold only light
+    /// backgrounds and readable text: no value is left over from the dark palette.
+    #[test]
+    fn light_literal_palettes_hold_light_backgrounds_and_readable_text() {
+        use crate::oklch::relative_luminance;
+        use crate::tokens::CONTRAST_LIGHT;
+        let backgrounds = [
+            "bg",
+            "surface",
+            "surface-hover",
+            "selected",
+            "panel",
+            "rail",
+            "topbar",
+            "bg-alt",
+            "bg-sunk",
+            "accent-soft",
+            "accent-subtle",
+            "accent-muted",
+            "accent-faint",
+            "bubble-mine",
+            "bubble-other",
+            "bubble-mention",
+            "code-bg",
+            "danger-soft",
+            "warning-soft",
+            "success-soft",
+            "info-soft",
+        ];
+        // Text drawn on every background above (the calendar draws `fg` on `bg-alt` and
+        // `bg-sunk`, a dialog's secondary button `fg` on `surface`).
+        let text = [
+            ("fg", 4.5),
+            ("fg-strong", 4.5),
+            ("fg-muted", 3.0),
+            ("fg-subtle", 3.0),
+            ("danger-text", 3.0),
+        ];
+        for (name, p) in [("light", LIGHT), ("contrast-light", CONTRAST_LIGHT)] {
+            assert!(!p.dark, "{name}");
+            for bg in backgrounds {
+                let l = relative_luminance(to_rgb(p.get(bg).unwrap()));
+                assert!(l > 0.6, "{name}: {bg} is dark ({l:.3})");
+            }
+            for (fg, min) in text {
+                for bg in backgrounds {
+                    let r = contrast(to_rgb(p.get(fg).unwrap()), to_rgb(p.get(bg).unwrap()));
+                    assert!(r >= min, "{name}: {fg} on {bg} is {r:.2}, below {min}");
+                }
+            }
+            // Status colours read on the page.
+            for fg in ["accent", "mention", "warning", "success", "danger"] {
+                for bg in ["bg", "surface", "panel"] {
+                    let r = contrast(to_rgb(p.get(fg).unwrap()), to_rgb(p.get(bg).unwrap()));
+                    assert!(r >= 3.0, "{name}: {fg} on {bg} is {r:.2}");
+                }
+            }
+            // Calendar grid lines show on the page without being as strong as text.
+            for line in ["grid-line", "grid-line-soft"] {
+                let r = contrast(to_rgb(p.get(line).unwrap()), to_rgb(p.bg));
+                assert!(r > 1.1 && r < 4.6, "{name}: {line} on bg is {r:.2}");
+            }
+        }
+        // High contrast keeps every pair of the report too.
+        let set = RegionSet {
+            content: CONTRAST_LIGHT,
+            nav: nav_of_literal(&CONTRAST_LIGHT),
+        };
+        let pairs = pairs_of(&set);
+        let failing: Vec<_> = pairs.iter().filter(|p| p.ratio < p.min).collect();
+        assert!(failing.is_empty(), "{failing:?}");
     }
 
     #[test]

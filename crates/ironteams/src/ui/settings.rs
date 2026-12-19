@@ -8,9 +8,10 @@
 //!
 //! Commands from `SettingsStore.command(name, argument)`:
 //! open, close, page, query, profile, theme, theme-pick, theme-mode, theme-slot, theme-time,
-//! reset-theme, font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
+//! reset-theme, look-pick, look-set, look-keep, look-revert, look-reset, look-save-as, look-rename,
+//! look-delete, look-use-theme, look-sheet-close (`look.rs`), font-code, font-ui, theme-new, theme-edit, theme-import, theme-copy, theme-rename, theme-delete,
 //! editor-hex, editor-lch, editor-name, editor-keep, editor-save, editor-cancel (`themes.rs`),
-//! accent, density, message-style, show-avatars, show-timestamps, show-reactions,
+//! accent, show-avatars, show-timestamps, show-reactions,
 //! font-step, font-scale, skin-tone,
 //! language, date-format, time-format, time-zone, startup, renderer, high-contrast, reduced-motion,
 //! larger-text, a11y, rail-move, rail-show, rail-auto, notify, pause, test-notification, privacy, unblock, priority-remove,
@@ -21,7 +22,7 @@
 //! release-notes, status, work-location, status-note, notification-style, banner-photo, banner-actions, notify-sound,
 //! meeting-chat, check-spelling, spell-language-add, spell-language-remove, enter-shows,
 //! confirm-leave, desktop-call-window, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
-//! focus-duration, keyword-add, keyword-remove, open-chat-at, link-previews, photo-change,
+//! focus-duration, keyword-add, keyword-remove, open-chat-at, jump-in-list, link-previews, photo-change,
 //! photo-remove, check-updates-menu, beta-updates, crash-reports, restart-update,
 //! media-cache-limit, clear-media-cache, clear-all-cache, delete-update-backups, call-rule
 //! (`call_rules.rs`).
@@ -45,7 +46,7 @@ use crate::{
     SettingsStore, Theme,
 };
 use app_store::DevicePermission;
-use appearance::{Density, MessageStyle, PortalChange, PortalSettings, Rgb};
+use appearance::{PortalChange, PortalSettings, Rgb};
 use session::OpenChatAt;
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::RefCell;
@@ -66,6 +67,8 @@ pub(super) use push::*;
 // The UI tests play desktop portal changes.
 #[cfg(test)]
 pub(crate) use push::portal_changed;
+#[cfg(test)]
+pub(crate) use push::{apply_look, size_tokens_read};
 mod issue;
 mod misc;
 use misc::*;
@@ -77,6 +80,7 @@ mod call_rules;
 use call_rules::*;
 mod add;
 mod fonts;
+mod look;
 mod switch;
 mod themes;
 pub use themes::route_theme_preview;
@@ -140,12 +144,16 @@ struct Ctl {
     /// The active account's label (`session::Config.account`): its own theme wins over the app
     /// choice. Known at start; switching accounts restarts IronTeams.
     account: Option<String>,
-    /// The theme fallbacks already logged, so each is logged once.
+    /// The theme and style fallbacks already logged, so each is logged once.
     logged_fallbacks: HashSet<appearance::Fallback>,
+    /// The style clamps already logged (role, from, to), so each is logged once.
+    logged_clamps: HashSet<(&'static str, i32, i32)>,
     /// Runs `look_changed` once a minute while a schedule picks the theme.
     schedule_timer: Option<slint::Timer>,
     /// The custom theme being edited or previewed (`themes.rs`).
     editor: Option<themes::Editor>,
+    /// The count of a look being tried (`look.rs`).
+    trial: look::Trial,
 }
 
 /// What the button of the banner does, for the banners Settings shows.

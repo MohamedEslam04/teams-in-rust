@@ -383,7 +383,7 @@ component Benefit inherits Rectangle {
         y: (root.height - 32px) / 2;
         width: 32px;
         height: 32px;
-        border-radius: 9px;
+        border-radius: Theme.radius-brand-benefit-icon;
         background: Theme.accent-wash;
         border-width: Theme.high-contrast ? 1px : 0px;
         border-color: Theme.accent;
@@ -405,7 +405,7 @@ component Benefit inherits Rectangle {
         height: self.preferred-height;
         text: root.text;
         color: Theme.fg-muted;
-        font-size: 14px * Theme.font-scale;
+        font-size: Theme.text-brand-benefit;
         wrap: word-wrap;
         horizontal-alignment: Theme.start-align;
     }
@@ -457,8 +457,8 @@ export component SignInBrand inherits Rectangle {
         height: 40px;
         text: "IronTeams";
         color: Theme.fg;
-        font-size: 20px * Theme.font-scale;
-        font-weight: 700;
+        font-size: Theme.text-brand-name;
+        font-weight: Theme.weight-brand-name;
         vertical-alignment: center;
         horizontal-alignment: Theme.start-align;
         accessible-role: none;
@@ -474,12 +474,12 @@ export component SignInBrand inherits Rectangle {
         width: root.width - 2 * root.pad;
         height: foot-lay.preferred-height;
         foot-lay := VerticalLayout {
-            spacing: 14px;
+            spacing: Theme.gap-brand-foot;
             Text {
                 text: @tr("Microsoft Teams, as a fast native app");
                 color: Theme.fg;
-                font-size: (root.roomy ? 28px : 22px) * Theme.font-scale;
-                font-weight: 700;
+                font-size: root.roomy ? Theme.text-brand-tagline-roomy : Theme.text-brand-tagline;
+                font-weight: Theme.weight-brand-tagline;
                 wrap: word-wrap;
                 horizontal-alignment: Theme.start-align;
             }

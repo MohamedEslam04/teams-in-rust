@@ -54,8 +54,15 @@ pub(super) fn has_clip(html: &str) -> bool {
         || teams_proto::video_clip::split_video(html).is_some()
 }
 
-/// Parses a row's text: `html` (the shown HTML) and `props_json` (its properties).
-pub(super) fn parse(html: &str, props_json: &str) -> Parsed {
+/// What a row's version takes from the learned ticket map: a number that changes whenever the
+/// answer for some prefix does (`TicketMap::revision`), so every row is parsed again once.
+pub(super) fn tickets_version(tickets: &render::TicketMap) -> u64 {
+    tickets.revision().wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+/// Parses a row's text: `html` (the shown HTML), `props_json` (its properties) and the ticket
+/// ids `tickets` knows, which become links to their Linear issue.
+pub(super) fn parse(html: &str, props_json: &str, tickets: &render::TicketMap) -> Parsed {
     let props: Value = serde_json::from_str(props_json).unwrap_or_else(|_| json!({}));
     // Voice messages are drawn as players: their "▶ Play" link leaves the text.
     let split = teams_proto::cards::split_voice(html);
@@ -71,6 +78,9 @@ pub(super) fn parse(html: &str, props_json: &str) -> Parsed {
     let mut rich = render::parse_teams_html(&html);
     // A URL typed or pasted as plain text is a link too.
     render::linkify(&mut rich);
+    // A ticket id of a learned prefix is a link too, to its issue in Linear (after the URLs, so
+    // an id inside an address stays part of it).
+    render::linkify_tickets(&mut rich, tickets);
     let urls = render::links(&rich);
     let joins: Vec<String> = urls
         .iter()
@@ -85,9 +95,12 @@ pub(super) fn parse(html: &str, props_json: &str) -> Parsed {
             title: render::loop_title(u),
         })
         .collect();
+    // A mention of a person is a link to their profile card (after `urls`: it is no web link).
+    let people = crate::markdown::mention_people(&props);
+    crate::markdown::link_mentions(&mut rich, &people);
     let mut body = render_blocks(&rich);
     // Headings, tables and colors (the plan's 5.4): the richer model draws the body.
-    crate::markdown::upgrade_rich(&mut body, &html);
+    crate::markdown::upgrade_rich_people(&mut body, &html, &people, tickets);
     Parsed {
         props,
         voices,
@@ -179,7 +192,11 @@ mod tests {
             return p;
         }
         *parses += 1;
-        let p = Arc::new(parse(&r.content_html, &r.reactions_json));
+        let p = Arc::new(parse(
+            &r.content_html,
+            &r.reactions_json,
+            &render::TicketMap::default(),
+        ));
         memo.insert(&r.id, v, p.clone());
         p
     }
@@ -222,6 +239,70 @@ mod tests {
         let p = lookup(&mut memo, &r, &mut parses);
         assert_eq!(parses, 2);
         assert_eq!(p.props["r"][0]["key"], "like");
+    }
+
+    #[test]
+    fn a_mention_of_a_person_links_to_their_card_and_is_no_web_link() {
+        let p = parse(
+            r#"<p><span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Sara</span> and the <span itemscope itemtype="http://schema.skype.com/Mention" itemid="1">General</span> channel</p>"#,
+            r#"{"m":[{"itemid":0,"mri":"8:orgid:00000000-0000-0000-0000-000000000001","mentionType":"person"},{"itemid":1,"mri":"19:abc@thread.tacv2","mentionType":"channel"}]}"#,
+            &render::TicketMap::default(),
+        );
+        let md = &p.body.markdown;
+        assert!(
+            md.contains("](kelma-person:8:orgid:00000000-0000-0000-0000-000000000001)"),
+            "{md}"
+        );
+        assert_eq!(md.matches("](").count(), 1, "a channel has no card: {md}");
+        assert!(p.urls.is_empty(), "{:?}", p.urls);
+    }
+
+    fn acme() -> render::TicketMap {
+        let mut m = render::TicketMap::default();
+        m.learn("AGH", "acme");
+        m
+    }
+
+    #[test]
+    fn a_learned_ticket_id_is_a_link_and_shows_in_the_urls() {
+        let p = parse("<p>خلصت AGH-340 ومستني</p>", "{}", &acme());
+        assert_eq!(p.urls, ["https://linear.app/acme/issue/AGH-340"]);
+        assert!(
+            p.body
+                .markdown
+                .contains("[AGH-340](https://linear.app/acme/issue/AGH-340)"),
+            "{}",
+            p.body.markdown
+        );
+        assert_eq!(
+            p.body.plain, "خلصت AGH-340 ومستني",
+            "the words stay as typed"
+        );
+        assert!(p.joins.is_empty() && p.loops.is_empty());
+    }
+
+    #[test]
+    fn ticket_ids_in_code_or_of_unknown_prefixes_stay_plain() {
+        let p = parse(
+            "<p>UTF-8, PRO-9 and <code>AGH-5</code> and https://example.com/AGH-6</p>",
+            "{}",
+            &acme(),
+        );
+        assert_eq!(p.urls, ["https://example.com/AGH-6"]);
+    }
+
+    #[test]
+    fn a_new_ticket_map_is_a_new_version_of_every_row() {
+        let empty = render::TicketMap::default();
+        assert_eq!(tickets_version(&empty), 0, "no map changes no version");
+        assert_ne!(tickets_version(&acme()), tickets_version(&empty));
+        let mut more = acme();
+        more.learn("AGH", "acme");
+        assert_eq!(
+            tickets_version(&more),
+            tickets_version(&acme()),
+            "a count going up does not"
+        );
     }
 
     #[test]
@@ -271,7 +352,7 @@ mod tests {
     #[test]
     fn voice_and_video_parts_leave_the_text() {
         let html = r#"<p>clip</p><video src="https://x.example/v.mp4"></video>"#;
-        let direct = parse(html, "{}");
+        let direct = parse(html, "{}", &render::TicketMap::default());
         // Whatever the splitters take out, the memo keeps the same as a fresh parse would give.
         let mut memo = MsgMemo::default();
         let mut parses = 0;

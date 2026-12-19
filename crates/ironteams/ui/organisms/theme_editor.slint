@@ -80,10 +80,10 @@ component ThemeColourRow inherits Rectangle {
     height: 66px;
     over := TouchArea {
         VerticalLayout {
-            spacing: 4px;
-            Text { text: root.name; color: root.c.fg; font-size: Theme.font-body; font-weight: 600; accessible-role: none; }
+            spacing: Theme.gap-theme-colour-row;
+            Text { text: root.name; color: root.c.fg; font-size: Theme.font-body; font-weight: Theme.weight-theme-colour-row-name; accessible-role: none; }
             HorizontalLayout {
-                spacing: 12px;
+                spacing: Theme.gap-theme-colour-row-swatches;
                 Rectangle {
                     width: 96px;
                     hex-box := HexField {
@@ -110,7 +110,7 @@ component ThemeColourRow inherits Rectangle {
                     width: 24px;
                     height: 24px;
                     y: 3px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-swatch;
                     border-width: 1px;
                     border-color: root.c.border;
                     background: root.entry.colour;
@@ -134,7 +134,7 @@ component PreviewRing inherits Rectangle {
         y: 2px;
         width: max(0px, root.width - 4px);
         height: max(0px, root.height - 4px);
-        border-radius: max(0px, root.ring-radius - 2px);
+        border-radius: max(0px, root.ring-radius - 2px); // px-ok: the inner line of a ring sits 2px inside the outer one, whatever its radius
         border-width: 2px;
         border-color: Fixed.white;
     }
@@ -158,7 +158,7 @@ component PreviewRailItem inherits Rectangle {
         y: 6px;
         width: 3px;
         height: 22px;
-        border-radius: 2px;
+        border-radius: Theme.radius-preview-rail-mark;
         background: root.active ? root.c.accent : transparent;
     }
     Icon {
@@ -175,7 +175,7 @@ component PreviewRailItem inherits Rectangle {
         width: root.width;
         text: root.label;
         color: root.active ? root.c.accent : root.c.fg-muted;
-        font-size: 10px * Theme.font-scale;
+        font-size: Theme.text-preview-rail-label;
         horizontal-alignment: center;
         overflow: elide;
         accessible-role: none;
@@ -185,9 +185,9 @@ component PreviewRailItem inherits Rectangle {
         y: 1px;
         width: 15px;
         height: 15px;
-        border-radius: 8px;
+        border-radius: Theme.radius-preview-rail-badge;
         background: root.c.unread-badge;
-        Text { text: root.badge; color: root.c.on-badge; font-size: 9px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        Text { text: root.badge; color: root.c.on-badge; font-size: Theme.text-preview-rail-badge; font-weight: Theme.weight-preview-rail-badge; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
         PreviewRing { x: -4px; y: -4px; width: 23px; height: 23px; ring-radius: 12px; on: root.badge-ring; }
     }
     PreviewRing { on: root.ring; }
@@ -207,22 +207,22 @@ component PreviewChatRow inherits Rectangle {
     in property <bool> ring;
     in property <bool> badge-ring;
     property <length> room: root.unread ? 28px : 0px;
-    border-radius: 4px;
+    border-radius: Theme.radius-preview-chat-row;
     background: root.selected ? root.c.selected : root.hovered ? root.c.surface-hover : transparent;
     Rectangle {
         x: Theme.rtl ? root.width - 6px - self.width : 6px;
         y: (root.height - self.height) / 2;
         width: 22px;
         height: 22px;
-        border-radius: 11px;
+        border-radius: Theme.radius-preview-avatar;
         background: root.c.accent-strong;
-        Text { text: root.initials; color: root.c.on-accent; font-size: 9px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        Text { text: root.initials; color: root.c.on-accent; font-size: Theme.text-preview-avatar-initials; font-weight: Theme.weight-preview-avatar-initials; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
         Rectangle {
             x: parent.width - 8px;
             y: parent.height - 8px;
             width: 9px;
             height: 9px;
-            border-radius: 5px;
+            border-radius: Theme.radius-preview-presence;
             border-width: 1px;
             border-color: root.c.bg;
             background: root.dot;
@@ -234,8 +234,8 @@ component PreviewChatRow inherits Rectangle {
         height: root.height;
         text: root.name;
         color: root.c.fg;
-        font-size: 12px * Theme.font-scale;
-        font-weight: root.unread ? 700 : 400;
+        font-size: Theme.text-preview-chat-name;
+        font-weight: root.unread ? Theme.weight-preview-chat-name-unread : Theme.weight-preview-chat-name;
         horizontal-alignment: Theme.start-align;
         vertical-alignment: center;
         overflow: elide;
@@ -251,9 +251,9 @@ component PreviewChatRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             width: 16px;
             height: 16px;
-            border-radius: 8px;
+            border-radius: Theme.radius-preview-chat-badge;
             background: root.c.unread-badge;
-            Text { text: "3"; color: root.c.on-badge; font-size: 10px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            Text { text: "3"; color: root.c.on-badge; font-size: Theme.text-preview-chat-badge; font-weight: Theme.weight-preview-chat-badge; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
         }
         PreviewRing { on: root.badge-ring; ring-radius: 13px; }
     }
@@ -287,7 +287,7 @@ component ThemePreview inherits Rectangle {
     pure function mirror(x: length, w: length, total: length) -> length {
         return Theme.rtl ? total - x - w : x;
     }
-    border-radius: 6px;
+    border-radius: Theme.radius-theme-preview;
     border-width: 1px;
     border-color: root.c.border;
     clip: true;
@@ -314,7 +314,7 @@ component ThemePreview inherits Rectangle {
             height: parent.height - 10px;
             x: (root.width - self.width) / 2;
             y: 5px;
-            border-radius: 4px;
+            border-radius: Theme.radius-preview-search;
             border-width: 1px;
             border-color: SettingsStore.editor-content.border;
             background: SettingsStore.editor-content.panel;
@@ -325,7 +325,7 @@ component ThemePreview inherits Rectangle {
                 height: parent.height;
                 text: @tr("Search");
                 color: SettingsStore.editor-content.fg-subtle;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-preview-search;
                 horizontal-alignment: Theme.start-align;
                 vertical-alignment: center;
                 overflow: elide;
@@ -343,7 +343,7 @@ component ThemePreview inherits Rectangle {
         height: root.height - root.bar-h;
         background: SettingsStore.editor-nav.rail;
         VerticalLayout {
-            padding-top: 6px;
+            padding-top: Theme.pad-preview-rail-top;
             alignment: start;
             PreviewRailItem { c: SettingsStore.editor-nav; icon: @image-url("../icons/activity.svg"); label: @tr("Activity"); badge: "2"; compact: root.compact; ring: root.f == 1; badge-ring: root.f == 7; }
             PreviewRailItem { c: SettingsStore.editor-nav; icon: @image-url("../icons/chat.svg"); label: @tr("Chat"); active: true; compact: root.compact; ring: root.f == 1 || root.f == 5; }
@@ -360,8 +360,8 @@ component ThemePreview inherits Rectangle {
         height: root.height - root.bar-h;
         background: SettingsStore.editor-nav.bg;
         VerticalLayout {
-            padding: 6px;
-            spacing: 2px;
+            padding: Theme.pad-preview-chat-list;
+            spacing: Theme.gap-preview-chat-list;
             alignment: start;
             if !root.compact: Rectangle {
                 height: 26px;
@@ -370,8 +370,8 @@ component ThemePreview inherits Rectangle {
                     height: parent.height;
                     text: @tr("Chat");
                     color: SettingsStore.editor-nav.fg;
-                    font-size: 14px * Theme.font-scale;
-                    font-weight: 700;
+                    font-size: Theme.text-preview-list-title;
+                    font-weight: Theme.weight-preview-list-title;
                     horizontal-alignment: Theme.start-align;
                     vertical-alignment: center;
                     overflow: elide;
@@ -407,8 +407,8 @@ component ThemePreview inherits Rectangle {
                         width: max(0px, parent.width - 20px);
                         text: @tr("Alex Morgan");
                         color: SettingsStore.editor-content.fg;
-                        font-size: 13px * Theme.font-scale;
-                        font-weight: 700;
+                        font-size: Theme.text-preview-chat-title;
+                        font-weight: Theme.weight-preview-chat-title;
                         horizontal-alignment: Theme.start-align;
                         vertical-alignment: center;
                         overflow: elide;
@@ -424,8 +424,8 @@ component ThemePreview inherits Rectangle {
                 vertical-stretch: 1;
                 clip: true;
                 VerticalLayout {
-                    padding: root.compact ? 4px : 8px;
-                    spacing: root.compact ? 4px : 6px;
+                    padding: root.compact ? Theme.pad-preview-messages-compact : Theme.pad-preview-messages;
+                    spacing: root.compact ? Theme.gap-preview-messages-compact : Theme.gap-preview-messages;
                     alignment: start;
                     if !root.compact: Rectangle {
                         height: 14px;
@@ -434,7 +434,7 @@ component ThemePreview inherits Rectangle {
                             x: (parent.width - self.width) / 2;
                             width: day.preferred-width + 12px;
                             background: SettingsStore.editor-content.bg;
-                            day := Text { text: @tr("Today"); color: SettingsStore.editor-content.fg-subtle; font-size: 10px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                            day := Text { text: @tr("Today"); color: SettingsStore.editor-content.fg-subtle; font-size: Theme.text-preview-day; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                         }
                     }
                     // Someone else's message (left out in a short preview).
@@ -443,7 +443,7 @@ component ThemePreview inherits Rectangle {
                         other := Rectangle {
                             height: root.bubble-h;
                             width: min(other-text.preferred-width + 20px, parent.width * 0.85);
-                            border-radius: 6px;
+                            border-radius: Theme.radius-preview-bubble;
                             clip: true;
                             background: SettingsStore.editor-content.bubble-other;
                             other-text := Text {
@@ -452,7 +452,7 @@ component ThemePreview inherits Rectangle {
                                 height: parent.height;
                                 text: @tr("Are you around?");
                                 color: SettingsStore.editor-content.fg;
-                                font-size: 12px * Theme.font-scale;
+                                font-size: Theme.text-preview-bubble;
                                 horizontal-alignment: Theme.start-align;
                                 vertical-alignment: center;
                                 overflow: elide;
@@ -468,7 +468,7 @@ component ThemePreview inherits Rectangle {
                         mine := Rectangle {
                             height: root.bubble-h;
                             width: min(plan-text.preferred-width + link-text.preferred-width + 36px, parent.width * 0.85);
-                            border-radius: 6px;
+                            border-radius: Theme.radius-preview-bubble;
                             clip: true;
                             background: SettingsStore.editor-content.bubble-mine;
                             plan-text := Text {
@@ -477,7 +477,7 @@ component ThemePreview inherits Rectangle {
                                 height: parent.height;
                                 text: @tr("Here is the plan:");
                                 color: SettingsStore.editor-content.fg;
-                                font-size: 12px * Theme.font-scale;
+                                font-size: Theme.text-preview-bubble;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 accessible-role: none;
@@ -492,8 +492,8 @@ component ThemePreview inherits Rectangle {
                                     height: parent.height;
                                     text: "ironteams.dev/plan";
                                     color: SettingsStore.editor-content.accent;
-                                    font-size: 12px * Theme.font-scale;
-                                    font-weight: 600;
+                                    font-size: Theme.text-preview-bubble;
+                                    font-weight: Theme.weight-preview-link;
                                     vertical-alignment: center;
                                     overflow: elide;
                                     accessible-role: none;
@@ -516,7 +516,7 @@ component ThemePreview inherits Rectangle {
                             property <length> kw: min(code-text.preferred-width + 8px, max(0px, self.width - 10px - self.kx));
                             height: root.bubble-h;
                             width: min(mention-text.preferred-width + check-text.preferred-width + code-text.preferred-width + 48px, parent.width * 0.85);
-                            border-radius: 6px;
+                            border-radius: Theme.radius-preview-bubble;
                             clip: true;
                             background: SettingsStore.editor-content.bubble-mention;
                             Rectangle {
@@ -529,8 +529,8 @@ component ThemePreview inherits Rectangle {
                                     height: parent.height;
                                     text: @tr("@Alex");
                                     color: SettingsStore.editor-content.mention;
-                                    font-size: 12px * Theme.font-scale;
-                                    font-weight: 700;
+                                    font-size: Theme.text-preview-bubble;
+                                    font-weight: Theme.weight-preview-mention;
                                     vertical-alignment: center;
                                     overflow: elide;
                                     accessible-role: none;
@@ -543,7 +543,7 @@ component ThemePreview inherits Rectangle {
                                 height: parent.height;
                                 text: @tr("can you check");
                                 color: SettingsStore.editor-content.fg;
-                                font-size: 12px * Theme.font-scale;
+                                font-size: Theme.text-preview-bubble;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 accessible-role: none;
@@ -555,7 +555,7 @@ component ThemePreview inherits Rectangle {
                                 Rectangle {
                                     y: (parent.height - self.height) / 2;
                                     height: 18px;
-                                    border-radius: 3px;
+                                    border-radius: Theme.radius-preview-code;
                                     background: SettingsStore.editor-content.code-bg;
                                     code-text := Text {
                                         x: 4px;
@@ -563,7 +563,7 @@ component ThemePreview inherits Rectangle {
                                         height: parent.height;
                                         text: "fix.rs";
                                         color: SettingsStore.editor-content.fg;
-                                        font-size: 11px * Theme.font-scale;
+                                        font-size: Theme.text-preview-code;
                                         vertical-alignment: center;
                                         overflow: elide;
                                         accessible-role: none;
@@ -583,7 +583,7 @@ component ThemePreview inherits Rectangle {
                     y: 6px;
                     width: parent.width - 16px;
                     height: parent.height - 12px;
-                    border-radius: 6px;
+                    border-radius: Theme.radius-preview-box;
                     border-width: 1px;
                     border-color: SettingsStore.editor-content.border;
                     background: SettingsStore.editor-content.surface;
@@ -593,7 +593,7 @@ component ThemePreview inherits Rectangle {
                         height: parent.height;
                         text: @tr("Type a message");
                         color: SettingsStore.editor-content.fg-subtle;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-preview-box-hint;
                         horizontal-alignment: Theme.start-align;
                         vertical-alignment: center;
                         overflow: elide;
@@ -613,9 +613,9 @@ component ThemePreview inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                         width: 52px;
                         height: min(24px, parent.height - 8px);
-                        border-radius: 4px;
+                        border-radius: Theme.radius-preview-send;
                         background: SettingsStore.editor-content.accent;
-                        Text { text: @tr("Send"); color: SettingsStore.editor-content.on-accent; font-size: 11px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        Text { text: @tr("Send"); color: SettingsStore.editor-content.on-accent; font-size: Theme.text-preview-send; font-weight: Theme.weight-preview-send; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                         ring-send := PreviewRing { on: root.f == 5; ring-radius: 4px; }
                     }
                     ring-box := PreviewRing { on: root.f == 3; ring-radius: 6px; }
@@ -669,7 +669,7 @@ export component ThemeEditorLayer inherits Rectangle {
                     width: root.wide ? max(0px, body.width - root.colours-w - root.gap) : body.width;
                     height: root.wide ? body.height : body.above-h;
                     VerticalLayout {
-                        spacing: 6px;
+                        spacing: Theme.gap-theme-editor-preview;
                         alignment: start;
                         preview := ThemePreview {
                             c: root.c;
@@ -694,8 +694,8 @@ export component ThemeEditorLayer inherits Rectangle {
                     width: root.wide && root.show-preview ? root.colours-w : body.width;
                     height: max(0px, body.height - body.above-h);
                     VerticalLayout {
-                        spacing: 12px;
-                        padding-right: 12px;
+                        spacing: Theme.gap-theme-editor-colours;
+                        padding-right: Theme.pad-theme-editor-colours-end;
                         Field {
                             c: root.c;
                             label: @tr("Name");
@@ -709,7 +709,7 @@ export component ThemeEditorLayer inherits Rectangle {
                         if SettingsStore.editor-mode == "import" && SettingsStore.editor-line != "": Text {
                             text: SettingsStore.editor-line;
                             color: root.c.fg-muted;
-                            font-size: 11px * Theme.font-scale;
+                            font-size: Theme.text-theme-editor-line;
                             wrap: word-wrap;
                             accessible-role: text;
                             accessible-label: @tr("Theme line");
@@ -725,14 +725,14 @@ export component ThemeEditorLayer inherits Rectangle {
                             accessible-value: self.text;
                         }
                         if SettingsStore.editor-mode != "import" || SettingsStore.editor-error == "": VerticalLayout {
-                            spacing: 12px;
+                            spacing: Theme.gap-theme-editor-rows;
                             for r[i] in SettingsStore.editor-rows: ThemeColourRow {
                                 c: root.c;
                                 index: i;
                                 entry: r;
                                 readonly: SettingsStore.editor-mode == "import";
                             }
-                            Text { text: @tr("Contrast"); color: root.c.fg; font-size: Theme.font-body; font-weight: 600; accessible-role: none; }
+                            Text { text: @tr("Contrast"); color: root.c.fg; font-size: Theme.font-body; font-weight: Theme.weight-theme-editor-heading; accessible-role: none; }
                             if SettingsStore.editor-failing.length == 0: Text {
                                 text: @tr("All contrast checks pass.");
                                 color: root.c.fg-muted;
@@ -758,10 +758,10 @@ export component ThemeEditorLayer inherits Rectangle {
                             }
                             for a in SettingsStore.editor-adjusted: HorizontalLayout {
                                 height: 22px;
-                                spacing: 8px;
+                                spacing: Theme.gap-theme-editor-adjusted;
                                 Text { text: a.token; color: root.c.fg; font-size: Theme.font-small; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                Rectangle { width: 40px; border-radius: 4px; border-width: 1px; border-color: root.c.border; background: a.picked; accessible-role: none; }
-                                Rectangle { width: 40px; border-radius: 4px; border-width: 1px; border-color: root.c.border; background: a.drawn; accessible-role: none; }
+                                Rectangle { width: 40px; border-radius: Theme.radius-swatch; border-width: 1px; border-color: root.c.border; background: a.picked; accessible-role: none; }
+                                Rectangle { width: 40px; border-radius: Theme.radius-swatch; border-width: 1px; border-color: root.c.border; background: a.drawn; accessible-role: none; }
                             }
                             Check {
                                 c: root.c;
@@ -775,7 +775,7 @@ export component ThemeEditorLayer inherits Rectangle {
                 }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: end;
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.command("editor-cancel", ""); } }
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Save"); primary: true; enabled: SettingsStore.editor-can-save; clicked => { SettingsStore.command("editor-save", ""); } }
@@ -784,7 +784,9 @@ export component ThemeEditorLayer inherits Rectangle {
     }
 }
 
-// Import: a line someone sent, pasted here. Preview opens the editor in `import` mode with it.
+// Import: a line someone sent, pasted here. Preview opens the editor in `import` mode with a theme
+// line, or tries a look line on the window with the Keep/Revert bar; a look line that cannot be
+// read leaves the dialog open with one sentence under the box.
 export component ImportThemeLayer inherits Rectangle {
     in property <Tokens> c: Theme.content;
     background: root.c.scrim;
@@ -796,25 +798,34 @@ export component ImportThemeLayer inherits Rectangle {
         }
         DialogFrame {
             c: root.c;
-            title: @tr("Import theme");
+            title: SettingsStore.import-look ? @tr("look" => "Import look") : @tr("Import theme");
             dialog-width: min(480px, root.width - 32px);
             height: 250px;
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             close => { SettingsStore.import-open = false; }
-            Text { text: @tr("Paste the theme line you were sent."); color: root.c.fg-muted; font-size: Theme.font-small; wrap: word-wrap; }
+            Text { text: SettingsStore.import-look ? @tr("look" => "Paste the look line you were sent.") : @tr("Paste the theme line you were sent."); color: root.c.fg-muted; font-size: Theme.font-small; wrap: word-wrap; }
             line := Field {
                 c: root.c;
                 variant: FieldVariant.bare;
                 multiline: true;
-                placeholder: @tr("Theme line");
+                placeholder: SettingsStore.import-look ? @tr("look" => "Look line") : @tr("Theme line");
                 autofocus: true;
             }
+            if SettingsStore.editor-error != "": Text {
+                text: SettingsStore.share-error(SettingsStore.editor-error);
+                color: root.c.danger-text;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: @tr("Problem");
+                accessible-value: self.text;
+            }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: end;
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.import-open = false; } }
-                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); primary: true; clicked => { SettingsStore.command("theme-import", line.text); } }
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); primary: true; clicked => { SettingsStore.command(SettingsStore.import-look ? "look-import" : "theme-import", line.text); } }
             }
         }
     }
@@ -855,7 +866,7 @@ export component RenameThemeLayer inherits Rectangle {
                 accessible-value: self.text;
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: end;
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.rename-id = ""; } }
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Save"); primary: true; clicked => { SettingsStore.command("theme-rename", SettingsStore.j2(SettingsStore.rename-id, rename-field.text)); } }
@@ -900,7 +911,7 @@ export component ThemeTileMenuLayer inherits Rectangle {
                 accessible-role: text;
             }
             if SettingsStore.tile-menu-confirm: HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: end;
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { root.close(); } }
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Delete"); danger: true; clicked => { SettingsStore.command("theme-delete", SettingsStore.tile-menu-id); root.close(); } }

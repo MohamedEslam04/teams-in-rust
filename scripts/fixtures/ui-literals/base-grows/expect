@@ -1,0 +1,4 @@
+count atoms/x.slint 3 0 0 0 0 0 0
+exit 1
+out atoms/x.slint has 3 radius literals, the base has 2
+out atoms/x.slint:3: border-radius: 6px is a literal

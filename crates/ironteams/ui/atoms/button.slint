@@ -9,6 +9,8 @@ import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
 import { Icon } from "widgets.slint";
+import { TipSource } from "tooltip.slint";
+import { FocusRing } from "focus_ring.slint";
 
 export enum ButtonVariant {
     // Dialog buttons of the Teams pages: filled, bold label.
@@ -36,8 +38,8 @@ export enum ButtonVariant {
     solid,
     // Call screens' text buttons: Join now, Cancel, Rejoin.
     action,
-    // The call window's top bar: an icon over a label, with a hover tooltip
-    // that also shows on a disabled button to say why.
+    // The call window's top bar: an icon over a label, with the app's tooltip
+    // (`tip`) that also shows on a disabled button to say why.
     call,
 }
 
@@ -52,7 +54,8 @@ component ButtonBody inherits Rectangle {
     in property <bool> active: false;
     // `kit` and `command`: a chevron after the label (the button opens a menu).
     in property <bool> chevron: false;
-    // `call`: the hover tooltip and accessible description.
+    // The tooltip (shown on hover and on Tab focus, also while disabled) and the accessible
+    // description. The `call` buttons use it; any variant may.
     in property <string> tip;
     // `call`: a toggle (a raised hand, an open panel).
     in property <bool> checkable: false;
@@ -79,31 +82,34 @@ component ButtonBody inherits Rectangle {
     property <bool> has-icon: root.icon.width > 0;
     property <length> icon-part: root.inline-row && root.has-icon ? 16px + 6px : 0px;
     property <length> chevron-part: root.inline-row && root.chevron ? 6px + 12px : 0px;
-    property <bool> hover: touch.has-hover;
+    // A disabled button has no hover look.
+    property <bool> hover: touch.has-hover && root.enabled;
     property <bool> hot: touch.has-hover && root.enabled;
-    // `settings`: reached with Tab; the ring shows for the keyboard only.
-    property <bool> tabbable: root.variant == ButtonVariant.settings && root.enabled;
+    // Every enabled button is reached with Tab; the ring shows for the keyboard only. Only a
+    // `settings` button also takes the keys on a click (a toolbar button leaves them where they
+    // are, in the text box).
+    property <bool> tabbable: root.enabled;
     property <bool> focus-visible: false;
     // The width the label (and icon) asks for.
     out property <length> natural-width: max(root.base-width, root.pad * 2 + root.icon-part + lbl.preferred-width + root.chevron-part);
 
+    // Each variant's height, taller when the text is scaled up.
     height: root.variant == ButtonVariant.settings ? max(30px, lbl.preferred-height + 14px)
-        : root.variant == ButtonVariant.toolbar || root.variant == ButtonVariant.card || root.variant == ButtonVariant.subtle ? 28px
-        : root.variant == ButtonVariant.accent-outline ? 30px
-        : root.variant == ButtonVariant.flat || root.variant == ButtonVariant.action ? 34px
-        : root.variant == ButtonVariant.solid ? 26px
-        : root.variant == ButtonVariant.call ? 50px
-        : 32px;
+        : root.variant == ButtonVariant.toolbar || root.variant == ButtonVariant.card || root.variant == ButtonVariant.subtle ? max(28px, lbl.preferred-height + 10px)
+        : root.variant == ButtonVariant.accent-outline ? max(30px, lbl.preferred-height + 10px)
+        : root.variant == ButtonVariant.flat || root.variant == ButtonVariant.action ? max(34px, lbl.preferred-height + 12px)
+        : root.variant == ButtonVariant.solid ? max(26px, lbl.preferred-height + 8px)
+        : root.variant == ButtonVariant.call ? max(50px, lbl.preferred-height + 33px)
+        : max(32px, lbl.preferred-height + 12px);
 
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.tip;
-    // The calendar's buttons never said they were disabled; their clicks are ignored instead.
-    accessible-enabled: root.variant == ButtonVariant.toolbar ? true : root.enabled;
+    accessible-enabled: root.enabled;
     accessible-checkable: root.variant == ButtonVariant.toggle ? root.active : root.checkable;
     accessible-checked: root.variant == ButtonVariant.toggle || root.stacked ? root.active : false;
     accessible-action-default => {
-        if root.enabled || root.variant == ButtonVariant.toolbar {
+        if root.enabled {
             root.clicked();
         }
     }
@@ -112,11 +118,11 @@ component ButtonBody inherits Rectangle {
     // or an animated colour makes Slint copy the whole button into every screen instead of
     // sharing one (ui/README.md, "Shared components").
     body := Rectangle {
-        border-radius: root.stacked ? 6px : 4px;
-        opacity: root.enabled ? 1.0
-            : root.inline-row ? 0.4
-            : root.variant == ButtonVariant.accent-outline || root.variant == ButtonVariant.flat ? 0.5
-            : 1.0;
+        border-radius: root.stacked ? Theme.radius-button-stacked : Theme.radius-button;
+        // Disabled: 0.4, except the variants that draw a disabled look of their own (a grey fill
+        // and grey text) and the call bar, which dims its icon and label.
+        opacity: root.enabled || root.variant == ButtonVariant.dialog || root.variant == ButtonVariant.settings || root.variant == ButtonVariant.toolbar || root.stacked ? 1.0
+            : 0.4;
         border-width: root.variant == ButtonVariant.dialog || root.variant == ButtonVariant.settings ? (root.primary || root.danger ? 0px : 1px)
             : root.variant == ButtonVariant.toolbar || root.variant == ButtonVariant.card || root.variant == ButtonVariant.solid || root.variant == ButtonVariant.action ? (root.primary ? 0px : 1px)
             : root.variant == ButtonVariant.kit ? (root.primary || root.active ? 0px : 1px)
@@ -169,7 +175,7 @@ component ButtonBody inherits Rectangle {
             height: root.inline-row ? root.height : self.preferred-height;
             opacity: root.stacked && !root.enabled ? 0.4 : 1;
             text: root.label;
-            color: root.variant == ButtonVariant.dialog ? (root.enabled ? (root.primary ? root.c.on-accent : root.danger ? root.c.on-danger : root.c.fg-strong) : root.c.fg-subtle)
+            color: root.variant == ButtonVariant.dialog ? (root.enabled ? (root.primary ? root.c.on-accent : root.danger ? root.c.on-danger : root.c.fg) : root.c.fg-subtle)
                 : root.variant == ButtonVariant.settings ? (!root.enabled ? root.c.fg-subtle : (root.primary || root.danger ? (root.danger ? root.c.on-danger : root.c.on-accent) : root.c.fg))
                 : root.variant == ButtonVariant.toolbar ? (!root.enabled ? root.c.fg-subtle : (root.danger && !root.primary ? root.c.danger-text : root.c.fg))
                 : root.inline-row ? (root.primary ? root.c.on-accent : (root.danger ? root.c.danger : root.c.fg))
@@ -179,9 +185,9 @@ component ButtonBody inherits Rectangle {
                 : root.stacked ? (root.danger ? root.c.on-danger : root.c.fg-muted)
                 : root.c.fg;
             font-size: root.text-size;
-            font-weight: root.variant == ButtonVariant.dialog || root.variant == ButtonVariant.settings || root.variant == ButtonVariant.card || root.variant == ButtonVariant.solid || root.variant == ButtonVariant.action ? 600
-                : root.variant == ButtonVariant.flat && root.primary ? 600
-                : 400;
+            font-weight: root.variant == ButtonVariant.dialog || root.variant == ButtonVariant.settings || root.variant == ButtonVariant.card || root.variant == ButtonVariant.solid || root.variant == ButtonVariant.action ? Theme.weight-button-strong
+                : root.variant == ButtonVariant.flat && root.primary ? Theme.weight-button-strong
+                : Theme.weight-button;
             horizontal-alignment: root.inline-row ? left : center;
             vertical-alignment: root.stacked ? top : center;
         }
@@ -211,14 +217,14 @@ component ButtonBody inherits Rectangle {
             }
         }
         touch := TouchArea {
-            // The calendar's and the call bar's buttons keep their pointer: the call bar's tooltip
-            // also says why a button is disabled.
-            enabled: root.enabled || root.variant == ButtonVariant.toolbar || root.stacked;
+            // A disabled button still sees the pointer, so its tooltip can say why it is
+            // disabled; the click does nothing.
             mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
             clicked => {
                 if root.enabled {
-                    // The keys follow the pointer (a ring elsewhere goes), without a ring here.
-                    if root.tabbable {
+                    // A settings button takes the keys (a ring elsewhere goes), without a ring
+                    // here.
+                    if root.variant == ButtonVariant.settings {
                         keys.focus();
                     }
                     root.focus-visible = false;
@@ -226,31 +232,13 @@ component ButtonBody inherits Rectangle {
                 }
             }
         }
-        if root.focus-visible: focus-ring := Rectangle {
-            x: -3px;
-            y: -3px;
-            width: parent.width + 6px;
-            height: parent.height + 6px;
-            border-radius: 6px;
-            border-width: 2px;
-            border-color: root.c.accent;
+        TipSource {
+            text: root.tip;
+            hovered: touch.has-hover;
+            focused: root.focus-visible;
+            pressed: touch.pressed;
         }
-        if root.stacked && touch.has-hover && root.tip != "": Rectangle {
-            y: root.height + 4px;
-            x: min(0px, root.width - self.width);
-            z: 100;
-            width: tip-text.preferred-width + 16px;
-            height: tip-text.preferred-height + 10px;
-            border-radius: 4px;
-            border-width: 1px;
-            border-color: root.c.border;
-            background: root.c.surface;
-            tip-text := Text {
-                text: root.tip;
-                color: root.c.fg;
-                font-size: 12px * Theme.font-scale;
-            }
-        }
+        if root.focus-visible: focus-ring := FocusRing { c: root.c; }
     }
 }
 

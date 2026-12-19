@@ -170,8 +170,10 @@ impl Engine {
                     today(),
                     &local_offset,
                 ));
+                // "Waiting on me" counts its two hours in them.
+                self.waiting_set_hours(m.working_hours);
             }
-            Ok(_) => {}
+            Ok(m) => self.waiting_set_hours(m.working_hours),
             Err(err) if self.calendar_meta_failed("read mailbox settings", &err) => return,
             Err(_) => {}
         }

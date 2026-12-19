@@ -20,7 +20,7 @@ component PersonRow inherits Rectangle {
     in property <Tokens> c: Theme.call;
     in property <CallPerson> p;
     height: 44px;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-person-row;
     background: row-touch.has-hover && root.p.id != "" ? root.c.surface-hover : transparent;
     accessible-role: list-item;
     accessible-action-default => { if root.p.id != "" { CallStore.command("person-card", root.p.id); } }
@@ -35,9 +35,9 @@ component PersonRow inherits Rectangle {
         clicked => { CallStore.command("person-card", root.p.id); }
     }
     HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
-        spacing: 10px;
+        padding-left: Theme.pad-call-person-row-side;
+        padding-right: Theme.pad-call-person-row-side;
+        spacing: Theme.gap-call-person-row;
         Avatar {
             c: root.c;
             initials: root.p.initials;
@@ -69,6 +69,8 @@ component PersonRow inherits Rectangle {
         }
         if root.p.reaction != "": Text {
             text: root.p.reaction;
+            // A font with no colour emoji draws the glyph in this colour, never the default black.
+            color: root.c.fg;
             font-size: 18px;
             vertical-alignment: center;
             accessible-role: text;
@@ -111,7 +113,7 @@ component AbsentRow inherits Rectangle {
     in property <Tokens> c: Theme.call;
     in property <CallAbsent> a;
     height: 44px;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-person-row;
     background: row-touch.has-hover && root.a.id != "" ? root.c.surface-hover : transparent;
     accessible-role: list-item;
     accessible-label: root.a.name;
@@ -123,9 +125,9 @@ component AbsentRow inherits Rectangle {
         clicked => { CallStore.command("person-card", root.a.id); }
     }
     HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
-        spacing: 10px;
+        padding-left: Theme.pad-call-person-row-side;
+        padding-right: Theme.pad-call-person-row-side;
+        spacing: Theme.gap-call-person-row;
         Avatar {
             c: root.c;
             initials: root.a.initials;
@@ -189,10 +191,10 @@ export component PeopleSearch inherits VerticalLayout {
     callback picked(CallFound);
     // The text of the box after each edit and when a pick empties it.
     callback edited(string);
-    spacing: 4px;
+    spacing: Theme.gap-call-people-search;
     Rectangle {
         height: 34px;
-        border-radius: 4px;
+        border-radius: Theme.radius-call-search-box;
         border-width: 1px;
         border-color: input.has-focus ? root.c.accent : root.c.border;
         background: root.c.surface;
@@ -219,15 +221,15 @@ export component PeopleSearch inherits VerticalLayout {
     if input.text != "": VerticalLayout {
         for f in CallStore.found: Rectangle {
             height: 40px;
-            border-radius: 4px;
+            border-radius: Theme.radius-call-found-row;
             background: row-touch.has-hover ? root.c.surface-hover : transparent;
             accessible-role: list-item;
             accessible-label: f.name;
             accessible-description: f.subtitle;
             accessible-action-default => { input.text = ""; root.edited(""); root.picked(f); }
             HorizontalLayout {
-                padding-left: 6px;
-                spacing: 8px;
+                padding-left: Theme.pad-call-found-row-start;
+                spacing: Theme.gap-call-found-row;
                 Avatar { c: root.c; initials: f.initials; size: 26px; y: 7px; }
                 VerticalLayout {
                     alignment: center;
@@ -267,8 +269,8 @@ export component PeoplePanel inherits Rectangle {
         triggered => { root.copied = false; }
     }
     VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
+        padding: Theme.pad-call-side-panel;
+        spacing: Theme.gap-call-people;
         PanelHeader { c: root.c; title: @tr("People"); }
         PeopleSearch {
             c: root.c;
@@ -296,7 +298,7 @@ export component PeoplePanel inherits Rectangle {
         }
         if CallStore.can-moderate: HorizontalLayout {
             alignment: start;
-            spacing: 6px;
+            spacing: Theme.gap-call-people-actions;
             Button { c: root.c; variant: ButtonVariant.toolbar;
                 label: @tr("Mute all");
                 clicked => {
@@ -315,7 +317,7 @@ export component PeoplePanel inherits Rectangle {
             }
         }
         if CallStore.can-moderate && root.mute-asking: VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-call-people-mute;
             Text {
                 text: @tr("Mute everyone else in the meeting?");
                 color: root.c.fg;
@@ -331,7 +333,7 @@ export component PeoplePanel inherits Rectangle {
             }
             HorizontalLayout {
                 alignment: start;
-                spacing: 6px;
+                spacing: Theme.gap-call-people-mute-buttons;
                 Button { c: root.c; variant: ButtonVariant.toolbar;
                     label: @tr("Mute everyone");
                     clicked => {
@@ -380,8 +382,11 @@ export component PeoplePanel inherits Rectangle {
                 }
                 if CallStore.in-lobby > 0: HorizontalLayout {
                     height: 32px;
-                    padding-left: 10px;
-                    spacing: 8px;
+                    // Room on both sides, so "Admit all" is not against the panel's edge.
+                    padding: Theme.pad-call-lobby;
+                    padding-top: 0px;
+                    padding-bottom: 0px;
+                    spacing: Theme.gap-call-lobby;
                     Text {
                         text: @tr("Waiting in lobby ({})", CallStore.in-lobby);
                         color: root.c.fg-muted;
@@ -436,8 +441,8 @@ export component MorePanel inherits Rectangle {
     in property <bool> fold: false;
     background: root.c.panel;
     VerticalLayout {
-        padding: 12px;
-        spacing: 12px;
+        padding: Theme.pad-call-side-panel;
+        spacing: Theme.gap-call-side-panel;
         PanelHeader { c: root.c; title: @tr("More"); }
         // Taller than a short window: the panel scrolls, and an open device list with it.
         ScrollView {
@@ -446,11 +451,11 @@ export component MorePanel inherits Rectangle {
             content-width: self.width;
             VerticalLayout {
                 width: parent.width;
-                spacing: 12px;
+                spacing: Theme.gap-call-more;
                 alignment: start;
                 if root.fold: HorizontalLayout {
                     alignment: start;
-                    spacing: 4px;
+                    spacing: Theme.gap-call-more-row;
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/people.svg");
                         label: @tr("People");
@@ -482,7 +487,7 @@ export component MorePanel inherits Rectangle {
                 }
                 if root.fold && CallStore.kind == "direct": HorizontalLayout {
                     alignment: start;
-                    spacing: 4px;
+                    spacing: Theme.gap-call-more-row;
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/pause.svg");
                         label: CallStore.held ? @tr("Resume") : @tr("Hold");
@@ -509,7 +514,7 @@ export component MorePanel inherits Rectangle {
                 Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Record and transcribe"); }
                 // Stacked, full width: side by side they ran out of the panel.
                 VerticalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-call-more-stack;
                     FlexButton { c: root.c; variant: ButtonVariant.action;
                         label: CallStore.recording ? @tr("Stop recording") : @tr("Start recording");
                         clicked => { CallStore.command("recording", CallStore.recording ? "stop" : "start"); }

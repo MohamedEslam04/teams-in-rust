@@ -279,6 +279,12 @@ impl SettingsEnv {
                                 "drift.txt",
                                 crate::backend::drift_store::bundle_text(&report_paths.data_dir),
                             ),
+                            (
+                                "style.txt",
+                                crate::backend::settings::style_bundle_text(
+                                    &report_paths.config_dir,
+                                ),
+                            ),
                         ],
                     )
                     .map(|p| p.display().to_string())

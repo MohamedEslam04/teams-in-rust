@@ -283,6 +283,7 @@ fn search(w: &AppWindow, c: &mut Ctl, text: &str) {
     c.message_timer.stop();
     let f = w.global::<FindStore>();
     f.set_query(s(text));
+    leave_settings(w);
     w.set_view(s("search"));
     f.invoke_command(s("search"), s(text));
     w.global::<TopBarStore>().set_search_open(false);
@@ -314,6 +315,14 @@ fn show_opening(w: &AppWindow, c: &Ctl, kind: &str, id: &str) {
     );
 }
 
+/// Settings covers the page, so a place chosen in the dropdown must close it to be seen.
+fn leave_settings(w: &AppWindow) {
+    let g = w.global::<SettingsStore>();
+    if g.get_open() {
+        g.invoke_close();
+    }
+}
+
 fn apply(w: &AppWindow, c: &mut Ctl, pick: Pick, input: &str) {
     match pick {
         Pick::Insert(text) => {
@@ -326,6 +335,7 @@ fn apply(w: &AppWindow, c: &mut Ctl, pick: Pick, input: &str) {
             c.recents.add(input);
             save_recents(c);
             w.global::<FindStore>().set_quick_open(false);
+            leave_settings(w);
             if kind == "channel" {
                 w.set_view(s("teams"));
                 w.invoke_select_channel(s(id), s(title));
@@ -340,6 +350,7 @@ fn apply(w: &AppWindow, c: &mut Ctl, pick: Pick, input: &str) {
             c.recents.add(input);
             save_recents(c);
             clear_input(w, c);
+            leave_settings(w);
             // The engine opens the chat and lands on the message, as for a Search page hit.
             c.pending = Some(("open", id));
         }

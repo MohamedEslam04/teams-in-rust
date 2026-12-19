@@ -12,39 +12,39 @@ import { Badge, BadgeVariant } from "../atoms/chip.slint";
 component TaskRowView inherits Rectangle {
     in property <AppRow> t;
     height: 52px;
-    border-radius: 4px;
+    border-radius: Theme.radius-task-row;
     background: hover.has-hover ? Theme.surface-hover : transparent;
     accessible-role: list-item;
     accessible-label: root.t.title;
     accessible-description: root.t.badge + (root.t.subtitle != "" ? ", " + root.t.subtitle : "");
     hover := TouchArea { }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 12px;
+        padding-left: Theme.pad-task-row-side;
+        padding-right: Theme.pad-task-row-side;
+        spacing: Theme.gap-task-row;
         CheckBox { variant: CheckBoxVariant.round;
             y: 17px;
             checked: root.t.done;
-            label: root.t.done ? "Mark " + root.t.title + " as not completed" : "Complete " + root.t.title;
+            label: root.t.done ? @tr("Mark {} as not completed", root.t.title) : @tr("Complete {}", root.t.title);
             toggled => { TasksStore.command("task-toggle", root.t.id); }
         }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
             min-width: 0px;
-            Text { text: root.t.title; color: root.t.done ? Theme.fg-subtle : Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-            Text { text: root.t.subtitle + (root.t.subtitle != "" && root.t.meta != "" ? " · " : "") + root.t.meta; color: root.t.subtitle.ends-with("(overdue)") ? Theme.danger-text : Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text { text: root.t.title; color: root.t.done ? Theme.fg-subtle : Theme.fg; font-size: Theme.text-task-title; overflow: elide; }
+            Text { text: root.t.subtitle + (root.t.subtitle != "" && root.t.meta != "" ? " · " : "") + root.t.meta; color: root.t.subtitle.ends-with("(overdue)") ? Theme.danger-text : Theme.fg-subtle; font-size: Theme.text-task-subtitle; overflow: elide; }
         }
         Badge { variant: BadgeVariant.status; y: 16px; text: root.t.badge; tone: root.t.tone; }
-        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/edit.svg"); tooltip: "Edit " + root.t.title; clicked => { TasksStore.command("task-edit", root.t.id); } }
-        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/trash.svg"); tooltip: "Delete " + root.t.title; clicked => { TasksStore.command("task-delete", root.t.id); } }
+        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/edit.svg"); tooltip: @tr("Edit {}", root.t.title); clicked => { TasksStore.command("task-edit", root.t.id); } }
+        IconButton { y: 12px; size: 28px; icon: @image-url("../icons/trash.svg"); tooltip: @tr("Delete {}", root.t.title); clicked => { TasksStore.command("task-delete", root.t.id); } }
     }
 }
 
 component BoardCard inherits Rectangle {
     in property <AppRow> t;
     height: card.preferred-height + 20px;
-    border-radius: 6px;
+    border-radius: Theme.radius-task-card;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
@@ -52,11 +52,11 @@ component BoardCard inherits Rectangle {
     accessible-label: root.t.title;
     accessible-description: root.t.subtitle + " " + root.t.meta;
     card := VerticalLayout {
-        padding: 10px;
-        spacing: 3px;
-        Text { text: root.t.title; color: root.t.done ? Theme.fg-subtle : Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
-        if root.t.subtitle != "": Text { text: root.t.subtitle; color: root.t.subtitle.ends-with("(overdue)") ? Theme.danger-text : Theme.fg-subtle; font-size: 11px * Theme.font-scale; }
-        if root.t.meta != "": Text { text: root.t.meta; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; }
+        padding: Theme.pad-task-card;
+        spacing: Theme.gap-task-card;
+        Text { text: root.t.title; color: root.t.done ? Theme.fg-subtle : Theme.fg; font-size: Theme.text-task-title; wrap: word-wrap; }
+        if root.t.subtitle != "": Text { text: root.t.subtitle; color: root.t.subtitle.ends-with("(overdue)") ? Theme.danger-text : Theme.fg-subtle; font-size: Theme.text-task-subtitle; }
+        if root.t.meta != "": Text { text: root.t.meta; color: Theme.fg-subtle; font-size: Theme.text-task-subtitle; }
     }
 }
 
@@ -70,10 +70,10 @@ export component TasksView inherits Rectangle {
             ScrollView {
                 VerticalLayout {
                     width: parent.width - 12px;
-                    padding: 12px;
-                    spacing: 2px;
+                    padding: Theme.pad-tasks-nav;
+                    spacing: Theme.gap-tasks-nav;
                     alignment: start;
-                    Text { text: "Tasks"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; height: 36px; vertical-alignment: center; }
+                    Text { text: @tr("Tasks"); color: Theme.fg; font-size: Theme.text-tasks-nav-title; font-weight: Theme.weight-tasks-nav-title; height: 36px; vertical-alignment: center; }
                     for n in TasksStore.nav: VerticalLayout {
                         if n.header: KitNavHeader { label: n.title; }
                         if !n.header: KitNavRow {
@@ -89,43 +89,43 @@ export component TasksView inherits Rectangle {
             Rectangle {
                 height: 56px;
                 HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    Text { text: TasksStore.title; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "New task"; primary: true; enabled: TasksStore.can-add; clicked => { TasksStore.command("task-new", ""); } }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "List"; active: TasksStore.mode == "list"; clicked => { TasksStore.command("tasks-mode", "list"); } }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "Board"; active: TasksStore.mode == "board"; enabled: TasksStore.can-board; clicked => { TasksStore.command("tasks-mode", "board"); } }
-                    IconButton { y: 12px; icon: @image-url("../icons/sync.svg"); tooltip: "Refresh tasks"; clicked => { TasksStore.command("tasks-refresh", ""); } }
+                    padding-left: Theme.pad-apps-bar-start;
+                    padding-right: Theme.pad-apps-bar-end;
+                    spacing: Theme.gap-apps-bar;
+                    Text { text: TasksStore.title; color: Theme.fg; font-size: Theme.text-apps-bar-title; font-weight: Theme.weight-apps-bar-title; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("New task"); primary: true; enabled: TasksStore.can-add; clicked => { TasksStore.command("task-new", ""); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("List"); active: TasksStore.mode == "list"; clicked => { TasksStore.command("tasks-mode", "list"); } }
+                    Button { variant: ButtonVariant.kit; y: 12px; label: @tr("Board"); active: TasksStore.mode == "board"; enabled: TasksStore.can-board; clicked => { TasksStore.command("tasks-mode", "board"); } }
+                    IconButton { y: 12px; icon: @image-url("../icons/sync.svg"); tooltip: @tr("Refresh tasks"); clicked => { TasksStore.command("tasks-refresh", ""); } }
                 }
             }
             if TasksStore.summary != "": Rectangle {
                 height: 44px;
                 VerticalLayout {
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    spacing: 6px;
+                    padding-left: Theme.pad-tasks-summary-side;
+                    padding-right: Theme.pad-tasks-summary-side;
+                    spacing: Theme.gap-tasks-summary;
                     alignment: center;
-                    Text { text: TasksStore.summary; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; accessible-role: text; }
+                    Text { text: TasksStore.summary; color: Theme.fg-muted; font-size: Theme.text-tasks-summary; accessible-role: text; }
                     Rectangle {
                         height: 6px;
-                        border-radius: 3px;
+                        border-radius: Theme.radius-tasks-progress;
                         background: Theme.surface-hover;
                         accessible-role: progress-indicator;
                         accessible-value: Math.round(TasksStore.progress * 100) + "%";
-                        accessible-label: "Completed";
-                        Rectangle { width: parent.width * TasksStore.progress; border-radius: 3px; background: Theme.success; }
+                        accessible-label: @tr("Completed");
+                        Rectangle { width: parent.width * TasksStore.progress; border-radius: Theme.radius-tasks-progress; background: Theme.success; }
                     }
                 }
             }
-            if TasksStore.loading: KitNote { text: "Loading tasks…"; busy: true; }
+            if TasksStore.loading: KitNote { text: @tr("Loading tasks…"); busy: true; }
             if TasksStore.status != "": KitNote { text: TasksStore.status; }
             if TasksStore.mode == "list": ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     width: parent.width - 12px;
-                    padding-left: 8px;
-                    padding-right: 8px;
+                    padding-left: Theme.pad-tasks-list-side;
+                    padding-right: Theme.pad-tasks-list-side;
                     alignment: start;
                     for t in TasksStore.tasks: TaskRowView { t: t; }
                 }
@@ -133,15 +133,15 @@ export component TasksView inherits Rectangle {
             if TasksStore.mode == "board": ScrollView {
                 vertical-stretch: 1;
                 HorizontalLayout {
-                    padding: 16px;
-                    spacing: 12px;
+                    padding: Theme.pad-tasks-board;
+                    spacing: Theme.gap-tasks-board;
                     alignment: start;
                     for c in TasksStore.columns: Rectangle {
                         width: 260px;
                         VerticalLayout {
-                            spacing: 8px;
+                            spacing: Theme.gap-tasks-column;
                             alignment: start;
-                            Text { text: c.title + " (" + c.count + ")"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 700; height: 22px; }
+                            Text { text: c.title + " (" + c.count + ")"; color: Theme.fg-muted; font-size: Theme.text-tasks-column-title; font-weight: Theme.weight-tasks-column-title; height: 22px; }
                             for t in c.cards: BoardCard { t: t; }
                         }
                     }

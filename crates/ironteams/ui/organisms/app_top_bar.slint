@@ -1,10 +1,13 @@
-// The window's top bar: the logo, Back and Forward, the search box, the connection and Focus
-// notices, the More button and my photo.
+// The window's top bar: the logo, the app bar when the style puts it across the top
+// (`AppBarTop`), Back and Forward, the search box, the connection and Focus notices, the More
+// button and my photo.
 import { Avatar } from "../atoms/avatar.slint";
-import { MoreButton, NavButtons, TopSearch } from "topbar.slint";
+import { MoreButton, NavButtons, TopBarStore, TopSearch } from "topbar.slint";
 import { PeopleStore, PersonHover } from "../molecules/people.slint";
 import { Pill } from "../atoms/chip.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
+import { Shell } from "../stores/shell.slint";
+import { AppBarTop } from "apps_rail.slint";
 import { Theme } from "../tokens/theme.slint";
 
 // The self-update in the top bar, on every screen: "Updating 45% · 40 MB of 88 MB · 1.2 MB/s"
@@ -35,15 +38,17 @@ component UpdateChipBody inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     // The pill clips the progress bar to its rounded corners; the tooltip below must not be clipped.
     Rectangle {
-        border-radius: 14px;
+        border-radius: Theme.radius-update-chip;
         clip: true;
-        background: root.ready ? (touch.has-hover ? Theme.accent-strong : Theme.accent)
+        // "Restart to update" is a filled button: the strong accent under white text (the light
+        // accent is too pale for it), the light one while the pointer is on it.
+        background: root.ready ? (touch.has-hover ? Theme.accent : Theme.accent-strong)
             : root.failed ? Theme.danger-soft
             : (touch.has-hover ? Theme.accent-muted : Theme.accent-soft);
         HorizontalLayout {
             padding-left: root.pad;
             padding-right: root.pad;
-            spacing: root.narrow ? 0px : 6px;
+            spacing: root.narrow ? 0px : Theme.gap-update-chip;
             Image {
                 source: root.downloading ? @image-url("../icons/download.svg") : @image-url("../icons/sync.svg");
                 colorize: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.accent;
@@ -57,8 +62,8 @@ component UpdateChipBody inherits Rectangle {
                 max-width: root.narrow ? 0px : 10000px;
                 text: root.words;
                 color: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.fg;
-                font-size: 12px * Theme.font-scale;
-                font-weight: 600;
+                font-size: Theme.text-update-chip;
+                font-weight: Theme.weight-update-chip;
                 vertical-alignment: center;
             }
         }
@@ -81,14 +86,14 @@ component UpdateChipBody inherits Rectangle {
         z: 100;
         width: tip.preferred-width + 16px;
         height: tip.preferred-height + 10px;
-        border-radius: 4px;
+        border-radius: Theme.radius-tooltip;
         border-width: 1px;
         border-color: Theme.content.border;
         background: Theme.content.surface;
         tip := Text {
             text: root.words;
             color: Theme.content.fg;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-update-chip-tip;
         }
     }
 }
@@ -124,29 +129,62 @@ export component AppTopBar inherits Rectangle {
     in property <string> me-initials;
     in-out property <bool> profile-closed-by-press;
     in property <length> window-width;
+    // For the app bar across the top: the unread counts, the page open and the way to open one.
+    in property <int> activity-unread;
+    in property <int> chats-unread;
+    in-out property <string> view;
+    callback navigate(string);
     // The keyboard shortcuts' entry points into the search box.
     public function focus-search() { top-search.focus-input(); }
     public function start-command() { top-search.start-command(); }
+    // The place of an item in a row, `i` from the row's start: none in English, so the row keeps
+    // the order it is written in, and the reverse order while the shell is mirrored (Arabic). The
+    // row's paddings are the same on both sides, so the reversed row is the English one mirrored.
+    pure function flip(i: int) -> int {
+        return Shell.mirror ? -i : 0;
+    }
     height: 48px;
     background: Theme.topbar;
+    // Its start (the logo, the app bar across the top, Back and Forward, the search box), a
+    // stretch, and its end (the notices, the update chip, More and my photo).
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 12px;
+        padding-left: Theme.pad-app-top-bar;
+        padding-right: Theme.pad-app-top-bar;
+        spacing: Theme.gap-app-top-bar;
         HorizontalLayout {
-            // Narrow windows give the room to the search box: the logo alone.
-            width: root.window-width < 1000px ? 30px : 260px;
-            spacing: 8px;
-            Image { source: @image-url("../icons/logo.svg"); colorize: Theme.accent; width: 22px; height: 22px; y: 13px; }
-            if root.window-width >= 1000px: Text { text: "IronTeams"; color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+            layout-order: root.flip(1);
+            // Narrow windows, and the app bar across the top, give the room to the search box:
+            // the logo alone.
+            width: root.window-width < 1000px || Shell.bar-top ? 30px : 260px;
+            spacing: Theme.gap-app-top-bar-title;
+            Image { layout-order: root.flip(1); source: @image-url("../icons/logo.svg"); colorize: Theme.accent; width: 22px; height: 22px; y: (parent.height - self.height) / 2; }
+            // Beside the logo in Arabic too, where the name's own direction would put it at the
+            // other end of the room.
+            if root.window-width >= 1000px && !Shell.bar-top: Text { layout-order: root.flip(2); text: "IronTeams"; color: Theme.fg; font-size: Theme.text-app-top-bar-title; font-weight: Theme.weight-app-top-bar-title; vertical-alignment: center; horizontal-alignment: Shell.mirror ? TextHorizontalAlignment.right : TextHorizontalAlignment.start; }
         }
-        NavButtons { }
-        top-search := TopSearch { }
-        Rectangle { horizontal-stretch: 1; }
-        if !root.connected: Text { text: @tr("Reconnecting…"); color: Theme.warning; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+        // The style's App bar: Top. `Shell.top-apps` wide, with "More apps" at its end.
+        if Shell.bar-top: AppBarTop {
+            layout-order: root.flip(2);
+            y: (parent.height - self.height) / 2;
+            window-width: root.window-width;
+            activity-unread: root.activity-unread;
+            chats-unread: root.chats-unread;
+            view <=> root.view;
+            navigate(v) => { root.navigate(v); }
+        }
+        NavButtons { layout-order: root.flip(3); }
+        top-search := TopSearch {
+            layout-order: root.flip(4);
+            // The dropdown opens under the box. In Arabic the box moves when the window or the
+            // language changes while its width may not (`TopSearch` follows its width).
+            changed x => { TopBarStore.box-x = self.absolute-position.x; }
+        }
+        Rectangle { layout-order: root.flip(5); horizontal-stretch: 1; }
+        if !root.connected: Text { layout-order: root.flip(6); text: @tr("Reconnecting…"); color: Theme.warning; font-size: Theme.text-app-top-bar-status; vertical-alignment: center; }
         // Focus mode (banners held back, this device only): click to turn it off.
         if SettingsStore.focus-on: Pill {
-            y: 11px;
+            layout-order: root.flip(7);
+            y: (parent.height - self.height) / 2;
             label: @tr("Focus");
             active: true;
             accessible-description: SettingsStore.focus-label();
@@ -154,15 +192,17 @@ export component AppTopBar inherits Rectangle {
         }
         // Only a copy that updates itself has anything to show.
         if SettingsStore.update-progress >= 0 && !SettingsStore.update-ready: UpdateProgressChip {
-            y: 10px;
+            layout-order: root.flip(8);
+            y: (parent.height - self.height) / 2;
             narrow: root.window-width < 1000px;
         }
         if SettingsStore.update-ready || (SettingsStore.update-failed && SettingsStore.update-progress < 0): UpdateActionChip {
-            y: 10px;
+            layout-order: root.flip(9);
+            y: (parent.height - self.height) / 2;
             narrow: root.window-width < 1000px;
         }
-        MoreButton { y: 9px; }
-        Avatar { initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: 9px;
+        MoreButton { layout-order: root.flip(10); y: (parent.height - self.height) / 2; }
+        Avatar { layout-order: root.flip(11); initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: (parent.height - self.height) / 2;
             // A rest shows our own card, as in Teams; a click opens the profile menu.
             me-photo := PersonHover { person: PeopleStore.me; click-opens: false; activated => { if !root.profile-closed-by-press { SettingsStore.open-profile(); } root.profile-closed-by-press = false; } accessible-role: button; accessible-label: @tr("Profile menu"); accessible-value: SettingsStore.others-unread > 0 ? @tr("{} unread in other accounts", SettingsStore.others-unread) : ""; accessible-action-default => { SettingsStore.open-profile(); } }
             // Unread chats in another account or organization (backend/other_accounts.rs), as
@@ -172,7 +212,7 @@ export component AppTopBar inherits Rectangle {
                 y: -1px;
                 width: 10px;
                 height: 10px;
-                border-radius: 5px;
+                border-radius: Theme.radius-others-dot;
                 background: Theme.unread-badge;
                 border-width: 1.5px;
                 border-color: Theme.topbar;

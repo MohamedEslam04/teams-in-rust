@@ -400,20 +400,20 @@ fn tab_shows_a_focus_ring_on_switch_rows_pills_and_buttons_and_a_click_does_not(
     // Choice pills.
     open_page(app, "appearance");
     tall(app, 1200.);
-    click_middle(app, &one(app, "Message density: Comfy"));
+    click_middle(app, &one(app, "Skin tone: 👋"));
     assert_eq!(rings(app), vec![], "a click on a pill shows no ring");
     press_key(app, Key::Tab);
     let r = rings(app);
     assert_eq!(r.len(), 1, "Tab: one ring ({r:?})");
     assert_eq!(r[0].0, "SChoicePill::focus-ring");
-    assert!(around(r[0].1, rect(&one(app, "Message density: Compact"))));
+    assert!(around(r[0].1, rect(&one(app, "Skin tone: 👋🏻"))));
     press_key(app, Key::Space);
     assert_eq!(
-        super::settings::store(app).get_density(),
-        "compact",
+        super::settings::store(app).get_skin_tone(),
+        1,
         "Space picks the focused pill"
     );
-    click_middle(app, &one(app, "Message density: Comfy"));
+    click_middle(app, &one(app, "Skin tone: 👋"));
     assert_eq!(rings(app), vec![]);
 
     // A button row's button, and the button before it.
@@ -503,6 +503,280 @@ fn radio_rows_line_up_with_the_row_labels() {
                 1. + pad
             );
         }
+    }
+    lang("en");
+}
+
+fn ids(app: &AppWindow, id: &str) -> Vec<ElementHandle> {
+    ElementHandle::find_by_element_id(app, id)
+        .filter(|e| e.size().height > 0. && e.size().width > 0.)
+        .collect()
+}
+
+fn overlap(a: Rect, b: Rect) -> bool {
+    a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
+}
+
+#[test]
+fn a_settings_page_list_row_keeps_its_icon_next_to_its_label_and_its_bar_clear_of_both() {
+    let ui = window(Home::new("nav-rows"));
+    let app = &ui.app;
+    open_page(app, "general");
+    for (tag, rtl) in [("en", false), ("ar", true)] {
+        lang(tag);
+        for width in [760., 900., 1920.] {
+            app.window().set_size(LogicalSize::new(width, 900.));
+            settle();
+            let rows: Vec<_> = ElementHandle::find_by_element_type_name(app, "SNavItem")
+                .filter(|r| r.size().height > 0.)
+                .collect();
+            assert!(rows.len() >= 14, "{tag} {width}: the page list");
+            for row in rows {
+                let part =
+                    |id: &str| rect(&row.query_descendants().match_id(id).find_first().unwrap());
+                let r = rect(&row);
+                let (icon, label, bar) = (
+                    part("SNavItem::icon-img"),
+                    part("SNavItem::nl"),
+                    part("SNavItem::bar"),
+                );
+                // The icon is on the start side, next to the label's box.
+                let gap = if rtl {
+                    icon.0 - label.2
+                } else {
+                    label.0 - icon.2
+                };
+                assert!(
+                    (0. ..24.).contains(&gap),
+                    "{tag} {width}: icon {icon:?} next to label {label:?} (gap {gap})"
+                );
+                let from_edge = if rtl { r.2 - icon.2 } else { icon.0 - r.0 };
+                assert!(from_edge >= 4., "{tag} {width}: the icon is inside the row");
+                // The bar sits at the start edge and never touches the icon or the label.
+                if rtl {
+                    assert!(
+                        (r.2 - bar.2).abs() < 0.5,
+                        "{tag} {width}: bar at the right edge"
+                    );
+                } else {
+                    assert!(
+                        (bar.0 - r.0).abs() < 0.5,
+                        "{tag} {width}: bar at the left edge"
+                    );
+                }
+                assert!(!overlap(bar, icon), "{tag} {width}: bar clear of the icon");
+                assert!(
+                    !overlap(bar, label),
+                    "{tag} {width}: bar clear of the label"
+                );
+            }
+        }
+    }
+    lang("en");
+}
+
+#[test]
+fn the_page_list_is_wide_enough_for_its_labels_at_the_narrow_width() {
+    let ui = window(Home::new("nav-narrow"));
+    let app = &ui.app;
+    open_page(app, "general");
+    for tag in ["en", "ar"] {
+        lang(tag);
+        app.window().set_size(LogicalSize::new(760., 900.));
+        settle();
+        for row in ElementHandle::find_by_element_type_name(app, "SNavItem")
+            .filter(|r| r.size().height > 0.)
+        {
+            let label = rect(
+                &row.query_descendants()
+                    .match_id("SNavItem::nl")
+                    .find_first()
+                    .unwrap(),
+            );
+            let r = rect(&row);
+            assert!(r.2 - r.0 >= 200., "{tag}: the row is {} wide", r.2 - r.0);
+            // A label that does not fit wraps to a second line; it is never cut.
+            assert!(r.3 - r.1 <= 64., "{tag}: at most two lines ({})", r.3 - r.1);
+            assert!(label.3 <= r.3 + 0.5 && label.1 >= r.1 - 0.5);
+        }
+    }
+    lang("en");
+}
+
+#[test]
+fn a_settings_text_box_fills_its_card_and_follows_the_layout_direction() {
+    let ui = window(Home::new("field-fill"));
+    let app = &ui.app;
+    open_page(app, "speech");
+    for tag in ["en", "ar"] {
+        lang(tag);
+        tall(app, 1200.);
+        let fields = ids(app, "Field::box");
+        assert!(!fields.is_empty(), "{tag}: the ElevenLabs key box");
+        let cards: Vec<_> = ids(app, "SettingsSection::card").iter().map(rect).collect();
+        for f in fields {
+            let b = rect(&f);
+            let card = cards
+                .iter()
+                .find(|c| b.1 >= c.1 && b.3 <= c.3)
+                .expect("a box in a card");
+            let pad = app.global::<SettingsMetrics>().get_row_pad_x();
+            assert!(
+                ((b.2 - b.0) - ((card.2 - card.0) - 2. - 2. * pad)).abs() < 1.5,
+                "{tag}: the box ({}) fills the card's content ({})",
+                b.2 - b.0,
+                card.2 - card.0
+            );
+        }
+    }
+    lang("en");
+}
+
+#[test]
+fn the_theme_tiles_fill_the_card_with_no_dead_band() {
+    let ui = window(Home::new("theme-grid"));
+    let app = &ui.app;
+    open_page(app, "appearance");
+    for tag in ["en", "ar"] {
+        lang(tag);
+        for width in [760., 900., 1920.] {
+            app.window().set_size(LogicalSize::new(width, 4000.));
+            settle();
+            let gallery = rect(&ids(app, "AppearancePage::gallery").remove(0));
+            let tiles: Vec<Rect> = ElementHandle::find_by_element_type_name(app, "ThemeTile")
+                .filter(|t| t.size().height > 0.)
+                .map(|t| rect(&t))
+                .collect();
+            assert!(tiles.len() >= 4);
+            let right = tiles.iter().map(|t| t.2).fold(f32::MIN, f32::max);
+            let left = tiles.iter().map(|t| t.0).fold(f32::MAX, f32::min);
+            assert!(
+                (right - gallery.2).abs() < 1.5 && (left - gallery.0).abs() < 1.5,
+                "{tag} {width}: tiles span {left}..{right}, the card {}..{}",
+                gallery.0,
+                gallery.2
+            );
+        }
+    }
+    lang("en");
+}
+
+#[test]
+fn the_saved_notice_is_a_toast_over_the_page_that_goes_by_itself() {
+    let ui = window(Home::new("notice-toast"));
+    let app = &ui.app;
+    open_page(app, "general");
+    app.window().set_size(LogicalSize::new(900., 700.));
+    settle();
+    app.global::<crate::SettingsStore>()
+        .set_notice("Saved.".into());
+    settle();
+    let toast = rect(&control_or_text(app, "Settings notice"));
+    let (w, h) = (900., 700.);
+    assert!(toast.2 - toast.0 < w - 260. - 24., "a margin on each side");
+    assert!(
+        toast.2 - toast.0 <= 420.5,
+        "a toast is not a full-width strip"
+    );
+    assert!(h - toast.3 >= 8., "a margin under it ({})", h - toast.3);
+    assert!(toast.0 > 260., "it sits over the page, not the page list");
+    // It does not take room from the page.
+    let sv_bottom = ids(app, "SettingsPage::sv").first().map(|s| rect(s).3);
+    if let Some(b) = sv_bottom {
+        assert!(b >= h - 1., "the page keeps its full height");
+    }
+    testing::mock_elapsed_time(Duration::from_secs(9));
+    settle();
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Settings notice")
+            .next()
+            .is_none(),
+        "the toast is gone after a while"
+    );
+    assert_eq!(
+        app.global::<crate::SettingsStore>().get_notice().as_str(),
+        "Saved.",
+        "what was said is kept"
+    );
+}
+
+fn control_or_text(app: &AppWindow, label: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(app, label)
+        .find(|e| e.size().height > 0.)
+        .unwrap_or_else(|| panic!("no element labelled {label:?}"))
+}
+
+#[test]
+fn the_crash_notice_grows_to_hold_its_text_and_buttons() {
+    for (tag, width) in [("en", 900.), ("ar", 900.), ("en", 1400.)] {
+        lang(tag);
+        let ui = window(Home::new("notice-grow"));
+        let app = &ui.app;
+        app.window().set_size(LogicalSize::new(width, 700.));
+        app.set_crash_notice(true);
+        settle();
+        let banner = rect(
+            &ElementHandle::find_by_element_type_name(app, "NoticeBanner")
+                .next()
+                .expect("the notice"),
+        );
+        let text = rect(&ids(app, "NoticeBanner::banner-text").remove(0));
+        assert!(
+            text.1 >= banner.1 && text.3 <= banner.3,
+            "{tag} {width}: the text {text:?} is inside the banner {banner:?}"
+        );
+        assert!(
+            text.2 - text.0 >= 200.,
+            "{tag} {width}: the text has room ({})",
+            text.2 - text.0
+        );
+        // The buttons are inside the banner too, and never over the text.
+        let mut buttons = 0;
+        for e in ElementHandle::find_by_element_type_name(app, "BannerButton") {
+            let b = rect(&e);
+            buttons += 1;
+            assert!(
+                b.1 >= banner.1 && b.3 <= banner.3,
+                "{tag} {width}: button inside"
+            );
+            assert!(
+                b.0 >= banner.0 && b.2 <= banner.2,
+                "{tag} {width}: button inside"
+            );
+            assert!(
+                !overlap(b, text),
+                "{tag} {width}: button {b:?} clear of the text {text:?}"
+            );
+        }
+        assert_eq!(buttons, 2, "{tag} {width}: Turn off and Privacy settings");
+    }
+    lang("en");
+}
+
+#[test]
+fn right_to_left_puts_the_zoom_stepper_on_the_left_of_the_more_menu() {
+    let ui = window(Home::new("zoom-rtl"));
+    let app = &ui.app;
+    app.global::<crate::TopBarStore>().set_more_open(true);
+    for (tag, rtl) in [("en", false), ("ar", true)] {
+        lang(tag);
+        settle();
+        let row = ElementHandle::find_by_element_type_name(app, "ZoomRow")
+            .find(|r| r.size().height > 0.)
+            .expect("the Zoom row");
+        let r = rect(&row);
+        let minus = rect(
+            &ElementHandle::find_by_element_type_name(app, "ZoomButton")
+                .find(|b| b.size().height > 0.)
+                .expect("the Zoom out button"),
+        );
+        let centre = (minus.0 + minus.2) / 2.;
+        let mid = (r.0 + r.2) / 2.;
+        assert_eq!(
+            centre < mid,
+            rtl,
+            "{tag}: the stepper's side ({centre} / {mid})"
+        );
     }
     lang("en");
 }

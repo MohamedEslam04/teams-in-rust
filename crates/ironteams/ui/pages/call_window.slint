@@ -194,7 +194,7 @@ component InCall inherits Rectangle {
         y: root.height - self.height - 20px;
         width: fscontrols.preferred-width;
         height: 56px;
-        border-radius: 28px;
+        border-radius: self.height / 2;
         background: root.c.surface;
         border-width: 1px;
         border-color: root.c.border;
@@ -202,9 +202,9 @@ component InCall inherits Rectangle {
         drop-shadow-color: root.c.scrim;
         z: 40;
         fscontrols := HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 6px;
+            padding-left: Theme.pad-call-fs-bar-side;
+            padding-right: Theme.pad-call-fs-bar-side;
+            spacing: Theme.gap-call-fs-bar;
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: CallStore.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
                 label: CallStore.muted ? @tr("Unmute") : @tr("Mute");
@@ -372,7 +372,7 @@ component Ended inherits Rectangle {
         VerticalLayout {
             width: min(560px, root.width - 48px);
             alignment: center;
-            spacing: 12px;
+            spacing: Theme.gap-call-ended;
             Text {
                 text: CallStore.title;
                 color: root.c.fg;
@@ -405,8 +405,8 @@ component Ended inherits Rectangle {
             }
             HorizontalLayout {
                 alignment: center;
-                spacing: 8px;
-                padding-top: 8px;
+                spacing: Theme.gap-call-ended-actions;
+                padding-top: Theme.pad-call-ended-actions-top;
                 if CallStore.can-rejoin: Button { c: root.c; variant: ButtonVariant.action;
                     label: @tr("Rejoin");
                     primary: true;

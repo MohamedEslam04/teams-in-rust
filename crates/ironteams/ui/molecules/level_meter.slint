@@ -13,9 +13,9 @@ export component LevelMeter inherits Rectangle {
     accessible-label: root.label;
     accessible-value: root.muted ? "Muted" : round(root.level * 100) + "%";
     HorizontalLayout {
-        spacing: 3px;
+        spacing: Theme.gap-level-meter;
         for i in 16: Rectangle {
-            border-radius: 1px;
+            border-radius: Theme.radius-level-bar;
             background: !root.muted && root.level * 16 > i ? root.c.accent : root.c.border;
         }
     }

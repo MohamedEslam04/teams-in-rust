@@ -10,15 +10,15 @@ import { Fixed } from "../tokens/fixed.slint";
 component ReactorRow inherits Rectangle {
     in property <Reactor> p;
     height: 28px;
-    border-radius: 4px;
+    border-radius: Theme.radius-reactor-row;
     border-width: scope.has-focus ? 1px : 0px;
     border-color: Theme.fg-strong;
     accessible-role: list-item;
     accessible-label: root.p.name;
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 8px;
+        padding-left: Theme.pad-reactor-row-x;
+        padding-right: Theme.pad-reactor-row-x;
+        spacing: Theme.gap-reactor-row;
         Rectangle {
             width: 20px;
             Avatar {
@@ -33,7 +33,7 @@ component ReactorRow inherits Rectangle {
         Text {
             text: root.p.name;
             color: Theme.fg;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-reactor-name;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -57,18 +57,18 @@ export component ReactionCard inherits Rectangle {
     height: 8px + 24px + self.rows-h;
     x: max(8px, min(ReactionHover.ax, root.win-w - self.width - 8px));
     y: self.below-y + self.height <= root.win-h - 8px ? self.below-y : max(8px, ReactionHover.ay - 4px - self.height);
-    border-radius: 4px;
+    border-radius: Theme.radius-reaction-card;
     background: Theme.panel;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 12px;
+    drop-shadow-blur: Theme.elev-reaction-card;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
     accessible-label: ReactionHover.name;
 
     card-touch := TouchArea {
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-reaction-card;
             header := Rectangle {
                 height: 24px;
                 accessible-role: text;
@@ -78,7 +78,7 @@ export component ReactionCard inherits Rectangle {
                     width: parent.width - 16px;
                     text: ReactionHover.name;
                     color: Theme.fg-muted;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-reaction-card-title;
                     vertical-alignment: center;
                     overflow: elide;
                 }

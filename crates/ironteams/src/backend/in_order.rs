@@ -78,6 +78,7 @@ pub(super) fn store_lane(cmd: &Cmd) -> Option<&'static str> {
         Cmd::Media(_) => "media",
         Cmd::Apps(_) => "apps",
         Cmd::Remind(_) => "remind",
+        Cmd::Waiting(_) => "waiting",
         Cmd::Voice(_) => "voice",
         Cmd::Speech(_) => "speech",
         Cmd::Clip(_) => "clip",

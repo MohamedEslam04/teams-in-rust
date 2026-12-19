@@ -108,13 +108,16 @@ pub fn install(
         last_look: None,
         account,
         logged_fallbacks: HashSet::new(),
+        logged_clamps: HashSet::new(),
         schedule_timer: None,
         editor: None,
+        trial: Default::default(),
     }));
     CTL.with(|c| *c.borrow_mut() = Some(shared.clone()));
     {
         let mut c = shared.borrow_mut();
         look_changed(window, &mut c);
+        super::look::push_look(window, &c);
         push_local(window, &c);
         push_server(window, &c);
         push_accounts(window, &c);

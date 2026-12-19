@@ -362,6 +362,20 @@ pub(super) fn general_prefs() -> appearance::general::GeneralPrefs {
 }
 
 impl Engine {
+    /// A click on a message notification or card: opens the chat, or, with Settings > Chats >
+    /// "When I jump to a chat with something new" on "Only show it in the list", only marks it
+    /// in the chat list (nothing is read, no Seen is sent).
+    pub(super) async fn open_from_notification(self: &Arc<Self>, conv: String) {
+        if general_prefs().jump_in_list {
+            self.ui.reveal_chat(conv);
+            return;
+        }
+        if let Err(err) = self.open(conv, None).await {
+            tracing::warn!(%err, "notification: could not open the chat");
+        }
+        self.ui.raise(false);
+    }
+
     /// Sends `text` as a message to `target` (a chat, or a channel thread) without opening it:
     /// the answer of a notification's reply box or of a card. It waits in the outbox while the
     /// connection is down, like any message.
@@ -385,8 +399,10 @@ impl Engine {
         if target.is_empty() || text.is_empty() {
             return Ok(());
         }
-        let (html, prepared) =
-            super::mentions::html_with_mentions(text, picked, render::markdown_to_composer_html);
+        let tickets = self.tickets_snapshot();
+        let (html, prepared) = super::mentions::html_with_mentions(text, picked, |t| {
+            render::markdown_to_composer_html_with_tickets(t, &tickets)
+        });
         let mut item = self.new_outbox_item(
             target.to_string(),
             store::OutboxKind::Text,
@@ -486,13 +502,15 @@ impl Engine {
                 acted = action.to_string();
                 let (e, conv, msg) = (e.clone(), p.conversation.clone(), p.message.clone());
                 match action {
-                    "default" | "reply" => {
-                        let reply = action == "reply";
+                    "default" => {
+                        rt.spawn(async move { e.open_from_notification(conv).await });
+                    }
+                    "reply" => {
                         rt.spawn(async move {
                             if let Err(err) = e.open(conv, None).await {
                                 tracing::warn!(%err, "notification: could not open the chat");
                             }
-                            e.ui.raise(reply);
+                            e.ui.raise(true);
                         });
                     }
                     "like" => {

@@ -1,4 +1,5 @@
-// Cards a message shows for a file, a Loop component and a Teams meeting link.
+// Cards a message shows for a file, a Loop component, a Teams meeting link and a theme or look
+// share line.
 import { Fixed } from "../tokens/fixed.slint";
 import { Theme } from "../tokens/theme.slint";
 import { FileItem, Tokens } from "../tokens/types.slint";
@@ -6,6 +7,7 @@ import { Motion } from "../tokens/motion.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
+import { DriveLook } from "../atoms/file_kind.slint";
 
 export component FileCard inherits Rectangle {
     in property <Tokens> c: Theme.content;
@@ -13,38 +15,51 @@ export component FileCard inherits Rectangle {
     callback open();
     // The "…" menu: download, copy, share or web (see `MediaCmd::FileCard`).
     callback action(string);
+    // The file's kind from its extension: its tile has the kind's colour and mark, as in OneDrive.
+    property <string> kind: DriveLook.kind-of-ext(root.f.ext);
     height: 56px;
-    border-radius: 4px;
+    border-radius: Theme.radius-file-card;
     background: ta.has-hover ? root.c.surface-hover : root.c.panel;
     animate background { duration: Motion.quick; }
-    border-width: 1px;
-    border-color: root.c.border;
-    HorizontalLayout {
-        padding: 10px;
-        padding-right: 44px;
-        spacing: 10px;
-        Rectangle {
-            width: 36px;
-            background: Fixed.white;
-            border-radius: 2px;
-            Text { text: root.f.ext; color: Fixed.ink; font-size: 10px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
+    // Right to left the card is mirrored: the tile at the right, "…" at the left.
+    Rectangle {
+        x: Theme.rtl ? parent.width - 10px - self.width : 10px;
+        y: 10px;
+        width: 36px;
+        height: parent.height - 20px;
+        background: DriveLook.color(root.kind);
+        border-radius: Theme.radius-file-card-kind;
+        Text {
+            text: DriveLook.tag(root.kind) != "" ? DriveLook.tag(root.kind) : root.f.ext;
+            color: Fixed.white;
+            font-size: Theme.text-file-card-kind;
+            font-weight: Theme.weight-file-card-kind;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
         }
-        VerticalLayout {
-            alignment: center;
-            Text { text: root.f.name; color: root.c.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
-            Text { text: root.f.detail != "" ? root.f.detail : @tr("Opens in the browser"); color: root.c.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; }
-        }
+    }
+    VerticalLayout {
+        x: Theme.rtl ? 44px : 56px;
+        width: parent.width - 100px;
+        height: parent.height;
+        alignment: center;
+        Text { text: root.f.name; color: root.c.fg; font-size: Theme.text-attach-title; font-weight: Theme.weight-attach-title; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { text: root.f.detail != "" ? root.f.detail : @tr("Opens in the browser"); color: root.c.fg-muted; font-size: Theme.text-attach-note; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
     ta := TouchArea {
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: "Open " + root.f.name;
+        accessible-label: @tr("Open {}", root.f.name);
+        accessible-description: root.f.detail;
         accessible-action-default => { root.open(); }
         clicked => { root.open(); }
     }
     file-more := IconButton {
         c: root.c;
-        x: parent.width - 38px;
+        x: Theme.rtl ? 10px : parent.width - 38px;
         y: (parent.height - 28px) / 2;
         size: 28px;
         icon: @image-url("../icons/more.svg");
@@ -52,7 +67,7 @@ export component FileCard inherits Rectangle {
         clicked => { file-menu.show(); }
     }
     file-menu := PopupWindow {
-        x: parent.width - 200px;
+        x: Theme.rtl ? 0px : parent.width - 200px;
         // Above the card when there is room (new messages sit at the bottom of the window).
         y: root.absolute-position.y > 240px ? -((root.f.place != "" ? 5 : 4) * 32px + 12px) : parent.height;
         width: 200px;
@@ -60,13 +75,13 @@ export component FileCard inherits Rectangle {
         close-policy: close-on-click-outside;
         Rectangle {
             background: root.c.surface;
-            border-radius: 6px;
-            border-width: 1px;
-            border-color: root.c.border;
-            drop-shadow-blur: 8px;
+            border-radius: Theme.radius-file-card-menu;
+            border-width: Theme.line-menu;
+            border-color: Theme.line(root.c);
+            drop-shadow-blur: Theme.elev-file-card-menu;
             drop-shadow-color: Fixed.black-80;
             file-items := VerticalLayout {
-                padding: 4px;
+                padding: Theme.pad-file-card-menu;
                 MenuItem { c: root.c; variant: MenuItemVariant.card; label: @tr("Open"); clicked => { file-menu.close(); root.open(); } }
                 MenuItem { c: root.c; variant: MenuItemVariant.card; label: @tr("Download"); clicked => { file-menu.close(); root.action("download"); } }
                 MenuItem { c: root.c; variant: MenuItemVariant.card; label: @tr("Copy link"); clicked => { file-menu.close(); root.action("copy"); } }
@@ -93,9 +108,9 @@ export component LoopCardView inherits Rectangle {
     callback open(string);
     callback open-browser(string);
     height: 56px;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-radius: Theme.radius-attach-card;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
     background: loop-touch.has-hover ? root.c.surface-hover : root.c.panel;
     accessible-role: button;
     accessible-label: @tr("Open {}", root.title);
@@ -107,22 +122,22 @@ export component LoopCardView inherits Rectangle {
         clicked => { root.open(root.url); }
     }
     HorizontalLayout {
-        padding: 10px;
-        spacing: 10px;
+        padding: Theme.pad-attach-card;
+        spacing: Theme.gap-attach-card;
         Rectangle {
             width: 36px;
-            border-radius: 6px;
+            border-radius: Theme.radius-attach-card-icon;
             background: @linear-gradient(135deg, Fixed.loop-from 0%, Fixed.loop-to 100%);
-            Text { text: "L"; color: Fixed.white; font-size: 18px * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: "L"; color: Fixed.white; font-size: Theme.text-loop-card-icon; font-weight: Theme.weight-loop-card-icon; horizontal-alignment: center; vertical-alignment: center; }
         }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.title; color: root.c.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
+            Text { text: root.title; color: root.c.fg; font-size: Theme.text-attach-title; font-weight: Theme.weight-attach-title; overflow: elide; }
             Text {
                 text: @tr("Open and edit");
                 color: root.c.accent;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-loop-card-action;
                 overflow: elide;
                 accessible-role: text;
                 accessible-label: self.text;
@@ -133,7 +148,7 @@ export component LoopCardView inherits Rectangle {
             browser := Rectangle {
                 width: browser-text.preferred-width + 12px;
                 height: 24px;
-                border-radius: 4px;
+                border-radius: Theme.radius-attach-card-button;
                 background: browser-touch.has-hover ? root.c.surface-hover : transparent;
                 accessible-role: button;
                 accessible-label: @tr("Open {} in the browser", root.title);
@@ -141,7 +156,7 @@ export component LoopCardView inherits Rectangle {
                 browser-text := Text {
                     text: @tr("Open in browser");
                     color: root.c.fg-muted;
-                    font-size: 11px * Theme.font-scale;
+                    font-size: Theme.text-loop-card-browser;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -161,28 +176,28 @@ export component MeetLinkCard inherits Rectangle {
     in property <string> url;
     callback join(string);
     height: 56px;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-radius: Theme.radius-attach-card;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
     background: root.c.panel;
     HorizontalLayout {
-        padding: 10px;
-        spacing: 10px;
+        padding: Theme.pad-attach-card;
+        spacing: Theme.gap-attach-card;
         Rectangle {
             width: 36px;
-            border-radius: 6px;
+            border-radius: Theme.radius-attach-card-icon;
             background: root.c.accent-strong;
             Icon { c: root.c; source: @image-url("../icons/video.svg"); x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 20px; height: 20px; tint: root.c.on-accent; }
         }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: @tr("Meeting link"); color: root.c.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
-            Text { text: @tr("Teams meeting"); color: root.c.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text { text: @tr("Meeting link"); color: root.c.fg; font-size: Theme.text-attach-title; font-weight: Theme.weight-attach-title; overflow: elide; }
+            Text { text: @tr("Teams meeting"); color: root.c.fg-muted; font-size: Theme.text-attach-note; overflow: elide; }
         }
         Rectangle {
             width: join-label.preferred-width + 24px;
-            border-radius: 4px;
+            border-radius: Theme.radius-attach-card-button;
             background: join-touch.has-hover ? root.c.accent : root.c.accent-strong;
             accessible-role: button;
             accessible-label: @tr("Join meeting");
@@ -190,8 +205,8 @@ export component MeetLinkCard inherits Rectangle {
             join-label := Text {
                 text: @tr("Join");
                 color: root.c.on-accent;
-                font-size: 13px * Theme.font-scale;
-                font-weight: 600;
+                font-size: Theme.text-meet-card-join;
+                font-weight: Theme.weight-meet-card-join;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 accessible-role: none;
@@ -214,13 +229,13 @@ export component ThemeChipCard inherits Rectangle {
     in property <color> accent;
     callback preview();
     height: 48px;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-radius: Theme.radius-attach-card;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
     background: root.c.panel;
     HorizontalLayout {
-        padding: 10px;
-        spacing: 10px;
+        padding: Theme.pad-attach-card;
+        spacing: Theme.gap-attach-card;
         Rectangle {
             width: 60px;
             for sw[k] in [root.nav, root.content, root.accent]: Rectangle {
@@ -228,7 +243,7 @@ export component ThemeChipCard inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 18px;
                 height: 18px;
-                border-radius: 4px;
+                border-radius: Theme.radius-theme-swatch;
                 border-width: 1px;
                 border-color: root.c.border;
                 background: sw;
@@ -237,8 +252,68 @@ export component ThemeChipCard inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.name; color: root.c.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
-            Text { text: @tr("IronTeams theme"); color: root.c.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text { text: root.name; color: root.c.fg; font-size: Theme.text-attach-title; font-weight: Theme.weight-attach-title; overflow: elide; }
+            Text { text: @tr("IronTeams theme"); color: root.c.fg-muted; font-size: Theme.text-attach-note; overflow: elide; }
+        }
+        Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); clicked => { root.preview(); } }
+    }
+}
+
+// A look someone sent as a share line: a small drawing of a window, its name, and Preview, which
+// tries the look on this window with the Keep/Revert bar (nothing is saved until Keep).
+export component LookChipCard inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> name;
+    callback preview();
+    height: 48px;
+    border-radius: Theme.radius-attach-card;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
+    background: root.c.panel;
+    HorizontalLayout {
+        padding: Theme.pad-attach-card;
+        spacing: Theme.gap-attach-card;
+        // The drawing: a window with an app bar at the side, a chat row and a message.
+        Rectangle {
+            width: 40px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 28px;
+                border-radius: Theme.radius-theme-swatch;
+                border-width: Theme.line-card;
+                border-color: root.c.border;
+                background: root.c.surface;
+                Rectangle {
+                    x: Theme.rtl ? parent.width - 4px - self.width : 4px;
+                    y: 4px;
+                    width: 6px;
+                    height: parent.height - 8px;
+                    border-radius: Theme.radius-theme-swatch;
+                    background: root.c.rail;
+                }
+                Rectangle {
+                    x: Theme.rtl ? 4px : 14px;
+                    y: 5px;
+                    width: parent.width - 18px;
+                    height: 5px;
+                    border-radius: Theme.radius-theme-swatch;
+                    background: root.c.surface-hover;
+                }
+                Rectangle {
+                    x: Theme.rtl ? parent.width - 14px - self.width : 14px;
+                    y: 15px;
+                    width: (parent.width - 18px) * 0.7;
+                    height: 5px;
+                    border-radius: Theme.radius-theme-swatch;
+                    background: root.c.accent-strong;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.name; color: root.c.fg; font-size: Theme.text-attach-title; font-weight: Theme.weight-attach-title; overflow: elide; }
+            Text { text: @tr("look" => "IronTeams look"); color: root.c.fg-muted; font-size: Theme.text-attach-note; overflow: elide; }
         }
         Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); clicked => { root.preview(); } }
     }

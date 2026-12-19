@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Shell } from "../stores/shell.slint";
 import { ChannelRow, ChatRow, TeamRow } from "../tokens/types.slint";
 import { Icon, IconButton, SectionHeader } from "../atoms/widgets.slint";
 import { Pill } from "../atoms/chip.slint";
@@ -21,6 +22,8 @@ import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { ShortcutApi } from "shortcuts.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
+import { WaitingStore } from "../stores/waiting_store.slint";
+import { WaitingPanel } from "waiting.slint";
 
 // A channel under a team in the Teams view; a hidden one is dimmed.
 component TeamChannelLine inherits Rectangle {
@@ -31,20 +34,30 @@ component TeamChannelLine inherits Rectangle {
     // The channel's id and its "Team › Channel" title.
     callback select(string, string);
     height: 34px;
-    border-radius: 4px;
-    background: root.ch.id == root.current-id ? root.c.selected : (ct.has-hover ? root.c.surface-hover : transparent);
+    // The open channel is an accent wash with a bar on its start edge, so it reads as open even
+    // while the pointer rests on another row (whose hover is only a grey).
+    border-radius: Theme.radius-channel-line;
+    background: root.ch.id == root.current-id ? root.c.accent-tint : (ct.has-hover ? root.c.surface-hover : transparent);
     // The channel the arrow keys selected (Enter or Space opens it).
     border-width: ListStore.cursor-id == root.ch.id ? 2px : 0px;
     border-color: root.c.accent;
+    Rectangle {
+        x: 0px;
+        y: 7px;
+        width: 3px;
+        height: parent.height - 14px;
+        border-radius: Theme.radius-list-mark;
+        background: root.ch.id == root.current-id ? root.c.accent : transparent;
+    }
     HorizontalLayout {
-        padding-left: 50px;
-        padding-right: 32px;
-        spacing: 6px;
+        padding-left: Theme.pad-channel-line-start;
+        padding-right: Theme.pad-channel-line-end;
+        spacing: Theme.gap-channel-line;
         Text {
             text: root.ch.hidden ? @tr("{} (hidden)", root.ch.name) : root.ch.name;
             color: root.ch.hidden ? root.c.fg-subtle : root.c.fg;
-            font-size: 13px * Theme.font-scale;
-            font-weight: root.ch.unread ? 700 : 400;
+            font-size: Theme.text-channel-line;
+            font-weight: root.ch.unread ? Theme.weight-channel-line-unread : Theme.weight-channel-line;
             font-italic: root.ch.hidden;
             vertical-alignment: center;
             overflow: elide;
@@ -87,7 +100,7 @@ component TeamChannelLine inherits Rectangle {
         }
     }
     ch-menu := PopupWindow {
-        x: parent.width - 200px;
+        x: Shell.start-in(parent.width, parent.width - 200px, self.width);
         y: parent.height - 4px;
         width: 190px;
         height: cm.menu-height;
@@ -101,10 +114,10 @@ component HiddenRow inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     in property <string> label;
     in property <bool> open;
-    in property <length> indent: 8px;
+    in property <length> indent: 10px;
     callback clicked();
     height: 30px;
-    border-radius: 4px;
+    border-radius: Theme.radius-hidden-row;
     background: touch.has-hover ? root.c.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -113,10 +126,10 @@ component HiddenRow inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
         padding-left: root.indent;
-        padding-right: 8px;
-        spacing: 8px;
+        padding-right: Theme.pad-hidden-row;
+        spacing: Theme.gap-hidden-row;
         Icon { c: root.c; source: root.open ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg"); width: 14px; height: 14px; y: 8px; }
-        Text { text: root.label; color: root.c.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+        Text { text: root.label; color: root.c.fg-muted; font-size: Theme.text-hidden-row; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -127,7 +140,7 @@ component MoreRow inherits Rectangle {
     in property <string> label;
     callback clicked();
     height: 28px;
-    border-radius: 4px;
+    border-radius: Theme.radius-more-row;
     background: touch.has-hover ? root.c.surface-hover : transparent;
     animate background { duration: Motion.quick; }
     accessible-role: button;
@@ -140,13 +153,87 @@ component MoreRow inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: root.c.accent;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-more-row;
         vertical-alignment: center;
         horizontal-alignment: Theme.start-align;
         overflow: elide;
         accessible-role: none;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// The last chip of the filter row: "More", or the name of the filter that was picked from its menu
+// (Meeting chats, Drafts, Communities), so the row always says which filter is on.
+component MoreFilters inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <string> filter;
+    // The Channels filter is in the menu (the list is too narrow for its chip).
+    in property <bool> with-channels: false;
+    // A narrow list keeps the chip short: "More" turns accent while a filter is on, and the menu
+    // checks which one.
+    in property <bool> compact: false;
+    // The filter that was picked; the owner turns it on, or off when it already is.
+    callback pick(string);
+    property <string> name: root.filter == "channels" && root.with-channels ? @tr("Channels")
+        : root.filter == "meetings" ? @tr("Meeting chats")
+        : root.filter == "drafts" ? @tr("Drafts")
+        : root.filter == "communities" ? @tr("Communities")
+        : "";
+    width: chip.natural-width;
+    height: 26px;
+    chip := Pill {
+        c: root.c;
+        label: root.name != "" && !root.compact ? root.name : @tr("More");
+        a11y-label: root.name != "" ? @tr("More filters: {}", root.name) : @tr("More filters");
+        active: root.name != "";
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: Shell.start-in(parent.width, 0px, self.width);
+        y: root.height + 4px;
+        width: 190px;
+        height: items.preferred-height + 2px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.content.surface;
+            border-radius: Theme.radius-menu;
+            border-width: 1px;
+            border-color: Theme.content.border;
+            items := VerticalLayout {
+                padding: Theme.pad-popup-menu;
+                if root.with-channels: MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Channels"); checked: root.filter == "channels"; clicked => { menu.close(); root.pick("channels"); } }
+                MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Meeting chats"); checked: root.filter == "meetings"; clicked => { menu.close(); root.pick("meetings"); } }
+                MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Drafts"); checked: root.filter == "drafts"; clicked => { menu.close(); root.pick("drafts"); } }
+                MenuItem { c: Theme.content; variant: MenuItemVariant.list; label: @tr("Communities"); checked: root.filter == "communities"; clicked => { menu.close(); root.pick("communities"); } }
+            }
+        }
+    }
+}
+
+// What the list says when a filter is on and no chat matches it, with the way out.
+component FilterEmpty inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <string> text;
+    callback clear();
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding-top: Theme.pad-filter-empty-top;
+        padding-bottom: Theme.pad-filter-empty-bottom;
+        padding-left: Theme.pad-filter-empty-side;
+        padding-right: Theme.pad-filter-empty-side;
+        spacing: Theme.gap-filter-empty;
+        Text {
+            text: root.text;
+            color: root.c.fg-muted;
+            font-size: Theme.text-filter-empty;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Pill { c: root.c; width: self.natural-width; label: @tr("Clear filter"); clicked => { root.clear(); } }
+        }
+    }
 }
 
 component ChatItem inherits Rectangle {
@@ -176,24 +263,75 @@ component ChatItem inherits Rectangle {
     callback toggle-favorite();
     callback mark-unread();
     callback leave();
-    // One line (the title) when the previews are off, as in Teams' compact list.
-    height: ListStore.show-previews ? 56px : 40px;
-    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
-    // whole row into every list instead of sharing one (ui/README.md, "Shared components").
-    Rectangle {
-        border-radius: 4px;
-        background: root.selected ? root.c.selected : (t.has-hover ? root.c.surface-hover : transparent);
-        // The chat the arrow keys selected (Enter or Space opens it).
-        border-width: ListStore.cursor-id == root.data.id ? 2px : 0px;
-        border-color: root.c.accent;
-        animate background { duration: Motion.quick; }
+    // "Only show it in the list" brings this row into view: it tells the list where it is until
+    // the list has scrolled to it (`ListStore.reveal-id`). Only the row asked for follows its
+    // position; the others read nothing but the id.
+    property <bool> reveal: ListStore.reveal-id == root.data.id;
+    property <length> reveal-at: root.reveal ? root.absolute-position.y : 0px;
+    function report() {
+        if root.reveal {
+            ListStore.reveal-y = root.absolute-position.y;
+            ListStore.reveal-h = root.height;
+            ListStore.reveal-tick = ListStore.reveal-tick + 1;
+        }
     }
+    init => { root.report(); }
+    changed reveal => { root.report(); }
+    changed reveal-at => { root.report(); }
+    // The preview line shows when the previews are on and the rows are not compact.
+    property <bool> two-line: ListStore.show-previews && !ListStore.compact;
+    // The size of the avatar: small in a compact row (Settings > Chats > "Chat list rows").
+    property <length> av: ListStore.compact ? Theme.size-row-avatar-compact : Theme.size-row-avatar;
+    // The style's chat list rows (Customize > Chat list): Lines, or each row on a card. Compact
+    // stays per account: under Cards it gives small cards, with compact's height and avatar.
+    property <bool> cards: Theme.layout.list-cards;
+    // A card's margin: the whole of it at the start and the end, half above and half below, so
+    // two cards are one margin apart. 0 under Lines.
+    property <length> margin: !root.cards ? 0px : (ListStore.compact ? Theme.pad-list-card-compact : Theme.pad-list-card);
+    property <length> margin-top: floor(root.margin / 2 / 1px) * 1px;
+    // One line (the title) when the previews are off, as in Teams' compact list.
+    height: root.cards
+        ? (ListStore.compact ? Theme.size-card-row-compact : (ListStore.show-previews ? Theme.size-card-row-preview : Theme.size-card-row))
+        : (ListStore.compact ? Theme.size-row-compact : (ListStore.show-previews ? Theme.size-row-preview : Theme.size-row));
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole row into every list instead of sharing one (ui/README.md, "Shared components"). A
+    // card is this child inside the margin, on the surface colour with a line.
+    card := Rectangle {
+        x: root.margin;
+        y: root.margin-top;
+        width: root.width - 2 * root.margin;
+        height: root.height - root.margin;
+        border-radius: root.cards ? Theme.radius-list-card : Theme.radius-chat-row;
+        // The open chat is an accent wash with a bar on its start edge (as the rail marks the
+        // open app), so it reads as open even while the pointer rests on another row, whose
+        // hover is only a grey.
+        background: root.selected ? root.c.accent-tint : (t.has-hover ? root.c.surface-hover : (root.cards ? root.c.surface : transparent));
+        // The chat the arrow keys selected (Enter or Space opens it).
+        border-width: ListStore.cursor-id == root.data.id ? 2px : (root.cards ? Theme.line-list-card : 0px);
+        border-color: ListStore.cursor-id == root.data.id ? root.c.accent : Theme.line(root.c);
+        animate background { duration: Motion.quick; }
+        Rectangle {
+            x: 0px;
+            y: 10px;
+            width: 3px;
+            height: parent.height - 20px;
+            border-radius: Theme.radius-list-mark;
+            background: root.selected ? root.c.accent : transparent;
+        }
+    }
+    // The content sits inside the card, so the hover buttons do too.
     Rectangle {
+        x: root.margin;
+        y: root.margin-top;
+        width: root.width - 2 * root.margin;
+        height: root.height - root.margin;
         visible: root.in-view;
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 10px;
-            spacing: 10px;
+            padding-left: Theme.pad-chat-row-start;
+            // While the pointer rests on the row, the star and "…" take the end of it, so they
+            // never sit over the preview, the time or the unread dot.
+            padding-right: t.has-hover ? Theme.pad-chat-row-end-hover : Theme.pad-chat-row-end;
+            spacing: ListStore.compact ? Theme.gap-chat-row-compact : Theme.gap-chat-row;
             alignment: stretch;
             // Each kind of row has its own avatar, as in Teams: a person's photo (or initials) with
             // presence, its members' photos for a group chat (a people glyph while they are not
@@ -206,18 +344,19 @@ component ChatItem inherits Rectangle {
                 img: root.data.avatar;
                 has-img: root.data.has-avatar;
                 presence: root.data.presence;
-                size: 32px;
-                y: (parent.height - 32px) / 2;
+                size: root.av;
+                y: (parent.height - root.av) / 2;
             }
             if root.data.group && !root.data.has-avatar && root.data.tiles.length > 0: GroupAvatar {
-                y: (parent.height - 32px) / 2;
-                size: 32px;
+                y: (parent.height - root.av) / 2;
+                size: root.av;
                 tiles: root.data.tiles;
                 accessible-label: @tr("Group chat");
             }
             if root.data.group && !root.data.has-avatar && root.data.tiles.length == 0: GlyphAvatar {
                 c: root.c;
-                y: (parent.height - 32px) / 2;
+                y: (parent.height - root.av) / 2;
+                size: root.av;
                 icon: @image-url("../icons/people.svg");
                 tone: root.c.surface-hover;
                 tint: root.c.fg-muted;
@@ -225,54 +364,59 @@ component ChatItem inherits Rectangle {
             }
             if !root.data.channel && root.data.kind == "meeting": GlyphAvatar {
                 c: root.c;
-                y: (parent.height - 32px) / 2;
+                y: (parent.height - root.av) / 2;
+                size: root.av;
                 icon: @image-url("../icons/calendar.svg");
                 tone: root.c.accent.transparentize(0.8);
                 tint: root.c.accent;
                 accessible-label: @tr("Meeting chat");
             }
             if root.data.channel: Rectangle {
-                width: 32px;
-                height: 32px;
-                y: (parent.height - 32px) / 2;
+                width: root.av;
+                height: root.av;
+                y: (parent.height - root.av) / 2;
                 accessible-role: image;
                 accessible-label: @tr("Channel");
                 // The team's picture, square like in Teams.
                 Avatar {
                     c: root.c;
-                    size: 32px;
-                    corner: 6px;
+                    size: root.av;
+                    corner: ListStore.compact ? 4px : 6px;
                     tone: root.data.color;
                     initials: root.data.initials;
-                    text-size: 12px;
+                    text-size: ListStore.compact ? 9px : 12px;
                     img: root.data.avatar;
                     has-img: root.data.has-avatar;
                     photo-label: @tr("Team picture");
                 }
                 Rectangle {
-                    x: 32px - 13px + 2px;
-                    y: 32px - 13px + 2px;
-                    width: 13px;
-                    height: 13px;
-                    border-radius: 4px;
+                    property <length> badge: ListStore.compact ? 10px : 13px;
+                    x: root.av - self.badge + 2px;
+                    y: root.av - self.badge + 2px;
+                    width: self.badge;
+                    height: self.badge;
+                    border-radius: ListStore.compact ? Theme.radius-channel-badge-compact : Theme.radius-channel-badge;
                     background: root.c.bg;
-                    Icon { c: root.c; source: @image-url("../icons/hash.svg"); width: 9px; height: 9px; tint: root.c.fg-muted; }
+                    Icon { c: root.c; source: @image-url("../icons/hash.svg"); width: ListStore.compact ? 7px : 9px; height: ListStore.compact ? 7px : 9px; tint: root.c.fg-muted; }
                 }
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 2px;
+                spacing: Theme.gap-chat-row-text;
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-chat-row-title;
                     Text {
                         text: root.data.title;
                         color: root.c.fg;
-                        font-size: 14px * Theme.font-scale;
-                        font-weight: root.data.unread ? 700 : 400;
+                        font-size: Theme.text-chat-row-title;
+                        font-weight: root.data.unread ? Theme.weight-chat-row-title-unread : Theme.weight-chat-row-title;
                         overflow: elide;
                         // A private channel's lock follows the name.
                         horizontal-stretch: root.data.private ? 0 : 1;
-                        horizontal-alignment: root.data.rtl-title ? right : left;
+                        // The avatar is on the left in every language (the rows are not mirrored),
+                        // so every name starts at the same left edge, an Arabic one and an English
+                        // one alike; the text keeps its own reading direction inside.
+                        horizontal-alignment: left;
                     }
                     if root.data.private: Icon {
                         c: root.c;
@@ -298,20 +442,21 @@ component ChatItem inherits Rectangle {
                             accessible-label: @tr("Typing");
                         }
                     }
-                    if root.data.mention: Text { text: "@"; color: root.c.accent; font-size: 13px * Theme.font-scale; font-weight: 700; horizontal-stretch: 0; vertical-alignment: center; accessible-role: text; accessible-label: @tr("You were mentioned"); }
-                    if ListStore.show-times: Text { text: root.data.time; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; horizontal-stretch: 0; vertical-alignment: center; }
-                    if root.data.muted: Text { text: "🔕"; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; horizontal-stretch: 0; vertical-alignment: center; accessible-role: text; accessible-label: @tr("Muted"); }
+                    if root.data.mention: Text { text: "@"; color: root.c.accent; font-size: Theme.text-chat-row-mention; font-weight: Theme.weight-chat-row-mention; horizontal-stretch: 0; vertical-alignment: center; accessible-role: text; accessible-label: @tr("You were mentioned"); }
+                    if ListStore.show-times: Text { text: root.data.time; color: root.c.fg-subtle; font-size: Theme.text-chat-row-time; horizontal-stretch: 0; vertical-alignment: center; }
+                    if root.data.muted: Text { text: "🔕"; color: root.c.fg-subtle; font-size: Theme.text-chat-row-muted; horizontal-stretch: 0; vertical-alignment: center; accessible-role: text; accessible-label: @tr("Muted"); }
                 }
-                if ListStore.show-previews: HorizontalLayout {
-                    spacing: 4px;
-                    if root.data.draft: Text { text: @tr("Draft:"); color: Fixed.draft; font-size: 12px * Theme.font-scale; horizontal-stretch: 0; }
+                if root.two-line: HorizontalLayout {
+                    spacing: Theme.gap-chat-row-preview;
+                    if root.data.draft: Text { text: @tr("Draft:"); color: Fixed.draft; font-size: Theme.text-chat-row-draft; horizontal-stretch: 0; }
                     Text {
                         text: root.data.preview;
                         color: root.data.unread ? root.c.fg : root.c.fg-subtle;
-                        font-weight: root.data.unread ? 600 : 400;
-                        font-size: 12px * Theme.font-scale;
+                        font-weight: root.data.unread ? Theme.weight-chat-row-preview-unread : Theme.weight-chat-row-preview;
+                        font-size: Theme.text-chat-row-preview;
                         overflow: elide;
-                        horizontal-alignment: root.data.rtl-preview ? right : left;
+                        // Under the name, at the same left edge.
+                        horizontal-alignment: left;
                     }
                 }
             }
@@ -319,7 +464,7 @@ component ChatItem inherits Rectangle {
                 from-scale: Theme.reduced-motion ? 1.0 : 0.3;
                 width: 8px;
                 height: 8px;
-                border-radius: 4px;
+                border-radius: Theme.radius-chat-row-unread-dot;
                 background: root.c.accent;
                 y: (parent.height - 8px) / 2;
             }
@@ -341,9 +486,9 @@ component ChatItem inherits Rectangle {
             // (Inside the row's TouchArea, which would otherwise take the pointer from the photo.)
             if root.data.person != "": photo-hover := PersonHover {
                 x: 12px;
-                y: (parent.height - 32px) / 2;
-                width: 32px;
-                height: 32px;
+                y: (parent.height - root.av) / 2;
+                width: root.av;
+                height: root.av;
                 person: root.data.person;
                 click-opens: false;
                 activated => { root.clicked(); }
@@ -357,17 +502,18 @@ component ChatItem inherits Rectangle {
             if t.has-hover: IconButton {
                 c: root.c;
                 x: parent.width - 30px;
-                y: ListStore.show-previews ? 30px : (parent.height - self.height) / 2;
+                y: root.two-line ? 30px : (parent.height - self.height) / 2;
                 size: 22px;
                 icon: @image-url("../icons/star.svg");
                 tint: root.data.favorite ? Fixed.favorite : root.c.fg-subtle;
+                tooltip: root.data.favorite ? @tr("Unfavorite") : @tr("Favorite");
                 clicked => { root.toggle-favorite(); }
             }
             // The same menu as a right click.
             if t.has-hover: IconButton {
                 c: root.c;
                 x: parent.width - 54px;
-                y: ListStore.show-previews ? 30px : (parent.height - self.height) / 2;
+                y: root.two-line ? 30px : (parent.height - self.height) / 2;
                 size: 22px;
                 icon: @image-url("../icons/more.svg");
                 tooltip: @tr("More options");
@@ -380,7 +526,7 @@ component ChatItem inherits Rectangle {
     }
 
     item-menu := PopupWindow {
-        x: parent.width - 190px;
+        x: Shell.start-in(parent.width, parent.width - 190px, self.width);
         // Placed when it opens, so switching to the section list does not move it.
         y: root.menu-up > 0px ? 8px - root.menu-up : root.height - 8px;
         width: 180px;
@@ -403,24 +549,32 @@ component ChatItem inherits Rectangle {
 component NewMessageRow inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     height: 56px;
-    border-radius: 4px;
-    background: root.c.selected;
+    border-radius: Theme.radius-new-message-row;
+    background: root.c.accent-tint;
     accessible-role: list-item;
     accessible-label: @tr("New message");
     accessible-item-selected: true;
+    Rectangle {
+        x: 0px;
+        y: 10px;
+        width: 3px;
+        height: parent.height - 20px;
+        border-radius: Theme.radius-list-mark;
+        background: root.c.accent;
+    }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: Theme.pad-new-message-row-start;
+        padding-right: Theme.pad-new-message-row-end;
+        spacing: Theme.gap-new-message-row;
         Rectangle {
             width: 32px;
             height: 32px;
             y: 12px;
-            border-radius: 16px;
+            border-radius: Theme.radius-new-message-avatar;
             background: root.c.surface-hover;
             Icon { c: root.c; source: @image-url("../icons/compose.svg"); width: 16px; height: 16px; }
         }
-        Text { text: @tr("New message"); color: root.c.fg; font-size: 14px * Theme.font-scale; font-italic: true; vertical-alignment: center; overflow: elide; accessible-role: none; }
+        Text { text: @tr("New message"); color: root.c.fg; font-size: Theme.text-new-message-row; font-italic: true; vertical-alignment: center; overflow: elide; accessible-role: none; }
     }
 }
 
@@ -432,21 +586,21 @@ component AwayCard inherits Rectangle {
     callback begin();
     callback dismiss();
     height: lay.preferred-height;
-    border-radius: 6px;
+    border-radius: Theme.radius-away-card;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
     accessible-role: groupbox;
     accessible-label: @tr("While you were away");
     lay := VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
+        padding: Theme.pad-away-card;
+        spacing: Theme.gap-away-card;
         HorizontalLayout {
-            spacing: 6px;
-            Text { text: @tr("While you were away"); color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; }
+            spacing: Theme.gap-away-card-head;
+            Text { text: @tr("While you were away"); color: root.c.fg; font-size: Theme.text-away-card-title; font-weight: Theme.weight-away-card-title; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; }
             IconButton { c: root.c; icon: @image-url("../icons/close.svg"); size: 24px; tooltip: @tr("Dismiss"); clicked => { root.dismiss(); } }
         }
-        Text { text: root.summary; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
+        Text { text: root.summary; color: root.c.fg-muted; font-size: Theme.text-away-card-summary; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
         HorizontalLayout {
             alignment: start;
             Pill { c: root.c; label: @tr("Start catching up"); active: true; clicked => { root.begin(); } }
@@ -466,6 +620,10 @@ export component Sidebar inherits Rectangle {
     // Unread chats and how many of them mention me (the "Catch up" chip and the away card).
     in property <int> catch-chats;
     in property <int> catch-mentions;
+    // The chats waiting on my reply (read, not answered): the "Waiting on me" chip.
+    property <int> waiting-count: WaitingStore.items.length;
+    // The row of chips under the title: Catch up and Waiting on me, each only when it has a count.
+    property <bool> chips-shown: root.view == "chat" && (root.catch-chats > 0 || root.waiting-count > 0);
     in property <bool> away-visible;
     // The first sync has not finished and there is nothing to list yet: grey rows stand in.
     in property <bool> loading;
@@ -544,13 +702,46 @@ export component Sidebar inherits Rectangle {
             root.select-chat(ListStore.cursor-id);
         }
     }
+    // "Only show it in the list": the marked row has reported where it is; scroll until it shows.
+    property <int> reveal-tick: ListStore.reveal-tick;
+    changed reveal-tick => {
+        let list-top = lists.absolute-position.y + 4px;
+        let list-bottom = lists.absolute-position.y + lists.height - 4px;
+        let row-top = ListStore.reveal-y;
+        let row-bottom = ListStore.reveal-y + ListStore.reveal-h;
+        let scrolled = chat-scroll.viewport-y;
+        let wanted = row-top < list-top ? scrolled + (list-top - row-top) : (row-bottom > list-bottom ? scrolled - (row-bottom - list-bottom) : scrolled);
+        let lowest = Math.min(0px, chat-scroll.visible-height - chat-scroll.viewport-height);
+        let clamped = Math.max(lowest, Math.min(0px, wanted));
+        if clamped == scrolled {
+            ListStore.reveal-id = "";
+        } else {
+            chat-scroll.viewport-y = clamped;
+        }
+    }
+    // The marked chat takes the keyboard, so Enter opens it and Escape lets it go.
+    property <string> reveal-id: ListStore.reveal-id;
+    changed reveal-id => { if root.reveal-id != "" { list-keys.focus(); } }
     property <int> keys-tick: ListStore.keys-tick;
     changed keys-tick => {
         list-keys.focus();
         root.list-key(ListStore.keys-step);
     }
-    // The filter row's chevron shows the less used filters (Communities).
-    property <bool> more-filters: root.filter == "communities";
+    // The list has no room for four filter chips in one row.
+    property <bool> narrow: root.width < 300px;
+    // Picks a filter, or clears it when it is the one already on.
+    function toggle-filter(name: string) {
+        root.filter = root.filter == name ? "all" : name;
+        root.set-filter(root.filter);
+    }
+    // A filter is on and nothing in the list matches it.
+    property <bool> filter-empty: root.view == "chat" && root.filter != "all" && root.filter != "communities" && !root.loading
+        && root.chats-favorites.length == 0 && root.chats-main.length == 0 && root.chats-channels.length == 0 && ListStore.section-items == 0;
+    property <string> filter-empty-text: root.filter == "unread" ? @tr("No unread chats")
+        : root.filter == "channels" ? @tr("No channels")
+        : root.filter == "meetings" ? @tr("No meeting chats")
+        : root.filter == "drafts" ? @tr("No drafts")
+        : @tr("No chats");
     // The list menu's "Customize view" shows its options.
     property <bool> customize-open: false;
     property <string> away-summary: (root.catch-chats == 1 ? @tr("1 chat with new messages") : @tr("{} chats with new messages", root.catch-chats))
@@ -570,17 +761,10 @@ export component Sidebar inherits Rectangle {
     VerticalLayout {
         HorizontalLayout {
             height: 56px;
-            padding-left: 16px;
-            padding-right: 12px;
-            Text { text: root.view == "chat" ? @tr("Chat") : @tr("Teams"); color: root.c.fg; font-size: 20px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; }
+            padding-left: Theme.pad-sidebar-header-start;
+            padding-right: Theme.pad-sidebar-header-end;
+            Text { text: root.view == "chat" ? @tr("Chat") : @tr("Teams"); color: root.c.fg; font-size: Theme.text-sidebar-title; font-weight: Theme.weight-sidebar-title; vertical-alignment: center; overflow: elide; }
             Rectangle { horizontal-stretch: 1; }
-            if root.view == "chat" && root.catch-chats > 0: Pill {
-                c: root.c;
-                label: @tr("Catch up · {}", root.catch-chats);
-                active: root.catch-mentions > 0;
-                y: 15px;
-                clicked => { root.catch-up(); }
-            }
             if root.view == "teams": Pill {
                 c: root.c;
                 label: @tr("Your teams and channels");
@@ -601,34 +785,49 @@ export component Sidebar inherits Rectangle {
                 clicked => { root.customize-open = false; list-menu.show(); }
             }
         }
-        if root.view == "chat": VerticalLayout {
-            padding-left: 12px;
-            padding-bottom: 8px;
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Pill { c: root.c; label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.filter = root.filter == "unread" ? "all" : "unread"; root.set-filter(root.filter); } }
-                // Teams free has no channels: no chip for them.
-                if !AccountStore.personal: Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.filter = root.filter == "channels" ? "all" : "channels"; root.set-filter(root.filter); } }
-                Pill { c: root.c; label: @tr("Chats"); active: root.filter == "chats"; clicked => { root.filter = root.filter == "chats" ? "all" : "chats"; root.set-filter(root.filter); } }
+        // Catch up (unread chats, a mention first) and Waiting on me (read and not answered for two
+        // working hours, docs/designs/waiting-on-me.md): a row of their own under the title, so
+        // the title row keeps its room in a narrow list and in Arabic. A chip with nothing to
+        // count is not drawn; with neither the row takes no room.
+        chip-row := HorizontalLayout {
+            height: root.chips-shown ? self.preferred-height : 0px;
+            padding-left: 12px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            padding-right: 12px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            padding-bottom: root.chips-shown ? 8px : 0px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            spacing: 8px; // px-ok: no spacing, radius or weight role on Theme yet (presets Phase 0 has text roles)
+            alignment: start;
+            if root.view == "chat" && root.catch-chats > 0: Pill {
+                c: root.c;
+                label: @tr("Catch up · {}", root.catch-chats);
+                active: root.catch-mentions > 0;
+                clicked => { root.catch-up(); }
             }
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Pill { c: root.c; label: @tr("Meeting chats"); active: root.filter == "meetings"; clicked => { root.filter = root.filter == "meetings" ? "all" : "meetings"; root.set-filter(root.filter); } }
-                Pill { c: root.c; label: @tr("Drafts"); active: root.filter == "drafts"; clicked => { root.filter = root.filter == "drafts" ? "all" : "drafts"; root.set-filter(root.filter); } }
-                Pill { c: root.c; label: root.more-filters ? "‹" : "›"; accessible-label: root.more-filters ? @tr("Fewer filters") : @tr("More filters"); clicked => { root.more-filters = !root.more-filters; } }
+            if root.view == "chat" && root.waiting-count > 0: Pill {
+                c: root.c;
+                icon: @image-url("../icons/clock.svg");
+                label: @tr("Waiting on me · {}", root.waiting-count);
+                active: WaitingStore.open;
+                clicked => { WaitingStore.open = !WaitingStore.open; }
             }
-            if root.more-filters: HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Pill { c: root.c; label: @tr("Communities"); active: root.filter == "communities"; clicked => { root.filter = root.filter == "communities" ? "all" : "communities"; root.set-filter(root.filter); } }
-            }
+        }
+        // The filters, in one row: the three most used, then "More" with the rest in a menu. A
+        // filter picked from the menu shows by name on the "More" chip, so the row always says
+        // which filter is on.
+        if root.view == "chat": HorizontalLayout {
+            padding-left: Theme.pad-sidebar-tools-side;
+            padding-right: Theme.pad-sidebar-tools-side;
+            padding-bottom: Theme.pad-sidebar-tools-bottom;
+            spacing: Theme.gap-sidebar-tools;
+            alignment: start;
+            Pill { c: root.c; label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.toggle-filter("unread"); } }
+            // Teams free has no channels: no chip for them. A narrow list moves them into More.
+            if !AccountStore.personal && !root.narrow: Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.toggle-filter("channels"); } }
+            Pill { c: root.c; label: @tr("Chats"); active: root.filter == "chats"; clicked => { root.toggle-filter("chats"); } }
+            MoreFilters { c: root.c; filter: root.filter; with-channels: !AccountStore.personal && root.narrow; compact: root.narrow; pick(name) => { root.toggle-filter(name); } }
         }
         Rectangle { height: 1px; background: root.c.border; }
         if root.view == "chat" && root.away-visible: HorizontalLayout {
-            padding: 8px;
+            padding: Theme.pad-sidebar-away;
             AwayCard {
                 c: root.c;
                 summary: root.away-summary;
@@ -656,6 +855,11 @@ export component Sidebar inherits Rectangle {
                     if e.text == Key.UpArrow { root.list-key(-1); return accept; }
                     if e.text == Key.End { root.list-key(2); return accept; }
                     if e.text == Key.Home { root.list-key(-2); return accept; }
+                    if e.text == Key.Escape && ListStore.cursor-id != "" {
+                        ListStore.cursor-id = "";
+                        ListStore.reveal-id = "";
+                        return accept;
+                    }
                     if (e.text == Key.Return || e.text == " ") && ListStore.cursor-id != "" {
                         root.list-open();
                         return accept;
@@ -669,14 +873,14 @@ export component Sidebar inherits Rectangle {
                 width: parent.width;
                 height: root.view == "chat" ? parent.height : 0px;
                 clip: true;
-                ScrollView {
+                chat-scroll := ScrollView {
                     x: 0px;
                     y: 0px;
                     width: lists.width;
                     height: lists.height;
                     VerticalLayout {
-                        padding: 6px;
-                        spacing: 1px;
+                        padding: Theme.pad-chat-list;
+                        spacing: Theme.gap-chat-list;
                         alignment: start;
                         QuickViewsSection {
                             unreads: root.catch-chats;
@@ -695,7 +899,7 @@ export component Sidebar inherits Rectangle {
                         }
                         // The chat being started in the New chat pane, as Teams lists it.
                         if PeopleStore.new-chat-open: NewMessageRow { c: root.c; }
-                        if root.filter != "communities": SortHeader { c: root.c; label: @tr("Favorites"); target: "favorites"; sort: ListStore.favorites-sort; expanded <=> ListStore.favorites-open; }
+                        if root.filter != "communities" && !root.filter-empty: SortHeader { c: root.c; label: @tr("Favorites"); target: "favorites"; sort: ListStore.favorites-sort; expanded <=> ListStore.favorites-open; }
                         if ListStore.favorites-open: Reveal { for c in root.chats-favorites: ChatItem {
                             c: root.c;
                             data: c;
@@ -708,7 +912,7 @@ export component Sidebar inherits Rectangle {
                             leave => { root.leave-chat(c.id); }
                         } }
                         for sec in ListStore.sections: VerticalLayout {
-                            SectionHead { c: root.c; section: sec; toggle => { Motion.toggled = true; ListStore.command("section-toggle", sec.id); } }
+                            if !root.filter-empty: SectionHead { c: root.c; section: sec; toggle => { Motion.toggled = true; ListStore.command("section-toggle", sec.id); } }
                             if sec.expanded: Reveal { for c in sec.items: ChatItem {
                                 c: root.c;
                                 data: c;
@@ -721,7 +925,7 @@ export component Sidebar inherits Rectangle {
                                 leave => { root.leave-chat(c.id); }
                             } }
                         }
-                        if root.filter != "communities": SortHeader { c: root.c; label: @tr("Chats"); target: "chats"; sort: ListStore.chats-sort; expanded <=> ListStore.chats-open; }
+                        if root.filter != "communities" && !root.filter-empty: SortHeader { c: root.c; label: @tr("Chats"); target: "chats"; sort: ListStore.chats-sort; expanded <=> ListStore.chats-open; }
                         if ListStore.chats-open: Reveal { for c in root.chats-main: VerticalLayout {
                             if c.section != "meetings" && c.section != "muted": ChatItem {
                                 c: root.c;
@@ -785,7 +989,7 @@ export component Sidebar inherits Rectangle {
                             label: ListStore.muted-all ? @tr("Show less") : @tr("See all ({})", ListStore.muted-count);
                             clicked => { ListStore.muted-all = !ListStore.muted-all; }
                         }
-                        if !ListStore.combined && root.filter != "communities" && !AccountStore.personal: SortHeader { c: root.c; label: @tr("Teams and channels"); target: "channels"; sort: ListStore.channels-sort; expanded <=> ListStore.channels-open; }
+                        if !ListStore.combined && root.filter != "communities" && !root.filter-empty && !AccountStore.personal: SortHeader { c: root.c; label: @tr("Teams and channels"); target: "channels"; sort: ListStore.channels-sort; expanded <=> ListStore.channels-open; }
                         if ListStore.channels-open && !ListStore.combined && !AccountStore.personal: Reveal { for c in root.chats-channels: ChatItem {
                             c: root.c;
                             data: c;
@@ -802,11 +1006,12 @@ export component Sidebar inherits Rectangle {
                         if TeamsStore.communities.length == 0 && root.filter == "communities": Text {
                             text: @tr("You are not in any community.");
                             color: root.c.fg-subtle;
-                            font-size: 13px * Theme.font-scale;
+                            font-size: Theme.text-chat-list-empty;
                             horizontal-alignment: center;
                             height: 40px;
                             vertical-alignment: center;
                         }
+                        if root.filter-empty: FilterEmpty { c: root.c; text: root.filter-empty-text; clear => { root.toggle-filter(root.filter); } }
                         // Under everything else, so it never moves a row.
                         if root.loading: SkeletonList { c: root.c; count: 8; label: @tr("Loading chats"); }
                     }
@@ -824,8 +1029,8 @@ export component Sidebar inherits Rectangle {
                     width: lists.width;
                     height: lists.height;
                     VerticalLayout {
-                        padding: 6px;
-                        spacing: 2px;
+                        padding: Theme.pad-team-list;
+                        spacing: Theme.gap-team-list;
                         alignment: start;
                         for t[ti] in root.teams: VerticalLayout {
                             // The group of hidden teams starts with a row that opens it.
@@ -838,11 +1043,11 @@ export component Sidebar inherits Rectangle {
                             if !t.hidden || t.hidden-teams-open: VerticalLayout {
                                 Rectangle {
                                     height: 44px;
-                                    border-radius: 4px;
+                                    border-radius: Theme.radius-team-row;
                                     background: tt.has-hover ? root.c.surface-hover : transparent;
                                     HorizontalLayout {
-                                        padding-left: 8px;
-                                        spacing: 10px;
+                                        padding-left: Theme.pad-team-row;
+                                        spacing: Theme.gap-team-row;
                                         Icon { c: root.c; source: t.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg"); width: 14px; height: 14px; y: 15px; }
                                         // The team's picture when it is known, else its initials.
                                         Avatar {
@@ -859,7 +1064,7 @@ export component Sidebar inherits Rectangle {
                                             has-img: t.has-avatar;
                                             photo-label: @tr("Team picture");
                                         }
-                                        Text { text: t.name; color: t.hidden ? root.c.fg-subtle : root.c.fg; font-size: 14px * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                                        Text { text: t.name; color: t.hidden ? root.c.fg-subtle : root.c.fg; font-size: Theme.text-team-row; font-weight: Theme.weight-team-row; vertical-alignment: center; overflow: elide; }
                                         Rectangle { width: 30px; }
                                     }
                                     tt := TouchArea {
@@ -882,18 +1087,18 @@ export component Sidebar inherits Rectangle {
                                     }
                                     // The team menu of "Your teams and channels".
                                     team-menu := PopupWindow {
-                                        x: parent.width - 250px;
+                                        x: Shell.start-in(parent.width, parent.width - 250px, self.width);
                                         y: parent.height - 4px;
                                         width: 250px;
                                         height: team-items.preferred-height + 10px;
                                         close-policy: close-on-click-outside;
                                         Rectangle {
                                             background: Theme.content.surface;
-                                            border-radius: 6px;
+                                            border-radius: Theme.radius-menu;
                                             border-width: 1px;
                                             border-color: Theme.content.border;
                                             team-items := VerticalLayout {
-                                                padding: 4px;
+                                                padding: Theme.pad-popup-menu;
                                                 for full in TeamsStore.all-teams: VerticalLayout {
                                                     if full.id == t.id: TeamMenuItems {
                                                         t: full;
@@ -941,20 +1146,46 @@ export component Sidebar inherits Rectangle {
 
     if root.view == "chat": ChatTipLayer { c: Theme.content; x: 0px; y: 0px; width: root.width; height: root.height; }
 
+    // "Waiting on me": its list under the chips, over the chat list. A click elsewhere in the list
+    // closes it, and so do Escape, Reply and the chip. It stays inside the list's width (the chat
+    // pane is drawn after the list).
+    if root.view == "chat" && WaitingStore.open: TouchArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        clicked => { WaitingStore.open = false; }
+    }
+    if root.view == "chat" && WaitingStore.open: WaitingPanel {
+        c: Theme.content;
+        width: min(360px, root.width - 24px);
+        x: Theme.rtl ? root.width - self.width - 12px : 12px;
+        y: chip-row.y + chip-row.height;
+        reply(chat) => {
+            WaitingStore.open = false;
+            if chat.channel {
+                root.select-channel(chat.conversation-id, chat.title);
+            } else {
+                root.select-chat(chat.conversation-id);
+            }
+        }
+        close => { WaitingStore.open = false; }
+    }
+
     list-menu := PopupWindow {
         // Customize view unfolds inside the menu, so a click must not close it by itself.
         close-policy: close-on-click-outside;
-        x: parent.width - 240px;
+        x: Shell.start-in(parent.width, parent.width - 240px, self.width);
         y: 48px;
         width: 228px;
         height: list-items.preferred-height + 2px;
         Rectangle {
             background: Theme.content.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-menu;
             border-width: 1px;
             border-color: Theme.content.border;
             list-items := VerticalLayout {
-                padding: 4px;
+                padding: Theme.pad-popup-menu;
                 MenuItem { c: Theme.content; variant: MenuItemVariant.plain; label: @tr("Mark all as read"); clicked => { list-menu.close(); root.mark-all-read(); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.plain; label: @tr("New section"); clicked => { list-menu.close(); ListStore.open-new-section(); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.plain; label: @tr("Collapse all sections"); clicked => { list-menu.close(); ListStore.command("collapse-all", ""); } }
@@ -979,8 +1210,8 @@ export component Sidebar inherits Rectangle {
                 }
                 HorizontalLayout {
                     height: 24px;
-                    padding-left: 10px;
-                    Text { text: @tr("Quick views"); color: Theme.content.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: bottom; }
+                    padding-left: Theme.pad-sidebar-section;
+                    Text { text: @tr("Quick views"); color: Theme.content.fg-subtle; font-size: Theme.text-sidebar-section; vertical-alignment: bottom; }
                 }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.plain; label: @tr("Unreads"); clicked => { list-menu.close(); root.quick-view("unreads"); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.plain; label: @tr("Mentions"); clicked => { list-menu.close(); root.quick-view("mentions"); } }

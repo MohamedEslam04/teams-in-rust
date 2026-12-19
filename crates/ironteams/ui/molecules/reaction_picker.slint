@@ -13,14 +13,28 @@ export component ReactionPicker inherits Rectangle {
     in-out property <int> focus-tick;
     callback search(string);
     callback pick(string);
+    // The cell the keyboard is on (Down from the search box starts it; -1: none).
+    property <int> sel: -1;
+    // Moves the keyboard cell by `d` cells (8 is one row), keeping it in the grid and in view.
+    function nav(d: int) {
+        if root.items.length > 0 {
+            root.sel = max(0, min(root.items.length - 1, root.sel < 0 ? 0 : root.sel + d));
+            let top = floor(root.sel / 8) * 36px;
+            if top < -cells.viewport-y {
+                cells.viewport-y = -top;
+            } else if top + 34px > -cells.viewport-y + cells.height {
+                cells.viewport-y = -(top + 34px - cells.height);
+            }
+        }
+    }
 
     width: 308px;
     height: 300px;
-    border-radius: 6px;
+    border-radius: Theme.radius-reaction-picker;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
-    drop-shadow-blur: 12px;
+    drop-shadow-blur: Theme.elev-reaction-picker;
     drop-shadow-color: Fixed.black-90;
     // Fades in and grows from 0.97 (150 ms) each time it opens.
     property <bool> shown: Theme.reduced-motion;
@@ -35,55 +49,74 @@ export component ReactionPicker inherits Rectangle {
     }
 
     VerticalLayout {
-        padding: 8px;
-        spacing: 8px;
+        padding: Theme.pad-reaction-picker;
+        spacing: Theme.gap-reaction-picker;
         Rectangle {
             height: 32px;
-            border-radius: 4px;
+            border-radius: Theme.radius-reaction-search;
             background: root.c.panel;
             border-width: 1px;
             border-color: input.has-focus ? root.c.accent : root.c.border;
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 6px;
+                padding-left: Theme.pad-reaction-search;
+                padding-right: Theme.pad-reaction-search;
+                spacing: Theme.gap-reaction-search;
                 Icon { c: root.c; source: @image-url("../icons/search.svg"); width: 16px; height: 16px; y: 8px; }
                 input := TextInput {
                     property <int> tick: root.focus-tick;
                     color: root.c.fg;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-reaction-search;
                     single-line: true;
                     vertical-alignment: center;
                     accessible-role: text-input;
-                    accessible-placeholder-text: "Search reactions";
+                    accessible-placeholder-text: @tr("Search reactions");
                     init => { self.focus(); }
                     changed tick => { self.focus(); }
                     edited => {
                         root.query = self.text;
+                        root.sel = -1;
                         root.search(self.text);
+                    }
+                    // The arrow keys walk the grid, Enter picks the cell (the first match when
+                    // none is chosen); Left and Right stay with the text until a cell is chosen.
+                    key-pressed(event) => {
+                        if event.text == Key.DownArrow { root.nav(8); return accept; }
+                        if event.text == Key.UpArrow && root.sel >= 0 {
+                            if root.sel < 8 { root.sel = -1; } else { root.nav(-8); }
+                            return accept;
+                        }
+                        if event.text == Key.RightArrow && root.sel >= 0 { root.nav(1); return accept; }
+                        if event.text == Key.LeftArrow && root.sel >= 0 { root.nav(-1); return accept; }
+                        if event.text == Key.Return && root.items.length > 0 {
+                            root.pick(root.items[max(0, root.sel)].key);
+                            return accept;
+                        }
+                        reject
                     }
                 }
             }
             if input.text == "": Text {
                 x: 32px;
-                text: "Search reactions";
+                text: @tr("Search reactions");
                 color: root.c.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-reaction-search;
                 vertical-alignment: center;
             }
         }
-        Flickable {
+        cells := Flickable {
             content-height: grid.preferred-height;
             grid := GridLayout {
-                spacing: 2px;
+                spacing: Theme.gap-reaction-grid;
                 for e[i] in root.items: Rectangle {
                     row: floor(i / 8);
                     col: mod(i, 8);
                     width: 34px;
                     height: 34px;
-                    border-radius: 4px;
-                    background: cell.has-hover ? root.c.surface-hover : transparent;
-                    Text { text: e.emoji; font-size: 20px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                    border-radius: Theme.radius-reaction-cell;
+                    background: cell.has-hover || i == root.sel ? root.c.surface-hover : transparent;
+                    border-width: i == root.sel ? 2px : 0px;
+                    border-color: root.c.accent;
+                    Text { text: e.emoji; font-size: Theme.text-reaction-cell; horizontal-alignment: center; vertical-alignment: center; }
                     cell := TouchArea {
                         mouse-cursor: pointer;
                         accessible-role: button;
@@ -94,9 +127,9 @@ export component ReactionPicker inherits Rectangle {
             }
         }
         if root.items.length == 0: Text {
-            text: "No reactions found";
+            text: @tr("No reactions found");
             color: root.c.fg-subtle;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-reaction-empty;
             horizontal-alignment: center;
         }
     }

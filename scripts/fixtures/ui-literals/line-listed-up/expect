@@ -1,0 +1,4 @@
+count atoms/menu.slint 0 0 0 0 0 2 0
+exit 1
+out atoms/menu.slint has 2 line literals, the base has 1
+out atoms/menu.slint:3: border-width: 2px is a literal

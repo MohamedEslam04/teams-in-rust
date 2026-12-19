@@ -217,13 +217,29 @@ export component MessageMenuLayer inherits Rectangle {
     in-out property <string> forward-preview-author;
     in-out property <string> forward-preview-text;
     callback mark-unread(string);
+    // Where the menu was asked for (the pointer, or the "…" button), in window coordinates.
+    in property <length> menu-x;
+    in property <length> menu-y;
+    // The left edge of the message pane (the menu stays right of it).
+    in property <length> pane-left;
+    // The box of the menu and its open submenu, as the menu placed them: what the window's
+    // `pointer-pressed` counts as inside it.
+    in-out property <length> menu-left;
+    in-out property <length> menu-top;
+    in-out property <length> menu-w;
     in-out property <length> menu-h;
-    in property <length> menu-left;
     in property <Msg> menu-msg;
     in-out property <bool> menu-open;
     in property <bool> menu-preview;
-    in property <length> menu-top;
-    in-out property <length> menu-w;
+    // Opened from the keyboard: the first row has the focus ring.
+    in property <bool> menu-keyboard;
+    // A right click on one link of the message: the link menu (its address, site and words).
+    in property <string> menu-link-url;
+    in property <string> menu-link-host;
+    in property <string> menu-link-text;
+    // A right click on one picture of the message: the picture menu.
+    in property <string> menu-image-url;
+    in property <bool> menu-image-loaded;
     callback open-url(string);
     callback pin(string);
     in property <bool> posts-mode;
@@ -247,13 +263,29 @@ export component MessageMenuLayer inherits Rectangle {
         }
     }
     msg-menu := MessageMenu {
-        x: root.menu-left;
-        y: root.menu-top;
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        at-x: root.menu-x;
+        at-y: root.menu-y;
+        bound-left: root.pane-left;
+        keyboard-opened: root.menu-keyboard;
+        link-url: root.menu-link-url;
+        link-host: root.menu-link-host;
+        link-text: root.menu-link-text;
+        image-url: root.menu-image-url;
+        image-loaded: root.menu-image-loaded;
         init => {
-            root.menu-w = self.width;
-            root.menu-h = self.height;
+            root.menu-left = self.box-x;
+            root.menu-top = self.box-y;
+            root.menu-w = self.box-w;
+            root.menu-h = self.box-h;
         }
-        changed height => { root.menu-h = self.height; }
+        changed box-x => { root.menu-left = self.box-x; }
+        changed box-y => { root.menu-top = self.box-y; }
+        changed box-w => { root.menu-w = self.box-w; }
+        changed box-h => { root.menu-h = self.box-h; }
         // Esc: the window's keys do not see it (the menu is not inside them).
         close => { root.menu-open = false; root.focus-tick += 1; }
         mine: root.menu-msg.mine;
@@ -266,29 +298,24 @@ export component MessageMenuLayer inherits Rectangle {
         can-pin: true;
         can-follow: !root.menu-preview && root.current-is-channel && root.thread-root == "";
         pinned: root.menu-msg.pinned;
-        urls: root.menu-msg.urls;
-        images: root.menu-msg.images;
-        files: root.menu-msg.files;
         voices: root.menu-msg.voices;
         save-voice(v) => { root.menu-open = false; MediaStore.command("voice-save", root.menu-msg.id + "\u{1f}" + v.key + "\u{1f}" + v.url); }
-        image-action(a, u) => { root.menu-open = false; MediaStore.command("image-do", a + "\u{1f}" + root.menu-msg.id + "\u{1f}" + u); }
-        file-action(a, f) => {
-            root.menu-open = false;
-            if a == "open" { root.open-url("kelma-file:" + f.ext + ":" + f.url); } else { MediaStore.command("file", a + "\u{1f}" + f.url); }
-        }
         reader-count: root.menu-msg.reader-list.length;
         show-readers => {
             root.menu-open = false;
             root.readers-msg = root.menu-msg;
-            root.readers-x = root.menu-left + root.menu-w;
-            root.readers-top = root.menu-top;
-            root.readers-bottom = root.menu-top - 4px;
+            root.readers-x = self.menu-left + self.menu-width;
+            root.readers-top = self.menu-top;
+            root.readers-bottom = self.menu-top - 4px;
             root.readers-open = true;
         }
         preview: root.menu-preview;
         unpin => { root.menu-open = false; PeopleStore.command("pin-unpin", root.menu-msg.id); }
         open-link(u) => { root.menu-open = false; root.open-url(u); }
         copy-link-url(u) => { root.menu-open = false; MediaStore.command("link-copy", u); }
+        copy-link-text(t) => { root.menu-open = false; MediaStore.command("text-copy", t); }
+        open-image(u) => { root.menu-open = false; MediaStore.command("image", root.menu-msg.id + "|" + u); }
+        image-action(a, u) => { root.menu-open = false; MediaStore.command("image-do", a + "\u{1f}" + root.menu-msg.id + "\u{1f}" + u); }
         // A right click while messages are selected across (`MsgSelect`): "Copy text" copies them.
         has-text: MsgSelect.active || (root.menu-msg.plain != "" && !root.menu-msg.system && !root.menu-msg.deleted);
         copy-text => {

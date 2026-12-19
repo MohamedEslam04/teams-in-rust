@@ -54,10 +54,10 @@ export component ImmersiveReader inherits Rectangle {
             height: 56px;
             background: Theme.topbar;
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 12px;
-                spacing: 8px;
-                Text { text: @tr("Immersive Reader"); color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                padding-left: Theme.pad-reader-bar-start;
+                padding-right: Theme.pad-reader-bar-end;
+                spacing: Theme.gap-reader-bar;
+                Text { text: @tr("Immersive Reader"); color: Theme.fg; font-size: Theme.text-reader-title; font-weight: Theme.weight-reader-title; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 Button { variant: ButtonVariant.toggle; label: "A−"; y: 12px; clicked => { root.size = max(16, root.size - 4); } }
                 Button { variant: ButtonVariant.toggle; label: "A+"; y: 12px; clicked => { root.size = min(72, root.size + 4); } }
                 Button { variant: ButtonVariant.toggle; label: @tr("Line focus: off"); active: root.focus-lines == 0; y: 12px; clicked => { root.focus-lines = 0; } }
@@ -77,15 +77,15 @@ export component ImmersiveReader inherits Rectangle {
             body-box := VerticalLayout {
                 // The window's width, not the list's: the list takes its size from this column.
                 width: root.width;
-                padding-top: 32px;
-                padding-bottom: 64px;
-                padding-left: max(24px, (root.width - 900px) / 2);
-                padding-right: max(24px, (root.width - 900px) / 2);
-                spacing: 16px;
+                padding-top: Theme.pad-reader-page-top;
+                padding-bottom: Theme.pad-reader-page-bottom;
+                padding-left: max(Theme.pad-reader-page-min, (root.width - Theme.size-reader-column) / 2);
+                padding-right: max(Theme.pad-reader-page-min, (root.width - Theme.size-reader-column) / 2);
+                spacing: Theme.gap-reader-page;
                 Text {
                     text: root.time == "" ? root.sender : root.sender + " · " + root.time;
                     color: Theme.fg-muted;
-                    font-size: 15px * Theme.font-scale;
+                    font-size: Theme.text-reader-meta;
                     overflow: elide;
                 }
                 Rectangle {
@@ -94,7 +94,7 @@ export component ImmersiveReader inherits Rectangle {
                         width: parent.width;
                         text: root.text;
                         color: Theme.fg;
-                        font-size: root.size * 1px * Theme.font-scale;
+                        font-size: root.size * 1px * Theme.font-scale; // px-ok: the size in pixels is the reader's own A- and A+ setting, not a theme size
                         wrap: word-wrap;
                         horizontal-alignment: root.rtl ? right : left;
                     }

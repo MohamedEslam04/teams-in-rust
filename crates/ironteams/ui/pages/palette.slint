@@ -56,6 +56,7 @@ export global PaletteCatalog {
         { id: "settings-about", cmd: "settings", arg: "about", label: @tr("Settings") + ": " + @tr("About"), keys: "", icon: @image-url("../icons/settings.svg"), hidden: false },
         { id: "toggle-theme", cmd: "toggle-theme", arg: "", label: @tr("Toggle dark/light theme"), keys: "", icon: @image-url("../icons/eye.svg"), hidden: false },
         { id: "reset-theme", cmd: "reset-theme", arg: "", label: @tr("Reset theme"), keys: "", icon: @image-url("../icons/eye.svg"), hidden: false },
+        { id: "reset-look", cmd: "reset-look", arg: "", label: @tr("look" => "Reset look"), keys: "", icon: @image-url("../icons/eye.svg"), hidden: false },
         { id: "shortcuts", cmd: "shortcuts", arg: "", label: @tr("Keyboard shortcuts"), keys: "Ctrl+.", icon: @image-url("../icons/shortcut.svg"), hidden: false },
         { id: "report-problem", cmd: "report-problem", arg: "", label: @tr("Report a problem"), keys: "", icon: @image-url("../icons/info.svg"), hidden: false },
         { id: "status-available", cmd: "status", arg: "Available", label: @tr("Set status") + ": " + @tr("Available"), keys: "", icon: @image-url("../icons/people.svg"), hidden: false },
@@ -130,11 +131,11 @@ export component CommandPalette inherits Rectangle {
             y: (parent.height - self.height) / 2;
             width: min(560px, parent.width - 40px);
             height: min(440px, parent.height - 40px);
-            border-radius: 8px;
+            border-radius: Theme.radius-dialog;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            drop-shadow-blur: 16px;
+            drop-shadow-blur: Theme.elev-dialog;
             drop-shadow-color: Fixed.black-a0;
             // Keeps clicks inside the panel from closing it.
             TouchArea { }
@@ -147,7 +148,7 @@ export component CommandPalette inherits Rectangle {
                         width: parent.width - 60px;
                         height: parent.height;
                         color: Theme.fg;
-                        font-size: 15px * Theme.font-scale;
+                        font-size: Theme.text-palette-input;
                         single-line: true;
                         vertical-alignment: center;
                         horizontal-alignment: Theme.start-align;
@@ -162,7 +163,7 @@ export component CommandPalette inherits Rectangle {
                         width: parent.width - 60px;
                         text: @tr("Type a command or search chats");
                         color: Theme.fg-subtle;
-                        font-size: 15px * Theme.font-scale;
+                        font-size: Theme.text-palette-placeholder;
                         horizontal-alignment: Theme.start-align;
                         vertical-alignment: center;
                     }
@@ -173,8 +174,8 @@ export component CommandPalette inherits Rectangle {
                     content-height: col.preferred-height;
                     col := VerticalLayout {
                         width: parent.width;
-                        padding-top: 4px;
-                        padding-bottom: 6px;
+                        padding-top: Theme.pad-palette-list-top;
+                        padding-bottom: Theme.pad-palette-list-bottom;
                         for r[i] in root.results: row := Rectangle {
                             property <bool> sel: PaletteStore.selected == i;
                             height: r.height * 1px;
@@ -184,8 +185,8 @@ export component CommandPalette inherits Rectangle {
                                 width: parent.width - 32px;
                                 text: r.section == "recent" ? @tr("Recent") : r.section == "chats" ? @tr("Chats and channels") : @tr("Actions");
                                 color: Theme.fg-subtle;
-                                font-size: 11px * Theme.font-scale;
-                                font-weight: 700;
+                                font-size: Theme.text-palette-heading;
+                                font-weight: Theme.weight-palette-heading;
                                 horizontal-alignment: Theme.start-align;
                             }
                             entry := Rectangle {
@@ -193,23 +194,23 @@ export component CommandPalette inherits Rectangle {
                                 y: r.head ? 26px : 0px;
                                 width: parent.width - 12px;
                                 height: 36px;
-                                border-radius: 4px;
+                                border-radius: Theme.radius-palette-entry;
                                 background: row.sel ? Theme.selected : touch.has-hover ? Theme.surface-hover : transparent;
                                 accessible-role: button;
                                 accessible-label: r.label;
                                 accessible-action-default => { root.run(r); }
                                 HorizontalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 12px;
-                                    spacing: 10px;
+                                    padding-left: Theme.pad-palette-entry-start;
+                                    padding-right: Theme.pad-palette-entry-end;
+                                    spacing: Theme.gap-palette-entry;
                                     VerticalLayout {
                                         width: 24px;
                                         alignment: center;
                                         if r.has-icon: Icon { source: r.icon; tint: row.sel ? Theme.accent : Theme.fg-muted; width: 18px; height: 18px; }
                                         if !r.has-icon: Avatar { initials: r.initials; tone: r.color; size: 24px; }
                                     }
-                                    Text { text: r.label; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; }
-                                    if r.keys != "": Text { text: r.keys; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                                    Text { text: r.label; color: Theme.fg; font-size: Theme.text-palette-label; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; }
+                                    if r.keys != "": Text { text: r.keys; color: Theme.fg-subtle; font-size: Theme.text-palette-keys; vertical-alignment: center; }
                                 }
                                 touch := TouchArea { mouse-cursor: pointer; clicked => { root.run(r); } }
                             }
@@ -218,7 +219,7 @@ export component CommandPalette inherits Rectangle {
                 }
                 if root.results.length == 0: Rectangle {
                     height: 56px;
-                    Text { text: @tr("No matching commands or chats"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: @tr("No matching commands or chats"); color: Theme.fg-muted; font-size: Theme.text-palette-empty; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
         }

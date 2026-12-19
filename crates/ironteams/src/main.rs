@@ -21,6 +21,7 @@ mod external;
 mod file_hover;
 mod find_data;
 mod fresh_sign_in;
+mod global_keys;
 mod instance;
 mod key_layout;
 mod language;
@@ -682,6 +683,10 @@ fn report_problem(args: &[String]) -> anyhow::Result<()> {
                 "drift.txt",
                 backend::drift_store::bundle_text(&paths.data_dir),
             ),
+            (
+                "style.txt",
+                backend::settings::style_bundle_text(&paths.config_dir),
+            ),
         ],
     )?;
     println!("Wrote {}", out.display());
@@ -868,6 +873,17 @@ fn main() -> anyhow::Result<()> {
         match backend::settings::reset_theme_files(&paths.config_dir, account.as_deref()) {
             Ok(()) => tracing::info!("theme reset (--reset-theme)"),
             Err(e) => tracing::warn!(error = %e, "could not reset the theme"),
+        }
+    }
+    // `--reset-look`: Classic with no changes in `styles.json`, before any window reads it (custom
+    // styles stay), for a look that made the window unusable.
+    if args.iter().any(|a| a == "--reset-look")
+        && compat::var_os("IRONTEAMS_DEMO").is_none()
+        && let Ok(paths) = session::Paths::new()
+    {
+        match backend::settings::reset_look_files(&paths.config_dir) {
+            Ok(()) => tracing::info!("look reset (--reset-look)"),
+            Err(e) => tracing::warn!(error = %e, "could not reset the look"),
         }
     }
     // Before anything talks to the desktop portal: it registers the app id only for an installed
@@ -1163,6 +1179,7 @@ fn main() -> anyhow::Result<()> {
     ui::message_toast::install(&window, tx.clone());
     ui::settings::install_system(&window, tx.clone());
     snippets::install_system(&window);
+    ui::tickets::install(&window, tx.clone());
     shortcut_keys::install_system(&window);
     ui::topbar::install(&window, session::Paths::new().ok().map(|p| p.config_dir));
     #[cfg(feature = "calls")]
@@ -1201,6 +1218,16 @@ fn main() -> anyhow::Result<()> {
                 let _ = tx.send(Cmd::Remind(c));
             }
         });
+    }
+    {
+        let tx = tx.clone();
+        window
+            .global::<WaitingStore>()
+            .on_command(move |name, arg| {
+                if let Some(c) = backend::WaitingCmd::parse(&name, &arg) {
+                    let _ = tx.send(Cmd::Waiting(c));
+                }
+            });
     }
     {
         let tx = tx.clone();
@@ -1248,7 +1275,8 @@ fn main() -> anyhow::Result<()> {
         let tx = tx.clone();
         let weak = window.as_weak();
         window.global::<MediaStore>().on_command(move |name, arg| {
-            // "Preview" on a theme chip in a message (a chat popout forwards its commands here).
+            // "Preview" on a theme or look chip in a message (a chat popout forwards its commands
+            // here): theme-preview and style-preview.
             if let Some(w) = weak.upgrade()
                 && ui::settings::route_theme_preview(&w, &name, &arg)
             {
@@ -1473,6 +1501,10 @@ fn main() -> anyhow::Result<()> {
     rt.spawn(backend::reports::crash::send_pending_at_start());
     #[cfg(debug_assertions)]
     crash_test::arm(rt.handle());
+    // Keys that work while another app is in front (Settings > Shortcuts). After the runtime:
+    // the Wayland portal session runs on it. On the UI thread: Windows delivers the keys to this
+    // thread's message loop, macOS to the main run loop.
+    global_keys::install(&window, rt.handle().clone());
     // SIGTERM and SIGINT quit like the tray's Quit, so the shutdown below and `log_exit` run.
     if let Err(e) = shutdown_signal::install(rt.handle(), |_| {
         let _ = slint::invoke_from_event_loop(|| {

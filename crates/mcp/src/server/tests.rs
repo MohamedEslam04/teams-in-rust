@@ -3,9 +3,10 @@
 
 use super::Server;
 use super::attachments::MAX_SIDE;
+use super::day::MyDay;
 use super::read::{
     CalendarAgenda, CatchUp, FindFreeTime, FindPeople, GetPresence, ListChats, MeetingDetail,
-    ReadAttachment, ReadChat, SearchMessages, TranscribeVoice,
+    ReadAttachment, ReadChat, ReadMeetingTranscript, SearchMessages, TranscribeVoice,
 };
 use super::text::{
     VOICE_ELEVENLABS_LABEL, VOICE_NO_SPEECH, VOICE_NOT_TRANSCRIBED, VOICE_TEAMS_LABEL,
@@ -36,12 +37,18 @@ use rmcp::model::CallToolResult;
 use std::sync::atomic::Ordering;
 use stt::db::Status;
 
+mod meeting_transcripts;
 mod message_actions;
+mod my_day;
+mod waiting;
 
-const ALL_TOOLS: [&str; 31] = [
+const ALL_TOOLS: [&str; 34] = [
     "list_chats",
     "read_chat",
+    "read_meeting_transcript",
     "catch_up",
+    "my_day",
+    "waiting_on_me",
     "search_messages",
     "read_attachment",
     "transcribe_voice",
@@ -109,6 +116,16 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
             .await
         }
         "catch_up" => s.catch_up(Parameters(CatchUp { since_hours: None })).await,
+        "my_day" => s.my_day(Parameters(MyDay { since_hours: None })).await,
+        "waiting_on_me" => s.waiting_on_me().await,
+        "read_meeting_transcript" => {
+            s.read_meeting_transcript(Parameters(ReadMeetingTranscript {
+                chat_id: c(),
+                message_id: None,
+                from_line: None,
+            }))
+            .await
+        }
         "search_messages" => {
             s.search_messages(Parameters(SearchMessages {
                 query: "lunch".into(),
@@ -338,7 +355,10 @@ fn names_one_conversation(tool: &str) -> bool {
             kind: ResourceKind::Chat,
             ..
         })
-    ) && !matches!(tool, "list_chats" | "catch_up" | "search_messages")
+    ) && !matches!(
+        tool,
+        "list_chats" | "catch_up" | "waiting_on_me" | "search_messages" | "my_day"
+    )
 }
 
 // --- the table covers every tool ---
@@ -350,6 +370,8 @@ fn every_registered_tool_has_a_gate_and_every_gate_a_tool() {
         .iter()
         .chain(Server::write_router().list_all().iter())
         .chain(Server::watch_router().list_all().iter())
+        .chain(Server::day_router().list_all().iter())
+        .chain(Server::waiting_router().list_all().iter())
         .map(|t| t.name.to_string())
         .collect();
     registered.sort();
@@ -1385,6 +1407,56 @@ fn line_of<'a>(out: &'a str, id: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no line for {id}:\n{out}"))
 }
 
+/// A chat or channel the account's list gives no title is titled as the app's list titles it, and
+/// a channel whose last message is a card (no text in the list entry) is previewed as `[card]`.
+#[tokio::test]
+async fn untitled_group_chats_and_channels_are_titled_like_the_app_and_a_card_has_a_preview() {
+    use teams_proto::model::{Conversation, ConversationKind};
+    let h = harness();
+    for id in [GROUP_NO_TOPIC, CHANNEL] {
+        h.allow(id, Level::Read);
+    }
+    let mut card = msg(CHANNEL, OTHER, "", 5_000);
+    // Its own sender, so the name does not replace Sam's.
+    card.sender_mri = "28:workflows".into();
+    card.sender_name = "Workflows".into();
+    card.content = r#"<attachment id="1"></attachment>"#.into();
+    let conv = |id: &str, kind, last| Conversation {
+        id: id.into(),
+        kind,
+        topic: None,
+        last_message: Some(last),
+        read_horizon_ms: 0,
+        last_activity_ms: 5_000,
+        unread_bookmark: None,
+    };
+    *h.fake.chats.lock().unwrap() = Some(vec![
+        conv(
+            GROUP_NO_TOPIC,
+            ConversationKind::Group,
+            msg(GROUP_NO_TOPIC, OTHER, "hello", 4_000),
+        ),
+        conv(CHANNEL, ConversationKind::Channel, card),
+    ]);
+    let s = h.server();
+    let out = call(&s, "list_chats", ALLOWED).await.unwrap();
+    // The members as the app names them: Sam (a sender here), Pat (Teams' profile); you and the
+    // app are left out.
+    assert!(
+        line_of(&out, GROUP_NO_TOPIC).contains("| group chat | Sam Example, Pat Peer |"),
+        "{out}"
+    );
+    assert!(
+        line_of(&out, CHANNEL).contains(&format!("| channel | {TEAM_NAME} > {CHANNEL_NAME} |")),
+        "{out}"
+    );
+    assert!(
+        line_of(&out, CHANNEL).ends_with("Workflows: [card]"),
+        "{out}"
+    );
+    assert!(!out.contains("(no title)"), "{out}");
+}
+
 #[tokio::test]
 async fn a_one_to_one_chat_with_no_topic_is_titled_with_the_other_person() {
     let h = harness();
@@ -2281,6 +2353,38 @@ async fn open_voice(s: &Server, chat: &str, index: u32) -> Result<String, String
         "a voice message is text only"
     );
     Ok(result_text(&r))
+}
+
+/// A client joins the text blocks of one answer without a separator, so a voice message's header
+/// and its transcript must be one block: two blocks read `...2026-12-17T11:58ZAutomatic transcript`.
+#[tokio::test]
+async fn a_voice_message_is_one_text_block_so_the_header_and_the_label_do_not_run_together() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    let want = format!(
+        "attachment: voice message 1 from Sam Example, 1970-01-01T00:00Z\n{VOICE_WHISPER_LABEL}\n"
+    );
+    let opened = open(&s, ALLOWED, ATTACHMENT_MESSAGE, AttachmentKind::Voice, 1)
+        .await
+        .unwrap();
+    assert_eq!(opened.content.len(), 1, "{:?}", opened.content);
+    assert!(
+        opened.content[0].as_text().unwrap().text.starts_with(&want),
+        "{:?}",
+        opened.content
+    );
+    let transcribed = transcribe(&s, ALLOWED, 1).await.unwrap();
+    assert_eq!(transcribed.content.len(), 1, "{:?}", transcribed.content);
+    assert!(
+        transcribed.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .starts_with(&want),
+        "{:?}",
+        transcribed.content
+    );
 }
 
 #[tokio::test]

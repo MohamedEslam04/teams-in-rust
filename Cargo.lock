@@ -2630,6 +2630,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
+name = "global-hotkey"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ef08e1e37be25fe8a8b8b1c45ef91227786d735e909b3fb7e37080caeca69ef"
+dependencies = [
+ "block2 0.6.2",
+ "crossbeam-channel",
+ "keyboard-types",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "once_cell",
+ "thiserror 2.0.21",
+ "windows-sys 0.59.0",
+ "x11rb",
+ "xkeysym",
+]
+
+[[package]]
 name = "glow"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2967,6 +2986,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotkeys"
+version = "0.0.0"
+dependencies = [
+ "ashpd",
+ "futures-util",
+ "global-hotkey",
+ "tokio",
+ "tracing",
+ "x11rb",
+]
+
+[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3224,8 +3255,6 @@ dependencies = [
 [[package]]
 name = "i-slint-compiler"
 version = "1.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aba9cffaff13694d0123a43f3cb1dad6e6df9ba8fb7dcffad882aaed87e0cef0"
 dependencies = [
  "annotate-snippets",
  "by_address",
@@ -3263,8 +3292,6 @@ dependencies = [
 [[package]]
 name = "i-slint-core"
 version = "1.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9590458a3ba4ad8e66a6b572dbe758cc5d4f84f57e682a097358e4fe0f02b006"
 dependencies = [
  "accesskit",
  "async-channel",
@@ -3735,7 +3762,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "ironteams"
-version = "0.2.27"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "appearance",
@@ -3751,6 +3778,7 @@ dependencies = [
  "emoji",
  "flate2",
  "futures-util",
+ "hotkeys",
  "i-slint-backend-testing",
  "iana-time-zone",
  "image",
@@ -3782,8 +3810,10 @@ dependencies = [
  "tracing-subscriber",
  "transcribe",
  "tray",
+ "url",
  "velopack",
  "voice",
+ "waiting",
  "webhost",
  "windows-sys 0.61.2",
  "winresource",
@@ -4273,6 +4303,7 @@ dependencies = [
  "tracing",
  "transcribe",
  "voice",
+ "waiting",
 ]
 
 [[package]]
@@ -9136,6 +9167,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "waiting"
+version = "0.0.0"
+dependencies = [
+ "calendar",
+ "iana-time-zone",
+ "teams-proto",
 ]
 
 [[package]]

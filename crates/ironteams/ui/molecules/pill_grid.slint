@@ -1,0 +1,46 @@
+// PillGrid: a group of choice buttons that wraps onto more rows instead of growing wider than the
+// room it has (a form's Repeat, Show as, Reminder and Category choices). The columns are as many
+// as fit when each column is `cell` wide; a column is as wide as its widest button.
+//
+// API
+//   in  labels: [string]       the choices, as the buttons say them
+//   in  keys: [string]         what each one is called to `picked` and `active` (same order as
+//                              `labels`; none given: the label itself)
+//   in  lead: string           an extra first button with this label and the key "" (a "None"); none
+//                              when empty
+//   in  active: string         the key of the one that is on ("" for none)
+//   in  room: length           the width the grid may use (the caller's, not this grid's own, so
+//                              the number of columns does not depend on what the columns ask for)
+//   in  cell: length           the widest button to plan for (default 190px)
+//   callback picked(string)    the key of the button pressed
+import { FlexButton, ButtonVariant } from "../atoms/button.slint";
+
+export component PillGrid inherits GridLayout {
+    in property <[string]> labels;
+    in property <[string]> keys;
+    in property <string> lead;
+    in property <string> active;
+    in property <length> room;
+    in property <length> cell: 190px;
+    callback picked(string);
+    property <length> gap: 6px;
+    property <int> first: root.lead != "" ? 1 : 0;
+    property <int> cols: max(1, min(root.labels.length + root.first, Math.floor((root.room + root.gap) / (root.cell + root.gap))));
+    spacing: root.gap;
+    if root.lead != "": FlexButton { variant: ButtonVariant.toolbar;
+        row: 0;
+        col: 0;
+        label: root.lead;
+        active: root.active == "";
+        max-width: self.natural-width;
+        clicked => { root.picked(""); }
+    }
+    for l[i] in root.labels: FlexButton { variant: ButtonVariant.toolbar;
+        row: floor((i + root.first) / root.cols);
+        col: mod(i + root.first, root.cols);
+        label: l;
+        active: root.active == (root.keys.length > i ? root.keys[i] : l);
+        max-width: self.natural-width;
+        clicked => { root.picked(root.keys.length > i ? root.keys[i] : l); }
+    }
+}

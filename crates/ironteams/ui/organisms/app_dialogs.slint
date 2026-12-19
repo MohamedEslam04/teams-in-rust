@@ -1,11 +1,15 @@
 // The window's small dialogs, each centred over a scrim that covers the window: leave a chat,
 // remove the history, add a tab, leave a channel, the reminders, a chat list section's name and
 // the OneDrive file picker. `app.slint` shows each one while its store says so.
+// Every dialog sits in a `DialogKeys`: Esc closes it the way its Cancel button does, it takes the
+// keyboard when it opens (the ones with a text box focus that instead) and, for the confirms,
+// Enter answers with the main button. When one closes, `AppKeys` gives the keyboard back.
 import { DriveFilePicker } from "drive_file_picker.slint";
 import { SaveFormatMenu } from "../molecules/save_format_menu.slint";
 import { SaveFormatStore } from "../stores/save_format_store.slint";
 import { DriveStore } from "../stores/drive_store.slint";
 import { Theme } from "../tokens/theme.slint";
+import { DialogKeys } from "../atoms/scrim.slint";
 import { ListStore, SectionDialog, LeaveChannelDialog } from "lists.slint";
 import { RemindPanel, RemindStore } from "remind.slint";
 import { AddTabDialog } from "channel_tabs.slint";
@@ -21,21 +25,24 @@ import { AiAccessStore, AiBulkCard, AiConnectCard, AiExplainerCard, AiOverviewCa
 export component DrivePickerLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    DriveFilePicker {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 2);
-        title: DriveStore.picker-title;
-        folders-only: DriveStore.picker-folders-only;
-        rows: DriveStore.picker-rows;
-        crumbs: DriveStore.picker-crumbs;
-        loading: DriveStore.picker-loading;
-        can-choose: DriveStore.picker-can-choose;
-        choose-label: @tr("Attach");
-        open(id) => { DriveStore.command("pick-open", id); }
-        crumb(i) => { DriveStore.command("pick-crumb", "" + i); }
-        pick(id) => { DriveStore.command("pick-select", id); }
-        choose => { DriveStore.command("pick-choose", ""); }
-        cancel => { DriveStore.dialog = ""; DriveStore.command("pick-cancel", ""); }
+    DialogKeys {
+        escaped => { DriveStore.dialog = ""; DriveStore.command("pick-cancel", ""); }
+        DriveFilePicker {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+            title: DriveStore.picker-title;
+            folders-only: DriveStore.picker-folders-only;
+            rows: DriveStore.picker-rows;
+            crumbs: DriveStore.picker-crumbs;
+            loading: DriveStore.picker-loading;
+            can-choose: DriveStore.picker-can-choose;
+            choose-label: @tr("Attach");
+            open(id) => { DriveStore.command("pick-open", id); }
+            crumb(i) => { DriveStore.command("pick-crumb", "" + i); }
+            pick(id) => { DriveStore.command("pick-select", id); }
+            choose => { DriveStore.command("pick-choose", ""); }
+            cancel => { DriveStore.dialog = ""; DriveStore.command("pick-cancel", ""); }
+        }
     }
 }
 
@@ -43,14 +50,18 @@ export component DrivePickerLayer inherits Rectangle {
 export component SectionDialogLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    SectionDialog {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 3);
-        confirm(name) => {
-            ListStore.command(ListStore.dialog, ListStore.dialog-target + "\u{9}" + name);
-            ListStore.dialog = "";
+    DialogKeys {
+        grab: false;
+        escaped => { ListStore.dialog = ""; }
+        SectionDialog {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 3);
+            confirm(name) => {
+                ListStore.command(ListStore.dialog, ListStore.dialog-target + "\u{9}" + name);
+                ListStore.dialog = "";
+            }
+            cancel => { ListStore.dialog = ""; }
         }
-        cancel => { ListStore.dialog = ""; }
     }
 }
 
@@ -58,10 +69,14 @@ export component SectionDialogLayer inherits Rectangle {
 export component RemindLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { clicked => { RemindStore.open = false; } }
-    RemindPanel {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 3);
-        close => { RemindStore.open = false; }
+    DialogKeys {
+        grab: false;
+        escaped => { RemindStore.open = false; }
+        RemindPanel {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 3);
+            close => { RemindStore.open = false; }
+        }
     }
 }
 
@@ -69,18 +84,14 @@ export component RemindLayer inherits Rectangle {
 // it too). Esc and a click outside close it.
 export component MeetingOptionsLayer inherits Rectangle {
     background: Theme.scrim;
-    FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if event.text == Key.Escape { MeetingOptionsStore.command("close", ""); return accept; }
-            reject
-        }
-    }
     TouchArea { clicked => { MeetingOptionsStore.command("close", ""); } }
-    MeetingOptionsDialog {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 3);
-        room: min(560px, root.height - 24px);
+    DialogKeys {
+        escaped => { MeetingOptionsStore.command("close", ""); }
+        MeetingOptionsDialog {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 3);
+            room: min(560px, root.height - 24px);
+        }
     }
 }
 
@@ -88,14 +99,22 @@ export component MeetingOptionsLayer inherits Rectangle {
 export component LeaveChannelLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    LeaveChannelDialog {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 3);
-        confirm => {
+    DialogKeys {
+        enter: true;
+        escaped => { ListStore.dialog = ""; }
+        accepted => {
             ListStore.command("channel-leave", ListStore.dialog-target);
             ListStore.dialog = "";
         }
-        cancel => { ListStore.dialog = ""; }
+        LeaveChannelDialog {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 3);
+            confirm => {
+                ListStore.command("channel-leave", ListStore.dialog-target);
+                ListStore.dialog = "";
+            }
+            cancel => { ListStore.dialog = ""; }
+        }
     }
 }
 
@@ -103,9 +122,13 @@ export component LeaveChannelLayer inherits Rectangle {
 export component AddTabLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { clicked => { FindStore.tab-add-open = false; } }
-    AddTabDialog {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 3);
+    DialogKeys {
+        grab: false;
+        escaped => { FindStore.tab-add-open = false; }
+        AddTabDialog {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 3);
+        }
     }
 }
 
@@ -113,14 +136,22 @@ export component AddTabLayer inherits Rectangle {
 export component RemoveHistoryLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    RemoveHistoryConfirm {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 2);
-        confirm => {
+    DialogKeys {
+        enter: true;
+        escaped => { ChatHeaderStore.remove-history = ""; }
+        accepted => {
             ListStore.command("remove-history", ChatHeaderStore.remove-history);
             ChatHeaderStore.remove-history = "";
         }
-        cancel => { ChatHeaderStore.remove-history = ""; }
+        RemoveHistoryConfirm {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+            confirm => {
+                ListStore.command("remove-history", ChatHeaderStore.remove-history);
+                ChatHeaderStore.remove-history = "";
+            }
+            cancel => { ChatHeaderStore.remove-history = ""; }
+        }
     }
 }
 
@@ -128,11 +159,14 @@ export component RemoveHistoryLayer inherits Rectangle {
 export component AiOverviewLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    AiOverviewCard {
-        width: min(520px, root.width - 24px);
-        height: min(480px, root.height - 16px);
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 2);
+    DialogKeys {
+        escaped => { AiAccessStore.overview-open = false; }
+        AiOverviewCard {
+            width: min(520px, root.width - 24px);
+            height: min(480px, root.height - 16px);
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+        }
     }
 }
 
@@ -140,11 +174,14 @@ export component AiOverviewLayer inherits Rectangle {
 export component AiExplainerLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    AiExplainerCard {
-        width: min(440px, root.width - 24px);
-        height: min(330px, root.height - 16px);
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 2);
+    DialogKeys {
+        escaped => { AiAccessStore.explainer-open = false; AiAccessStore.command("explainer-cancel", ""); }
+        AiExplainerCard {
+            width: min(440px, root.width - 24px);
+            height: min(330px, root.height - 16px);
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+        }
     }
 }
 
@@ -153,11 +190,14 @@ export component AiExplainerLayer inherits Rectangle {
 export component AiBulkLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    AiBulkCard {
-        width: min(440px, root.width - 24px);
-        height: min(420px, root.height - 16px);
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 2);
+    DialogKeys {
+        escaped => { AiAccessStore.bulk-open = false; AiAccessStore.command("team-channels-cancel", ""); }
+        AiBulkCard {
+            width: min(440px, root.width - 24px);
+            height: min(420px, root.height - 16px);
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+        }
     }
 }
 
@@ -165,11 +205,14 @@ export component AiBulkLayer inherits Rectangle {
 export component AiConnectLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    AiConnectCard {
-        width: min(600px, root.width - 24px);
-        height: min(600px, root.height - 16px);
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 2);
+    DialogKeys {
+        escaped => { AiAccessStore.connect-open = false; }
+        AiConnectCard {
+            width: min(600px, root.width - 24px);
+            height: min(600px, root.height - 16px);
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+        }
     }
 }
 
@@ -177,14 +220,22 @@ export component AiConnectLayer inherits Rectangle {
 export component LeaveChatLayer inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
-    LeaveConfirm {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 2);
-        confirm => {
+    DialogKeys {
+        enter: true;
+        escaped => { PeopleStore.leave-confirm = ""; }
+        accepted => {
             PeopleStore.command("leave", PeopleStore.leave-confirm);
             PeopleStore.leave-confirm = "";
         }
-        cancel => { PeopleStore.leave-confirm = ""; }
+        LeaveConfirm {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+            confirm => {
+                PeopleStore.command("leave", PeopleStore.leave-confirm);
+                PeopleStore.leave-confirm = "";
+            }
+            cancel => { PeopleStore.leave-confirm = ""; }
+        }
     }
 }
 
@@ -195,22 +246,14 @@ export component SaveFormatLayer inherits Rectangle {
     TouchArea {
         clicked => { SaveFormatStore.open = false; SaveFormatStore.pick(""); }
     }
-    FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                SaveFormatStore.open = false;
-                SaveFormatStore.pick("");
-                return accept;
-            }
-            reject
+    DialogKeys {
+        escaped => { SaveFormatStore.open = false; SaveFormatStore.pick(""); }
+        SaveFormatMenu {
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 3);
+            options: SaveFormatStore.options;
+            file-name: SaveFormatStore.file-name;
+            picked(label) => { SaveFormatStore.open = false; SaveFormatStore.pick(label); }
         }
-    }
-    SaveFormatMenu {
-        x: (root.width - self.width) / 2;
-        y: max(8px, (root.height - self.height) / 3);
-        options: SaveFormatStore.options;
-        file-name: SaveFormatStore.file-name;
-        picked(label) => { SaveFormatStore.open = false; SaveFormatStore.pick(label); }
     }
 }

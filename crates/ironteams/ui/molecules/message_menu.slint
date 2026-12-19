@@ -1,13 +1,353 @@
-// The message "…" menu (also opened by right click), like Teams.
-import { Fixed } from "../tokens/fixed.slint";
+// The message menu (the "…" button and a right click), like Teams. Its rows come in groups with a
+// line between them, in this order: your message (Edit), respond, copy, keep track, read, more,
+// and Delete or Report alone at the bottom. A row with "›" opens its choices beside it (a
+// submenu), so the menu never grows. It opens at the pointer to the end side and down, flips to
+// the other side at the window's edges, and scrolls when the window is too short. The keys work
+// inside it: Up/Down, Home/End, Enter/Space, Right/Left for a submenu (mirrored in Arabic), Esc
+// and Teams' letters (shown on the rows).
+//
+// The menu never lists the message's links, pictures or files. A right click on one link opens
+// the link menu instead (`link-url` set): that link's own actions, then "Message actions ›". One on
+// a picture opens the picture menu (`image-url` set): that picture's actions.
 import { Theme } from "../tokens/theme.slint";
-import { Icon } from "../atoms/widgets.slint";
-import { Motion } from "../tokens/motion.slint";
-import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
-import { FileItem, ImageItem, Tokens, VoiceItem } from "../tokens/types.slint";
+import { MenuFrame, MenuHeading, MenuItem, MenuItemVariant, MenuSeparator } from "../atoms/menu.slint";
+import { Tokens, VoiceItem } from "../tokens/types.slint";
 
+// A row of a submenu: what it does (`MessageMenu.run`) and its label.
+struct MenuEntry { key: string, label: string }
+
+// Which rows of the message menu show, and the states their labels follow.
+struct MsgRows {
+    edit: bool,
+    reply: bool,
+    // Forward opens "This message" / "Multiple messages" (not in the Activity preview).
+    forward-pick: bool,
+    copy-text: bool,
+    voice: bool,
+    // Several voice messages: Save voice message lists them.
+    voice-pick: bool,
+    save: bool,
+    saved: bool,
+    pin: bool,
+    pinned: bool,
+    unread: bool,
+    follow: bool,
+    following: bool,
+    read-by: bool,
+    delete: bool,
+    report: bool,
+}
+
+// The message's rows. Each row says when it is clicked (`pick`), hovered (`hover`) or reached by
+// the arrow keys (`focused`), with its place in the list.
+component MessageRows inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <MsgRows> rows;
+    // The row the arrow keys are on, and whether this list has the keys.
+    in property <string> active-key;
+    in property <bool> ring;
+    // The row whose submenu is open.
+    in property <string> open-key;
+    callback pick(string, length);
+    callback hover(string, length);
+    callback focused(length, length);
+    padding: Theme.pad-menu;
+
+    // Your message.
+    if root.rows.edit: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Edit"); icon: @image-url("../icons/edit.svg"); keys: "E";
+        active: root.ring && root.active-key == "edit";
+        clicked => { root.pick("edit", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("edit", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.rows.edit: MenuSeparator { c: root.c; }
+    // Respond.
+    if root.rows.reply: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Reply with quote"); icon: @image-url("../icons/quote.svg"); keys: "R";
+        active: root.ring && root.active-key == "reply";
+        clicked => { root.pick("reply", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("reply", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Forward"); icon: @image-url("../icons/forward.svg"); keys: "F";
+        chevron: root.rows.forward-pick;
+        active: root.ring && root.active-key == "forward";
+        open: root.open-key == "forward";
+        clicked => { root.pick("forward", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("forward", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Share to Outlook"); icon: @image-url("../icons/share.svg");
+        active: root.ring && root.active-key == "outlook";
+        clicked => { root.pick("outlook", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("outlook", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuSeparator { c: root.c; }
+    // Copy.
+    if root.rows.copy-text: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Copy text"); icon: @image-url("../icons/copy.svg"); keys: "Ctrl+C";
+        active: root.ring && root.active-key == "copy-text";
+        clicked => { root.pick("copy-text", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("copy-text", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Copy message link"); icon: @image-url("../icons/link.svg");
+        active: root.ring && root.active-key == "copy-link";
+        clicked => { root.pick("copy-link", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("copy-link", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.rows.voice: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Save voice message"); icon: @image-url("../icons/download.svg");
+        chevron: root.rows.voice-pick;
+        active: root.ring && root.active-key == "voice";
+        open: root.open-key == "voice";
+        clicked => { root.pick("voice", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("voice", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuSeparator { c: root.c; }
+    // Keep track.
+    if root.rows.save: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; keys: "S";
+        label: root.rows.saved ? @tr("Unsave this message") : @tr("Save this message");
+        icon: @image-url("../icons/star.svg");
+        active: root.ring && root.active-key == "save";
+        clicked => { root.pick("save", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("save", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.rows.pin: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; keys: "P";
+        label: root.rows.pinned ? @tr("Unpin") : @tr("Pin for everyone");
+        icon: @image-url("../icons/pin.svg");
+        active: root.ring && root.active-key == "pin";
+        clicked => { root.pick("pin", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("pin", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.rows.unread: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Mark as unread"); icon: @image-url("../icons/unread.svg"); keys: "U";
+        active: root.ring && root.active-key == "unread";
+        clicked => { root.pick("unread", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("unread", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Remind me"); icon: @image-url("../icons/clock.svg"); chevron: true;
+        active: root.ring && root.active-key == "remind";
+        open: root.open-key == "remind";
+        clicked => { root.pick("remind", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("remind", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.rows.follow: MenuItem {
+        c: root.c; variant: MenuItemVariant.message;
+        label: root.rows.following ? @tr("Unfollow thread") : @tr("Follow thread");
+        icon: @image-url("../icons/thread.svg");
+        active: root.ring && root.active-key == "follow";
+        clicked => { root.pick("follow", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("follow", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuSeparator { c: root.c; }
+    // Read.
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Translation"); icon: @image-url("../icons/translate.svg"); chevron: true;
+        active: root.ring && root.active-key == "translate";
+        open: root.open-key == "translate";
+        clicked => { root.pick("translate", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("translate", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Immersive Reader"); icon: @image-url("../icons/library.svg");
+        active: root.ring && root.active-key == "reader";
+        clicked => { root.pick("reader", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("reader", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.rows.read-by: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Read by"); icon: @image-url("../icons/seen.svg");
+        active: root.ring && root.active-key == "read-by";
+        clicked => { root.pick("read-by", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("read-by", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuSeparator { c: root.c; }
+    // More: a task from the message (To Do, through the Tasks app).
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("More actions"); icon: @image-url("../icons/more.svg"); chevron: true;
+        active: root.ring && root.active-key == "more";
+        open: root.open-key == "more";
+        clicked => { root.pick("more", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("more", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    // Delete (mine) or Report (someone else's), alone at the bottom.
+    if root.rows.delete || root.rows.report: MenuSeparator { c: root.c; }
+    if root.rows.delete: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Delete"); icon: @image-url("../icons/trash.svg"); keys: "Del"; danger: true;
+        active: root.ring && root.active-key == "delete";
+        clicked => { root.pick("delete", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("delete", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.rows.report: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Report this message"); icon: @image-url("../icons/info.svg");
+        active: root.ring && root.active-key == "report";
+        clicked => { root.pick("report", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("report", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+}
+
+// The link menu's rows: the link's site, its actions, then the message's actions in a submenu.
+component LinkRows inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <string> host;
+    in property <bool> has-text;
+    in property <string> active-key;
+    in property <bool> ring;
+    in property <string> open-key;
+    callback pick(string, length);
+    callback hover(string, length);
+    callback focused(length, length);
+    padding: Theme.pad-menu;
+
+    if root.host != "": MenuHeading { c: root.c; text: root.host; }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Open link"); icon: @image-url("../icons/open.svg");
+        active: root.ring && root.active-key == "open-link";
+        clicked => { root.pick("open-link", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("open-link", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Copy link address"); icon: @image-url("../icons/link.svg");
+        active: root.ring && root.active-key == "copy-address";
+        clicked => { root.pick("copy-address", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("copy-address", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.has-text: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Copy link text"); icon: @image-url("../icons/copy.svg");
+        active: root.ring && root.active-key == "copy-link-text";
+        clicked => { root.pick("copy-link-text", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("copy-link-text", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    MenuSeparator { c: root.c; }
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Message actions"); icon: @image-url("../icons/more.svg"); chevron: true;
+        active: root.ring && root.active-key == "message";
+        open: root.open-key == "message";
+        clicked => { root.pick("message", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("message", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+}
+
+// The picture menu's rows. Copying, saving and the browser need the picture itself: while it has not
+// loaded (or could not be), only Open shows, whose viewer reads it again and says when it cannot.
+component PictureRows inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <bool> loaded;
+    in property <string> active-key;
+    in property <bool> ring;
+    callback pick(string, length);
+    callback hover(string, length);
+    callback focused(length, length);
+    padding: Theme.pad-menu;
+
+    MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Open"); icon: @image-url("../icons/image.svg");
+        active: root.ring && root.active-key == "open-image";
+        clicked => { root.pick("open-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("open-image", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.loaded: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Copy image"); icon: @image-url("../icons/copy.svg");
+        active: root.ring && root.active-key == "copy-image";
+        clicked => { root.pick("copy-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("copy-image", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.loaded: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Download"); icon: @image-url("../icons/download.svg");
+        active: root.ring && root.active-key == "download-image";
+        clicked => { root.pick("download-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("download-image", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    if root.loaded: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; label: @tr("Open in browser"); icon: @image-url("../icons/open.svg");
+        active: root.ring && root.active-key == "browse-image";
+        clicked => { root.pick("browse-image", root.y + self.y); }
+        changed hovered => { if self.hovered { root.hover("browse-image", root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+}
+
+// A submenu's rows: its choices (`entries`) or the voice messages (`voices`); one of them is empty.
+component EntryRows inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <[MenuEntry]> entries;
+    in property <[VoiceItem]> voices;
+    in property <int> active: -1;
+    in property <bool> ring;
+    callback pick(int);
+    callback hover(length);
+    callback focused(length, length);
+    padding: Theme.pad-menu;
+
+    for e[i] in root.entries: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; indent: true; label: e.label;
+        active: root.ring && root.active == i;
+        clicked => { root.pick(i); }
+        changed hovered => { if self.hovered { root.hover(root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+    for v[i] in root.voices: MenuItem {
+        c: root.c; variant: MenuItemVariant.message; indent: true; label: @tr("Voice message {}", i + 1);
+        active: root.ring && root.active == i;
+        clicked => { root.pick(i); }
+        changed hovered => { if self.hovered { root.hover(root.y + self.y); } }
+        changed active => { if self.active { root.focused(root.y + self.y, self.height); } }
+    }
+}
+
+// A thin bar on the end side of a list that scrolls: where the visible part is.
+component ScrollThumb inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    // The visible height, the content's height and how far it is scrolled (a viewport-y, <= 0).
+    in property <length> view;
+    in property <length> content;
+    in property <length> offset;
+    width: 3px;
+    height: max(24px, root.view * (root.view / max(1px, root.content)));
+    y: 1px + (root.view - root.height) * (-root.offset / max(1px, root.content - root.view));
+    border-radius: self.width / 2;
+    background: root.c.fg-subtle;
+}
+
+// The menu: as big as the window (it places itself), drawn only where its cards are.
 export component MessageMenu inherits Rectangle {
     in property <Tokens> c: Theme.content;
+    // Where it was asked for (the pointer, or the "…" button), in this component's coordinates.
+    in property <length> at-x;
+    in property <length> at-y;
+    // The left edge of the pane the menu was opened in (the chat list and its divider are left of
+    // it). A menu asked for inside the pane stays right of it; 0 keeps it inside the window only.
+    in property <length> bound-left: 0px;
+    // Opened from the keyboard: the first row has the focus ring.
+    in property <bool> keyboard-opened: false;
     in property <bool> mine;
     // A voice message or video clip (`Msg.uneditable`): no Edit.
     in property <bool> uneditable: false;
@@ -21,15 +361,8 @@ export component MessageMenu inherits Rectangle {
     in property <string> translate: "";
     // Pinned for everyone: Unpin instead of Pin.
     in property <bool> pinned: false;
-    // The links in the text (Open link, Copy link).
-    in property <[string]> urls;
-    // The pictures and files of the message: Copy image, Open in Browser, Download and Share for a
-    // picture, Open, Download, Copy link and Share for a file. A right click cannot tell which one
-    // was under the pointer, so with several each entry lists them.
-    in property <[ImageItem]> images;
-    in property <[FileItem]> files;
     // The voice messages of the message: "Save voice message" (the format menu, then the Save
-    // dialog). With several, the entry lists them.
+    // dialog). With several, its submenu lists them.
     in property <[VoiceItem]> voices;
     // How many people have seen my message (`Msg.reader-list`): "Read by" shows when there are some.
     in property <int> reader-count: 0;
@@ -38,14 +371,23 @@ export component MessageMenu inherits Rectangle {
     // The message has text of its own to copy (not a system line, a deleted message or a bare
     // picture): "Copy text" shows.
     in property <bool> has-text: false;
+    // The link menu: the right click was on this link of the message. Empty: the message menu.
+    // `link-host` is its site (the heading) and `link-text` its words (Copy link text, hidden when
+    // empty or the same as the address).
+    in property <string> link-url;
+    in property <string> link-host;
+    in property <string> link-text;
+    // The picture menu: the right click was on this picture of the message. Empty: one of the others.
+    in property <string> image-url;
+    in property <bool> image-loaded;
     callback copy-text();
     callback unpin();
     callback open-link(string);
     callback copy-link-url(string);
-    // "copy", "browser" or "download" on one picture (its url).
+    callback copy-link-text(string);
+    callback open-image(string);
+    // "copy", "download" or "browser" on that picture.
     callback image-action(string, string);
-    // "open", "download", "copy" or "share" on one file.
-    callback file-action(string, FileItem);
     callback save-voice(VoiceItem);
     callback immersive-reader();
     callback share-outlook();
@@ -63,7 +405,6 @@ export component MessageMenu inherits Rectangle {
     callback show-readers();
     // "Remind me": 20m, 1h, 3h or tomorrow.
     callback remind(string);
-    callback follow();
     callback edit();
     callback delete();
     // Esc.
@@ -71,168 +412,584 @@ export component MessageMenu inherits Rectangle {
     // Translation › Translation settings, and More actions › Create a task.
     callback translation-settings();
     callback create-task();
-    property <bool> translation-open: false;
-    property <bool> actions-open: false;
 
-    // Whether the Forward entry shows its two choices.
-    property <bool> forward-open: false;
-    // Whether the Remind me entry shows its choices.
-    property <bool> remind-open: false;
-    // With several links, Open link and Copy link list them.
-    property <bool> open-links: false;
-    property <bool> copy-links: false;
-    // Which picture or file entry shows its list when the message has several.
-    property <string> image-pick: "";
-    property <string> file-pick: "";
-    property <bool> voice-pick: false;
+    property <bool> link-mode: root.link-url != "";
+    property <bool> picture-mode: !root.link-mode && root.image-url != "";
+    property <bool> message-mode: !root.link-mode && !root.picture-mode;
+    property <MsgRows> rows: {
+        edit: root.mine && !root.uneditable && !root.preview,
+        reply: !root.preview,
+        forward-pick: !root.preview,
+        copy-text: root.has-text,
+        voice: root.voices.length > 0,
+        voice-pick: root.voices.length > 1,
+        // Your own messages too, as in Teams.
+        save: true,
+        saved: root.saved,
+        pin: root.can-pin || root.pinned,
+        pinned: root.pinned,
+        unread: !root.preview,
+        follow: root.can-follow,
+        following: root.following,
+        read-by: root.mine && !root.preview && root.reader-count > 0,
+        delete: root.mine && !root.preview,
+        report: !root.mine
+    };
 
-    width: 240px;
-    height: items.preferred-height + 12px;
-    border-radius: 6px;
-    background: root.c.surface;
-    border-width: 1px;
-    border-color: root.c.border;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: Fixed.black-90;
-    // Fades in and grows from 0.97 (150 ms) each time it opens.
-    property <bool> shown: Theme.reduced-motion;
-    opacity: root.shown ? 1.0 : 0.0;
-    transform-scale: root.shown ? 1.0 : Motion.pop-from;
-    animate opacity { duration: Motion.fast; easing: ease-out; }
-    animate transform-scale { duration: Motion.fast; easing: ease-out; }
-    Timer {
-        interval: 16ms;
-        running: !root.shown;
-        triggered => { root.shown = true; }
+    // The rows in order, for the arrow keys: each row's place among the rows that show.
+    property <int> i-edit: 0;
+    property <int> i-reply: root.i-edit + (root.rows.edit ? 1 : 0);
+    property <int> i-forward: root.i-reply + (root.rows.reply ? 1 : 0);
+    property <int> i-outlook: root.i-forward + 1;
+    property <int> i-copy-text: root.i-outlook + 1;
+    property <int> i-copy-link: root.i-copy-text + (root.rows.copy-text ? 1 : 0);
+    property <int> i-voice: root.i-copy-link + 1;
+    property <int> i-save: root.i-voice + (root.rows.voice ? 1 : 0);
+    property <int> i-pin: root.i-save + (root.rows.save ? 1 : 0);
+    property <int> i-unread: root.i-pin + (root.rows.pin ? 1 : 0);
+    property <int> i-remind: root.i-unread + (root.rows.unread ? 1 : 0);
+    property <int> i-follow: root.i-remind + 1;
+    property <int> i-translate: root.i-follow + (root.rows.follow ? 1 : 0);
+    property <int> i-reader: root.i-translate + 1;
+    property <int> i-read-by: root.i-reader + 1;
+    property <int> i-more: root.i-read-by + (root.rows.read-by ? 1 : 0);
+    property <int> i-delete: root.i-more + 1;
+    property <int> i-report: root.i-delete + (root.rows.delete ? 1 : 0);
+    property <int> msg-count: root.i-report + (root.rows.report ? 1 : 0);
+    property <bool> link-has-text: root.link-text != "" && root.link-text != root.link-url;
+    property <int> link-count: root.link-has-text ? 4 : 3;
+
+    pure function msg-key-at(i: int) -> string {
+        if root.rows.edit && i == root.i-edit { return "edit"; }
+        if root.rows.reply && i == root.i-reply { return "reply"; }
+        if i == root.i-forward { return "forward"; }
+        if i == root.i-outlook { return "outlook"; }
+        if root.rows.copy-text && i == root.i-copy-text { return "copy-text"; }
+        if i == root.i-copy-link { return "copy-link"; }
+        if root.rows.voice && i == root.i-voice { return "voice"; }
+        if root.rows.save && i == root.i-save { return "save"; }
+        if root.rows.pin && i == root.i-pin { return "pin"; }
+        if root.rows.unread && i == root.i-unread { return "unread"; }
+        if i == root.i-remind { return "remind"; }
+        if root.rows.follow && i == root.i-follow { return "follow"; }
+        if i == root.i-translate { return "translate"; }
+        if i == root.i-reader { return "reader"; }
+        if root.rows.read-by && i == root.i-read-by { return "read-by"; }
+        if i == root.i-more { return "more"; }
+        if root.rows.delete && i == root.i-delete { return "delete"; }
+        if root.rows.report && i == root.i-report { return "report"; }
+        return "";
     }
 
-    // Teams' letter shortcuts: R reply, F forward, S save, P pin, U mark as unread.
-    FocusScope {
+    pure function link-key-at(i: int) -> string {
+        if i == 0 { return "open-link"; }
+        if i == 1 { return "copy-address"; }
+        if root.link-has-text && i == 2 { return "copy-link-text"; }
+        if i == root.link-count - 1 { return "message"; }
+        return "";
+    }
+
+    pure function picture-key-at(i: int) -> string {
+        return i == 0 ? "open-image" : i == 1 ? "copy-image" : i == 2 ? "download-image" : "browse-image";
+    }
+
+    // The submenus' choices.
+    property <[MenuEntry]> forward-entries: [
+        { key: "forward-one", label: @tr("This message") },
+        { key: "forward-many", label: @tr("Multiple messages") }
+    ];
+    property <[MenuEntry]> remind-entries: [
+        { key: "remind-20m", label: @tr("In 20 minutes") },
+        { key: "remind-1h", label: @tr("In 1 hour") },
+        { key: "remind-3h", label: @tr("In 3 hours") },
+        { key: "remind-tomorrow", label: @tr("Tomorrow at 9:00") }
+    ];
+    // Teams' "Translation ›": translate or show the original, and where the settings are.
+    property <[MenuEntry]> translate-shown: [
+        { key: "see-original", label: @tr("See original") },
+        { key: "translation-settings", label: @tr("Translation settings") }
+    ];
+    property <[MenuEntry]> translate-offer: [
+        { key: "translate-message", label: @tr("Translate") },
+        { key: "translation-settings", label: @tr("Translation settings") }
+    ];
+    property <[MenuEntry]> translate-settings-only: [
+        { key: "translation-settings", label: @tr("Translation settings") }
+    ];
+    property <[MenuEntry]> translate-entries: root.translate == "shown" ? root.translate-shown
+        : root.translate != "" && root.translate != "busy" ? root.translate-offer
+        : root.translate-settings-only;
+    property <[MenuEntry]> more-entries: [
+        { key: "create-task", label: @tr("Create a task") }
+    ];
+    property <[MenuEntry]> no-entries;
+    property <[VoiceItem]> no-voices;
+
+    // The open submenus: `k1` beside the menu, `k2` beside that one (the link menu's "Message
+    // actions" has submenus of its own); "" when closed. `y1`, `y2`: the place of the row that
+    // opened each, in its list.
+    property <string> k1;
+    property <string> k2;
+    property <length> y1;
+    property <length> y2;
+    property <[MenuEntry]> e1: root.entries-for(root.k1);
+    property <[MenuEntry]> e2: root.entries-for(root.k2);
+    // Which list has the keys (0 the menu, 1 and 2 the submenus) and the row they are on in each
+    // (-1: none yet); `ay*`: that row's place in its list, for its submenu.
+    property <int> fl: 0;
+    property <int> a0: root.keyboard-opened ? 0 : -1;
+    property <int> a1: -1;
+    property <int> a2: -1;
+    property <length> ay0;
+    property <length> ay1;
+    property <length> ay2;
+
+    pure function entries-for(k: string) -> [MenuEntry] {
+        if k == "forward" { return root.forward-entries; }
+        if k == "remind" { return root.remind-entries; }
+        if k == "translate" { return root.translate-entries; }
+        if k == "more" { return root.more-entries; }
+        return root.no-entries;
+    }
+
+    // A row that opens a submenu.
+    pure function is-parent(key: string) -> bool {
+        return (key == "forward" && root.rows.forward-pick) || key == "remind" || key == "translate" || key == "more"
+            || (key == "voice" && root.rows.voice-pick) || key == "message";
+    }
+
+    pure function kind-of(l: int) -> string {
+        return l == 0 ? (root.link-mode ? "link" : root.picture-mode ? "picture" : "message") : l == 1 ? root.k1 : root.k2;
+    }
+
+    pure function count-of(l: int) -> int {
+        if root.kind-of(l) == "message" { return root.msg-count; }
+        if root.kind-of(l) == "link" { return root.link-count; }
+        if root.kind-of(l) == "picture" { return root.image-loaded ? 4 : 1; }
+        if root.kind-of(l) == "voice" { return root.voices.length; }
+        return l == 1 ? root.e1.length : root.e2.length;
+    }
+
+    pure function key-at(l: int, i: int) -> string {
+        if i < 0 { return ""; }
+        if root.kind-of(l) == "message" { return root.msg-key-at(i); }
+        if root.kind-of(l) == "link" { return root.link-key-at(i); }
+        if root.kind-of(l) == "picture" { return root.picture-key-at(i); }
+        if root.kind-of(l) == "voice" { return "voice-item"; }
+        return l == 1 ? root.e1[i].key : root.e2[i].key;
+    }
+
+    pure function active-of(l: int) -> int {
+        return l == 0 ? root.a0 : l == 1 ? root.a1 : root.a2;
+    }
+
+    pure function open-of(l: int) -> string {
+        return l == 1 ? root.k1 : l == 2 ? root.k2 : "";
+    }
+
+    // Does what a row says.
+    function run(key: string) {
+        if key == "edit" { root.edit(); }
+        else if key == "reply" { root.reply(); }
+        else if key == "forward" || key == "forward-one" { root.forward-one(); }
+        else if key == "forward-many" { root.forward-many(); }
+        else if key == "outlook" { root.share-outlook(); }
+        else if key == "copy-text" { root.copy-text(); }
+        else if key == "copy-link" { root.copy-link(); }
+        else if key == "voice" { root.save-voice(root.voices[0]); }
+        else if key == "save" { root.toggle-save(); }
+        else if key == "pin" { if root.pinned { root.unpin(); } else { root.pin(); } }
+        else if key == "unread" { root.mark-unread(); }
+        else if key == "remind-20m" { root.remind("20m"); }
+        else if key == "remind-1h" { root.remind("1h"); }
+        else if key == "remind-3h" { root.remind("3h"); }
+        else if key == "remind-tomorrow" { root.remind("tomorrow"); }
+        else if key == "follow" { root.toggle-follow(); }
+        else if key == "see-original" { root.see-original(); }
+        else if key == "translate-message" { root.translate-message(); }
+        else if key == "translation-settings" { root.translation-settings(); }
+        else if key == "reader" { root.immersive-reader(); }
+        else if key == "read-by" { root.show-readers(); }
+        else if key == "create-task" { root.create-task(); }
+        else if key == "delete" { root.delete(); }
+        else if key == "report" { root.report(); }
+        else if key == "open-link" { root.open-link(root.link-url); }
+        else if key == "copy-address" { root.copy-link-url(root.link-url); }
+        else if key == "copy-link-text" { root.copy-link-text(root.link-text); }
+        else if key == "open-image" { root.open-image(root.image-url); }
+        else if key == "copy-image" { root.image-action("copy", root.image-url); }
+        else if key == "download-image" { root.image-action("download", root.image-url); }
+        else if key == "browse-image" { root.image-action("browser", root.image-url); }
+    }
+
+    function set-active(l: int, i: int) {
+        if l == 0 { root.a0 = i; } else if l == 1 { root.a1 = i; } else { root.a2 = i; }
+    }
+
+    // Opens submenu `l` (1 or 2) for row `key` at place `y` of its parent list.
+    function open-sub(l: int, key: string, y: length) {
+        if l == 1 {
+            root.k1 = key;
+            root.y1 = y;
+            root.a1 = -1;
+            root.k2 = "";
+            root.a2 = -1;
+            f1-flick.viewport-y = 0px;
+        } else if l == 2 {
+            root.k2 = key;
+            root.y2 = y;
+            root.a2 = -1;
+            f2-flick.viewport-y = 0px;
+        }
+        if root.fl >= l { root.fl = l - 1; }
+    }
+
+    // Closes submenu `l` and the one beside it; the keys go back to the list that opened it.
+    function close-from(l: int) {
+        if l <= 1 { root.k1 = ""; root.a1 = -1; }
+        if l <= 2 { root.k2 = ""; root.a2 = -1; }
+        if root.fl >= l { root.fl = l - 1; }
+    }
+
+    // Row `i` of list `l` was chosen: a submenu opens (with the keys in it when `by-keys`), anything
+    // else is done.
+    function activate(l: int, i: int, by-keys: bool) {
+        hover-timer.running = false;
+        if i < 0 { return; }
+        if root.kind-of(l) == "voice" {
+            root.save-voice(root.voices[i]);
+            return;
+        }
+        if root.is-parent(root.key-at(l, i)) {
+            root.open-sub(l + 1, root.key-at(l, i), l == 0 ? root.ay0 : root.ay1);
+            if by-keys {
+                root.fl = l + 1;
+                root.set-active(l + 1, 0);
+            }
+            return;
+        }
+        root.run(root.key-at(l, i));
+    }
+
+    // A row was clicked: its submenu opens or closes, anything else is done.
+    function pick(l: int, key: string, y: length) {
+        hover-timer.running = false;
+        if root.is-parent(key) {
+            if root.open-of(l + 1) == key { root.close-from(l + 1); } else { root.open-sub(l + 1, key, y); }
+            return;
+        }
+        root.run(key);
+    }
+
+    function move(d: int) {
+        if root.count-of(root.fl) == 0 { return; }
+        root.set-active(root.fl, root.active-of(root.fl) < 0
+            ? (d > 0 ? 0 : root.count-of(root.fl) - 1)
+            : Math.mod(root.active-of(root.fl) + d + root.count-of(root.fl), root.count-of(root.fl)));
+    }
+
+    // Esc (`esc`) or the back arrow: a submenu with the keys closes; Esc then closes an open
+    // submenu, then the menu.
+    function back(esc: bool) {
+        hover-timer.running = false;
+        if root.fl > 0 {
+            root.close-from(root.fl);
+            return;
+        }
+        if esc {
+            if root.k1 != "" { root.close-from(1); } else { root.close(); }
+        }
+    }
+
+    // The row the keys are on came into view in list `l` at `y`, `h` high: scroll to show it.
+    function reveal(l: int, y: length, h: length) {
+        if l == 0 {
+            root.ay0 = y;
+            if y + h > -main-flick.viewport-y + main-flick.height { main-flick.viewport-y = main-flick.height - y - h; }
+            if y < -main-flick.viewport-y { main-flick.viewport-y = -y; }
+        } else if l == 1 {
+            root.ay1 = y;
+            if y + h > -f1-flick.viewport-y + f1-flick.height { f1-flick.viewport-y = f1-flick.height - y - h; }
+            if y < -f1-flick.viewport-y { f1-flick.viewport-y = -y; }
+        } else {
+            root.ay2 = y;
+            if y + h > -f2-flick.viewport-y + f2-flick.height { f2-flick.viewport-y = f2-flick.height - y - h; }
+            if y < -f2-flick.viewport-y { f2-flick.viewport-y = -y; }
+        }
+    }
+
+    // Opened again (somewhere else, for a link or a picture, from the keyboard) without being closed in
+    // between: it starts afresh, no submenu open and the ring where a new menu has it.
+    function reset() {
+        hover-timer.running = false;
+        root.k1 = "";
+        root.k2 = "";
+        root.fl = 0;
+        root.a0 = root.keyboard-opened ? 0 : -1;
+        root.a1 = -1;
+        root.a2 = -1;
+        main-flick.viewport-y = 0px;
+    }
+    changed at-x => { root.reset(); }
+    changed at-y => { root.reset(); }
+    changed link-url => { root.reset(); }
+    changed image-url => { root.reset(); }
+    changed keyboard-opened => { root.reset(); }
+
+    // The pointer rests on a row for 200 ms: its submenu opens, or the submenus beside its list
+    // close.
+    property <int> hover-l;
+    property <string> hover-key;
+    property <length> hover-y;
+    function hover(l: int, key: string, y: length) {
+        root.hover-l = l;
+        root.hover-key = key;
+        root.hover-y = y;
+        if hover-timer.running { hover-timer.restart(); } else { hover-timer.running = true; }
+    }
+    hover-timer := Timer {
+        interval: 200ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.is-parent(root.hover-key) {
+                if root.open-of(root.hover-l + 1) != root.hover-key { root.open-sub(root.hover-l + 1, root.hover-key, root.hover-y); }
+            } else {
+                root.close-from(root.hover-l + 1);
+            }
+        }
+    }
+
+    // Where the cards go. The menu opens at the pointer to the end side (right, left in Arabic)
+    // and down; it flips to the other side, or up, when it does not fit, and stays `edge` inside
+    // the window. A submenu opens beside its row on the end side, else on the other side.
+    property <length> edge: 8px;
+    // The left limit of the cards: `edge` inside the pane when the menu was asked for in it.
+    property <length> lo: root.at-x >= root.bound-left ? root.bound-left + root.edge : root.edge;
+    property <length> main-w: Math.clamp(main-items.preferred-width + 2px, 260px, 320px);
+    property <length> main-h: min(main-items.preferred-height + 2px, root.height - 2 * root.edge);
+    property <length> main-x: max(root.lo, min(
+        Theme.rtl ? (root.at-x - root.main-w >= root.lo ? root.at-x - root.main-w : root.at-x)
+            : (root.at-x + root.main-w <= root.width - root.edge ? root.at-x : root.at-x - root.main-w),
+        root.width - root.main-w - root.edge));
+    property <length> main-y: max(root.edge, min(
+        root.at-y + root.main-h <= root.height - root.edge ? root.at-y : root.at-y - root.main-h,
+        root.height - root.main-h - root.edge));
+
+    property <length> f1-w: Math.clamp(f1-items.preferred-width + 2px, 200px, 320px);
+    property <length> f1-h: min(f1-items.preferred-height + 2px, root.height - 2 * root.edge);
+    property <bool> f1-right: Theme.rtl ? root.main-x - root.f1-w + 2px < root.lo
+        : root.main-x + root.main-w - 2px + root.f1-w <= root.width - root.edge;
+    property <length> f1-x: max(root.lo, min(root.f1-right ? root.main-x + root.main-w - 2px : root.main-x - root.f1-w + 2px, root.width - root.f1-w - root.edge));
+    // Its first row level with the row that opened it (1px border, 6px padding).
+    property <length> f1-y: max(root.edge, min(root.main-y + 1px + main-flick.viewport-y + root.y1 - 7px, root.height - root.f1-h - root.edge));
+
+    property <length> f2-w: Math.clamp(f2-items.preferred-width + 2px, 200px, 320px);
+    property <length> f2-h: min(f2-items.preferred-height + 2px, root.height - 2 * root.edge);
+    property <bool> f2-right: Theme.rtl ? root.f1-x - root.f2-w + 2px < root.lo
+        : root.f1-x + root.f1-w - 2px + root.f2-w <= root.width - root.edge;
+    property <length> f2-x: max(root.lo, min(root.f2-right ? root.f1-x + root.f1-w - 2px : root.f1-x - root.f2-w + 2px, root.width - root.f2-w - root.edge));
+    property <length> f2-y: max(root.edge, min(root.f1-y + 1px + f1-flick.viewport-y + root.y2 - 7px, root.height - root.f2-h - root.edge));
+
+    // The menu (for Read by, beside it) and the box of the menu with its open submenus (a press
+    // outside that box closes it, app.slint `pointer-pressed`).
+    out property <length> menu-left: root.main-x;
+    out property <length> menu-top: root.main-y;
+    out property <length> menu-width: root.main-w;
+    out property <length> box-x: min(root.main-x, min(root.k1 != "" ? root.f1-x : root.main-x, root.k2 != "" ? root.f2-x : root.main-x));
+    out property <length> box-y: min(root.main-y, min(root.k1 != "" ? root.f1-y : root.main-y, root.k2 != "" ? root.f2-y : root.main-y));
+    out property <length> box-w: max(root.main-x + root.main-w, max(root.k1 != "" ? root.f1-x + root.f1-w : 0px, root.k2 != "" ? root.f2-x + root.f2-w : 0px)) - root.box-x;
+    out property <length> box-h: max(root.main-y + root.main-h, max(root.k1 != "" ? root.f1-y + root.f1-h : 0px, root.k2 != "" ? root.f2-y + root.f2-h : 0px)) - root.box-y;
+
+    keys := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
         init => { self.focus(); }
         key-pressed(event) => {
-            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
-            if event.text == Key.Escape { root.close(); return accept; }
-            if event.text == "r" || event.text == "R" { root.reply(); return accept; }
-            if event.text == "f" || event.text == "F" { root.forward-one(); return accept; }
-            if (event.text == "s" || event.text == "S") && !root.mine { root.toggle-save(); return accept; }
-            if (event.text == "p" || event.text == "P") && root.can-pin { if root.pinned { root.unpin(); } else { root.pin(); } return accept; }
-            if (event.text == "u" || event.text == "U") && !root.preview { root.mark-unread(); return accept; }
+            if event.modifiers.alt || event.modifiers.meta { return reject; }
+            // Ctrl+C (Cmd+C, which Slint reports as Control) copies the message's text.
+            if event.modifiers.control {
+                if (event.text == "c" || event.text == "C") && root.message-mode && root.rows.copy-text {
+                    root.run("copy-text");
+                    return accept;
+                }
+                return reject;
+            }
+            if event.text == Key.Escape { root.back(true); return accept; }
+            if event.text == Key.DownArrow { root.move(1); return accept; }
+            if event.text == Key.UpArrow { root.move(-1); return accept; }
+            if event.text == Key.Home { root.set-active(root.fl, 0); return accept; }
+            if event.text == Key.End { root.set-active(root.fl, root.count-of(root.fl) - 1); return accept; }
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activate(root.fl, root.active-of(root.fl), true);
+                return accept;
+            }
+            // Into a submenu: Right (Left in a right-to-left window); out of it: the other arrow.
+            if event.text == (Theme.rtl ? Key.LeftArrow : Key.RightArrow) {
+                if root.fl < 2 && root.is-parent(root.key-at(root.fl, root.active-of(root.fl))) {
+                    root.activate(root.fl, root.active-of(root.fl), true);
+                }
+                return accept;
+            }
+            if event.text == (Theme.rtl ? Key.RightArrow : Key.LeftArrow) { root.back(false); return accept; }
+            if !root.message-mode { return reject; }
+            // Teams' letters (shown on their rows): E edit, R reply, F forward, S save, P pin,
+            // U mark as unread, Delete.
+            if event.text == "e" || event.text == "E" { if root.rows.edit { root.run("edit"); } return accept; }
+            if event.text == "r" || event.text == "R" { if root.rows.reply { root.run("reply"); } return accept; }
+            if event.text == "f" || event.text == "F" { root.run("forward-one"); return accept; }
+            if event.text == "s" || event.text == "S" { if root.rows.save { root.run("save"); } return accept; }
+            if event.text == "p" || event.text == "P" { if root.rows.pin { root.run("pin"); } return accept; }
+            if event.text == "u" || event.text == "U" { if root.rows.unread { root.run("unread"); } return accept; }
+            if event.text == Key.Delete { if root.rows.delete { root.run("delete"); } return accept; }
             reject
         }
     }
 
-    items := VerticalLayout {
-        padding: 6px;
-        spacing: 0px;
-        if !root.preview: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Reply with quote"); icon: @image-url("../icons/quote.svg"); clicked => { root.reply(); } }
-        MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Forward"); icon: @image-url("../icons/forward.svg"); chevron: !root.preview; clicked => { if root.preview { root.forward-one(); } else { root.forward-open = !root.forward-open; } } }
-        if root.forward-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("This message"); indent: true; clicked => { root.forward-one(); } }
-        if root.forward-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Multiple messages"); indent: true; clicked => { root.forward-many(); } }
-        if root.has-text: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Copy text"); icon: @image-url("../icons/copy.svg"); clicked => { root.copy-text(); } }
-        MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Copy message link"); icon: @image-url("../icons/link.svg"); clicked => { root.copy-link(); } }
-        // A right click cannot tell which link was under the pointer, so every link is offered.
-        if root.urls.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Open link");
-            icon: @image-url("../icons/open.svg");
-            chevron: root.urls.length > 1;
-            clicked => { if root.urls.length == 1 { root.open-link(root.urls[0]); } else { root.open-links = !root.open-links; } }
+    main := MenuFrame {
+        c: root.c;
+        x: root.main-x;
+        y: root.main-y;
+        width: root.main-w;
+        height: root.main-h;
+        // A press between the rows stays in the menu.
+        TouchArea { }
+        main-flick := Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            viewport-width: self.width;
+            viewport-height: main-items.preferred-height;
+            main-items := VerticalLayout {
+                width: main-flick.width;
+                if root.link-mode: LinkRows {
+                    c: root.c;
+                    host: root.link-host;
+                    has-text: root.link-has-text;
+                    active-key: root.key-at(0, root.a0);
+                    ring: root.fl == 0;
+                    open-key: root.k1;
+                    pick(k, y) => { root.pick(0, k, y); }
+                    hover(k, y) => { root.hover(0, k, y); }
+                    focused(y, h) => { root.reveal(0, y, h); }
+                }
+                if root.picture-mode: PictureRows {
+                    c: root.c;
+                    loaded: root.image-loaded;
+                    active-key: root.key-at(0, root.a0);
+                    ring: root.fl == 0;
+                    pick(k, y) => { root.pick(0, k, y); }
+                    hover(k, y) => { root.hover(0, k, y); }
+                    focused(y, h) => { root.reveal(0, y, h); }
+                }
+                if root.message-mode: MessageRows {
+                    c: root.c;
+                    rows: root.rows;
+                    active-key: root.key-at(0, root.a0);
+                    ring: root.fl == 0;
+                    open-key: root.k1;
+                    pick(k, y) => { root.pick(0, k, y); }
+                    hover(k, y) => { root.hover(0, k, y); }
+                    focused(y, h) => { root.reveal(0, y, h); }
+                }
+            }
         }
-        if root.open-links: VerticalLayout { for u in root.urls: MenuItem { c: root.c; variant: MenuItemVariant.message; label: u; indent: true; clicked => { root.open-link(u); } } }
-        if root.urls.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Copy link");
-            icon: @image-url("../icons/copy.svg");
-            chevron: root.urls.length > 1;
-            clicked => { if root.urls.length == 1 { root.copy-link-url(root.urls[0]); } else { root.copy-links = !root.copy-links; } }
+        if main-items.preferred-height > main-flick.height + 0.5px: ScrollThumb {
+            c: root.c;
+            x: Theme.rtl ? 2px : parent.width - 5px;
+            view: main-flick.height;
+            content: main-items.preferred-height;
+            offset: main-flick.viewport-y;
         }
-        if root.copy-links: VerticalLayout { for u in root.urls: MenuItem { c: root.c; variant: MenuItemVariant.message; label: u; indent: true; clicked => { root.copy-link-url(u); } } }
-        if root.images.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Copy image");
-            icon: @image-url("../icons/copy.svg");
-            chevron: root.images.length > 1;
-            clicked => { if root.images.length == 1 { root.image-action("copy", root.images[0].url); } else { root.image-pick = root.image-pick == "copy" ? "" : "copy"; } }
+    }
+
+    fly1 := MenuFrame {
+        c: root.c;
+        visible: root.k1 != "";
+        x: root.f1-x;
+        y: root.f1-y;
+        width: root.f1-w;
+        height: root.f1-h;
+        TouchArea { }
+        f1-flick := Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            viewport-width: self.width;
+            viewport-height: f1-items.preferred-height;
+            f1-items := VerticalLayout {
+                width: f1-flick.width;
+                if root.k1 == "message": MessageRows {
+                    c: root.c;
+                    rows: root.rows;
+                    active-key: root.key-at(1, root.a1);
+                    ring: root.fl == 1;
+                    open-key: root.k2;
+                    pick(k, y) => { root.pick(1, k, y); }
+                    hover(k, y) => { root.hover(1, k, y); }
+                    focused(y, h) => { root.reveal(1, y, h); }
+                }
+                if root.k1 != "" && root.k1 != "message": EntryRows {
+                    c: root.c;
+                    entries: root.k1 == "voice" ? root.no-entries : root.e1;
+                    voices: root.k1 == "voice" ? root.voices : root.no-voices;
+                    active: root.a1;
+                    ring: root.fl == 1;
+                    pick(i) => { root.activate(1, i, false); }
+                    hover(y) => { root.hover(1, "", y); }
+                    focused(y, h) => { root.reveal(1, y, h); }
+                }
+            }
         }
-        if root.image-pick == "copy": VerticalLayout { for im[i] in root.images: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Image {}", i + 1); indent: true; clicked => { root.image-action("copy", im.url); } } }
-        if root.images.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Open in Browser");
-            icon: @image-url("../icons/open.svg");
-            chevron: root.images.length > 1;
-            clicked => { if root.images.length == 1 { root.image-action("browser", root.images[0].url); } else { root.image-pick = root.image-pick == "browser" ? "" : "browser"; } }
+        if f1-items.preferred-height > f1-flick.height + 0.5px: ScrollThumb {
+            c: root.c;
+            x: Theme.rtl ? 2px : parent.width - 5px;
+            view: f1-flick.height;
+            content: f1-items.preferred-height;
+            offset: f1-flick.viewport-y;
         }
-        if root.image-pick == "browser": VerticalLayout { for im[i] in root.images: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Image {}", i + 1); indent: true; clicked => { root.image-action("browser", im.url); } } }
-        if root.images.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Download");
-            icon: @image-url("../icons/download.svg");
-            chevron: root.images.length > 1;
-            clicked => { if root.images.length == 1 { root.image-action("download", root.images[0].url); } else { root.image-pick = root.image-pick == "download" ? "" : "download"; } }
+    }
+
+    fly2 := MenuFrame {
+        c: root.c;
+        visible: root.k2 != "";
+        x: root.f2-x;
+        y: root.f2-y;
+        width: root.f2-w;
+        height: root.f2-h;
+        TouchArea { }
+        f2-flick := Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            viewport-width: self.width;
+            viewport-height: f2-items.preferred-height;
+            f2-items := VerticalLayout {
+                width: f2-flick.width;
+                if root.k2 != "": EntryRows {
+                    c: root.c;
+                    entries: root.k2 == "voice" ? root.no-entries : root.e2;
+                    voices: root.k2 == "voice" ? root.voices : root.no-voices;
+                    active: root.a2;
+                    ring: root.fl == 2;
+                    pick(i) => { root.activate(2, i, false); }
+                    hover(y) => { root.hover(2, "", y); }
+                    focused(y, h) => { root.reveal(2, y, h); }
+                }
+            }
         }
-        if root.image-pick == "download": VerticalLayout { for im[i] in root.images: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Image {}", i + 1); indent: true; clicked => { root.image-action("download", im.url); } } }
-        if root.images.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Share"); icon: @image-url("../icons/share.svg"); clicked => { root.forward-one(); } }
-        if root.files.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Open file");
-            icon: @image-url("../icons/open.svg");
-            chevron: root.files.length > 1;
-            clicked => { if root.files.length == 1 { root.file-action("open", root.files[0]); } else { root.file-pick = root.file-pick == "open" ? "" : "open"; } }
+        if f2-items.preferred-height > f2-flick.height + 0.5px: ScrollThumb {
+            c: root.c;
+            x: Theme.rtl ? 2px : parent.width - 5px;
+            view: f2-flick.height;
+            content: f2-items.preferred-height;
+            offset: f2-flick.viewport-y;
         }
-        if root.file-pick == "open": VerticalLayout { for f in root.files: MenuItem { c: root.c; variant: MenuItemVariant.message; label: f.name; indent: true; clicked => { root.file-action("open", f); } } }
-        if root.files.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Download file");
-            icon: @image-url("../icons/download.svg");
-            chevron: root.files.length > 1;
-            clicked => { if root.files.length == 1 { root.file-action("download", root.files[0]); } else { root.file-pick = root.file-pick == "download" ? "" : "download"; } }
-        }
-        if root.file-pick == "download": VerticalLayout { for f in root.files: MenuItem { c: root.c; variant: MenuItemVariant.message; label: f.name; indent: true; clicked => { root.file-action("download", f); } } }
-        if root.files.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Copy file link");
-            icon: @image-url("../icons/link.svg");
-            chevron: root.files.length > 1;
-            clicked => { if root.files.length == 1 { root.file-action("copy", root.files[0]); } else { root.file-pick = root.file-pick == "copy" ? "" : "copy"; } }
-        }
-        if root.file-pick == "copy": VerticalLayout { for f in root.files: MenuItem { c: root.c; variant: MenuItemVariant.message; label: f.name; indent: true; clicked => { root.file-action("copy", f); } } }
-        if root.files.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Share file");
-            icon: @image-url("../icons/share.svg");
-            chevron: root.files.length > 1;
-            clicked => { if root.files.length == 1 { root.file-action("share", root.files[0]); } else { root.file-pick = root.file-pick == "share" ? "" : "share"; } }
-        }
-        if root.file-pick == "share": VerticalLayout { for f in root.files: MenuItem { c: root.c; variant: MenuItemVariant.message; label: f.name; indent: true; clicked => { root.file-action("share", f); } } }
-        if root.voices.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: @tr("Save voice message");
-            icon: @image-url("../icons/download.svg");
-            chevron: root.voices.length > 1;
-            clicked => { if root.voices.length == 1 { root.save-voice(root.voices[0]); } else { root.voice-pick = !root.voice-pick; } }
-        }
-        if root.voice-pick: VerticalLayout { for v[i] in root.voices: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Voice message {}", i + 1); indent: true; clicked => { root.save-voice(v); } } }
-        if !root.mine: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: root.saved ? @tr("Unsave this message") : @tr("Save this message");
-            icon: @image-url("../icons/star.svg");
-            clicked => { root.toggle-save(); }
-        }
-        if root.can-pin && !root.pinned: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Pin for everyone"); icon: @image-url("../icons/pin.svg"); clicked => { root.pin(); } }
-        if root.pinned: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Unpin"); icon: @image-url("../icons/pin.svg"); clicked => { root.unpin(); } }
-        if root.can-follow: MenuItem { c: root.c; variant: MenuItemVariant.message;
-            label: root.following ? @tr("Unfollow thread") : @tr("Follow thread");
-            icon: @image-url("../icons/thread.svg");
-            clicked => { root.toggle-follow(); }
-        }
-        if !root.preview: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Mark as unread"); icon: @image-url("../icons/unread.svg"); clicked => { root.mark-unread(); } }
-        if root.mine && !root.preview && root.reader-count > 0: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Read by"); icon: @image-url("../icons/eye.svg"); clicked => { root.show-readers(); } }
-        MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Remind me"); icon: @image-url("../icons/history.svg"); chevron: true; clicked => { root.remind-open = !root.remind-open; } }
-        if root.remind-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("In 20 minutes"); indent: true; clicked => { root.remind("20m"); } }
-        if root.remind-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("In 1 hour"); indent: true; clicked => { root.remind("1h"); } }
-        if root.remind-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("In 3 hours"); indent: true; clicked => { root.remind("3h"); } }
-        if root.remind-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Tomorrow at 9:00"); indent: true; clicked => { root.remind("tomorrow"); } }
-        MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Immersive Reader"); icon: @image-url("../icons/eye.svg"); clicked => { root.immersive-reader(); } }
-        MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Share to Outlook"); icon: @image-url("../icons/share.svg"); clicked => { root.share-outlook(); } }
-        // Teams' "Translation ›": translate or show the original, and where the settings are.
-        MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Translation"); icon: @image-url("../icons/translate.svg"); chevron: true; clicked => { root.translation-open = !root.translation-open; } }
-        if root.translation-open && root.translate == "shown": MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("See original"); indent: true; clicked => { root.see-original(); } }
-        if root.translation-open && root.translate != "" && root.translate != "shown" && root.translate != "busy": MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Translate"); indent: true; clicked => { root.translate-message(); } }
-        if root.translation-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Translation settings"); indent: true; clicked => { root.translation-settings(); } }
-        if !root.mine: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Report this message"); icon: @image-url("../icons/info.svg"); clicked => { root.report(); } }
-        // Teams' "More actions ›": a task from the message (To Do, through the Tasks app).
-        MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("More actions"); icon: @image-url("../icons/more.svg"); chevron: true; clicked => { root.actions-open = !root.actions-open; } }
-        if root.actions-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Create a task"); indent: true; clicked => { root.create-task(); } }
-        if root.mine && !root.uneditable && !root.preview: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Edit"); icon: @image-url("../icons/edit.svg"); clicked => { root.edit(); } }
-        if root.mine && !root.preview: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Delete"); icon: @image-url("../icons/trash.svg"); danger: true; clicked => { root.delete(); } }
     }
 }

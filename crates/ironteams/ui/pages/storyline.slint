@@ -32,7 +32,7 @@ component Unavailable inherits Rectangle {
     height: 32px;
     min-width: root.min-w;
     preferred-width: lbl.preferred-width + 24px;
-    border-radius: 4px;
+    border-radius: Theme.radius-storyline-button;
     border-width: 1px;
     border-color: Theme.border;
     opacity: 0.6;
@@ -45,7 +45,7 @@ component Unavailable inherits Rectangle {
         width: parent.width - 24px;
         text: root.label;
         color: Theme.fg-muted;
-        font-size: 13px * Theme.font-scale;
+        font-size: Theme.text-storyline-button;
         horizontal-alignment: Theme.start-align;
         vertical-alignment: center;
         overflow: elide;
@@ -58,11 +58,11 @@ component Unavailable inherits Rectangle {
         y: -self.height - 4px;
         width: tip.preferred-width + 16px;
         height: tip.preferred-height + 10px;
-        border-radius: 4px;
+        border-radius: Theme.radius-storyline-tip;
         background: Theme.panel;
         border-width: 1px;
         border-color: Theme.border;
-        tip := Text { text: root.why; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center; accessible-role: none; }
+        tip := Text { text: root.why; color: Theme.fg; font-size: Theme.text-storyline-tip; vertical-alignment: center; horizontal-alignment: center; accessible-role: none; }
     }
 }
 
@@ -71,7 +71,7 @@ component Count inherits Text {
     in property <string> what;
     text: (root.n < 0 ? "–" : root.n) + " " + root.what;
     color: Theme.fg-muted;
-    font-size: 13px * Theme.font-scale;
+    font-size: Theme.text-storyline-count;
     overflow: elide;
     accessible-role: text;
     accessible-label: root.what + ": " + (root.n < 0 ? @tr("unknown") : root.n);
@@ -83,16 +83,16 @@ export component StorylineView inherits Rectangle {
     accessible-label: @tr("Storyline");
     TouchArea { }
     VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
+        padding: Theme.pad-storyline-page;
+        spacing: Theme.gap-storyline-page;
         // The person's card.
         Rectangle {
             height: card.preferred-height;
-            border-radius: Theme.radius;
+            border-radius: Theme.radius-storyline-card;
             background: Theme.surface;
             card := HorizontalLayout {
-                padding: 16px;
-                spacing: 16px;
+                padding: Theme.pad-storyline-card;
+                spacing: Theme.gap-storyline-card;
                 Avatar {
                     initials: StorylineStore.initials;
                     tone: StorylineStore.color;
@@ -102,17 +102,17 @@ export component StorylineView inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    spacing: 6px;
+                    spacing: Theme.gap-storyline-card-text;
                     Text {
                         text: StorylineStore.name;
                         color: Theme.fg;
-                        font-size: 18px * Theme.font-scale;
-                        font-weight: 700;
+                        font-size: Theme.text-storyline-name;
+                        font-weight: Theme.weight-storyline-name;
                         overflow: elide;
                         horizontal-alignment: Theme.start-align;
                     }
                     HorizontalLayout {
-                        spacing: 16px;
+                        spacing: Theme.gap-storyline-counts;
                         alignment: start;
                         Count { n: StorylineStore.followers; what: @tr("Followers"); }
                         Count { n: StorylineStore.following; what: @tr("Following"); }
@@ -124,14 +124,14 @@ export component StorylineView inherits Rectangle {
         // The write controls, disabled.
         Rectangle {
             height: compose.preferred-height;
-            border-radius: Theme.radius;
+            border-radius: Theme.radius-storyline-compose;
             background: Theme.surface;
             compose := VerticalLayout {
-                padding: 12px;
-                spacing: 10px;
+                padding: Theme.pad-storyline-compose;
+                spacing: Theme.gap-storyline-compose;
                 Unavailable { label: @tr("Share thoughts…"); min-w: 120px; }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-storyline-compose-row;
                     alignment: start;
                     Unavailable { label: @tr("Discussion"); }
                     Unavailable { label: @tr("Question"); }
@@ -143,31 +143,31 @@ export component StorylineView inherits Rectangle {
         if StorylineStore.note != "": Text {
             text: StorylineStore.note;
             color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-storyline-note;
             wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-storyline-posts;
                 alignment: start;
                 if StorylineStore.loading && StorylineStore.posts.length == 0: SkeletonList { count: 3; avatar: 36px; row-height: 88px; label: @tr("Loading posts…"); }
                 if StorylineStore.loading && StorylineStore.posts.length > 0: Text {
                     text: @tr("Loading posts…");
                     color: Theme.fg-subtle;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-storyline-loading;
                 }
                 if StorylineStore.posts.length > 0: Text {
                     text: @tr("Recent Viva Engage posts by {}", StorylineStore.name);
                     color: Theme.fg-subtle;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-storyline-heading;
                     overflow: elide;
                 }
                 if !StorylineStore.loading && StorylineStore.note == "" && StorylineStore.posts.length == 0: Text {
                     text: @tr("No posts yet.");
                     color: Theme.fg-subtle;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-storyline-empty;
                 }
                 for p in StorylineStore.posts: EngagePostCard { p: p; }
             }

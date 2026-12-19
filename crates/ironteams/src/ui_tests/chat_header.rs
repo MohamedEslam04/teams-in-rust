@@ -3,10 +3,15 @@
 //! section, Mute, Copy link, Remove chat history) and the call button's dropdown. The engine is
 //! offline, so account calls are skipped and only the local state changes.
 
+use super::settings::Home;
 use super::*;
-use crate::backend::{ListsCmd, PeopleCmd};
+use crate::backend::settings::{Local, look};
+use crate::backend::{ListsCmd, MediaCmd, PeopleCmd};
 use crate::data::HeaderData;
-use crate::{ChatHeaderStore, ListStore, PeopleStore};
+use crate::ui::settings::apply_look;
+use crate::{
+    CallChatStore, CallStore, ChatHeaderStore, FindStore, ListStore, MediaStore, PeopleStore, Theme,
+};
 use i_slint_backend_testing::AccessibleRole;
 
 const DIRECT: &str =
@@ -343,4 +348,153 @@ fn a_chat_that_is_not_one_on_one_never_shows_the_out_of_office_strip() {
         ..Default::default()
     });
     assert!(oof_notice(&h.app, "Backend").is_empty());
+}
+
+// ---- "Header: slim" (PR L3) -----------------------------------------------------------------
+
+type Rect = (f32, f32, f32, f32);
+
+fn frames() {
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+}
+
+/// Applies Classic with the header tall or slim to the window, as Settings does.
+fn header_slim(app: &AppWindow, slim: bool) {
+    let home = Home::new("chat-header-slim");
+    let mut lk = look(&Local::load(&home.config_dir()), None, None, 0);
+    lk.style.layout.header_slim = slim;
+    apply_look(&app.global::<Theme>(), &lk);
+    frames();
+}
+
+/// The open chat's header.
+fn pane_header(app: &AppWindow) -> Rect {
+    let h: Vec<Rect> = ElementHandle::find_by_element_type_name(app, "ChatPaneHeader")
+        .map(|e| rect(&e))
+        .filter(|r| r.2 > r.0)
+        .collect();
+    assert_eq!(h.len(), 1, "one chat header");
+    h[0]
+}
+
+/// The header's buttons: label and place.
+fn header_buttons(app: &AppWindow) -> Vec<(String, Rect)> {
+    let header = ElementHandle::find_by_element_type_name(app, "ChatPaneHeader")
+        .find(|e| e.size().width > 0.)
+        .expect("the chat header");
+    let mut v: Vec<(String, Rect)> = header
+        .query_descendants()
+        .match_accessible_role(AccessibleRole::Button)
+        .find_all()
+        .iter()
+        .filter(|e| e.size().width > 0.)
+        .map(|e| (label(e), rect(e)))
+        .collect();
+    v.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
+    v
+}
+
+#[test]
+fn every_header_button_stays_reachable_and_at_least_24px_in_slim() {
+    let h = Harness::new();
+    h.select(BACKEND);
+    let tall = header_buttons(&h.app);
+    assert!(tall.len() >= 5, "a group chat's header buttons: {tall:?}");
+    assert_eq!(pane_header(&h.app).3 - pane_header(&h.app).1, 60.);
+    header_slim(&h.app, true);
+    let head = pane_header(&h.app);
+    assert_eq!(head.3 - head.1, 44., "the slim header");
+    let slim = header_buttons(&h.app);
+    let names = |v: &[(String, Rect)]| v.iter().map(|b| b.0.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&slim), names(&tall), "every button stays");
+    for (name, r) in &slim {
+        assert!(
+            r.2 - r.0 >= 24. && r.3 - r.1 >= 24.,
+            "{name} {r:?} is at least 24 px"
+        );
+        assert!(
+            r.1 >= head.1 - 0.5 && r.3 <= head.3 + 0.5,
+            "{name} {r:?} is inside the header {head:?}"
+        );
+    }
+    header_slim(&h.app, false);
+    assert_eq!(names(&header_buttons(&h.app)), names(&tall));
+}
+
+#[test]
+fn the_panes_start_right_under_a_slim_header_and_reach_the_bottom() {
+    let h = Harness::new();
+    h.select(BACKEND);
+    let app = &h.app;
+    let pane = |name: &str| -> Rect {
+        let v: Vec<Rect> = ElementHandle::find_by_element_type_name(app, name)
+            .map(|e| rect(&e))
+            .filter(|r| r.2 > r.0)
+            .collect();
+        assert_eq!(v.len(), 1, "one {name}");
+        v[0]
+    };
+    let open = |tab: &str, details: bool| {
+        let f = app.global::<FindStore>();
+        f.set_chat_tab(tab.into());
+        f.set_details_open(details);
+        frames();
+    };
+    for (name, tab, details) in [
+        ("StorylineView", "storyline", false),
+        ("SharedView", "shared", false),
+        ("RecapsChatPane", "recap", false),
+        ("DetailsPane", "chat", true),
+    ] {
+        header_slim(app, false);
+        open(tab, details);
+        let tall = pane(name);
+        assert_eq!(tall.1, pane_header(app).3, "{name} under the tall header");
+        header_slim(app, true);
+        let slim = pane(name);
+        let head = pane_header(app);
+        assert_eq!(head.3 - head.1, 44.);
+        assert_eq!(slim.1, head.3, "{name} starts right under the slim header");
+        assert_eq!(slim.3, tall.3, "{name} reaches the bottom");
+        open("chat", false);
+    }
+}
+
+#[test]
+fn the_split_pane_follows_slim_and_the_call_chat_keeps_60px() {
+    let h = Harness::new();
+    let run = h.runner();
+    h.app.global::<MediaStore>().on_command(move |n, a| {
+        if let Some(c) = MediaCmd::parse(&n, &a) {
+            run(Cmd::Media(c));
+        }
+    });
+    h.select(NOTES);
+    h.app
+        .global::<MediaStore>()
+        .invoke_command("split".into(), BACKEND.into());
+    let heads = |app: &AppWindow| -> Vec<f32> {
+        ElementHandle::find_by_element_id(app, "ChatColumn::head")
+            .map(|e| e.size().height)
+            .filter(|h| *h > 0.)
+            .collect()
+    };
+    header_slim(&h.app, true);
+    assert_eq!(heads(&h.app), [44.], "the split pane's header");
+    header_slim(&h.app, false);
+    assert_eq!(heads(&h.app), [60.]);
+
+    // The call's chat beside the stage.
+    let app = new_window();
+    app.window().set_size(LogicalSize::new(1200., 800.));
+    app.set_login_state("ready".into());
+    app.show().unwrap();
+    let call = app.global::<CallStore>();
+    call.set_phase("connected".into());
+    call.set_panel("chat".into());
+    app.global::<CallChatStore>().set_open(true);
+    header_slim(&app, true);
+    assert_eq!(heads(&app), [60.], "the call's chat keeps today's header");
 }

@@ -184,6 +184,7 @@ fn the_date_range_picker_sends_the_first_and_last_day() {
 #[test]
 fn saved_views_apply_save_and_delete() {
     let app = app(View::WorkWeek, &[]);
+    widen(&app);
     let log = commands(&app);
     let store = app.global::<CalStore>();
     store.set_saved_views(model(vec![crate::CalSavedView {
@@ -224,7 +225,7 @@ fn settings_send_the_first_day_hours_and_toggles() {
         week_numbers: false,
         second_tz: "".into(),
     });
-    click(&button(&app, "⋯"));
+    click(&button(&app, "More options"));
     click(&button(&app, "Calendar settings…"));
     assert_eq!(store.get_modal(), "settings");
     click(&button(&app, "Sun"));
@@ -253,7 +254,7 @@ fn the_second_time_zone_is_picked_by_name_and_an_old_offset_is_kept_until_then()
         second_tz: "-300".into(),
     });
     store.set_second_tz_label("UTC-05:00 (fixed offset)".into());
-    click(&button(&app, "⋯"));
+    click(&button(&app, "More options"));
     click(&button(&app, "Calendar settings…"));
     click(&button(&app, "Save"));
     assert_eq!(
@@ -280,7 +281,7 @@ fn a_day_header_sets_the_work_location_for_that_day() {
     let app = app(View::WorkWeek, &[]);
     let log = commands(&app);
     click(
-        &ElementHandle::find_by_accessible_label(&app, "Work location for 2026-11-18")
+        &ElementHandle::find_by_accessible_label(&app, "Work location for Wed 18")
             .next()
             .unwrap(),
     );
@@ -301,7 +302,7 @@ fn a_teams_free_calendar_offers_nothing_that_writes() {
         "Meet now menu",
     ];
     let on_grid = |app: &AppWindow| {
-        ["Work location for 2026-11-18", "New event on 2026-11-18"]
+        ["Work location for Wed 18", "New event on Wed 18"]
             .into_iter()
             .filter(|l| ElementHandle::find_by_accessible_label(app, l).count() > 0)
             .count()
@@ -325,7 +326,7 @@ fn a_teams_free_calendar_offers_nothing_that_writes() {
     assert!(has_button(&app, "Filter"));
     assert!(ElementHandle::find_by_accessible_label(&app, "Pick dates").count() > 0);
     // The ⋯ menu keeps only the two local choices.
-    click(&button(&app, "⋯"));
+    click(&button(&app, "More options"));
     assert!(has_button(&app, "Print to PDF"));
     assert!(has_button(&app, "Export visible range (.ics)"));
     for gone in [

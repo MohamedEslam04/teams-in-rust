@@ -222,6 +222,17 @@ fn the_catalog_lists_reset_theme() {
 }
 
 #[test]
+fn the_catalog_lists_reset_look() {
+    let app = open_palette();
+    let log = settings_commands(&app);
+    type_text(&app, "reset look");
+    assert_eq!(labels(&app)[0], "Reset look");
+    enter(&app);
+    assert_eq!(*log.borrow(), [("look-reset".to_string(), String::new())]);
+    assert!(!is_open(&app));
+}
+
+#[test]
 fn keyboard_shortcuts_and_new_chat_use_their_existing_flows() {
     let app = open_palette();
     type_text(&app, "keyboard");

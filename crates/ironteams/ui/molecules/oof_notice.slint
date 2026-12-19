@@ -13,12 +13,12 @@ export component OofNotice inherits Rectangle {
     accessible-label: @tr("{} is out of office", root.who);
     accessible-description: root.note;
     col := VerticalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        spacing: 2px;
-        Text { text: @tr("{} is out of office", root.who); color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
-        if root.note != "": Text { text: root.note; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
+        padding-left: Theme.pad-oof-notice-x;
+        padding-right: Theme.pad-oof-notice-x;
+        padding-top: Theme.pad-oof-notice-y;
+        padding-bottom: Theme.pad-oof-notice-y;
+        spacing: Theme.gap-oof-notice;
+        Text { text: @tr("{} is out of office", root.who); color: root.c.fg; font-size: Theme.text-oof-notice-title; font-weight: Theme.weight-oof-notice-title; overflow: elide; horizontal-alignment: Theme.start-align; }
+        if root.note != "": Text { text: root.note; color: root.c.fg-muted; font-size: Theme.text-oof-notice-note; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
 }

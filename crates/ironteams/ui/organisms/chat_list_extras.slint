@@ -23,6 +23,27 @@ export global ChatTipStore {
     in-out property <length> row-bottom;
 }
 
+// The count of a quick view: an accent pill for mentions, plain text otherwise.
+component QuickCount inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <int> count;
+    in property <bool> strong;
+    height: 18px;
+    width: root.count > 0 ? max(18px, badge.preferred-width + 10px) : 0px;
+    visible: root.count > 0;
+    border-radius: Theme.radius-quick-count;
+    background: root.strong ? root.c.accent : transparent;
+    badge := Text {
+        text: root.count > 99 ? "99+" : root.count;
+        color: root.strong ? root.c.on-accent : root.c.fg-subtle;
+        font-size: Theme.text-quick-count;
+        font-weight: root.strong ? Theme.weight-quick-count-strong : Theme.weight-quick-count;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
 component QuickRow inherits Rectangle {
     in property <Tokens> c: Theme.nav;
     in property <string> label;
@@ -34,45 +55,62 @@ component QuickRow inherits Rectangle {
     in property <bool> active;
     callback clicked();
     height: 32px;
-    border-radius: 4px;
-    background: root.active ? root.c.selected : (t.has-hover ? root.c.surface-hover : transparent);
+    border-radius: Theme.radius-quick-row;
+    // The label is bold for a mention count that is not zero.
+    property <bool> emphasised: root.strong && root.count > 0;
+    // The open view is an accent wash with a bar on its start edge, as the open chat is.
+    background: root.active ? root.c.accent-tint : (t.has-hover ? root.c.surface-hover : transparent);
     accessible-role: button;
     accessible-label: root.a11y-label;
     accessible-value: root.count > 0 ? root.count : "";
     accessible-action-default => { root.clicked(); }
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 12px;
-        spacing: 10px;
-        Icon { c: root.c; source: root.icon; width: 16px; height: 16px; y: (parent.height - 16px) / 2; tint: root.active ? root.c.accent : root.c.fg-muted; }
-        Text {
-            text: root.label;
-            color: root.c.fg;
-            font-size: 13px * Theme.font-scale;
-            font-weight: root.strong && root.count > 0 ? 700 : 400;
-            vertical-alignment: center;
-            horizontal-alignment: Theme.start-align;
-            overflow: elide;
-            horizontal-stretch: 1;
-            accessible-role: none;
-        }
-        if root.count > 0: Rectangle {
-            y: (parent.height - 18px) / 2;
-            height: 18px;
-            width: max(18px, badge.preferred-width + 10px);
-            horizontal-stretch: 0;
-            border-radius: 9px;
-            background: root.strong ? root.c.accent : transparent;
-            badge := Text {
-                text: root.count > 99 ? "99+" : root.count;
-                color: root.strong ? root.c.on-accent : root.c.fg-subtle;
-                font-size: 11px * Theme.font-scale;
-                font-weight: root.strong ? 700 : 400;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-        }
+    // The bar is on the start side: the left, or the right in a right to left language. The
+    // row's padding (12px) leaves it clear of the icon and the label.
+    bar := Rectangle {
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        y: 6px;
+        width: 3px;
+        height: parent.height - 12px;
+        border-radius: Theme.radius-list-mark;
+        background: root.active ? root.c.accent : transparent;
+    }
+    // Slint does not mirror layouts, so the parts are placed by hand: in right to left the icon is
+    // on the right next to its label and the count on the left. 12px from the edges lines the
+    // icon up with the chat rows' pictures below.
+    property <length> edge: 12px;
+    property <length> icon-size: 16px;
+    property <length> gap: 10px;
+    icon-img := Icon {
+        c: root.c;
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: Theme.rtl ? root.width - root.edge - self.width : root.edge;
+        y: (root.height - self.height) / 2;
+        tint: root.active ? root.c.accent : root.c.fg-muted;
+    }
+    // The count, on the end side.
+    cnt := QuickCount {
+        c: root.c;
+        count: root.count;
+        strong: root.strong;
+        x: Theme.rtl ? root.edge : root.width - root.edge - self.width;
+        y: (root.height - self.height) / 2;
+    }
+    property <length> text-start: Theme.rtl ? root.edge + (root.count > 0 ? cnt.width + root.gap : 0px) : root.edge + root.icon-size + root.gap;
+    property <length> text-end: Theme.rtl ? root.width - root.edge - root.icon-size - root.gap : root.width - root.edge - (root.count > 0 ? cnt.width + root.gap : 0px);
+    Text {
+        x: root.text-start;
+        width: max(0px, root.text-end - root.text-start);
+        height: root.height;
+        text: root.label;
+        color: root.c.fg;
+        font-size: Theme.text-quick-row;
+        font-weight: root.emphasised ? Theme.weight-quick-row-strong : Theme.weight-quick-row;
+        vertical-alignment: center;
+        horizontal-alignment: Theme.start-align;
+        overflow: elide;
+        accessible-role: none;
     }
     t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -152,24 +190,24 @@ export component ChatTipLayer inherits Rectangle {
         y: self.below + self.height > root.height ? self.below - 56px - self.height - 4px : self.below;
         width: min(root.width - 64px, max(120px, lay.preferred-width));
         height: lay.preferred-height;
-        border-radius: 4px;
+        border-radius: Theme.radius-chat-tip;
         background: root.c.panel;
         border-width: 1px;
         border-color: root.c.border;
-        drop-shadow-blur: 8px;
+        drop-shadow-blur: Theme.elev-chat-tip;
         drop-shadow-color: Fixed.black-60;
         accessible-role: text;
         accessible-label: ChatTipStore.title;
         accessible-description: ChatTipStore.private ? @tr("Private") : @tr("Standard");
         lay := VerticalLayout {
-            padding: 8px;
-            spacing: 2px;
-            Text { text: ChatTipStore.title; color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+            padding: Theme.pad-chat-tip;
+            spacing: Theme.gap-chat-tip;
+            Text { text: ChatTipStore.title; color: root.c.fg; font-size: Theme.text-chat-tip-title; font-weight: Theme.weight-chat-tip-title; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
             HorizontalLayout {
-                spacing: 4px;
+                spacing: Theme.gap-chat-tip-row;
                 alignment: start;
                 if ChatTipStore.private: Icon { c: root.c; source: @image-url("../icons/lock.svg"); width: 12px; height: 12px; y: 2px; tint: root.c.fg-subtle; }
-                Text { text: ChatTipStore.private ? @tr("Private") : @tr("Standard"); color: root.c.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
+                Text { text: ChatTipStore.private ? @tr("Private") : @tr("Standard"); color: root.c.fg-muted; font-size: Theme.text-chat-tip-kind; overflow: elide; accessible-role: none; }
             }
         }
     }

@@ -7,6 +7,7 @@ import { CountBadge, Pill } from "../atoms/chip.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { PersonHover } from "../molecules/people.slint";
 import { SkeletonList } from "../tokens/motion.slint";
+import { PageEmpty } from "../molecules/page_empty.slint";
 import { HitRow, PickRow, FindStore } from "../stores/find_store.slint";
 
 component SearchFilterChip inherits Rectangle {
@@ -16,7 +17,7 @@ component SearchFilterChip inherits Rectangle {
     callback cleared();
     height: 30px;
     width: min(chip-row.preferred-width, 280px);
-    border-radius: 15px;
+    border-radius: Theme.radius-find-chip;
     border-width: 1px;
     border-color: root.value != "" ? Theme.accent : Theme.border;
     background: root.value != "" ? Theme.accent-soft : (t.has-hover ? Theme.surface-hover : transparent);
@@ -24,13 +25,13 @@ component SearchFilterChip inherits Rectangle {
     accessible-label: root.value != "" ? root.label + ": " + root.value : root.label;
     t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     chip-row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: root.value != "" ? 4px : 12px;
-        spacing: 6px;
-        Text { text: root.value != "" ? root.label + ": " + root.value : root.label; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        padding-left: Theme.pad-find-chip-start;
+        padding-right: root.value != "" ? Theme.pad-find-chip-end-clear : Theme.pad-find-chip-end;
+        spacing: Theme.gap-find-chip;
+        Text { text: root.value != "" ? root.label + ": " + root.value : root.label; color: Theme.fg; font-size: Theme.text-find-chip; vertical-alignment: center; overflow: elide; }
         if root.value != "": IconButton {
             icon: @image-url("../icons/close.svg");
-            tooltip: "Clear " + root.label;
+            tooltip: @tr("Clear {}", root.label);
             size: 22px;
             y: 4px;
             clicked => { root.cleared(); }
@@ -54,22 +55,22 @@ component HitItem inherits Rectangle {
             height: 30px;
             text: root.data.section;
             color: Theme.fg-muted;
-            font-size: 13px * Theme.font-scale;
-            font-weight: 700;
+            font-size: Theme.text-find-section;
+            font-weight: Theme.weight-find-section;
             vertical-alignment: bottom;
         }
         row := Rectangle {
             height: 74px;
-            border-radius: 4px;
+            border-radius: Theme.radius-find-hit;
             background: root.selected ? Theme.selected : (touch.has-hover || (root.photo-over && root.data.person != "") ? Theme.surface-hover : transparent);
             accessible-role: list-item;
             accessible-label: root.data.title;
             accessible-item-selected: root.selected;
             accessible-description: root.data.snippet-plain + " · " + root.data.subtitle;
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 12px;
+                padding-left: Theme.pad-find-hit-start;
+                padding-right: Theme.pad-find-hit-end;
+                spacing: Theme.gap-find-hit;
                 Avatar {
                     y: (parent.height - 36px) / 2;
                     initials: root.data.initials;
@@ -80,11 +81,11 @@ component HitItem inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    spacing: 2px;
+                    spacing: Theme.gap-find-hit-text;
                     HorizontalLayout {
-                        spacing: 8px;
-                        Text { text: root.data.title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
-                        Text { text: root.data.time; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; horizontal-stretch: 0; vertical-alignment: center; }
+                        spacing: Theme.gap-find-hit-title;
+                        Text { text: root.data.title; color: Theme.fg; font-size: Theme.text-find-hit-title; font-weight: Theme.weight-find-hit-title; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: root.data.time; color: Theme.fg-subtle; font-size: Theme.text-find-hit-time; horizontal-stretch: 0; vertical-alignment: center; }
                     }
                     if root.data.snippet-plain != "": Rectangle {
                         height: 18px;
@@ -95,11 +96,11 @@ component HitItem inherits Rectangle {
                             max-lines: 1;
                             text: root.data.snippet;
                             default-color: Theme.fg-muted;
-                            default-font-size: 12px * Theme.font-scale;
+                            default-font-size: Theme.text-find-hit-snippet;
                             horizontal-alignment: root.data.rtl ? right : left;
                         }
                     }
-                    Text { text: root.data.subtitle; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+                    Text { text: root.data.subtitle; color: Theme.fg-subtle; font-size: Theme.text-find-hit-subtitle; overflow: elide; }
                 }
                 if root.secondary-label != "": Rectangle { width: 82px; horizontal-stretch: 0; }
             }
@@ -121,13 +122,13 @@ component HitItem inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 74px;
                 height: 28px;
-                border-radius: 4px;
+                border-radius: Theme.radius-find-hit-secondary;
                 border-width: 1px;
                 border-color: Theme.border;
                 background: sec.has-hover ? Theme.surface-hover : transparent;
                 accessible-role: button;
                 accessible-label: root.secondary-label;
-                Text { text: root.secondary-label; color: Theme.fg; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: root.secondary-label; color: Theme.fg; font-size: Theme.text-find-hit-secondary; horizontal-alignment: center; vertical-alignment: center; }
                 sec := TouchArea { mouse-cursor: pointer; clicked => { root.secondary(); } }
             }
         }
@@ -148,9 +149,9 @@ component UnreadGroup inherits Rectangle {
     accessible-description: @tr("{} unread", root.data.count) + " · " + root.data.subtitle;
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 12px;
+        padding-left: Theme.pad-find-unread-start;
+        padding-right: Theme.pad-find-unread-end;
+        spacing: Theme.gap-find-unread;
         Avatar {
             y: (parent.height - 36px) / 2;
             initials: root.data.initials;
@@ -161,9 +162,9 @@ component UnreadGroup inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            spacing: 2px;
-            Text { text: root.data.title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 700; overflow: elide; horizontal-alignment: Theme.start-align; }
-            Text { text: root.data.subtitle + " · " + root.data.time; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
+            spacing: Theme.gap-find-unread-text;
+            Text { text: root.data.title; color: Theme.fg; font-size: Theme.text-find-unread-title; font-weight: Theme.weight-find-unread-title; overflow: elide; horizontal-alignment: Theme.start-align; }
+            Text { text: root.data.subtitle + " · " + root.data.time; color: Theme.fg-subtle; font-size: Theme.text-find-unread-subtitle; overflow: elide; horizontal-alignment: Theme.start-align; }
         }
         if root.data.count > 0: Rectangle {
             width: badge.width;
@@ -251,7 +252,7 @@ component PickEditor inherits Rectangle {
     callback pick(string);
     height: 44px + min(6, root.picks.length) * 44px;
     background: Theme.panel;
-    border-radius: 4px;
+    border-radius: Theme.radius-find-pick;
     border-width: 1px;
     border-color: Theme.border;
     VerticalLayout {
@@ -261,7 +262,7 @@ component PickEditor inherits Rectangle {
                 x: 12px;
                 width: parent.width - 24px;
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-find-pick-input;
                 single-line: true;
                 vertical-alignment: center;
                 accessible-role: text-input;
@@ -269,7 +270,7 @@ component PickEditor inherits Rectangle {
                 edited => { root.query(self.text); }
                 init => { self.focus(); }
             }
-            if pick-input.text == "": Text { x: 12px; text: root.placeholder; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            if pick-input.text == "": Text { x: 12px; text: root.placeholder; color: Theme.fg-subtle; font-size: Theme.text-find-pick-placeholder; vertical-alignment: center; }
         }
         for p in root.picks: Rectangle {
             height: 44px;
@@ -277,11 +278,11 @@ component PickEditor inherits Rectangle {
             accessible-role: list-item;
             accessible-label: p.title;
             VerticalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
+                padding-left: Theme.pad-find-pick-row-start;
+                padding-right: Theme.pad-find-pick-row-end;
                 alignment: center;
-                Text { text: p.title; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-                if p.subtitle != "": Text { text: p.subtitle; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+                Text { text: p.title; color: Theme.fg; font-size: Theme.text-find-pick-title; overflow: elide; }
+                if p.subtitle != "": Text { text: p.subtitle; color: Theme.fg-subtle; font-size: Theme.text-find-pick-subtitle; overflow: elide; }
             }
             pt := TouchArea { mouse-cursor: pointer; clicked => { root.pick(p.id); } }
         }
@@ -293,16 +294,16 @@ export component SearchView inherits Rectangle {
     background: Theme.main;
     callback close();
     VerticalLayout {
-        padding-left: 24px;
-        padding-right: 24px;
-        padding-top: 16px;
-        spacing: 12px;
+        padding-left: Theme.pad-find-page-x;
+        padding-right: Theme.pad-find-page-x;
+        padding-top: Theme.pad-find-page-top;
+        spacing: Theme.gap-find-page;
         HorizontalLayout {
-            spacing: 10px;
+            spacing: Theme.gap-find-query-row;
             height: 40px;
-            IconButton { icon: @image-url("../icons/back.svg"); tooltip: "Back to chat"; y: 4px; clicked => { root.close(); } }
+            IconButton { icon: @image-url("../icons/back.svg"); tooltip: @tr("Back to chat"); y: 4px; clicked => { root.close(); } }
             Rectangle {
-                border-radius: 4px;
+                border-radius: Theme.radius-find-query;
                 background: Theme.panel;
                 border-width: 1px;
                 border-color: query-input.has-focus ? Theme.accent : Theme.border;
@@ -319,18 +320,18 @@ export component SearchView inherits Rectangle {
                     property <int> tick: FindStore.focus-tick;
                     changed tick => { query-input.focus(); query-input.select-all(); }
                 HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
+                    padding-left: Theme.pad-find-query-x;
+                    padding-right: Theme.pad-find-query-x;
+                    spacing: Theme.gap-find-query;
                     Icon { source: @image-url("../icons/search.svg"); width: 16px; height: 16px; y: 12px; }
                     query-input := TextInput {
                         text <=> FindStore.query;
                         color: Theme.fg;
-                        font-size: 14px * Theme.font-scale;
+                        font-size: Theme.text-find-query;
                         single-line: true;
                         vertical-alignment: center;
                         accessible-role: text-input;
-                        accessible-label: "Search";
+                        accessible-label: @tr("Search");
                         accepted => { FindStore.command("search", self.text); }
                         init => { self.focus(); }
                         changed text => {
@@ -339,33 +340,33 @@ export component SearchView inherits Rectangle {
                     }
                     if FindStore.query != "": IconButton {
                         icon: @image-url("../icons/close.svg");
-                        tooltip: "Clear search";
+                        tooltip: @tr("Clear search");
                         size: 24px;
                         y: 8px;
                         clicked => { FindStore.query = ""; query-input.focus(); }
                     }
                 }
                 }
-                if query-input.text == "": Text { x: 40px; text: "Search messages, files, people and chats"; color: Theme.fg-subtle; font-size: 14px * Theme.font-scale; vertical-alignment: center; }
+                if query-input.text == "": Text { x: 40px; text: @tr("Search messages, files, people and chats"); color: Theme.fg-subtle; font-size: Theme.text-find-query-placeholder; vertical-alignment: center; }
             }
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-find-tabs;
             alignment: start;
             height: 28px;
-            for t in [{key: "all", label: "All"}, {key: "messages", label: "Messages"}, {key: "files", label: "Files"}, {key: "people", label: "People"}, {key: "channels", label: "Channels"}, {key: "chats", label: "Group chats"}, {key: "meetings", label: "Meetings"}]: Pill {
+            for t in [{key: "all", label: @tr("All")}, {key: "messages", label: @tr("Messages")}, {key: "files", label: @tr("Files")}, {key: "people", label: @tr("People")}, {key: "channels", label: @tr("Channels")}, {key: "chats", label: @tr("Group chats")}, {key: "meetings", label: @tr("Meetings")}]: Pill {
                 label: t.label;
                 active: FindStore.tab == t.key;
                 clicked => { FindStore.tab = t.key; FindStore.command("search-tab", t.key); }
             }
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-find-filters;
             alignment: start;
             height: 30px;
-            SearchFilterChip { label: "In"; value: FindStore.filter-in; clicked => { FindStore.filter-editor = FindStore.filter-editor == "in" ? "" : "in"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "in"); } }
-            SearchFilterChip { label: "Person"; value: FindStore.filter-person; clicked => { FindStore.filter-editor = FindStore.filter-editor == "person" ? "" : "person"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "person"); } }
-            SearchFilterChip { label: "Date"; value: FindStore.filter-date; clicked => { FindStore.filter-editor = FindStore.filter-editor == "date" ? "" : "date"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "date"); } }
+            SearchFilterChip { label: @tr("In"); value: FindStore.filter-in; clicked => { FindStore.filter-editor = FindStore.filter-editor == "in" ? "" : "in"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "in"); } }
+            SearchFilterChip { label: @tr("Person"); value: FindStore.filter-person; clicked => { FindStore.filter-editor = FindStore.filter-editor == "person" ? "" : "person"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "person"); } }
+            SearchFilterChip { label: @tr("Date"); value: FindStore.filter-date; clicked => { FindStore.filter-editor = FindStore.filter-editor == "date" ? "" : "date"; FindStore.command("editor", FindStore.filter-editor); } cleared => { FindStore.command("filter-clear", "date"); } }
         }
         if FindStore.filter-editor == "in" || FindStore.filter-editor == "person": HorizontalLayout {
             alignment: start;
@@ -383,16 +384,16 @@ export component SearchView inherits Rectangle {
                 width: 220px;
                 height: 4 * 40px;
                 background: Theme.panel;
-                border-radius: 4px;
+                border-radius: Theme.radius-find-date-menu;
                 border-width: 1px;
                 border-color: Theme.border;
                 VerticalLayout {
-                    for d in [{key: "", label: "Any time"}, {key: "24h", label: "Past 24 hours"}, {key: "7d", label: "Past week"}, {key: "30d", label: "Past month"}]: Rectangle {
+                    for d in [{key: "", label: @tr("Any time")}, {key: "24h", label: @tr("Past 24 hours")}, {key: "7d", label: @tr("Past week")}, {key: "30d", label: @tr("Past month")}]: Rectangle {
                         height: 40px;
                         background: dt.has-hover ? Theme.surface-hover : transparent;
                         accessible-role: button;
                         accessible-label: d.label;
-                        Text { x: 12px; text: d.label; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                        Text { x: 12px; text: d.label; color: Theme.fg; font-size: Theme.text-find-date-option; vertical-alignment: center; }
                         dt := TouchArea { mouse-cursor: pointer; clicked => { FindStore.filter-editor = ""; FindStore.command("date", d.key); } }
                     }
                 }
@@ -409,25 +410,25 @@ export component SearchView inherits Rectangle {
                 }
                 if FindStore.more && !FindStore.searching: Rectangle {
                     height: 44px;
-                    Pill { label: FindStore.tab == "all" || FindStore.tab == "messages" ? "Show more messages" : "Show more results"; x: 12px; y: 8px; clicked => { FindStore.command("more", ""); } }
+                    Pill { label: FindStore.tab == "all" || FindStore.tab == "messages" ? @tr("Show more messages") : @tr("Show more results"); x: 12px; y: 8px; clicked => { FindStore.command("more", ""); } }
                 }
             }
             if FindStore.searching && FindStore.results.length == 0: SkeletonList {
                 count: 7;
                 avatar: 36px;
                 row-height: 64px;
-                label: "Searching…";
+                label: @tr("Searching…");
             }
-            if !FindStore.searching && FindStore.searched && FindStore.results.length == 0: VerticalLayout {
-                alignment: center;
-                spacing: 6px;
-                Text { text: "We couldn't find any results"; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; }
-                Text { text: "Check your spelling or try different keywords."; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; }
+            if !FindStore.searching && FindStore.searched && FindStore.results.length == 0: PageEmpty {
+                vertical-stretch: 1;
+                icon: @image-url("../icons/search.svg");
+                title: @tr("We couldn't find any results");
+                help: @tr("Check your spelling or try different keywords.");
             }
             if !FindStore.searched && !FindStore.searching: Text {
-                text: "Type a word or phrase and press Enter";
+                text: @tr("Type a word or phrase and press Enter");
                 color: Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-find-empty;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -445,15 +446,15 @@ export component QuickView inherits Rectangle {
             height: 60px;
             background: Theme.panel;
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 16px;
-                spacing: 12px;
+                padding-left: Theme.pad-find-quick-head-start;
+                padding-right: Theme.pad-find-quick-head-end;
+                spacing: Theme.gap-find-quick-head;
                 Text {
-                    text: root.unreads ? @tr("Unreads") : (FindStore.quick-kind == "mentions" ? "Mentions" : (FindStore.quick-kind == "saved" ? "Saved" : (FindStore.quick-kind == "discover" ? "Discover" : "Followed threads")));
+                    text: root.unreads ? @tr("Unreads") : (FindStore.quick-kind == "mentions" ? @tr("Mentions") : (FindStore.quick-kind == "saved" ? @tr("Saved") : (FindStore.quick-kind == "discover" ? @tr("Discover") : @tr("Followed threads"))));
                     overflow: elide;
                     color: Theme.fg;
-                    font-size: 17px * Theme.font-scale;
-                    font-weight: 700;
+                    font-size: Theme.text-find-quick-title;
+                    font-weight: Theme.weight-find-quick-title;
                     vertical-alignment: center;
                     accessible-role: text;
                 }
@@ -468,7 +469,7 @@ export component QuickView inherits Rectangle {
                         clicked => { FindStore.command("unreads-read-all", ""); }
                     }
                 }
-                IconButton { icon: @image-url("../icons/close.svg"); tooltip: "Close"; y: 14px; clicked => { root.close(); } }
+                IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); y: 14px; clicked => { root.close(); } }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
         }
@@ -476,14 +477,14 @@ export component QuickView inherits Rectangle {
         if FindStore.quick-kind == "discover": Rectangle {
             background: Theme.panel;
             VerticalLayout {
-                padding-left: 20px;
-                padding-right: 16px;
-                padding-top: 8px;
-                padding-bottom: 8px;
+                padding-left: Theme.pad-find-discover-start;
+                padding-right: Theme.pad-find-discover-end;
+                padding-top: Theme.pad-find-discover-y;
+                padding-bottom: Theme.pad-find-discover-y;
                 Text {
-                    text: "Popular posts from your teams in the last 7 days, ranked by reactions and replies. Built from the channel messages IronTeams has stored, not from Teams' Discover feed.";
+                    text: @tr("Popular posts from your teams in the last 7 days, ranked by reactions and replies. Built from the channel messages IronTeams has stored, not from Teams' Discover feed.");
                     color: Theme.fg-muted;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-find-discover-note;
                     wrap: word-wrap;
                     horizontal-alignment: Theme.start-align;
                 }
@@ -498,24 +499,25 @@ export component QuickView inherits Rectangle {
                 ListView {
                     for r in FindStore.quick-rows: HitItem {
                         data: r;
-                        secondary-label: FindStore.quick-kind == "followed" ? "Unfollow" : (FindStore.quick-kind == "saved" ? "Unsave" : "");
+                        secondary-label: FindStore.quick-kind == "followed" ? @tr("Unfollow") : (FindStore.quick-kind == "saved" ? @tr("Unsave") : "");
                         clicked => { FindStore.command("open", r.id); }
                         secondary => { FindStore.command(FindStore.quick-kind == "saved" ? "unsave" : "unfollow", r.id); }
                     }
                 }
                 if FindStore.quick-more && !FindStore.quick-loading: Rectangle {
                     height: 44px;
-                    Pill { label: "Show more"; x: 12px; y: 8px; clicked => { FindStore.command("more", ""); } }
+                    Pill { label: @tr("Show more"); x: 12px; y: 8px; clicked => { FindStore.command("more", ""); } }
                 }
             }
-            if FindStore.quick-loading && FindStore.quick-rows.length == 0: SkeletonList { count: 6; avatar: 36px; row-height: 64px; label: "Loading…"; }
-            if !FindStore.quick-loading && FindStore.quick-rows.length == 0: VerticalLayout {
-                alignment: center;
-                spacing: 6px;
-                Text { text: root.unreads ? @tr("You're all caught up") : (FindStore.quick-kind == "mentions" ? "No one has mentioned you yet" : (FindStore.quick-kind == "saved" ? "No saved messages" : (FindStore.quick-kind == "discover" ? "No channel posts from the last 7 days" : "You are not following any threads"))); color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
-                if root.unreads: Text { text: @tr("Unread messages from your chats and channels are listed here."); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
-                if FindStore.quick-kind == "saved": Text { text: "Choose Save this message in a message's \"…\" menu."; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; }
-                if FindStore.quick-kind == "followed": Text { text: "Follow a channel post from its \"…\" menu."; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; }
+            if FindStore.quick-loading && FindStore.quick-rows.length == 0: SkeletonList { count: 6; avatar: 36px; row-height: 64px; label: @tr("Loading…"); }
+            if !FindStore.quick-loading && FindStore.quick-rows.length == 0: PageEmpty {
+                vertical-stretch: 1;
+                icon: root.unreads ? @image-url("../icons/check.svg") : @image-url("../icons/search.svg");
+                title: root.unreads ? @tr("You're all caught up") : (FindStore.quick-kind == "mentions" ? @tr("No one has mentioned you yet") : (FindStore.quick-kind == "saved" ? @tr("No saved messages") : (FindStore.quick-kind == "discover" ? @tr("No channel posts from the last 7 days") : @tr("You are not following any threads"))));
+                help: root.unreads ? @tr("Unread messages from your chats and channels are listed here.")
+                    : FindStore.quick-kind == "saved" ? @tr("Choose Save this message in a message's \"…\" menu.")
+                    : FindStore.quick-kind == "followed" ? @tr("Follow a channel post from its \"…\" menu.")
+                    : "";
             }
         }
     }

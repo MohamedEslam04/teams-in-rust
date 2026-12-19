@@ -39,15 +39,15 @@ export component ComposerToolbar inherits HorizontalLayout {
     callback show-send-options;
     // The dictation button: the composer starts or stops it (or opens its Settings page).
     callback dictate;
-    padding-left: 8px;
-    padding-right: 8px;
-    padding-bottom: 6px;
-    spacing: 2px;
+    padding-left: Theme.pad-composer-toolbar-side;
+    padding-right: Theme.pad-composer-toolbar-side;
+    padding-bottom: Theme.pad-composer-toolbar-bottom;
+    spacing: Theme.gap-composer-toolbar;
     alignment: end;
     FormatToggle { on: root.format-open; clicked => { root.used(); root.format-open = !root.format-open; } }
-    IconButton { icon: @image-url("../icons/emoji.svg"); clicked => { root.emoji-query = ""; root.show-emoji(); } }
+    IconButton { icon: @image-url("../icons/emoji.svg"); tooltip: @tr("Emoji"); clicked => { root.emoji-query = ""; root.show-emoji(); } }
     if root.full: IconButton { icon: @image-url("../icons/attach.svg"); tooltip: @tr("Attach file"); clicked => { root.show-attach(); } }
-    if root.full: IconButton { icon: @image-url("../icons/more.svg"); clicked => { root.show-more(); } }
+    if root.full: IconButton { icon: @image-url("../icons/more.svg"); tooltip: @tr("More options"); clicked => { root.show-more(); } }
     if !root.narrow-bar && root.full: IconButton {
         icon: @image-url("../icons/gif.svg");
         tooltip: @tr("GIF");

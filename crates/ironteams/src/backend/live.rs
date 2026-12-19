@@ -236,6 +236,10 @@ impl Engine {
                 should_notify(existed, mine, m.is_chat_content(), is_current, focused),
             )
         };
+        // A Linear link in it tells which workspace its ticket prefix belongs to (`tickets`).
+        if !m.deleted {
+            self.tickets_observe(&m.sender_mri, &m.content);
+        }
         // Only once the store's lock is released: the notification takes it again (the chat, the
         // sender's photo), and a std mutex locked twice on one thread deadlocks it, then every
         // task and the window waiting on the store.

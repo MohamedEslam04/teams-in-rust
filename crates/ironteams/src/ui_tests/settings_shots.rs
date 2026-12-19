@@ -8,8 +8,11 @@
 //! at 900 px in Arabic. Files: `<theme>-<width>-<page>.png`. Then the keyboard's focus ring on a
 //! switch row, a pill, a button and a radio row (`focus-<control>-dark-900-<page>.png`), Find in
 //! Settings: its results in English and Arabic and the page a result opens (`find-*.png`), Reports
-//! sent with a crash report of each kind (`dark-900-reports-sent.png`), and the crash reports
-//! notice over the conversation (`notice-*-crash.png`).
+//! sent with a crash report of each kind (`dark-900-reports-sent.png`), the "Saved." toast
+//! (`toast-*-general.png`), the Keep/Revert bar of a look being tried
+//! (`look-trial-*-appearance.png`), the Customize sheet over the window (`look-sheet-*.png`) and
+//! the crash reports notice over the conversation
+//! (`notice-*-crash.png`).
 
 use super::settings::{Home, env, server};
 use super::*;
@@ -80,12 +83,14 @@ pub(super) fn shoot(
     let mut rows = h;
     if whole {
         // The page's own column (right of the page list): cut the rows that only show its
-        // background, keeping a margin.
+        // background, keeping a margin. Short of the window's right edge, where the app bar is
+        // in Arabic.
         let x0 = (w / 2) as usize;
+        let x1 = w as usize - 80;
         let bg = buf[((h - 1) * w) as usize + x0];
         let blank = |y: u32| {
             let row = &buf[(y * w) as usize..((y + 1) * w) as usize];
-            row[x0..].iter().all(|p| *p == bg)
+            row[x0..x1].iter().all(|p| *p == bg)
         };
         while rows > 400 && blank(rows - 1) {
             rows -= 1;
@@ -180,6 +185,38 @@ fn settings_pages_to_png() {
     }
     lang("en");
 
+    // The "Saved." toast over the foot of a page: wide, narrow and in Arabic.
+    g.invoke_show("general".into());
+    for (tag, width) in [("en", 1920), ("en", 760), ("ar", 900)] {
+        lang(tag);
+        g.set_notice("Saved.".into());
+        shoot(
+            &window,
+            width,
+            1080,
+            false,
+            &dir.join(format!("toast-{tag}-{width}-general.png")),
+        );
+        g.set_notice("".into());
+    }
+    lang("en");
+
+    // The Keep/Revert bar of a look being tried, over the Appearance page: wide and in Arabic.
+    g.invoke_show("appearance".into());
+    for (tag, width) in [("en", 1920), ("ar", 900)] {
+        lang(tag);
+        g.set_look_trial_seconds(15);
+        shoot(
+            &window,
+            width,
+            1080,
+            false,
+            &dir.join(format!("look-trial-{tag}-{width}-appearance.png")),
+        );
+        g.set_look_trial_seconds(0);
+    }
+    lang("en");
+
     // The keyboard's focus ring: a click on one control, then Tab (or Shift+Tab) to the next.
     let find = |label: &str| {
         ElementHandle::find_by_accessible_label(&app, label)
@@ -232,13 +269,7 @@ fn settings_pages_to_png() {
             false,
             "switch",
         ),
-        (
-            "appearance",
-            "Font size",
-            "Message density: Comfy",
-            false,
-            "pill",
-        ),
+        ("appearance", "Skin tone", "Skin tone: 👋", false, "pill"),
         ("appearance", "Font size", "Reset font size", true, "button"),
         ("devices", "", "Speaker: System default", false, "radio"),
     ] {
@@ -378,5 +409,26 @@ fn settings_pages_to_png() {
         false,
         &dir.join("notice-ar-900-crash.png"),
     );
+    lang("en");
+    app.set_crash_notice(false);
+
+    // The Customize sheet over the window, with Settings closed: Calm tried with one change, so
+    // the tile, "(changed)", Go back, Save as my own, Use Moss too and the bar show. Wide and in
+    // Arabic. Last, so the pictures above keep the mocked clock they had.
+    for (tag, width) in [("en", 1920), ("ar", 900)] {
+        lang(tag);
+        g.invoke_command("look-pick".into(), "builtin:calm".into());
+        g.invoke_command("look-set".into(), "sh=4".into());
+        g.invoke_close();
+        g.set_look_sheet_open(true);
+        shoot(
+            &window,
+            width,
+            1080,
+            false,
+            &dir.join(format!("look-sheet-{tag}-{width}.png")),
+        );
+        g.invoke_command("look-sheet-close".into(), "".into());
+    }
     lang("en");
 }

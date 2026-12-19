@@ -8,7 +8,7 @@ layer, from the smallest pieces up:
 | Layer | Folder | Holds |
 |---|---|---|
 | tokens | `tokens/` | `Theme` (region colours, text sizes), `Fixed` (colours that do not follow the theme), `Motion`, shared structs (`types.slint`) |
-| stores | `stores/` | globals Rust fills and listens to (`CallStore`, `DriveStore`, `FindStore`, …) and their structs |
+| stores | `stores/` | globals Rust fills and listens to (`CallStore`, `DriveStore`, `FindStore`, `GlobalKeyStore`, …) and their structs |
 | atoms | `atoms/` | the building blocks: buttons, fields, checks, avatars, pills, menus, the search box |
 | molecules | `molecules/` | small composites of atoms (cards, pickers, a screen's own widgets) |
 | organisms | `organisms/` | the parts of a screen (chat list, composer, call stage, OneDrive items, …) |
@@ -17,7 +17,7 @@ layer, from the smallest pieces up:
 
 ## Rules
 
-`bash scripts/check-ui-layers.sh` checks rules 1 and 2, and the region colours rule (see Theme regions); CI runs it in the clippy job.
+`bash scripts/check-ui-layers.sh` checks rules 1 and 2, the region colours rule (see Theme regions) and rule 5; CI runs it in the clippy job.
 
 1. **No upward imports.** A file imports only from its own layer or a lower one:
    `tokens`, `stores` ← `atoms` ← `molecules` ← `organisms` ← `pages` ← `app.slint`.
@@ -32,7 +32,46 @@ layer, from the smallest pieces up:
    (`src/ui/*.rs`) and the component and element names the UI tests look for
    (`src/ui_tests/`) are part of the contract: rename them only together with their users.
 
-Not policed: the `px` literals. A length used in many places becomes a token when it earns it.
+Rule 5 is a ratchet on the `px` and weight literals.
+
+5. **Literals are counted, and only go down.** Outside `tokens/` and comments, a literal `Npx`
+   (N above 0) or a font weight number in the value of `border-radius` (radius), `font-size`
+   (text), `font-weight` (weight), `padding`, `padding-*` or `spacing` (pad), or `drop-shadow-blur`
+   or `drop-shadow-offset-*` (elev) is counted per file and kind. A literal inside an expression
+   counts too (`13px * Theme.font-scale`). `0px` and values with no literal (`self.height / 2`,
+   `Theme.radius-card`) do not. A value that continues on the next line is counted on its first
+   line only.
+   - The check counts at your branch and at the merge base with `origin/dev` (`--base <rev>` picks
+     another base) and fails when a file has more of any kind than at the base. A new file is
+     compared with zero, a renamed file with its old path, a deleted file is ignored. A count that
+     goes down needs no edit anywhere. The error names each literal of the file and kind with its
+     line. CI checks out the whole history so the merge base is there; with no merge base the check
+     says so and fails under CI.
+   - `token-clean.txt` lists the files and folders (paths under `ui/`) that must have no literal
+     at all. A sweep PR adds the area it cleaned.
+   - A line that ends in `// px-ok: <reason>` is not counted (icon drawing geometry, for example).
+     The check lists every `px-ok` line with its reason, so a reviewer sees them; one with no
+     reason fails.
+   - Use a size role of `Theme` (`tokens/theme.slint`) instead of a literal.
+   - `scripts/test-check-ui-layers.sh` is the self-test of the counter, over the cases in
+     `scripts/fixtures/ui-literals/`. CI runs it before the check.
+   - Two more kinds are counted only in listed files (`line_files` and `size_files` in the
+     script; docs/designs/ui-presets-release2.md, Technical Plan, section 7): `border-width`
+     (line) in `atoms/menu.slint`, `atoms/dialog_frame.slint`, `molecules/cards.slint` and
+     `organisms/` `message_row`, `composer` and `sidebar`, the files that draw a surface the edges
+     seed covers; and `height`, `width`, `min-height` or `min-width` (size) in `organisms/`
+     `chat_pane_header`, `chat_column`, `sidebar`, `app_rail` and `composer`. For these two kinds
+     rule 5 is a ratchet only: a listed file's count may go down, never up; `token-clean.txt`
+     keeps meaning the five kinds above, so a token-clean file may still have them; other files
+     are not counted for them.
+
+A length used in many places becomes a token when it earns it.
+
+**Size budget.** The "Generated UI code size" step in `ci.yml` fails when the debug `app.rs` is
+more than 10% larger than on dev when the size limit landed (the base size and its commit are
+constants in the step). The budget is for the whole of the size-roles work, not per pull request:
+a change that needs more edits the constants and says why in its description. It was 5% for
+Phase 0 and became 10% for the Look release (C8, approved 2026-12-19), for the Track C sweeps.
 
 ## Shared components
 
@@ -63,6 +102,16 @@ The root keeps the size, the public properties and callbacks, and the `accessibl
 The child gets no `width`, `height`, `x` or `y`: it fills the root, and the root's preferred, min
 and max sizes still come from the content. A caller that set a built-in colour on the root gets an
 `in` property instead (`Tile`'s `fill`).
+
+A layout choice of the style (`Theme.layout`: the floating message box, the slim header, list
+cards) is a property on one organism, drawn on a child as above, never a second copy of the
+organism or a binding on a widely used root.
+
+**`Shell`** (`stores/shell.slint`) places the shell's parts and the main window's overlays. Only
+the shell files and the overlays read it: `app.slint`, the rail, top bar and chat list organisms
+(`app_rail`, `apps_rail`, `app_top_bar`, `topbar`, `sidebar`) and the profile menu overlay in
+`pages/settings.slint`. Pop-outs and the share window have no shell, and other components get
+their places from their parent.
 
 ## Theme regions
 
@@ -102,6 +151,80 @@ screen is the content set.
   `Theme.nav` for the nav or `Theme.call` for the call set; `CallHeaderButtons`, drawn in the chat
   header, keeps `Theme.content`), reads its colours from `root.c` and passes `c: root.c` on. The popups of the sidebar and the menus and
   dialogs of the chat list float over the content area and read `Theme.content`.
+
+## Size roles
+
+The sizes of radius, text size, weight, padding and spacing, and shadow become named roles on
+`Theme` (docs/designs/ui-presets-phase0.md). `SizeTokens` (`tokens/types.slint`) has one field per
+role, `Theme.sizes` holds them with today's exact values, and `Theme` has one `out` alias per role
+that components read (never `Theme.sizes`). A text role's alias multiplies by `Theme.font-scale`,
+so it follows the Text size setting; a role named `text-fixed-<role>` does not. There are the
+four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`Theme.font-body`,
+`font-small`, `font-title` and `font-heading` are aliases of them), and the roles the atoms read
+(`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element) and the
+roles the molecules, the message box, the chat header and messages, the Settings area, the rail,
+top bar and chat list, and the dialog, menu and profile organisms read. `atoms/`, every molecule
+except the `call_*` files, the message box files of `organisms/` (`composer*`, `dictation`,
+`voice_recorder`), the chat header and message organisms (`chat_header`, `chat_pane_header`,
+`chat_find_bar`, `message_pane`, `message_row`, `chat_column`, `chat_window`, `channel_posts`,
+`reaction_card`, `message_toast`), the Settings files (`pages/settings*.slint`,
+`organisms/theme_editor.slint`), the rail, top bar and chat list organisms (`app_rail`,
+`apps_rail`, `app_top_bar`, `topbar`, `sidebar`, `lists`, `chat_list_extras`,
+`communities_section`, `web_parity`) and the organisms `app_dialogs`, `teams_dialogs`,
+`forward_dialog`, `chat_overlays`, `team_menu`, `profile_card`, `profile_modal` and
+`profile_parts`, and the Calendar files (`pages/calendar`, `pages/no_calendar`,
+`organisms/calendar_dialogs`, `calendar_event`, `calendar_form`, `meeting_card`,
+`meeting_options`, `jump_date` and `remind`) are in `token-clean.txt`, so they have no counted
+literal. So are the Teams page
+and Storyline (`pages/teams_page`, `pages/storyline`) and the side-pane organisms
+`channel_tabs`, `participants`, `new_chat`, `details_pane`, `chat_note`, `reader`, `shared_view`
+and `media` (C2), the Apps pages (`pages/apps_flows`, `pages/apps_host`, `pages/apps_notes`,
+`pages/apps_recaps`, `pages/apps_store_view`, `pages/apps_tasks`, C3), the Files files
+(`pages/onedrive`, `organisms/drive_file_picker`, `drive_items`, `drive_nav`,
+`drive_share_dialog` and `file_viewer`, C4), the Activity, Find, Later, Engage and palette
+pages (`pages/activity`, `find`, `later`, `engage`, `palette`) with the organisms `shortcuts`,
+`waiting` and `notice_banner` (C5), and the sign-in and AI access files (`pages/login`,
+`organisms/sign_in_brand`, `organisms/ai_access`, C6). The call screen (`pages/call_window`, `pages/calls_page`, the
+`organisms/call_*` files, `desktop_call_window`, `ongoing_call_strip`, `video_clip`,
+`video_effects` and `video_preview`, C7) reads roles for radius, padding and spacing only; its text
+sizes and weights stay literals, so these files are not in `token-clean.txt` and the ratchet keeps
+the rest. A width that sits in a padding expression is a
+`size-*` role
+(`size-reader-column`). A radius of
+half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
+pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
+style the user picked; Classic gives the defaults.
+
+The surfaces the edges seed covers read a `line-*` role for `border-width` and `Theme.line(c)` for
+`border-color` (`c` is the region's `Tokens`): `line-card` (the message cards in
+`molecules/cards.slint`), `line-bubble` (the message bubbles, 0 px in Classic), `line-menu`
+(`MenuFrame`, `MenuColumn`, the file card's menu), `line-dialog` (`DialogFrame`, `ModalDialog`),
+`line-composer` (the message box) and `line-list-card` (a chat list card under "Chat list:
+Cards", `organisms/sidebar.slint`). `Theme.line(c)` is `c.border`, as today, unless the
+style's edges are `Lines` (`Theme.layout.line-fg-subtle`), when it is `c.fg-subtle`. The Forward
+dialog and the "Settings and more" menu keep their literal 1 px line but take its colour from
+`Theme.line` (PR U3). Other borders keep `border`. `ui_tests/look_a11y.rs` checks the colour on
+the drawn window under Calm.
+
+A role is added in the pull request that first reads it, in five edits:
+
+1. the field and its comment in `tokens/types.slint`;
+2. the default and the alias in `tokens/theme.slint`;
+3. the row in `crates/appearance/src/roles.rs` (`ROLES`, in the field order of `SizeTokens`),
+   with its kind, today's value, its slot on the clean scale (radius, pad and gap roles), its cap
+   (a radius role: half its element's height, as `Cap::Px` or `Cap::Role`, or none when the
+   height follows the content), its hit text role (a pad role of a control whose height is its
+   text and this pad) and its surface (a line or shadow role of a surface the edges seed covers).
+   The rules are in docs/designs/ui-presets-release2.md, Technical Plan, section 1;
+4. the line in `size_tokens` in `src/ui/settings/push.rs`, the conversion from the resolved
+   `Sizes` to `SizeTokens` (`radius_card: px(s, "radius-card")`; a `weight-*` role uses `num`);
+5. the line in `size_tokens_read` beside it (`("radius-card", t.radius_card as i32)`).
+
+A missing row (3) or line (5) fails the catalogue test (`src/ui_tests/style_roles.rs`, which also
+checks each default against the row's Classic value). `size_tokens` is a struct literal without
+`..`, so a missing line (4) fails to compile. The sentinel test in the same file sets each role
+alone through `apply_look` and reads it back, so a line (4) or (5) that names the wrong field
+fails.
 
 ## Atom catalog
 
@@ -184,8 +307,14 @@ in one circle, `gap` apart, as Teams does; the chat list, the open chat's header
 (chat header `MenuItem`), `parity` (`PMenuItem`), `message` (message menu `MenuItem`),
 `calendar` (`CalMenuItem`), `kit` (`KitMenuRow`), `drive` (OneDrive `MenuRow`), `list` (chat
 list `MenuRow`). The row carries the accessible name; its texts are hidden from screen readers.
-`MenuFrame` (`.parity` was `PMenuCard`, `.card` was `CalCard`) is the card a menu sits on;
-`MenuColumn` (was `KitMenuFrame`) also lays the rows out and fits their height.
+All variants share one look (padding, text size, check and chevron icons, hover fill, 0.4 when
+disabled, mirrored when `Theme.rtl`); a variant picks the parts a row shows and its height, which
+grows with the text size. `keys` shows a shortcut at the end; `active` draws the keyboard ring
+(the menu moves it with the arrow keys); `open` keeps the fill while the row's submenu shows;
+`hovered` tells the menu the pointer is on the row. `MenuSeparator` is the line between groups,
+`MenuHeading` a muted line at the top of a menu. `MenuFrame` (`.parity` was `PMenuCard`, `.card`
+was `CalCard`; both look the same now) is the card a menu sits on; `MenuColumn` (was
+`KitMenuFrame`) also lays the rows out and fits their height.
 
 ### Other atoms
 
@@ -200,18 +329,39 @@ list `MenuRow`). The row carries the accessible name; its texts are hidden from 
   `atoms/range_slider.slint`: `RangeSlider` (0 to 100; the call's speaker volume).
 - `atoms/widgets.slint`: `Icon`, `IconButton`, `SectionHeader`, `ReactionChip`,
   `AddReactionChip`. `atoms/reaction_hover.slint`: the `ReactionHover` global.
+- `atoms/tooltip.slint`: the app's one tooltip. A control puts a `TipSource` inside itself
+  (`text`, `shortcut`, `hovered`, `focused`, `pressed`, `beside`); the window's single `TipLayer`
+  (mounted once in `app.slint`) draws it from `TipStore` (`stores/tip_store.slint`). Never draw a
+  tooltip of your own. `IconButton.tooltip`, `Button.tip` and `InfoTip` use it.
+- `atoms/focus_ring.slint`: `FocusTarget` (a Tab stop: `ring` when Tab put the focus there,
+  `activate` on Space or Enter, never focused by a click) and `FocusRing` (the 2px accent ring
+  3px outside its parent). `IconButton`, `Pill`, `Check`, `Switch`, every `Button` and
+  `ReactionChip` use them. Element ids the tests use: `FocusRing::ring`, `TipLayer::card`.
+
+Disabled controls (`enabled: false` on `IconButton`, `Pill`, `Check`, `Switch`, `Button`,
+`Field`) draw at 0.4 opacity (or a variant's own grey look), lose the hover look and the pointer
+cursor, ignore clicks and keys and tell screen readers; a tooltip still shows, so it can say
+why. `Field.error` draws the edge in the danger colour and the message under the box. Heights
+grow with the text size (`max(token, text + padding)`).
 - `atoms/heading.slint`: `Heading` (`.title` was Recaps' `Heading`, `.section` the App store's
   shelf title, `.group` the shortcut list's `Heading`, `.caption` the video effects' `Heading` and
   the call's More panel `SectionTitle`).
 - `atoms/message_text.slint`: `MessageText`, the words of a chat message (a `StyledText` the mouse
   selects); inside a selection across messages (`MsgSelect`, `stores/msg_select_store.slint`) it
-  is selected whole, and a link does not open when a drag ends on it.
+  is selected whole, and a link does not open when a drag ends on it. Use it for every text of a
+  message (posts, tables and cards too): it reports the link under the pointer to `LinkStore`
+  (`stores/link_store.slint`), which the link menu and the address pill read. A message's pictures
+  (`ImageGrid` in `organisms/message_row.slint`) report a right click there too, for the picture
+  menu.
+- `atoms/link_pill.slint`: `LinkPill`, the full address of the link under the pointer, in the
+  window's bottom start corner. Mounted once in `app.slint`.
 
 ## The Settings kit
 
-`molecules/settings_kit.slint` builds every Settings page; `tokens/space.slint` holds the spacing
-scale (`Space.xxs` 2px to `Space.xxl` 32px) and `SettingsMetrics` the kit's sizes (section gap,
-row padding, smallest row height, content width), both exported to Rust for the UI tests.
+`molecules/settings_kit.slint` builds every Settings page; `SettingsMetrics` holds the kit's sizes
+(section gap, row padding, smallest row height, content width), exported to Rust for the UI tests.
+Its gaps, paddings and radius read size roles of `Theme` (`pad-settings-row-x`, `gap-settings-section`
+and so on); the old `Space` scale and `tokens/space.slint` are gone.
 
 - `SettingsSections`: a page's column of sections, `SettingsMetrics.section-gap` apart.
 - `SettingsSection` (`title`, `description`, `danger`): a heading over a card (`Theme.panel`, a

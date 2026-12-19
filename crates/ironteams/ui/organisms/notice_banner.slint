@@ -4,9 +4,24 @@
 // for the crash reports notice (src/ui/crash_notice.rs) with "Turn off" and "Privacy settings".
 // A saved file's notice (`banner-action` "Open", `banner` the file name) is green and says
 // "Saved <name>" with its Open button and a Show in folder one.
+// Every button is as wide as its label. A notice too long for one line wraps and the banner grows
+// to hold all of it, with its buttons on a row under the text; a short one stays on one line. In
+// Arabic the close button sits at the end (left) side.
 import { IconButton } from "../atoms/widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
+
+// One button of the banner: its label in bold, as wide as the caller sets it.
+component BannerButton inherits Rectangle {
+    in property <string> label;
+    in property <string> a11y-label: root.label;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.a11y-label;
+    accessible-action-default => { root.clicked(); }
+    Text { text: root.label; color: Theme.fg-strong; font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
 
 export component NoticeBanner inherits Rectangle {
     in property <string> banner;
@@ -36,15 +51,36 @@ export component NoticeBanner inherits Rectangle {
         : root.banner == "Couldn't convert this file. Save the original instead." ? @tr("Couldn't convert this file. Save the original instead.")
         : root.banner;
     property <length> folder-width: max(100px, folder-measure.preferred-width + 16px);
+    property <length> browser-width: max(100px, browser-measure.preferred-width + 16px);
+    property <length> chrome-width: max(80px, chrome-measure.preferred-width + 16px);
+    property <length> turn-off-width: max(80px, turn-off-measure.preferred-width + 16px);
+    property <length> privacy-width: max(100px, privacy-measure.preferred-width + 16px);
     property <string> shown-banner: root.crash-notice ? @tr("IronTeams now sends short crash reports. They hold no message text, no names and no account identifiers, and name only the kind of account.")
         : root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.")
         : root.saved ? @tr("Saved {}", root.banner) : root.shown-text;
     property <string> shown-action: root.saved ? @tr("Open") : root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
+    // The buttons (not the close button) and the room they take.
+    property <bool> has-buttons: root.crash-notice || root.browser-help || root.banner-action != "";
+    property <length> buttons-width: root.crash-notice ? root.turn-off-width + root.privacy-width + 8px
+        : root.browser-help ? root.browser-width + root.chrome-width + 8px
+        : root.banner-action != "" ? root.action-width + (root.saved ? root.folder-width + 8px : 0px)
+        : 0px;
     // The room the action, the buttons and the close button take next to the text.
-    property <length> extras-width: 60px + (root.crash-notice ? 220px : root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px + (root.saved ? root.folder-width + 8px : 0px) : 0px);
-    // A notice too long for one line wraps to two (then elides) instead of being cut after a few
-    // words in a narrow window.
+    property <length> extras-width: 60px + (root.has-buttons ? root.buttons-width + 10px : 0px);
+    // A notice too long for one line wraps, and the banner grows to hold every line.
     property <bool> two-lines: text-measure.preferred-width + root.extras-width > root.area-width - 40px;
+    // The banner's edge paddings and the close button, as in a single row: the start side 14px, the
+    // close button side 6px (the sides swap in right to left).
+    property <length> close-size: 24px;
+    property <length> pad-start: 14px;
+    property <length> pad-end: 6px;
+    property <length> button-height: 28px;
+    property <length> text-gap: 8px;
+    // The text's width when it wraps: all of the banner but its paddings and the close button.
+    property <length> wrapped-width: max(40px, root.area-width - 40px - root.pad-start - root.pad-end - root.close-size - root.text-gap);
+    property <length> wrapped-height: wrap-measure.preferred-height;
+    // The text's width on one line: what the buttons leave.
+    property <length> row-text-width: max(0px, root.width - root.pad-start - root.pad-end - root.close-size - root.text-gap - (root.has-buttons ? root.buttons-width + root.text-gap : 0px));
     x: (root.area-width - self.width) / 2;
     // It slides down into place and fades in (250 ms) when it appears.
     property <bool> shown: Theme.reduced-motion;
@@ -56,83 +92,90 @@ export component NoticeBanner inherits Rectangle {
         running: !root.shown;
         triggered => { root.shown = true; }
     }
-    width: min(root.area-width - 40px, text-measure.preferred-width + root.extras-width);
-    height: root.two-lines ? 52px : 36px;
-    border-radius: 6px;
+    width: root.two-lines ? root.area-width - 40px : text-measure.preferred-width + root.extras-width;
+    height: !root.two-lines ? 36px
+        : root.has-buttons ? 2 * root.text-gap + 2 * root.pad-end + root.wrapped-height + root.button-height
+        : max(36px, root.wrapped-height + 2 * root.text-gap + 2 * root.pad-end);
+    border-radius: Theme.radius-notice-banner;
     background: root.saved ? Theme.success-soft : root.banner-info || root.crash-notice ? Theme.info-soft : Theme.danger-soft;
     border-width: 1px;
     border-color: root.saved ? Theme.success : root.banner-info || root.crash-notice ? Theme.accent : Theme.danger;
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 6px;
-        spacing: 8px;
-        banner-text := Text {
-            text: root.shown-banner;
-            color: Theme.fg-strong;
-            font-size: 12px * Theme.font-scale;
-            vertical-alignment: center;
-            horizontal-alignment: Theme.start-align;
-            horizontal-stretch: 1;
-            wrap: root.two-lines ? TextWrap.word-wrap : TextWrap.no-wrap;
-            overflow: elide;
-        }
-        if root.banner-action != "" && !root.crash-notice: Rectangle {
+    // Slint does not mirror layouts: the parts are placed by hand. Left to right: the text, the
+    // buttons, then the close button on the right; right to left: the close button first.
+    banner-text := Text {
+        text: root.shown-banner;
+        color: Theme.fg-strong;
+        font-size: Theme.text-notice-banner;
+        x: Theme.rtl ? root.pad-end + root.close-size + root.text-gap : root.pad-start;
+        y: root.two-lines ? root.text-gap + root.pad-end : 0px;
+        width: root.two-lines ? root.wrapped-width : root.row-text-width;
+        height: root.two-lines ? root.wrapped-height : root.height;
+        vertical-alignment: root.two-lines ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+        horizontal-alignment: Theme.start-align;
+        wrap: root.two-lines ? TextWrap.word-wrap : TextWrap.no-wrap;
+        accessible-role: text;
+        overflow: root.two-lines ? TextOverflow.clip : TextOverflow.elide;
+    }
+    // The buttons: beside the text on one line, under it when the text wraps.
+    buttons := HorizontalLayout {
+        spacing: Theme.gap-notice-banner-buttons;
+        alignment: start;
+        width: root.buttons-width;
+        height: root.button-height;
+        x: root.two-lines ? (Theme.rtl ? root.width - root.pad-start - self.width : root.pad-start)
+            : (Theme.rtl ? root.pad-end + root.close-size + root.text-gap + root.row-text-width + root.text-gap : root.pad-start + root.row-text-width + root.text-gap);
+        y: root.two-lines ? root.text-gap + root.pad-end + root.wrapped-height + root.text-gap : (root.height - self.height) / 2;
+        if root.banner-action != "" && !root.crash-notice: BannerButton {
             width: root.action-width;
-            accessible-role: button;
-            accessible-label: root.shown-action;
-            accessible-action-default => { root.banner-action-clicked(); }
-            Text { text: root.shown-action; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-            TouchArea { mouse-cursor: pointer; clicked => { root.banner-action-clicked(); } }
+            label: root.shown-action;
+            clicked => { root.banner-action-clicked(); }
         }
-        if root.saved: Rectangle {
+        if root.saved: BannerButton {
             width: root.folder-width;
-            accessible-role: button;
-            accessible-label: @tr("Show in folder");
-            accessible-action-default => { root.show-folder-clicked(); }
-            Text { text: @tr("Show in folder"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-            TouchArea { mouse-cursor: pointer; clicked => { root.show-folder-clicked(); } }
+            label: @tr("Show in folder");
+            clicked => { root.show-folder-clicked(); }
         }
-        if root.browser-help: Rectangle {
-            width: 120px;
-            accessible-role: button;
-            accessible-label: @tr("Choose browser…");
-            accessible-action-default => { root.choose-browser(); }
-            Text { text: @tr("Choose browser…"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-            TouchArea { mouse-cursor: pointer; clicked => { root.choose-browser(); } }
+        if root.browser-help: BannerButton {
+            width: root.browser-width;
+            label: @tr("Choose browser…");
+            clicked => { root.choose-browser(); }
         }
-        if root.browser-help: Rectangle {
-            width: 90px;
-            accessible-role: button;
-            accessible-label: @tr("Get Chrome");
-            accessible-action-default => { root.get-browser(); }
-            Text { text: @tr("Get Chrome"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-            TouchArea { mouse-cursor: pointer; clicked => { root.get-browser(); } }
+        if root.browser-help: BannerButton {
+            width: root.chrome-width;
+            label: @tr("Get Chrome");
+            clicked => { root.get-browser(); }
         }
-        if root.crash-notice: Rectangle {
-            width: 80px;
-            accessible-role: button;
-            accessible-label: @tr("Turn off crash reports");
-            accessible-action-default => { root.crash-turn-off(); }
-            Text { text: @tr("Turn off"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-            TouchArea { mouse-cursor: pointer; clicked => { root.crash-turn-off(); } }
+        if root.crash-notice: BannerButton {
+            width: root.turn-off-width;
+            label: @tr("Turn off");
+            a11y-label: @tr("Turn off crash reports");
+            clicked => { root.crash-turn-off(); }
         }
-        if root.crash-notice: Rectangle {
-            width: 120px;
-            accessible-role: button;
-            accessible-label: @tr("Privacy settings");
-            accessible-action-default => { root.crash-privacy(); }
-            Text { text: @tr("Privacy settings"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-            TouchArea { mouse-cursor: pointer; clicked => { root.crash-privacy(); } }
-        }
-        VerticalLayout {
-            alignment: center;
-            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; tooltip: root.crash-notice ? @tr("Close the notice") : ""; clicked => { root.dismiss-banner(); } }
+        if root.crash-notice: BannerButton {
+            width: root.privacy-width;
+            label: @tr("Privacy settings");
+            clicked => { root.crash-privacy(); }
         }
     }
+    IconButton {
+        icon: @image-url("../icons/close.svg");
+        size: root.close-size;
+        tooltip: @tr("Close the notice");
+        x: Theme.rtl ? root.pad-end : root.width - root.pad-end - self.width;
+        y: root.two-lines ? root.pad-end + root.text-gap / 2 : (root.height - self.height) / 2;
+        clicked => { root.dismiss-banner(); }
+    }
     // Measures the text on one line; never drawn.
-    text-measure := Text { text: root.shown-banner; font-size: 12px * Theme.font-scale; visible: false; }
+    text-measure := Text { text: root.shown-banner; font-size: Theme.text-notice-banner; visible: false; }
+    // Measures the text wrapped to the room it has when it wraps; never drawn.
+    wrap-measure := Text { text: root.shown-banner; font-size: Theme.text-notice-banner; width: root.wrapped-width; wrap: word-wrap; visible: false; }
     // Measures the Show in folder label; never drawn.
-    folder-measure := Text { text: @tr("Show in folder"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    folder-measure := Text { text: @tr("Show in folder"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
+    // Measure the buttons' labels; never drawn.
+    browser-measure := Text { text: @tr("Choose browser…"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
+    chrome-measure := Text { text: @tr("Get Chrome"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
+    turn-off-measure := Text { text: @tr("Turn off"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
+    privacy-measure := Text { text: @tr("Privacy settings"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
     // Measures the action's label; never drawn.
-    action-measure := Text { text: root.shown-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    action-measure := Text { text: root.shown-action; font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
 }

@@ -3,7 +3,7 @@ import { Msg } from "../tokens/types.slint";
 import { EditStore } from "../stores/edit_store.slint";
 import { Composer } from "composer.slint";
 import { AddReactionChip, Icon, IconButton, ReactionChip } from "../atoms/widgets.slint";
-import { FileCard, LoopCardView, MeetLinkCard, ThemeChipCard } from "../molecules/cards.slint";
+import { FileCard, LookChipCard, LoopCardView, MeetLinkCard, ThemeChipCard } from "../molecules/cards.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { CalStore } from "../stores/calendar_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
@@ -18,8 +18,10 @@ import { DeliveryMark } from "../molecules/delivery_mark.slint";
 import { FadeImage, Motion, PopIn } from "../tokens/motion.slint";
 import { ImageItem, PostBlock, ReaderItem } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { LinkStore } from "../stores/link_store.slint";
 import { MsgSelect } from "../stores/msg_select_store.slint";
 import { MessageText } from "../atoms/message_text.slint";
+import { CheckBox } from "../atoms/check.slint";
 
 // Right clicks the window saw (`main.rs` counts them). The words of a message are selectable
 // text, which takes the press, as do its links and buttons, so the row's own `pointer-event`
@@ -72,7 +74,7 @@ component PostHeader inherits Rectangle {
     callback profile-at(string, length, length, length, length);
     callback photo-hover(string, bool, length, length, length, length);
     HorizontalLayout {
-        spacing: 10px;
+        spacing: Theme.gap-post-header;
         alignment: start;
         Avatar {
             initials: root.m.initials;
@@ -101,8 +103,8 @@ component PostHeader inherits Rectangle {
                 height: parent.height;
                 text: root.m.sender;
                 color: Theme.fg;
-                font-size: 14px * Theme.font-scale;
-                font-weight: 600;
+                font-size: Theme.text-post-sender;
+                font-weight: Theme.weight-post-sender;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -119,12 +121,13 @@ component PostHeader inherits Rectangle {
                 }
             }
         }
-        Text { text: root.m.time; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-        if root.m.edited: Text { text: @tr("Edited"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+        Text { text: root.m.time; color: Theme.fg-subtle; font-size: Theme.text-post-time; vertical-alignment: center; }
+        if root.m.edited: Text { text: @tr("Edited"); color: Theme.fg-subtle; font-size: Theme.text-post-edited; vertical-alignment: center; }
     }
 }
 
-// Several pictures form a grid (plan 9.5); clicking one opens the viewer. A message draws one
+// Several pictures form a grid (plan 9.5); clicking one opens the viewer, a right click its menu
+// (`LinkStore`). A message draws one
 // under its text and one for each run of pictures placed between its lines (`BodyPart.images`).
 // `grid-scale` shrinks a post's grid to fit a card narrower than it.
 component ImageGrid inherits Rectangle {
@@ -141,14 +144,14 @@ component ImageGrid inherits Rectangle {
         y: im.y * root.grid-scale;
         width: im.w * root.grid-scale;
         height: im.h * root.grid-scale;
-        border-radius: 4px;
+        border-radius: Theme.radius-image-cell;
         background: Theme.panel;
         clip: true;
         // A soft placeholder, then the picture fades in.
         FadeImage { source: im.img; loaded: im.loaded; width: parent.width; height: parent.height; accessible-role: image; accessible-label: im.loaded ? "" : @tr("Loading image…"); }
         if im.overflow > 0: Rectangle {
             background: Fixed.black-a0;
-            Text { text: "+" + im.overflow; color: Fixed.white; font-size: 22px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: "+" + im.overflow; color: Fixed.white; font-size: Theme.text-image-overflow; font-weight: Theme.weight-image-overflow; horizontal-alignment: center; vertical-alignment: center; }
         }
         TouchArea {
             mouse-cursor: pointer;
@@ -156,6 +159,13 @@ component ImageGrid inherits Rectangle {
             accessible-label: @tr("Open image {}", i + 1);
             accessible-action-default => { MediaStore.command("image", root.msg-id + "|" + im.url); }
             clicked => { MediaStore.command("image", root.msg-id + "|" + im.url); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    LinkStore.context-image = im.url;
+                    LinkStore.context-image-loaded = im.loaded;
+                    LinkStore.context-image-msg = root.msg-id;
+                }
+            }
         }
     }
 }
@@ -169,47 +179,45 @@ component PostBlocks inherits Rectangle {
     callback open-url(string);
     VerticalLayout {
         for b[i] in root.blocks: VerticalLayout {
-            padding-top: i == 0 ? 0px : (b.kind == "heading" ? 14px : (b.kind == "item" && root.blocks[i - 1].kind == "item" ? 4px : 8px));
-            if b.kind == "text" || b.kind == "heading": StyledText {
+            padding-top: i == 0 ? 0px : (b.kind == "heading" ? Theme.pad-post-heading-top : (b.kind == "item" && root.blocks[i - 1].kind == "item" ? Theme.pad-post-item-top : Theme.pad-post-block-top));
+            if b.kind == "text" || b.kind == "heading": MessageText {
                 text: b.body;
                 min-width: 0px;
                 default-color: Theme.fg;
                 default-font-size: (b.kind != "heading" ? 14px : (b.level <= 1 ? 18px : (b.level == 2 ? 16px : 15px))) * Theme.font-scale;
                 link-color: Theme.accent;
-                selectable: true;
                 horizontal-alignment: b.rtl ? right : left;
-                link-clicked(url) => { root.open-url(url); }
+                open-link(url) => { root.open-url(url); }
             }
             if b.kind == "item": HorizontalLayout {
-                padding-left: b.rtl ? 0px : 6px + b.depth * 20px;
-                padding-right: b.rtl ? 6px + b.depth * 20px : 0px;
-                spacing: 8px;
+                padding-left: b.rtl ? 0px : Theme.pad-post-item-start + b.depth * Theme.pad-post-item-indent;
+                padding-right: b.rtl ? Theme.pad-post-item-start + b.depth * Theme.pad-post-item-indent : 0px;
+                spacing: Theme.gap-post-item;
                 if !b.rtl: Text {
                     text: b.marker;
                     min-width: 14px * Theme.font-scale;
                     horizontal-stretch: 0;
                     color: Theme.fg-muted;
-                    font-size: 14px * Theme.font-scale;
+                    font-size: Theme.text-post-item;
                     horizontal-alignment: right;
                     accessible-role: none;
                 }
-                StyledText {
+                MessageText {
                     text: b.body;
                     min-width: 0px;
                     horizontal-stretch: 1;
                     default-color: Theme.fg;
                     default-font-size: 14px * Theme.font-scale;
                     link-color: Theme.accent;
-                    selectable: true;
                     horizontal-alignment: b.rtl ? right : left;
-                    link-clicked(url) => { root.open-url(url); }
+                    open-link(url) => { root.open-url(url); }
                 }
                 if b.rtl: Text {
                     text: b.marker;
                     min-width: 14px * Theme.font-scale;
                     horizontal-stretch: 0;
                     color: Theme.fg-muted;
-                    font-size: 14px * Theme.font-scale;
+                    font-size: Theme.text-post-item;
                     horizontal-alignment: left;
                     accessible-role: none;
                 }
@@ -257,10 +265,17 @@ export component MessageRow inherits TouchArea {
     in property <bool> key-edit: false;
     // The pointer is on the hover bar, which sits above the row.
     property <bool> bar-hover: false;
+    // The list's keyboard focus is on this row (J and K in the message list, `MessagePane`): the
+    // row draws a focus ring and its hover bar, and E edits it. `kb-active`: some row has it.
+    in property <bool> kb-focus: false;
+    in property <bool> kb-active: false;
+    // The pane asked for the menu of the focused row (or, with none focused, of the hovered one):
+    // Shift+F10 and the Menu key count this up.
+    in property <int> kb-menu-tick: 0;
     // This message is the one being edited (`EditStore`): its editor takes the place of its words.
     property <bool> editing-here: root.key-edit && root.m.id != "" && EditStore.id == root.m.id;
     // The same condition as the hover bar's Edit button, and not while its editor is open.
-    property <string> hover-edit-id: root.key-edit && !root.editing-here && root.m.mine && !root.m.uneditable && !root.select-mode && !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && (root.has-hover || root.bar-hover) ? root.m.id : "";
+    property <string> hover-edit-id: root.key-edit && !root.editing-here && root.m.mine && !root.m.uneditable && !root.select-mode && !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && (root.has-hover || root.bar-hover || root.kb-focus) ? root.m.id : "";
     property <string> claimed-edit-id;
     changed hover-edit-id => {
         if self.hover-edit-id != "" {
@@ -331,7 +346,13 @@ export component MessageRow inherits TouchArea {
     property <bool> tight: !root.post-style && SettingsStore.message-style == "compact";
     // Everyone on the left: a channel card, or a flat line.
     property <bool> left-side: root.card-style || root.flat;
-    property <length> photo: root.tight ? 24px : 32px;
+    // Red as words ("URGENT!", "Failed to send"): `danger` is 2.6:1 on the dark bubbles, so the dark
+    // themes use the light red made for text. The literal light palette's `danger-text` is that
+    // same light red (2:1 on white), and its `danger` reads, so light themes keep `danger`.
+    property <color> danger-fg: Theme.dark ? Theme.danger-text : Theme.danger;
+    property <length> photo: root.tight ? 20px : 32px;
+    // The words: Compact is a notch smaller, the rest as before.
+    property <length> body-size: (root.tight ? 13px : 14px) * Theme.font-scale;
     // The room inside the bubble: `max-bubble` less the bubble's own padding (none for a post).
     property <length> inner-room: root.max-bubble - (root.post-style ? 0px : (root.flat ? 12px : 28px));
     // Pictures keep the grid's size, which does not change when their pixels are dropped off
@@ -349,12 +370,34 @@ export component MessageRow inherits TouchArea {
         triggered => { root.arrived = true; }
     }
 
-    // Right click opens the same menu as the "…" button, where the pointer is.
+    // The row can open the message menu (a day line, a deleted or unsent message cannot).
+    function can-menu() -> bool {
+        return !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && !root.select-mode;
+    }
+    // Right click opens the same menu as the "…" button, where the pointer is; on a link of the
+    // words or on a picture, the menu of that link or picture (`LinkStore`).
     function open-menu-here() {
-        if !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && !root.select-mode {
+        if root.can-menu() {
+            LinkStore.menu-for(true, false, root.m.id);
             root.menu(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
         }
     }
+    // The same menu from the keyboard or a screen reader: next to the row's start edge, just
+    // below the sender's line. Its first row has the focus.
+    function open-menu-at-row() {
+        if root.can-menu() {
+            LinkStore.menu-for(false, true, root.m.id);
+            root.menu(root.absolute-position.x + (Theme.rtl ? root.width - 60px : 60px), root.absolute-position.y + min(root.height - 4px, 44px));
+        }
+    }
+    changed kb-menu-tick => {
+        if self.kb-focus || (!self.kb-active && self.has-hover) { self.open-menu-at-row(); }
+    }
+    // Each message is one item for a screen reader, named by who wrote it and what; its default
+    // action opens the menu, as the right click does.
+    accessible-role: list-item;
+    accessible-label: root.m.system ? root.m.plain : (root.m.deleted ? @tr("This message has been deleted.") : (root.m.sender != "" ? root.m.sender + ": " + root.m.plain : root.m.plain));
+    accessible-action-default => { root.open-menu-at-row(); }
     pointer-event(e) => {
         if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
             root.open-menu-here();
@@ -380,6 +423,8 @@ export component MessageRow inherits TouchArea {
         opacity: root.arrived ? 1.0 : 0.0;
         animate opacity { duration: Motion.fast; easing: ease-out; }
         if root.m.selected: Rectangle { background: Theme.accent-wash; }
+        // Flat and Compact have no bubble to show which line the pointer is on: the line is tinted.
+        if root.flat && !root.select-mode && !root.m.system && !root.m.selected && (root.has-hover || root.bar-hover || root.kb-focus): Rectangle { background: Theme.surface-hover; opacity: 0.5; }
         // Inside a selection across messages (`MsgSelect`).
         if root.in-sel: sel-wash := Rectangle { background: Theme.accent-wash; }
         // The row a jump from the pinned banner landed on.
@@ -387,19 +432,19 @@ export component MessageRow inherits TouchArea {
 
         content := VerticalLayout {
             width: root.width;
-            padding-left: root.select-mode ? 44px : (root.post-style ? 24px : 20px);
-            padding-right: root.post-style ? 24px : 20px;
-            padding-top: root.post-style ? 0px : (root.m.show-header || root.m.day != "" ? (root.tight ? 6px : 10px) : (root.tight ? 0px : 2px));
-            spacing: root.tight ? 2px : 4px;
+            padding-left: root.select-mode ? Theme.pad-message-row-select : (root.post-style ? Theme.pad-message-row-post-x : Theme.pad-message-row-x);
+            padding-right: root.post-style ? Theme.pad-message-row-post-x : Theme.pad-message-row-x;
+            padding-top: root.post-style ? 0px : (root.m.show-header || root.m.day != "" ? (root.tight ? Theme.pad-message-row-head-tight : Theme.pad-message-row-head) : (root.tight ? 0px : Theme.pad-message-row-top));
+            spacing: root.tight ? Theme.gap-message-row-tight : Theme.gap-message-row;
 
             if root.m.day != "": day-line := Rectangle {
                 property <bool> hover: false;
                 HorizontalLayout {
-                    padding-top: 6px;
-                    padding-bottom: 6px;
-                    spacing: 10px;
+                    padding-top: Theme.pad-day-line-y;
+                    padding-bottom: Theme.pad-day-line-y;
+                    spacing: Theme.gap-day-line;
                     Rectangle { height: 1px; background: Theme.border; y: (parent.height - 1px) / 2; }
-                    Text { text: root.m.day; color: day-line.hover ? Theme.fg : Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-stretch: 0; }
+                    Text { text: root.m.day; color: day-line.hover ? Theme.fg : Theme.fg-muted; font-size: Theme.text-day-line; horizontal-stretch: 0; }
                     Rectangle { height: 1px; background: Theme.border; y: (parent.height - 1px) / 2; }
                 }
                 // A click opens "Jump to a date".
@@ -414,11 +459,11 @@ export component MessageRow inherits TouchArea {
             }
 
             if root.m.new-above: HorizontalLayout {
-                padding-top: 4px;
-                padding-bottom: 4px;
-                spacing: 10px;
+                padding-top: Theme.pad-new-line-y;
+                padding-bottom: Theme.pad-new-line-y;
+                spacing: Theme.gap-new-line;
                 Rectangle { height: 1px; background: Theme.accent; y: (parent.height - 1px) / 2; }
-                Text { text: @tr("New messages"); color: Theme.accent; font-size: 12px * Theme.font-scale; font-weight: 600; horizontal-stretch: 0; }
+                Text { text: @tr("New messages"); color: Theme.accent; font-size: Theme.text-new-line; font-weight: Theme.weight-new-line; horizontal-stretch: 0; }
                 Rectangle { height: 1px; background: Theme.accent; y: (parent.height - 1px) / 2; }
             }
 
@@ -431,7 +476,7 @@ export component MessageRow inherits TouchArea {
             if root.m.system && root.m.meeting.length == 0: Text {
                 text: root.m.plain;
                 color: Theme.fg-subtle;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-system-line;
                 font-italic: true;
                 horizontal-alignment: center;
                 wrap: word-wrap;
@@ -439,10 +484,21 @@ export component MessageRow inherits TouchArea {
 
             if !root.m.system: HorizontalLayout {
                 alignment: root.post-style || root.flat ? stretch : (root.m.mine && !root.card-style ? end : start);
-                spacing: 10px;
+                spacing: Theme.gap-message-line;
 
                 if (!root.m.mine || root.left-side) && !root.post-style && SettingsStore.show-avatars: Rectangle {
                     width: root.photo;
+                    // A flat line that continues the one above has no photo: its time shows here
+                    // while the pointer is on it.
+                    if root.flat && !root.m.show-header && (root.has-hover || root.bar-hover || root.kb-focus): Text {
+                        width: parent.width;
+                        y: 2px;
+                        text: root.m.time;
+                        color: Theme.fg-subtle;
+                        font-size: root.tight ? Theme.text-flat-time-tight : Theme.text-flat-time;
+                        horizontal-alignment: center;
+                        accessible-role: none;
+                    }
                     if root.m.show-header: Avatar {
                         y: 0;
                         initials: root.m.initials;
@@ -473,18 +529,34 @@ export component MessageRow inherits TouchArea {
                     max-width: root.max-bubble;
                     // A post fills its card; a bubble is as wide as its content (`alignment` above).
                     horizontal-stretch: root.post-style || root.flat ? 1 : 0;
-                    border-radius: Theme.radius;
-                    background: root.post-style ? transparent : (root.flat ? (root.m.mentions-me ? Theme.selected : transparent) : (root.m.mentions-me ? Theme.bubble-mention : (root.m.mine ? Theme.bubble-mine : Theme.bubble-other)));
+                    border-radius: Theme.radius-message-bubble;
+                    // A bubble that continues the one above (same sender) has a tighter corner on
+                    // the side its sender is on, so a run of them reads as one group.
+                    border-top-left-radius: !root.m.show-header && !root.m.mine && !root.left-side && !root.flat && !root.post-style ? min(Theme.radius-message-bubble-tight, Theme.radius-message-bubble) : Theme.radius-message-bubble;
+                    border-top-right-radius: !root.m.show-header && root.m.mine && !root.left-side && !root.flat && !root.post-style ? min(Theme.radius-message-bubble-tight, Theme.radius-message-bubble) : Theme.radius-message-bubble;
+                    background: root.post-style ? transparent : (root.flat ? (root.m.mentions-me ? Theme.accent-wash : transparent) : (root.m.mentions-me ? Theme.bubble-mention : (root.m.mine ? Theme.bubble-mine : Theme.bubble-other)));
                     opacity: root.m.pending ? 0.6 : 1.0;
-                    border-width: root.m.failed || (root.m.mentions-me && !root.post-style && !root.flat) ? 1px : 0px;
-                    border-color: root.m.failed ? Theme.danger : Theme.accent;
+                    // A failed message and a bubble that mentions me have a 1 px border of their
+                    // own; other bubbles have `line-bubble` (none in Classic). Flat lines and posts
+                    // are not bubbles.
+                    border-width: root.m.failed || (root.m.mentions-me && !root.post-style && !root.flat) ? 1px : (root.post-style || root.flat ? 0px : Theme.line-bubble);
+                    border-color: root.m.failed ? Theme.danger : (root.m.mentions-me && !root.post-style && !root.flat ? Theme.accent : Theme.line(Theme.content));
+
+                    // "Mentions me" in Flat and Compact: a bar down the line's start edge (the
+                    // bubbles have their border).
+                    if root.flat && root.m.mentions-me && !root.post-style: mention-bar := Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 3px;
+                        background: Theme.accent;
+                    }
 
                     VerticalLayout {
-                        padding-left: root.post-style ? 0px : (root.flat ? 6px : 14px);
-                        padding-right: root.post-style ? 0px : (root.flat ? 6px : 14px);
-                        padding-top: root.post-style ? 0px : (root.flat ? (root.tight ? 0px : 2px) : 8px);
-                        padding-bottom: root.post-style ? 0px : (root.flat ? (root.tight ? 0px : 4px) : 10px);
-                        spacing: root.post-style ? 8px : (root.tight ? 2px : (root.flat ? 4px : 6px));
+                        padding-left: root.post-style ? 0px : (root.flat ? Theme.pad-bubble-x-flat : Theme.pad-bubble-x);
+                        padding-right: root.post-style ? 0px : (root.flat ? Theme.pad-bubble-x-flat : Theme.pad-bubble-x);
+                        padding-top: root.post-style ? 0px : (root.flat ? (root.tight ? 0px : Theme.pad-bubble-top-flat) : Theme.pad-bubble-top);
+                        padding-bottom: root.post-style ? 0px : (root.flat ? (root.tight ? 0px : Theme.pad-bubble-bottom-flat) : Theme.pad-bubble-bottom);
+                        spacing: root.post-style ? Theme.gap-bubble-post : (root.tight ? Theme.gap-bubble-tight : (root.flat ? Theme.gap-bubble-flat : Theme.gap-bubble));
 
                         if root.post-style: PostHeader {
                             m: root.m;
@@ -497,11 +569,11 @@ export component MessageRow inherits TouchArea {
                         // My bubble's header is only its time (and "Edited"): with no time it has nothing
                         // to show, so it is left out rather than drawn as an empty line.
                         if !root.post-style && (root.m.mine && !root.left-side ? (SettingsStore.show-timestamps || root.m.edited) : (root.m.show-header || (root.m.mine && !root.flat))): HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.gap-bubble-header;
                             alignment: root.m.mine && !root.left-side ? end : start;
                             if !root.m.mine || root.left-side: Rectangle {
                                 width: min(sender-text.preferred-width, max(80px, root.max-bubble - 160px));
-                                sender-text := Text { width: parent.width; text: root.m.sender; color: Theme.fg; font-size: 12px * Theme.font-scale; font-weight: 600; overflow: elide; }
+                                sender-text := Text { width: parent.width; text: root.m.sender; color: root.m.mine && root.flat ? Theme.accent : Theme.fg; font-size: Theme.text-bubble-sender; font-weight: Theme.weight-bubble-sender; overflow: elide; }
                                 sender-touch := TouchArea {
                                     mouse-cursor: pointer;
                                     accessible-role: button;
@@ -516,15 +588,15 @@ export component MessageRow inherits TouchArea {
                                 }
                             }
                             // With time stamps off the time still shows while the pointer is on the row.
-                            if SettingsStore.show-timestamps || root.has-hover: row-time := Text { text: root.m.time; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; }
-                            if root.m.edited: Text { text: @tr("Edited"); color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; }
+                            if SettingsStore.show-timestamps || root.has-hover: row-time := Text { text: root.m.time; color: Theme.fg-subtle; font-size: Theme.text-bubble-time; }
+                            if root.m.edited: Text { text: @tr("Edited"); color: Theme.fg-subtle; font-size: Theme.text-bubble-edited; }
                         }
 
                         if root.m.importance != "": Text {
                             text: root.m.importance == "urgent" ? @tr("URGENT!") : @tr("IMPORTANT!");
-                            color: Theme.danger;
-                            font-size: 12px;
-                            font-weight: 800;
+                            color: root.danger-fg;
+                            font-size: Theme.text-importance;
+                            font-weight: Theme.weight-importance;
                             accessible-role: text;
                         }
 
@@ -532,8 +604,8 @@ export component MessageRow inherits TouchArea {
                         if root.m.subject != "": Text {
                             text: root.m.subject;
                             color: Theme.fg;
-                            font-size: (root.post-style ? 20px : 15px) * Theme.font-scale;
-                            font-weight: 700;
+                            font-size: root.post-style ? Theme.text-post-subject : Theme.text-bubble-subject;
+                            font-weight: Theme.weight-subject;
                             wrap: word-wrap;
                             min-width: 0px;
                             horizontal-alignment: root.post-style && root.m.subject-rtl ? right : left;
@@ -542,15 +614,15 @@ export component MessageRow inherits TouchArea {
                         for q in root.m.quotes: quote-box := Rectangle {
                             property <bool> hover: false;
                             background: self.hover ? Theme.surface-hover : Theme.panel;
-                            border-radius: 4px;
+                            border-radius: Theme.radius-quote;
                             HorizontalLayout {
                                 Rectangle { width: 3px; background: Theme.accent; }
                                 VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 2px;
-                                    if q.time != "": Text { text: q.time; color: Theme.accent; font-size: 11px * Theme.font-scale; overflow: elide; }
-                                    Text { text: q.author; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; overflow: elide; }
-                                    Text { text: q.text; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; max-height: 120px; overflow: elide; horizontal-alignment: q.rtl ? right : left; }
+                                    padding: Theme.pad-quote;
+                                    spacing: Theme.gap-quote;
+                                    if q.time != "": Text { text: q.time; color: Theme.accent; font-size: Theme.text-quote-time; overflow: elide; }
+                                    Text { text: q.author; color: Theme.fg-muted; font-size: Theme.text-quote-author; font-weight: Theme.weight-quote-author; overflow: elide; }
+                                    Text { text: q.text; color: Theme.fg-muted; font-size: Theme.text-quote-text; wrap: word-wrap; max-height: 120px; overflow: elide; horizontal-alignment: q.rtl ? right : left; }
                                 }
                             }
                             // A click goes to the quoted message.
@@ -582,7 +654,24 @@ export component MessageRow inherits TouchArea {
                             skin-tone-changed(t) => { EditStore.skin-tone-changed(t); }
                         }
 
-                        if root.m.deleted: Text { text: @tr("This message has been deleted."); color: Theme.fg-subtle; font-italic: true; font-size: 13px * Theme.font-scale; }
+                        // My own deleted message keeps an Undo for this session (`Msg.undoable`): the
+                        // service only soft-deletes, and the engine kept the message to put back.
+                        if root.m.deleted: HorizontalLayout {
+                            spacing: Theme.gap-deleted-line;
+                            alignment: start;
+                            Text { text: @tr("This message has been deleted."); color: Theme.fg-subtle; font-italic: true; font-size: Theme.text-deleted; vertical-alignment: center; }
+                            if root.m.undoable: Rectangle {
+                                width: undo-text.preferred-width;
+                                undo-text := Text { text: @tr("Undo"); color: Theme.accent; font-size: Theme.text-undo; font-weight: Theme.weight-undo; vertical-alignment: center; }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Undo delete");
+                                    accessible-action-default => { MediaStore.command("undelete", root.m.id); }
+                                    clicked => { MediaStore.command("undelete", root.m.id); }
+                                }
+                            }
+                        }
 
                         if !root.m.deleted && root.m.card.length > 0: CardView {
                             rows: root.m.card;
@@ -597,7 +686,7 @@ export component MessageRow inherits TouchArea {
                             // with no minimum the text wraps inside the bubble, breaking such a word.
                             min-width: 0px;
                             default-color: Theme.fg;
-                            default-font-size: 14px * Theme.font-scale;
+                            default-font-size: root.body-size;
                             link-color: Theme.accent;
                             selected-id: root.sel-id;
                             horizontal-alignment: root.m.rtl ? right : left;
@@ -607,13 +696,13 @@ export component MessageRow inherits TouchArea {
                         // A text with code blocks, tables or pictures between its lines: its runs of
                         // text, its boxes of code, its tables and its pictures, in order.
                         if !root.m.deleted && root.m.plain != "" && (root.m.card.length == 0 || root.m.headline != "") && root.m.parts.length > 0 && !root.by-blocks && !root.editing-here: VerticalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-message-parts;
                             for p in root.m.parts: VerticalLayout {
                                 if !p.is-code && !p.is-images && !p.is-table: MessageText {
                                     text: p.body;
                                     min-width: 0px;
                                     default-color: Theme.fg;
-                                    default-font-size: 14px * Theme.font-scale;
+                                    default-font-size: root.body-size;
                                     link-color: Theme.accent;
                                     selected-id: root.sel-id;
                                     horizontal-alignment: p.rtl ? right : left;
@@ -657,15 +746,15 @@ export component MessageRow inherits TouchArea {
 
                         // Translate (plan 9.6): a link under a message in another language, "See original" after.
                         if root.m.translate == "offer" || root.m.translate == "busy" || root.m.translate == "shown" || root.m.translate == "failed": HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-translate-line;
                             alignment: start;
                             height: 18px;
-                            if root.m.translate == "busy": Text { text: @tr("Translating…"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                            if root.m.translate == "shown": Text { text: @tr("Translated from {}", root.m.translate-from); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                            if root.m.translate == "failed": Text { text: @tr("Could not translate"); color: Theme.danger; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                            if root.m.translate == "busy": Text { text: @tr("Translating…"); color: Theme.fg-subtle; font-size: Theme.text-translate-note; vertical-alignment: center; }
+                            if root.m.translate == "shown": Text { text: @tr("Translated from {}", root.m.translate-from); color: Theme.fg-subtle; font-size: Theme.text-translate-note; vertical-alignment: center; }
+                            if root.m.translate == "failed": Text { text: @tr("Could not translate"); color: root.danger-fg; font-size: Theme.text-translate-note; vertical-alignment: center; }
                             if root.m.translate != "busy" && root.m.translate != "shown": Rectangle {
                                 width: tr-link.preferred-width;
-                                tr-link := Text { text: root.m.translate == "failed" ? @tr("Retry") : @tr("Translate"); color: Theme.accent; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                                tr-link := Text { text: root.m.translate == "failed" ? @tr("Retry") : @tr("Translate"); color: Theme.accent; font-size: Theme.text-translate-link; font-weight: Theme.weight-translate-link; vertical-alignment: center; }
                                 TouchArea {
                                     mouse-cursor: pointer;
                                     accessible-role: button;
@@ -676,7 +765,7 @@ export component MessageRow inherits TouchArea {
                             }
                             if root.m.translate == "shown": Rectangle {
                                 width: orig-link.preferred-width;
-                                orig-link := Text { text: @tr("See original"); color: Theme.accent; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                                orig-link := Text { text: @tr("See original"); color: Theme.accent; font-size: Theme.text-translate-link; font-weight: Theme.weight-translate-link; vertical-alignment: center; }
                                 TouchArea {
                                     mouse-cursor: pointer;
                                     accessible-role: button;
@@ -722,6 +811,13 @@ export component MessageRow inherits TouchArea {
                             preview => { MediaStore.command("theme-preview", root.m.theme-line); }
                         }
 
+                        // A look share line: a chip with a small drawing and a Preview button.
+                        if root.m.style-name != "": LookChipCard {
+                            name: root.m.style-name;
+                            min-width: min(320px, root.max-bubble - 28px);
+                            preview => { MediaStore.command("style-preview", root.m.style-line); }
+                        }
+
                         // Voice messages play in place (ui/molecules/voice_player.slint).
                         for v in root.m.voices: VoicePlayer {
                             item: v;
@@ -742,7 +838,7 @@ export component MessageRow inherits TouchArea {
 
                         // Hidden reactions stay on the message: only their row is left out.
                         if root.m.reactions.length > 0 && !root.post-style && SettingsStore.show-reactions: HorizontalLayout {
-                            spacing: 4px;
+                            spacing: Theme.gap-reaction-row;
                             alignment: start;
                             for r in root.m.reactions: ReactionChip {
                                 r: r;
@@ -755,36 +851,54 @@ export component MessageRow inherits TouchArea {
                         }
 
                         if root.m.failed: HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-failed-line;
                             alignment: root.m.mine && !root.left-side ? end : start;
-                            Text { text: @tr("Failed to send"); color: Theme.danger; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                            Text { text: "·"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                            Text { text: @tr("Failed to send"); color: root.danger-fg; font-size: Theme.text-failed-line; vertical-alignment: center; }
+                            Text { text: "·"; color: Theme.fg-subtle; font-size: Theme.text-failed-line; vertical-alignment: center; }
                             Rectangle {
                                 width: retry-text.preferred-width;
-                                retry-text := Text { text: @tr("Retry"); color: Theme.accent; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                                TouchArea { mouse-cursor: pointer; clicked => { root.retry-send(); } }
+                                retry-text := Text { text: @tr("Retry"); color: Theme.accent; font-size: Theme.text-failed-action; font-weight: Theme.weight-failed-action; vertical-alignment: center; }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Retry sending");
+                                    accessible-action-default => { root.retry-send(); }
+                                    clicked => { root.retry-send(); }
+                                }
                             }
-                            Text { text: "·"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                            Text { text: "·"; color: Theme.fg-subtle; font-size: Theme.text-failed-line; vertical-alignment: center; }
                             Rectangle {
                                 width: discard-text.preferred-width;
-                                discard-text := Text { text: @tr("Delete"); color: Theme.accent; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                                TouchArea { mouse-cursor: pointer; clicked => { root.discard-send(); } }
+                                discard-text := Text { text: @tr("Delete"); color: Theme.accent; font-size: Theme.text-failed-action; font-weight: Theme.weight-failed-action; vertical-alignment: center; }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Delete unsent message");
+                                    accessible-action-default => { root.discard-send(); }
+                                    clicked => { root.discard-send(); }
+                                }
                             }
                         }
 
                         if root.in-channel && root.m.reply-count >= 0: Rectangle {
                             height: 22px;
                             HorizontalLayout {
-                                spacing: 6px;
+                                spacing: Theme.gap-reply-link;
                                 Icon { source: @image-url("../icons/thread.svg"); width: 14px; height: 14px; tint: Theme.accent; y: 4px; }
                                 Text {
                                     text: root.m.reply-count == 0 ? @tr("Reply") : (root.m.reply-count == 1 ? @tr("1 reply") : @tr("{} replies", root.m.reply-count));
                                     color: Theme.accent;
-                                    font-size: 12px * Theme.font-scale;
+                                    font-size: Theme.text-reply-count;
                                     vertical-alignment: center;
                                 }
                             }
-                            TouchArea { mouse-cursor: pointer; clicked => { root.open-thread(); } }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                accessible-role: button;
+                                accessible-label: root.m.reply-count == 0 ? @tr("Reply") : (root.m.reply-count == 1 ? @tr("1 reply") : @tr("{} replies", root.m.reply-count));
+                                accessible-action-default => { root.open-thread(); }
+                                clicked => { root.open-thread(); }
+                            }
                         }
                     }
 
@@ -803,31 +917,37 @@ export component MessageRow inherits TouchArea {
                         // divider and the padding.
                         property <length> left-in-row: parent.absolute-position.x - root.absolute-position.x;
                         property <length> above: -(self.height - 8px);
-                        enabled: root.has-hover || self.has-hover;
+                        enabled: root.has-hover || root.kb-focus || self.has-hover;
                         changed has-hover => { root.bar-hover = self.has-hover; }
                         width: (SettingsStore.quick-reactions.length + (root.m.mine && !root.m.uneditable ? 4 : 3)) * 30px + 1px + 8px;
                         height: 32px;
                         x: max(8px - self.left-in-row, min(root.width - 8px - self.left-in-row - self.width, root.m.mine && !root.left-side ? parent.width - self.width - 8px : max(0px, parent.width - self.width - 8px)));
                         y: parent.absolute-position.y + self.above < root.pane-top ? 4px : self.above;
-                        if root.has-hover || bar-touch.has-hover: bar := Rectangle {
+                        if root.has-hover || root.kb-focus || bar-touch.has-hover: bar := Rectangle {
                             width: parent.width;
                             height: parent.height;
-                            border-radius: 4px;
+                            border-radius: Theme.radius-message-actions;
                             background: Theme.surface;
                             border-width: 1px;
                             border-color: Theme.border;
                             actions := HorizontalLayout {
-                                padding-left: 4px;
-                                padding-right: 4px;
+                                padding-left: Theme.pad-message-actions;
+                                padding-right: Theme.pad-message-actions;
                                 spacing: 0px;
                                 // The chosen quick reactions, then the rest of the buttons.
                                 for e in SettingsStore.quick-reactions: Rectangle {
                                     width: 30px;
                                     background: et.has-hover ? Theme.surface-hover : transparent;
                                     animate background { duration: Motion.quick; }
-                                    border-radius: 4px;
-                                    Text { text: e.emoji; font-size: 16px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-                                    et := TouchArea { mouse-cursor: pointer; clicked => { root.react(e.key); } }
+                                    border-radius: Theme.radius-quick-reaction;
+                                    Text { text: e.emoji; font-size: Theme.text-quick-reaction; horizontal-alignment: center; vertical-alignment: center; }
+                                    et := TouchArea {
+                                        mouse-cursor: pointer;
+                                        accessible-role: button;
+                                        accessible-label: @tr("React with {}", e.name);
+                                        accessible-action-default => { root.react(e.key); }
+                                        clicked => { root.react(e.key); }
+                                    }
                                 }
                                 IconButton {
                                     icon: @image-url("../icons/emoji-add.svg"); tooltip: @tr("More reactions");
@@ -840,7 +960,10 @@ export component MessageRow inherits TouchArea {
                                 IconButton {
                                     icon: @image-url("../icons/more.svg"); tooltip: @tr("More actions");
                                     size: 30px;
-                                    clicked => { root.menu(bar.absolute-position.x + bar.width - 240px, bar.absolute-position.y + bar.height + 4px); }
+                                    clicked => {
+                                        LinkStore.menu-for(false, false, root.m.id);
+                                        root.menu(bar.absolute-position.x + bar.width - 240px, bar.absolute-position.y + bar.height + 4px);
+                                    }
                                 }
                             }
                         }
@@ -862,15 +985,18 @@ export component MessageRow inherits TouchArea {
                 property <bool> sending: root.m.pending;
                 property <bool> seen: !self.sending && root.m.receipt == "seen";
                 property <string> seen-line: root.m.receipt-names != "" ? @tr("Seen by {}", root.m.receipt-names) : @tr("Seen");
-                height: 16px;
+                height: 24px;
                 accessible-role: text;
                 accessible-label: self.sending ? @tr("Sending") : (self.seen ? (root.m.receipt-names != "" ? @tr("Seen by {}", root.m.receipt-names) : @tr("Seen")) : @tr("Sent"));
                 HorizontalLayout {
                     alignment: end;
-                    spacing: 4px;
-                    if receipt-mark.seen: HorizontalLayout {
-                        spacing: -4px;
-                        for rd[i] in root.m.readers: ReaderAvatar { r: rd; index: i; }
+                    spacing: Theme.gap-receipt;
+                    if receipt-mark.seen: VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: -Theme.gap-receipt-overlap;
+                            for rd[i] in root.m.readers: ReaderAvatar { r: rd; index: i; }
+                        }
                     }
                     Rectangle {
                         width: 12px;
@@ -879,7 +1005,7 @@ export component MessageRow inherits TouchArea {
                             tint: Theme.fg-subtle;
                             width: 12px;
                             height: 12px;
-                            y: 2px;
+                            y: (parent.height - self.height) / 2;
                             opacity: receipt-mark.sending ? 1.0 : 0.0;
                             animate opacity { duration: Motion.normal; easing: ease-out; }
                         }
@@ -888,7 +1014,7 @@ export component MessageRow inherits TouchArea {
                             tint: Theme.fg-subtle;
                             width: 12px;
                             height: 12px;
-                            y: 2px;
+                            y: (parent.height - self.height) / 2;
                             opacity: !receipt-mark.sending && !receipt-mark.seen ? 1.0 : 0.0;
                             transform-scale: !receipt-mark.sending && !receipt-mark.seen ? 1.0 : 0.6;
                             animate opacity { duration: Motion.normal; easing: ease-out; }
@@ -899,7 +1025,7 @@ export component MessageRow inherits TouchArea {
                             tint: Theme.accent;
                             width: 12px;
                             height: 12px;
-                            y: 2px;
+                            y: (parent.height - self.height) / 2;
                             opacity: receipt-mark.seen ? 1.0 : 0.0;
                             transform-scale: receipt-mark.seen ? 1.0 : 0.6;
                             animate opacity { duration: Motion.normal; easing: ease-out; }
@@ -909,7 +1035,7 @@ export component MessageRow inherits TouchArea {
                     if receipt-mark.sending: Text {
                         text: @tr("Sending…");
                         color: Theme.fg-subtle;
-                        font-size: 11px * Theme.font-scale;
+                        font-size: Theme.text-receipt;
                         vertical-alignment: center;
                     }
                     if receipt-mark.seen: PopIn {
@@ -918,7 +1044,7 @@ export component MessageRow inherits TouchArea {
                         seen-text := Text {
                             text: receipt-mark.seen-line;
                             color: Theme.fg-subtle;
-                            font-size: 11px * Theme.font-scale;
+                            font-size: Theme.text-receipt;
                             vertical-alignment: center;
                         }
                     }
@@ -942,7 +1068,7 @@ export component MessageRow inherits TouchArea {
                     width: 0px;
                     height: 0px;
                     text: receipt-mark.seen-line;
-                    font-size: 11px * Theme.font-scale;
+                    font-size: Theme.text-receipt;
                 }
             }
 
@@ -950,7 +1076,7 @@ export component MessageRow inherits TouchArea {
             if root.m.mine && root.m.acked-by != "": Text {
                 text: @tr("Acknowledged by {}", root.m.acked-by);
                 color: Theme.fg-subtle;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-acked-by;
                 horizontal-alignment: right;
                 wrap: word-wrap;
             }
@@ -958,7 +1084,7 @@ export component MessageRow inherits TouchArea {
             // An older message of mine that someone read (the full line above stays on the newest
             // one): just an eye and how many read it, at the right. It opens the same "Seen by" list.
             if !root.m.receipt-side && root.m.receipt-compact && root.m.reader-list.length > 0: Rectangle {
-                height: 16px;
+                height: 24px;
                 HorizontalLayout {
                     alignment: end;
                     compact-link := TouchArea {
@@ -970,7 +1096,7 @@ export component MessageRow inherits TouchArea {
                             root.show-readers(self.absolute-position.x + self.width, self.absolute-position.y, self.absolute-position.y + self.height);
                         }
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: Theme.gap-receipt-compact;
                             Rectangle {
                                 width: 12px;
                                 Icon {
@@ -978,13 +1104,13 @@ export component MessageRow inherits TouchArea {
                                     tint: Theme.accent;
                                     width: 12px;
                                     height: 12px;
-                                    y: 2px;
+                                    y: (parent.height - self.height) / 2;
                                 }
                             }
                             compact-count := Text {
                                 text: "" + root.m.reader-list.length;
                                 color: Theme.fg-subtle;
-                                font-size: 11px * Theme.font-scale;
+                                font-size: Theme.text-receipt-count;
                                 vertical-alignment: center;
                             }
                         }
@@ -993,20 +1119,18 @@ export component MessageRow inherits TouchArea {
             }
         }
 
-        if root.select-mode && !root.m.system && !root.m.deleted: Rectangle {
+        // The keyboard focus (`kb-focus`): a ring round the row.
+        if root.kb-focus: kb-ring := Rectangle {
+            border-width: 2px;
+            border-color: Theme.accent;
+            border-radius: Theme.radius-row-focus;
+        }
+        if root.select-mode && !root.m.system && !root.m.deleted: CheckBox {
             x: 12px;
-            y: 12px;
-            width: 20px;
-            height: 20px;
-            border-radius: 4px;
-            border-width: 1px;
-            border-color: root.m.selected ? Theme.accent : Theme.fg-subtle;
-            background: root.m.selected ? Theme.accent-strong : transparent;
-            accessible-role: checkbox;
-            accessible-label: @tr("Select message");
-            accessible-checkable: true;
-            accessible-checked: root.m.selected;
-            Text { text: root.m.selected ? "✓" : ""; color: Theme.on-accent; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+            y: root.tight ? 6px : 12px;
+            checked: root.m.selected;
+            label: @tr("Select message");
+            toggled(on) => { root.toggle-select(); }
         }
         if root.select-mode && !root.m.system && !root.m.deleted: TouchArea {
             mouse-cursor: pointer;

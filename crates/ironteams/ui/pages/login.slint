@@ -18,7 +18,7 @@ component LoginButton inherits Rectangle {
     min-width: 96px;
     preferred-width: label-text.preferred-width + 36px;
     height: 40px;
-    border-radius: 8px;
+    border-radius: Theme.radius-login-button;
     background: root.main ? (touch.has-hover ? Theme.accent : Theme.accent-strong) : (touch.has-hover ? Theme.surface-hover : transparent);
     border-width: root.main ? 0px : 1px;
     border-color: Theme.border;
@@ -29,8 +29,8 @@ component LoginButton inherits Rectangle {
         text: root.label;
         // High contrast's accent is bright (cyan, yellow): its own background colour reads on it.
         color: root.main ? (Theme.high-contrast ? Theme.main : Theme.on-accent) : Theme.fg;
-        font-size: 14px * Theme.font-scale;
-        font-weight: 600;
+        font-size: Theme.text-login-button;
+        font-weight: Theme.weight-login-button;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: none;
@@ -48,15 +48,15 @@ component StepHead inherits Rectangle {
         y: 0px;
         width: 28px;
         height: 28px;
-        border-radius: 14px;
+        border-radius: Theme.radius-login-step-number;
         background: Theme.accent-wash;
         border-width: Theme.high-contrast ? 1px : 0px;
         border-color: Theme.accent;
         Text {
             text: root.n;
             color: Theme.accent;
-            font-size: 13px * Theme.font-scale;
-            font-weight: 700;
+            font-size: Theme.text-login-step-number;
+            font-weight: Theme.weight-login-step-number;
             horizontal-alignment: center;
             vertical-alignment: center;
             accessible-role: none;
@@ -69,8 +69,8 @@ component StepHead inherits Rectangle {
         height: self.preferred-height;
         text: root.label;
         color: Theme.fg;
-        font-size: 14px * Theme.font-scale;
-        font-weight: 600;
+        font-size: Theme.text-login-step;
+        font-weight: Theme.weight-login-step;
         wrap: word-wrap;
         horizontal-alignment: Theme.start-align;
     }
@@ -85,7 +85,7 @@ component IconTile inherits Rectangle {
     height: 44px;
     accessible-role: none;
     Rectangle {
-        border-radius: 12px;
+        border-radius: Theme.radius-login-icon-tile;
         background: root.fill;
         border-width: Theme.high-contrast ? 1px : 0px;
         border-color: root.tint;
@@ -220,15 +220,15 @@ export component LoginView inherits Rectangle {
             width: root.side-w;
             height: root.head-h;
             head-lay := VerticalLayout {
-                spacing: 14px;
-                padding-left: 24px;
-                padding-right: 24px;
+                spacing: Theme.gap-login-head;
+                padding-left: Theme.pad-login-head;
+                padding-right: Theme.pad-login-head;
                 HorizontalLayout {
                     alignment: center;
                     if !root.split: SplashLogo { pulsing: root.pulsing; leaving: root.done; }
                 }
-                Text { text: "IronTeams"; color: Theme.fg; font-size: 28px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; accessible-role: none; }
-                if root.state == "checking": Text { text: @tr("Signing in…"); color: Theme.fg-muted; font-size: 14px * Theme.font-scale; horizontal-alignment: center; }
+                Text { text: "IronTeams"; color: Theme.fg; font-size: Theme.text-login-name; font-weight: Theme.weight-login-name; horizontal-alignment: center; accessible-role: none; }
+                if root.state == "checking": Text { text: @tr("Signing in…"); color: Theme.fg-muted; font-size: Theme.text-login-status; horizontal-alignment: center; }
             }
         }
 
@@ -240,12 +240,12 @@ export component LoginView inherits Rectangle {
             height: card-lay.preferred-height;
             opacity: root.card-in ? 1 : 0;
             animate opacity { duration: root.card-in ? Motion.enter : 0ms; easing: ease-out-quart; }
-            border-radius: 14px;
+            border-radius: Theme.radius-login-card;
             background: root.card-bg;
             border-width: 1px;
             border-color: Theme.border;
-            drop-shadow-blur: 32px;
-            drop-shadow-offset-y: 12px;
+            drop-shadow-blur: Theme.elev-login-card;
+            drop-shadow-offset-y: Theme.elev-login-card-y;
             drop-shadow-color: Theme.dark || Theme.high-contrast ? transparent : Fixed.black-30;
             card-lay := VerticalLayout {
                 padding: root.card-pad;
@@ -255,8 +255,8 @@ export component LoginView inherits Rectangle {
                     Text {
                         text: @tr("Sign in");
                         color: Theme.fg;
-                        font-size: 22px * Theme.font-scale;
-                        font-weight: 700;
+                        font-size: Theme.text-login-heading;
+                        font-weight: Theme.weight-login-heading;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }
@@ -264,14 +264,14 @@ export component LoginView inherits Rectangle {
                     Text {
                         text: @tr("Use your work or school account.");
                         color: Theme.fg-muted;
-                        font-size: 14px * Theme.font-scale;
+                        font-size: Theme.text-login-lead;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }
                     Rectangle { height: 26px; }
                     StepHead { n: "1"; label: @tr("Open the sign-in page"); }
                     HorizontalLayout {
-                        padding-top: 4px;
+                        padding-top: Theme.pad-login-step-top;
                         padding-left: Theme.rtl ? 0px : root.indent;
                         padding-right: Theme.rtl ? root.indent : 0px;
                         alignment: root.align-start;
@@ -294,7 +294,7 @@ export component LoginView inherits Rectangle {
                             x: Theme.rtl ? 0px : root.indent;
                             width: parent.width - root.indent;
                             height: parent.height;
-                            border-radius: 10px;
+                            border-radius: Theme.radius-login-code;
                             background: root.well-bg;
                             border-width: 1px;
                             border-color: Theme.border;
@@ -305,8 +305,8 @@ export component LoginView inherits Rectangle {
                                 text: root.user-code;
                                 color: Theme.fg;
                                 font-family: Theme.font-code;
-                                font-size: 24px * Theme.font-scale;
-                                font-weight: 700;
+                                font-size: Theme.text-login-code;
+                                font-weight: Theme.weight-login-code;
                                 letter-spacing: 2px;
                                 vertical-alignment: center;
                                 horizontal-alignment: Theme.start-align;
@@ -316,7 +316,7 @@ export component LoginView inherits Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 width: copy-row.preferred-width + 28px;
                                 height: 40px;
-                                border-radius: 8px;
+                                border-radius: Theme.radius-login-button;
                                 background: ct.has-hover ? Theme.accent : Theme.accent-strong;
                                 accessible-role: button;
                                 accessible-label: copy-text.text;
@@ -326,10 +326,10 @@ export component LoginView inherits Rectangle {
                                     y: 0px;
                                     width: parent.width - 28px;
                                     height: parent.height;
-                                    spacing: 6px;
+                                    spacing: Theme.gap-login-copy;
                                     alignment: center;
                                     if !Theme.rtl: Image { y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("../icons/copy.svg"); colorize: root.on-main; accessible-role: none; }
-                                    copy-text := Text { text: @tr("Copy"); color: root.on-main; font-size: 14px * Theme.font-scale; font-weight: 600; vertical-alignment: center; accessible-role: none; }
+                                    copy-text := Text { text: @tr("Copy"); color: root.on-main; font-size: Theme.text-login-button; font-weight: Theme.weight-login-button; vertical-alignment: center; accessible-role: none; }
                                     if Theme.rtl: Image { y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("../icons/copy.svg"); colorize: root.on-main; accessible-role: none; }
                                 }
                                 ct := TouchArea { mouse-cursor: pointer; clicked => { root.copy-code(); } }
@@ -339,13 +339,13 @@ export component LoginView inherits Rectangle {
                     Rectangle { height: 22px; }
                     StepHead { n: "3"; label: @tr("Sign in with your work or school account"); }
                     HorizontalLayout {
-                        padding-top: 4px;
+                        padding-top: Theme.pad-login-step-top;
                         padding-left: Theme.rtl ? 0px : root.indent;
                         padding-right: Theme.rtl ? root.indent : 0px;
                         Text {
                             text: @tr("Waiting for you to finish signing in…");
                             color: Theme.fg-subtle;
-                            font-size: 12px * Theme.font-scale;
+                            font-size: Theme.text-login-hint;
                             wrap: word-wrap;
                             horizontal-alignment: Theme.start-align;
                         }
@@ -354,7 +354,7 @@ export component LoginView inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.border; }
                     // The other ways in.
                     HorizontalLayout {
-                        padding-top: 18px;
+                        padding-top: Theme.pad-login-link-top;
                         alignment: root.align-start;
                         // For an organization that refuses the device code.
                         Text {
@@ -366,7 +366,7 @@ export component LoginView inherits Rectangle {
                     }
                     // Teams free has no device code: the personal account signs in in the browser.
                     if root.personal-link: HorizontalLayout {
-                        padding-top: 12px;
+                        padding-top: Theme.pad-login-personal-top;
                         alignment: root.align-start;
                         Text {
                             text: @tr("Use a personal account (Teams free)");
@@ -387,8 +387,8 @@ export component LoginView inherits Rectangle {
                     Text {
                         text: @tr("Continue in the sign-in window");
                         color: Theme.fg;
-                        font-size: 22px * Theme.font-scale;
-                        font-weight: 700;
+                        font-size: Theme.text-login-heading;
+                        font-weight: Theme.weight-login-heading;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }
@@ -396,7 +396,7 @@ export component LoginView inherits Rectangle {
                     Text {
                         text: @tr("Finish signing in in the browser window that opened.");
                         color: Theme.fg-muted;
-                        font-size: 14px * Theme.font-scale;
+                        font-size: Theme.text-login-lead;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }
@@ -404,7 +404,7 @@ export component LoginView inherits Rectangle {
                     Text {
                         text: @tr("IronTeams goes on by itself. Closing that window cancels the sign-in.");
                         color: Theme.fg-subtle;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-login-hint;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }
@@ -412,7 +412,7 @@ export component LoginView inherits Rectangle {
                         Rectangle { height: 24px; }
                         Rectangle { height: 1px; background: Theme.border; }
                         HorizontalLayout {
-                            padding-top: 18px;
+                            padding-top: Theme.pad-login-link-top;
                             alignment: root.align-start;
                             Text {
                                 text: @tr("Use a work or school account instead");
@@ -449,8 +449,8 @@ export component LoginView inherits Rectangle {
                             : root.kind == "keyring" ? @tr("We couldn't open your saved sign-in")
                             : @tr("We couldn't sign you in");
                         color: Theme.fg;
-                        font-size: 20px * Theme.font-scale;
-                        font-weight: 700;
+                        font-size: Theme.text-login-error-heading;
+                        font-weight: Theme.weight-login-error-heading;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }
@@ -464,14 +464,14 @@ export component LoginView inherits Rectangle {
                             : root.kind == "keyring" ? @tr("IronTeams could not open the place where your computer keeps saved passwords, so it cannot read your saved sign-in. Unlock it or start it, then try again. You can also sign in again with the browser.")
                             : @tr("Check your internet connection and try again. If it keeps failing, sign in with the browser.");
                         color: Theme.fg-muted;
-                        font-size: 14px * Theme.font-scale;
+                        font-size: Theme.text-login-lead;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }
                     Rectangle { height: 24px; }
                     // The main button first, the others under it, all as wide as the card.
                     VerticalLayout {
-                        spacing: 10px;
+                        spacing: Theme.gap-login-buttons;
                         if root.personal-account: pb := LoginButton {
                             label: @tr("Sign in with a Teams (free) account");
                             main: true;
@@ -498,7 +498,7 @@ export component LoginView inherits Rectangle {
                         }
                     }
                     if root.details != "": HorizontalLayout {
-                        padding-top: 18px;
+                        padding-top: Theme.pad-login-link-top;
                         alignment: root.align-start;
                         Text {
                             text: root.details-open ? @tr("Hide details") : @tr("Show details");
@@ -510,21 +510,21 @@ export component LoginView inherits Rectangle {
                         }
                     }
                     if root.details != "" && root.details-open: VerticalLayout {
-                        padding-top: 12px;
+                        padding-top: Theme.pad-login-details-top;
                         Rectangle {
                             background: root.well-bg;
-                            border-radius: 8px;
+                            border-radius: Theme.radius-login-details;
                             border-width: 1px;
                             border-color: Theme.border;
                             VerticalLayout {
-                                padding: 12px;
-                                spacing: 10px;
+                                padding: Theme.pad-login-details;
+                                spacing: Theme.gap-login-details;
                                 // Long reports are cut after a few lines: Copy details copies all of it.
                                 Text {
                                     text: root.details;
                                     color: Theme.fg-muted;
                                     font-family: Theme.font-code;
-                                    font-size: 11px * Theme.font-scale;
+                                    font-size: Theme.text-login-details;
                                     wrap: word-wrap;
                                     overflow: elide;
                                     max-height: 120px * Theme.font-scale;

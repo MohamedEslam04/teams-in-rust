@@ -1,9 +1,23 @@
 // The window's keyboard shortcuts (Teams' chords; the user can rebind them in Settings, see
 // src/shortcut_keys.rs and src/shortcuts.rs) and Esc. It holds the focus when no input has it,
 // and wraps the window's content (`@children`).
+// Also here: Esc in the Calendar (a peek's menu, then a popover, a dialog, the event form, the
+// peek), the Calendar's plain keys (Left / Right: previous / next, T: today, 1 to 4: Day, Work
+// week, Week, Month, N: new event) while nothing is open, the incoming call's answer keys
+// (Ctrl+Shift+S / A / D, see `call_incoming.slint`), and the keyboard coming back to the window
+// when a dialog closes (its text box or buttons are gone, and with them the focus).
 import { AccountStore } from "../stores/account_store.slint";
 import { AppsStore } from "../stores/apps_store.slint";
+import { AiAccessStore } from "ai_access.slint";
+import { CalForm, CalStore } from "../stores/calendar_store.slint";
 import { ChannelStore } from "channel_posts.slint";
+import { ChatHeaderStore } from "chat_header.slint";
+import { DriveStore } from "../stores/drive_store.slint";
+import { MeetingOptionsStore } from "../stores/meeting_options_store.slint";
+import { RemindStore } from "remind.slint";
+import { SaveFormatStore } from "../stores/save_format_store.slint";
+import { TeamsStore } from "../stores/teams_store.slint";
+import { Theme } from "../tokens/theme.slint";
 import { DictationStore } from "dictation.slint";
 import { DirectCallStore } from "call_incoming.slint";
 import { EditStore } from "../stores/edit_store.slint";
@@ -68,11 +82,44 @@ export component AppKeys inherits FocusScope {
     // scope) work after it.
     property <int> click-focus: MessagePointer.focus-tick;
     changed click-focus => { self.focus(); }
+    // A dialog (one of the small dialogs, a Teams dialog, a calendar dialog) is open. When the last
+    // one closes, the keyboard comes back here, or to the composer of the open conversation.
+    property <bool> dialog-open: PeopleStore.leave-confirm != "" || ChatHeaderStore.remove-history != ""
+        || FindStore.tab-add-open || ListStore.dialog != "" || RemindStore.open || MeetingOptionsStore.open
+        || SaveFormatStore.open || DriveStore.dialog != "" || TeamsStore.dialog != ""
+        || AiAccessStore.overview-open || AiAccessStore.connect-open || AiAccessStore.bulk-open || AiAccessStore.explainer-open
+        || CalStore.modal != "" || CalForm.open;
+    changed dialog-open => {
+        if !self.dialog-open && !PaletteStore.open && !SettingsStore.open {
+            if root.conversation-open() { root.focus-tick += 1; } else { self.focus(); }
+        }
+    }
+    // A calendar popover or the peek opened: take the keyboard, so Esc closes it.
+    property <bool> calendar-floating: root.view == "calendar" && (CalStore.popup != "" || CalStore.peek-open);
+    changed calendar-floating => { if self.calendar-floating && CalStore.modal == "" && !CalForm.open { self.focus(); } }
     // The composer, or the editor of a sent message, has the keyboard.
     property <bool> typing-in-composer: root.composer-focused || (EditStore.id != "" && EditStore.focused);
     // Shift+Esc marks every chat read, wherever the focus is. The Activity view handles it
     // itself (marks every Activity item read).
     capture-key-pressed(event) => {
+        // A call rings: Ctrl+Shift+S answers with audio (or holds the current call and answers),
+        // Ctrl+Shift+A with video, Ctrl+Shift+D declines, wherever the focus is (Teams' keys).
+        // Ctrl+Shift+S also stops a running dictation: that one goes first, so stopping it never
+        // answers a call that has just started to ring.
+        if DirectCallStore.incoming-open && DirectCallStore.incoming-shown && DirectCallStore.incoming-status == "" && event.modifiers.control && event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta {
+            if (event.text == "S" || event.text == "s") && DictationStore.state == "idle" && !DirectCallStore.incoming-elsewhere {
+                if !event.repeat { DirectCallStore.command(DirectCallStore.incoming-waiting ? "hold-accept" : "accept-audio", ""); }
+                return accept;
+            }
+            if (event.text == "A" || event.text == "a") && !DirectCallStore.incoming-waiting && !DirectCallStore.incoming-elsewhere {
+                if !event.repeat { DirectCallStore.command("accept-video", ""); }
+                return accept;
+            }
+            if event.text == "D" || event.text == "d" {
+                if !event.repeat { DirectCallStore.command("decline", ""); }
+                return accept;
+            }
+        }
         // A running dictation takes Esc (it throws it away) and Ctrl+Shift+S (it stops listening)
         // before the pickers, the pane, the thread and the reply, wherever the focus is.
         if DictationStore.state != "idle" && event.text == Key.Escape && !event.modifiers.shift {
@@ -135,8 +182,31 @@ export component AppKeys inherits FocusScope {
                 return accept;
             }
         }
+        // The Calendar's plain keys, while nothing is open and no text box has the keyboard (a text
+        // box keeps its letters): Left / Right go to the previous / next days (swapped in Arabic),
+        // T is today, 1 to 4 pick Day, Work week, Week or Month, N starts a new event.
+        if root.view == "calendar" && !CalStore.no-mailbox && CalStore.modal == "" && CalStore.popup == "" && !CalStore.peek-open && !CalForm.open && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift {
+            if event.text == Key.LeftArrow { CalStore.command(Theme.rtl ? "next" : "prev", ""); return accept; }
+            if event.text == Key.RightArrow { CalStore.command(Theme.rtl ? "prev" : "next", ""); return accept; }
+            if event.text == "t" || event.text == "T" { CalStore.command("today", ""); return accept; }
+            if event.text == "1" { CalStore.command("view", "day"); return accept; }
+            if event.text == "2" { CalStore.command("view", "workweek"); return accept; }
+            if event.text == "3" { CalStore.command("view", "week"); return accept; }
+            if event.text == "4" { CalStore.command("view", "month"); return accept; }
+            if (event.text == "n" || event.text == "N") && !CalStore.read-only { CalStore.command("new", "event"); return accept; }
+        }
         if event.text == Key.Escape && !event.modifiers.shift {
             if PeopleStore.profile-open { PeopleStore.profile-open = false; return accept; }
+            // The Calendar, topmost first: a dialog, the peek's own menu, a popover, the full
+            // event, the event form, the peek.
+            if root.view == "calendar" {
+                if CalStore.modal != "" && CalStore.modal != "full" { CalStore.modal = ""; return accept; }
+                if CalStore.peek-menu != "" { CalStore.peek-menu = ""; return accept; }
+                if CalStore.popup != "" { CalStore.popup = ""; return accept; }
+                if CalStore.modal == "full" { CalStore.close-all(); return accept; }
+                if CalForm.open { CalForm.cancel(); return accept; }
+                if CalStore.peek-open { CalStore.close-all(); return accept; }
+            }
             if PeopleStore.jump-date-open { PeopleStore.jump-date-open = false; root.focus-tick += 1; return accept; }
             if root.shortcuts-open { root.shortcuts-open = false; return accept; }
             if root.menu-open { root.menu-open = false; root.focus-tick += 1; return accept; }

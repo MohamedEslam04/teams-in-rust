@@ -1698,7 +1698,7 @@ fn the_pinned_banner_shows_one_pin_with_a_counter_and_cycles() {
 }
 
 #[test]
-fn clicking_the_banner_jumps_to_the_message_and_moves_on_and_the_menu_unpins() {
+fn clicking_the_banner_jumps_to_the_message_and_stays_and_the_button_unpins() {
     let h = Harness::new();
     let log = wire(&h);
     h.select(BACKEND);
@@ -1706,11 +1706,15 @@ fn clicking_the_banner_jumps_to_the_message_and_moves_on_and_the_menu_unpins() {
 
     click(&touch(&h.app, "PinnedBanner::pin-body"));
     assert_eq!(log.borrow().last().unwrap(), "pin-jump a");
-    assert_eq!(find_label(&h.app, "2/3").len(), 1, "the next pin is shown");
+    assert_eq!(
+        find_label(&h.app, "1/3").len(),
+        1,
+        "a click jumps and stays on this pin; the arrows move on"
+    );
+    click(&find_label(&h.app, "Next pinned message")[0]);
 
-    click(&find_label(&h.app, "Pinned message options")[0]);
     let unpin = find_label(&h.app, "Unpin");
-    assert!(!unpin.is_empty());
+    assert_eq!(unpin.len(), 1, "one button, no menu to open first");
     click(&unpin[0]);
     assert_eq!(log.borrow().last().unwrap(), "pin-unpin b");
 }

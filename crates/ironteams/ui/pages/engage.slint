@@ -3,6 +3,7 @@
 // to `backend/engage.rs` as commands and show at once (a post as "Posting…"), taken back with a
 // notice when Engage refuses. The Storyline tab reuses `EngagePostCard` without `writable`, so its
 // Like and Reply stay disabled (storyline posts are BLOCKED, plan T2.9).
+import { PageEmpty } from "../molecules/page_empty.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { IconButton } from "../atoms/widgets.slint";
@@ -61,18 +62,18 @@ component Disabled inherits Rectangle {
     in property <string> label;
     height: 28px;
     width: lbl.preferred-width + 24px;
-    border-radius: 4px;
+    border-radius: Theme.radius-engage-disabled;
     border-width: 1px;
     border-color: Theme.border;
     opacity: 0.55;
     accessible-role: button;
     accessible-label: root.label;
-    accessible-description: "Posting is not available yet";
+    accessible-description: @tr("Posting is not available yet");
     accessible-enabled: false;
     lbl := Text {
         text: root.label;
         color: Theme.fg-muted;
-        font-size: 12px * EngageType.scale;
+        font-size: Theme.text-fixed-engage-disabled * EngageType.scale;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -92,72 +93,72 @@ export component EngagePostCard inherits Rectangle {
         }
     }
     height: lay.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-engage-post;
     background: Theme.surface;
     accessible-role: list-item;
     accessible-label: root.p.sender;
     accessible-description: root.p.text;
     lay := HorizontalLayout {
-        padding: 14px;
-        spacing: 12px;
+        padding: Theme.pad-engage-post;
+        spacing: Theme.gap-engage-post;
         Avatar { initials: root.p.initials; size: 36px; }
         VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-engage-post-body;
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-engage-post-head;
                 Text {
                     text: root.p.sender;
                     color: Theme.fg;
-                    font-size: 13px * EngageType.scale;
-                    font-weight: 600;
+                    font-size: Theme.text-fixed-engage-sender * EngageType.scale;
+                    font-weight: Theme.weight-engage-sender;
                     overflow: elide;
                 }
-                Text { text: root.p.pending ? "Posting…" : root.p.reply ? "replied · " + root.p.time : root.p.time; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
+                Text { text: root.p.pending ? @tr("Posting…") : root.p.reply ? @tr("replied · {}", root.p.time) : root.p.time; color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-time * EngageType.scale; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
             }
             if root.p.text != "": Text {
                 text: root.p.text;
                 color: Theme.fg;
-                font-size: 13px * EngageType.scale;
+                font-size: Theme.text-fixed-engage-text * EngageType.scale;
                 wrap: word-wrap;
             }
             HorizontalLayout {
-                spacing: 14px;
-                Text { text: root.p.likes == 1 ? "1 like" : root.p.likes + " likes"; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
-                Text { text: root.p.replies == 1 ? "1 reply" : root.p.replies + " replies"; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
-                if root.p.attachments > 0: Text { text: root.p.attachments == 1 ? "1 attachment" : root.p.attachments + " attachments"; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
+                spacing: Theme.gap-engage-post-stats;
+                Text { text: root.p.likes == 1 ? @tr("1 like") : @tr("{} likes", root.p.likes); color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-stat * EngageType.scale; vertical-alignment: center; }
+                Text { text: root.p.replies == 1 ? @tr("1 reply") : @tr("{} replies", root.p.replies); color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-stat * EngageType.scale; vertical-alignment: center; }
+                if root.p.attachments > 0: Text { text: root.p.attachments == 1 ? @tr("1 attachment") : @tr("{} attachments", root.p.attachments); color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-stat * EngageType.scale; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                if !root.writable: Disabled { label: "Like"; }
-                if !root.writable: Disabled { label: "Reply"; }
+                if !root.writable: Disabled { label: @tr("Like"); }
+                if !root.writable: Disabled { label: @tr("Reply"); }
                 if root.writable: Button {
                     variant: ButtonVariant.toggle;
-                    label: "Like";
+                    label: @tr("Like");
                     active: root.p.liked;
                     enabled: !root.p.pending;
                     clicked => { EngageStore.command("like", root.p.id); }
                 }
                 if root.writable: Button {
                     variant: ButtonVariant.subtle;
-                    label: "Reply";
+                    label: @tr("Reply");
                     enabled: !root.p.pending;
                     clicked => { EngageStore.reply-to = root.p.id; }
                 }
                 if root.p.url != "": Text {
-                    text: "Open in browser";
+                    text: @tr("Open in browser");
                     color: Theme.accent;
-                    font-size: 11px * EngageType.scale;
+                    font-size: Theme.text-fixed-engage-open-web * EngageType.scale;
                     vertical-alignment: center;
                     accessible-role: button;
-                    accessible-label: "Open in browser";
+                    accessible-label: @tr("Open in browser");
                     accessible-action-default => { EngageStore.command("open-web", root.p.url); }
                     TouchArea { mouse-cursor: pointer; clicked => { EngageStore.command("open-web", root.p.url); } }
                 }
             }
             if root.writable && EngageStore.reply-to == root.p.id: HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-engage-reply;
                 Field {
                     variant: FieldVariant.bare;
-                    placeholder: "Write a reply";
+                    placeholder: @tr("Write a reply");
                     text <=> EngageStore.reply-text;
                     autofocus: true;
                     horizontal-stretch: 1;
@@ -165,14 +166,14 @@ export component EngagePostCard inherits Rectangle {
                 }
                 Button {
                     variant: ButtonVariant.dialog;
-                    label: "Send reply";
+                    label: @tr("Send reply");
                     primary: true;
                     enabled: EngageStore.reply-text != "";
                     clicked => { root.send-reply(); }
                 }
                 Button {
                     variant: ButtonVariant.subtle;
-                    label: "Cancel";
+                    label: @tr("Cancel");
                     clicked => { EngageStore.reply-to = ""; }
                 }
             }
@@ -193,46 +194,46 @@ export component EngageView inherits Rectangle {
     }
     TouchArea { }
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: Theme.pad-engage-view;
+        spacing: Theme.gap-engage-view;
         HorizontalLayout {
-            spacing: 10px;
+            spacing: Theme.gap-engage-head;
             height: 36px;
             Text {
                 text: EngageStore.title != "" ? EngageStore.title : "Community";
                 color: Theme.fg;
-                font-size: 18px * EngageType.scale;
-                font-weight: 700;
+                font-size: Theme.text-fixed-engage-title * EngageType.scale;
+                font-weight: Theme.weight-engage-title;
                 vertical-alignment: center;
                 overflow: elide;
             }
             Rectangle { horizontal-stretch: 1; }
             IconButton {
                 icon: @image-url("../icons/sync.svg");
-                tooltip: "Refresh";
+                tooltip: @tr("Refresh");
                 clicked => { if !EngageStore.loading { EngageStore.command("refresh", ""); } }
             }
             IconButton {
                 icon: @image-url("../icons/close.svg");
-                tooltip: "Close community";
+                tooltip: @tr("Close community");
                 clicked => { EngageStore.open = false; EngageStore.command("close", ""); }
             }
         }
         // A new post: shown at once, sent to the open community.
         Rectangle {
             height: 48px;
-            border-radius: Theme.radius;
+            border-radius: Theme.radius-engage-new-post;
             background: Theme.surface;
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 10px;
+                padding-left: Theme.pad-engage-new-post;
+                padding-right: Theme.pad-engage-new-post;
+                spacing: Theme.gap-engage-new-post;
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
                     Field {
                         variant: FieldVariant.bare;
-                        placeholder: "Start a post";
+                        placeholder: @tr("Start a post");
                         text <=> EngageStore.draft;
                         accepted => { root.post(); }
                     }
@@ -241,7 +242,7 @@ export component EngageView inherits Rectangle {
                     alignment: center;
                     Button {
                         variant: ButtonVariant.dialog;
-                        label: "Post";
+                        label: @tr("Post");
                         primary: true;
                         enabled: EngageStore.draft != "" && EngageStore.community != "";
                         clicked => { root.post(); }
@@ -252,59 +253,58 @@ export component EngageView inherits Rectangle {
         if EngageStore.notice != "": Text {
             text: EngageStore.notice;
             color: Theme.danger-text;
-            font-size: 12px * EngageType.scale;
+            font-size: Theme.text-fixed-engage-notice * EngageType.scale;
             wrap: word-wrap;
             accessible-role: text;
-            accessible-label: "Notice: " + EngageStore.notice;
+            accessible-label: @tr("Notice: {}", EngageStore.notice);
         }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-engage-list;
                 alignment: start;
                 if EngageStore.loading && EngageStore.posts.length == 0: SkeletonList {
                     count: 4;
                     avatar: 36px;
                     row-height: 96px;
-                    label: "Loading posts";
+                    label: @tr("Loading posts");
                 }
                 if EngageStore.error != "": Rectangle {
                     height: err-lay.preferred-height;
-                    border-radius: Theme.radius;
+                    border-radius: Theme.radius-engage-error;
                     border-width: 1px;
                     border-color: Theme.danger;
                     background: Theme.surface;
                     accessible-role: text;
-                    accessible-label: "Error: " + EngageStore.error;
+                    accessible-label: @tr("Error: {}", EngageStore.error);
                     err-lay := HorizontalLayout {
-                        padding: 12px;
-                        spacing: 12px;
-                        Text { text: EngageStore.error; color: Theme.fg; font-size: 13px * EngageType.scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
-                        Button { variant: ButtonVariant.dialog; label: "Try again"; clicked => { EngageStore.command("refresh", ""); } }
+                        padding: Theme.pad-engage-error;
+                        spacing: Theme.gap-engage-error;
+                        Text { text: EngageStore.error; color: Theme.fg; font-size: Theme.text-fixed-engage-error * EngageType.scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                        Button { variant: ButtonVariant.dialog; label: @tr("Try again"); clicked => { EngageStore.command("refresh", ""); } }
                     }
                 }
-                if !EngageStore.loading && EngageStore.error == "" && EngageStore.posts.length == 0: Text {
-                    text: "No posts yet.";
-                    color: Theme.fg-subtle;
-                    font-size: 13px * EngageType.scale;
-                    accessible-role: text;
-                    accessible-label: "No posts yet";
+                if !EngageStore.loading && EngageStore.error == "" && EngageStore.posts.length == 0: PageEmpty {
+                    height: 200px;
+                    icon: @image-url("../icons/chat.svg");
+                    title: @tr("No posts yet");
+                    help: @tr("Posts in this community show up here.");
                 }
                 for p in EngageStore.posts: EngagePostCard { p: p; writable: true; }
                 if EngageStore.loading && EngageStore.posts.length > 0: HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-engage-loading;
                     alignment: start;
                     Spinner { }
                     Text {
-                        text: "Loading…";
+                        text: @tr("Loading…");
                         color: Theme.fg-subtle;
-                        font-size: 12px * EngageType.scale;
+                        font-size: Theme.text-fixed-engage-loading * EngageType.scale;
                         accessible-role: text;
-                        accessible-label: "Loading";
+                        accessible-label: @tr("Loading");
                     }
                 }
                 if EngageStore.more: Button { variant: ButtonVariant.dialog;
-                    label: "Older posts";
+                    label: @tr("Older posts");
                     enabled: !EngageStore.loading;
                     clicked => { EngageStore.command("older", ""); }
                 }

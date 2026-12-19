@@ -5,13 +5,13 @@ import { Fixed } from "../tokens/fixed.slint";
 export component ImportanceTag inherits HorizontalLayout {
     in-out property <bool> important;
     in-out property <bool> urgent;
-    padding-left: 10px;
-    padding-top: 6px;
+    padding-left: Theme.pad-importance-start;
+    padding-top: Theme.pad-importance-top;
     alignment: start;
     Rectangle {
         height: 24px;
         width: important-text.preferred-width + 34px;
-        border-radius: 12px;
+        border-radius: Theme.radius-importance-tag;
         background: Fixed.importance-bg;
         border-width: 1px;
         border-color: Theme.danger;
@@ -21,8 +21,8 @@ export component ImportanceTag inherits HorizontalLayout {
             x: 10px;
             text: root.urgent ? @tr("URGENT!") : @tr("IMPORTANT!");
             color: Fixed.importance-fg;
-            font-size: 11px;
-            font-weight: 800;
+            font-size: Theme.text-importance-tag;
+            font-weight: Theme.weight-importance-tag;
             vertical-alignment: center;
         }
         Rectangle {
@@ -30,11 +30,11 @@ export component ImportanceTag inherits HorizontalLayout {
             width: 18px;
             height: 18px;
             y: 3px;
-            border-radius: 9px;
+            border-radius: Theme.radius-importance-remove;
             background: important-x.has-hover ? Fixed.importance-hover : transparent;
             accessible-role: button;
             accessible-label: root.urgent ? @tr("Remove urgent") : @tr("Remove important");
-            Text { text: "✕"; color: Fixed.importance-fg; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            Text { text: "✕"; color: Fixed.importance-fg; font-size: Theme.text-importance-remove; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
             important-x := TouchArea {
                 mouse-cursor: pointer;
                 clicked => {

@@ -17,6 +17,9 @@ import { DriveStore } from "../stores/drive_store.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Motion, Spinner, WheelGlide } from "../tokens/motion.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { MenuFrame, MenuFrameVariant, MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { PageEmpty } from "../molecules/page_empty.slint";
 
 // Someone who replied to a post: the summary shows their photo and names the first two.
 export struct Replier {
@@ -155,12 +158,12 @@ component Link inherits Rectangle {
     callback clicked();
     width: txt.preferred-width + 8px;
     height: 24px;
-    border-radius: 4px;
+    border-radius: Theme.radius-posts-link;
     background: touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    txt := Text { x: 4px; text: root.label; color: Theme.accent; font-size: 12px * Theme.font-scale; font-weight: root.bold ? 700 : 400; vertical-alignment: center; }
+    txt := Text { x: 4px; text: root.label; color: Theme.accent; font-size: Theme.text-posts-link; font-weight: root.bold ? Theme.weight-posts-link-bold : Theme.weight-posts-link; vertical-alignment: center; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -169,29 +172,29 @@ export component AnnouncementBar inherits Rectangle {
     height: 44px;
     background: Theme.panel;
     HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        spacing: 10px;
+        padding-left: Theme.pad-announcement-bar-x;
+        padding-right: Theme.pad-announcement-bar-x;
+        spacing: Theme.gap-announcement-bar;
         Rectangle {
             width: ann-label.preferred-width + 30px;
             height: 28px;
             y: 8px;
-            border-radius: 14px;
+            border-radius: Theme.radius-announcement-chip;
             border-width: 1px;
             border-color: ChannelStore.announcement ? Theme.accent : Theme.border;
             background: ChannelStore.announcement ? Theme.accent-soft : transparent;
             accessible-role: checkbox;
-            accessible-label: "Announcement";
+            accessible-label: @tr("Announcement");
             accessible-checkable: true;
             accessible-checked: ChannelStore.announcement;
-            ann-label := Text { x: 14px; text: "Announcement"; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+            ann-label := Text { x: 14px; text: @tr("Announcement"); color: Theme.fg; font-size: Theme.text-announcement-chip; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.announcement = !ChannelStore.announcement; } }
         }
         if ChannelStore.announcement: Rectangle {
             y: 7px;
             height: 30px;
             horizontal-stretch: 1;
-            border-radius: 4px;
+            border-radius: Theme.radius-announcement-headline;
             background: Theme.panel;
             border-width: 1px;
             border-color: headline-input.has-focus ? Theme.accent : Theme.border;
@@ -200,26 +203,28 @@ export component AnnouncementBar inherits Rectangle {
                 width: parent.width - 20px;
                 text <=> ChannelStore.headline;
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-announcement-headline;
                 single-line: true;
                 vertical-alignment: center;
                 accessible-role: text-input;
-                accessible-label: "Headline";
+                accessible-label: @tr("Headline");
             }
-            if ChannelStore.headline == "": Text { x: 10px; text: "Type a headline"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+            if ChannelStore.headline == "": Text { x: 10px; text: @tr("Type a headline"); color: Theme.fg-subtle; font-size: Theme.text-announcement-headline; vertical-alignment: center; }
         }
         if ChannelStore.announcement: HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-announcement-colours;
             for t in ["blue", "green", "red", "yellow", "gray"]: Rectangle {
                 width: 22px;
                 height: 22px;
                 y: 11px;
-                border-radius: 11px;
-                border-width: ChannelStore.theme == t ? 2px : 0px;
-                border-color: Theme.fg-strong;
+                border-radius: Theme.radius-announcement-colour;
+                // The picked colour is ringed in the text colour (readable on light and dark
+                // themes); the others keep a thin outline so a pale one still shows.
+                border-width: ChannelStore.theme == t ? 2px : 1px;
+                border-color: ChannelStore.theme == t ? Theme.fg : Theme.border;
                 background: t == "blue" ? Fixed.banner-blue : (t == "green" ? Fixed.banner-green : (t == "yellow" ? Fixed.banner-yellow : (t == "red" ? Theme.presence-busy : Fixed.banner-gray)));
                 accessible-role: checkbox;
-                accessible-label: "Banner color " + t;
+                accessible-label: @tr("Banner color {}", t);
                 accessible-checkable: true;
                 accessible-checked: ChannelStore.theme == t;
                 TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.theme = t; } }
@@ -232,11 +237,11 @@ export component AnnouncementBar inherits Rectangle {
 // A thin line with a label in the middle: the day between posts, the reply count in the panel.
 component Divider inherits HorizontalLayout {
     in property <string> label;
-    padding-top: 8px;
-    padding-bottom: 6px;
-    spacing: 10px;
+    padding-top: Theme.pad-divider-top;
+    padding-bottom: Theme.pad-divider-bottom;
+    spacing: Theme.gap-divider;
     Rectangle { height: 1px; background: Theme.border; y: (parent.height - 1px) / 2; }
-    Text { text: root.label; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-stretch: 0; }
+    Text { text: root.label; color: Theme.fg-muted; font-size: Theme.text-divider; horizontal-stretch: 0; }
     Rectangle { height: 1px; background: Theme.border; y: (parent.height - 1px) / 2; }
 }
 
@@ -262,21 +267,21 @@ component PostCard inherits TouchArea {
     lay := VerticalLayout {
         padding-left: root.side;
         padding-right: root.side;
-        padding-top: 8px;
-        padding-bottom: 6px;
-        spacing: 6px;
+        padding-top: Theme.pad-post-card-top;
+        padding-bottom: Theme.pad-post-card-bottom;
+        spacing: Theme.gap-post-card;
         if root.item.day != "": Divider { label: root.item.day; }
         card := Rectangle {
             // The bar below is a second child, so the card no longer takes the body's size by itself.
             height: body.preferred-height;
-            border-radius: 8px;
+            border-radius: Theme.radius-post-card;
             // My own post is tinted like my chat bubbles and has an accent bar on its left edge.
             background: root.item.post.mine ? Theme.bubble-mine : Theme.panel;
             border-width: 1px;
             // A post that mentions me is outlined in the accent colour.
             border-color: root.item.post.mentions-me ? Theme.accent : Theme.border;
             body := VerticalLayout {
-                padding-top: 14px;
+                padding-top: Theme.pad-post-card-body-top;
                 MessageRow {
                     m: root.item.post;
                     // The card's width less the post's 24px padding on each side.
@@ -299,10 +304,10 @@ component PostCard inherits TouchArea {
                 }
                 // The replies stay folded: who replied and how many, which opens the thread.
                 if root.item.reply-count > 0: HorizontalLayout {
-                    padding-left: 24px;
-                    padding-right: 24px;
-                    padding-top: 12px;
-                    spacing: 6px;
+                    padding-left: Theme.pad-post-replies-x;
+                    padding-right: Theme.pad-post-replies-x;
+                    padding-top: Theme.pad-post-replies-top;
+                    spacing: Theme.gap-post-replies;
                     alignment: start;
                     Rectangle {
                         width: 20px + max(0, root.item.repliers.length - 1) * 14px;
@@ -335,11 +340,11 @@ component PostCard inherits TouchArea {
                     accessible-label: @tr("Reply");
                     accessible-action-default => { ChannelStore.open-thread(root.item.post.id, true); }
                     HorizontalLayout {
-                        padding-left: 24px;
-                        spacing: 8px;
+                        padding-left: Theme.pad-post-reply-start;
+                        spacing: Theme.gap-post-reply;
                         alignment: start;
-                        Text { text: "↩"; color: reply-touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: 14px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
-                        Text { text: @tr("Reply"); color: reply-touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; accessible-role: none; }
+                        Text { text: "↩"; color: reply-touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: Theme.text-post-reply-arrow; vertical-alignment: center; accessible-role: none; }
+                        Text { text: @tr("Reply"); color: reply-touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: Theme.text-post-reply; font-weight: Theme.weight-post-reply; vertical-alignment: center; accessible-role: none; }
                     }
                     reply-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.open-thread(root.item.post.id, true); } }
                 }
@@ -351,14 +356,14 @@ component PostCard inherits TouchArea {
                 y: 8px;
                 width: 4px;
                 height: parent.height - 16px;
-                border-radius: 2px;
+                border-radius: self.width / 2;
                 background: Theme.accent;
             }
         }
         // The reactions sit under the card, as in Teams, with the chip that adds another.
         if root.item.post.reactions.length > 0: HorizontalLayout {
-            padding-left: 12px;
-            spacing: 4px;
+            padding-left: Theme.pad-post-reactions-start;
+            spacing: Theme.gap-post-reactions;
             alignment: start;
             for r in root.item.post.reactions: ReactionChip {
                 r: r;
@@ -397,7 +402,7 @@ component ThreadPanel inherits Rectangle {
     // A reply was sent from here: the list follows it down when it shows.
     property <bool> follow-down: false;
     background: Theme.main;
-    drop-shadow-blur: 18px;
+    drop-shadow-blur: Theme.elev-thread-panel;
     drop-shadow-color: Fixed.black-59;
 
     // The composer's text goes into the open thread (`ChannelCmd::Reply`, with the importance
@@ -425,14 +430,14 @@ component ThreadPanel inherits Rectangle {
         Rectangle {
             height: 56px;
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 10px;
-                spacing: 8px;
+                padding-left: Theme.pad-thread-header-start;
+                padding-right: Theme.pad-thread-header-end;
+                spacing: Theme.gap-thread-header;
                 VerticalLayout {
                     alignment: center;
-                    spacing: 2px;
-                    Text { text: @tr("Thread"); color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; }
-                    Text { text: root.channel; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; }
+                    spacing: Theme.gap-thread-title;
+                    Text { text: @tr("Thread"); color: Theme.fg; font-size: Theme.text-thread-title; font-weight: Theme.weight-thread-title; }
+                    Text { text: root.channel; color: Theme.fg-muted; font-size: Theme.text-thread-channel; overflow: elide; }
                 }
                 IconButton {
                     icon: @image-url("../icons/close.svg");
@@ -456,7 +461,7 @@ component ThreadPanel inherits Rectangle {
             }
             VerticalLayout {
                 alignment: start;
-                padding-bottom: 8px;
+                padding-bottom: Theme.pad-thread-bottom;
                 if root.ready: MessageRow {
                     m: ChannelStore.thread-post;
                     max-bubble: thread-scroll.width - 90px;
@@ -476,8 +481,8 @@ component ThreadPanel inherits Rectangle {
                     discard-send => { root.discard-send(ChannelStore.thread-post.id); }
                 }
                 if root.ready: Divider {
-                    padding-left: 16px;
-                    padding-right: 16px;
+                    padding-left: Theme.pad-thread-divider-x;
+                    padding-right: Theme.pad-thread-divider-x;
                     label: root.count == 0 ? @tr("No replies yet") : (root.count == 1 ? @tr("1 reply") : @tr("{} replies", root.count));
                 }
                 if root.ready: VerticalLayout {
@@ -511,6 +516,7 @@ component ThreadPanel inherits Rectangle {
         // Loop into "…".
         thread-composer := Composer {
             vertical-stretch: 0;
+            floating: Theme.layout.composer-floating;
             thread-box: true;
             in-use: ComposeStore.in-use == "thread";
             used => {
@@ -551,7 +557,7 @@ component FilterRow inherits Rectangle {
     in property <bool> checked;
     callback picked();
     height: 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-filter-row;
     background: touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -559,11 +565,11 @@ component FilterRow inherits Rectangle {
     accessible-checked: root.checked;
     accessible-action-default => { root.picked(); }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
-        Text { text: root.label; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
-        if root.checked: Text { text: "✓"; color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+        padding-left: Theme.pad-filter-row-x;
+        padding-right: Theme.pad-filter-row-x;
+        spacing: Theme.gap-filter-row;
+        Text { text: root.label; color: Theme.fg; font-size: Theme.text-filter-row; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+        if root.checked: Text { text: "✓"; color: Theme.accent; font-size: Theme.text-filter-row; vertical-alignment: center; accessible-role: none; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.picked(); } }
 }
@@ -628,19 +634,15 @@ export component ChannelPosts inherits Rectangle {
         Rectangle {
             height: 44px;
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                spacing: 8px;
-                Rectangle {
-                    width: post-label.preferred-width + 32px;
-                    height: 30px;
-                    y: 7px;
-                    border-radius: 4px;
-                    background: post-touch.has-hover ? Theme.accent : Theme.accent-strong;
-                    accessible-role: button;
-                    accessible-label: "Post in channel";
-                    post-label := Text { x: 16px; text: "Post in channel"; color: Theme.on-accent; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                    post-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.compose-open = !ChannelStore.compose-open; } }
+                padding-left: Theme.pad-posts-bar-x;
+                padding-right: Theme.pad-posts-bar-x;
+                spacing: Theme.gap-posts-bar;
+                Button {
+                    variant: ButtonVariant.dialog;
+                    label: @tr("Post in channel");
+                    primary: true;
+                    y: 6px;
+                    clicked => { ChannelStore.compose-open = !ChannelStore.compose-open; }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 // The author filter: its label is the filter, and with one on, the chip is
@@ -650,7 +652,7 @@ export component ChannelPosts inherits Rectangle {
                     width: filter-text.preferred-width + (self.filtered ? 52px : 34px);
                     height: 30px;
                     y: 7px;
-                    border-radius: 15px;
+                    border-radius: Theme.radius-filter-chip;
                     border-width: 1px;
                     border-color: self.filtered ? Theme.accent : Theme.border;
                     background: self.filtered ? Theme.accent-wash : (filter-touch.has-hover ? Theme.surface-hover : transparent);
@@ -662,30 +664,30 @@ export component ChannelPosts inherits Rectangle {
                         x: 12px;
                         text: ChannelStore.filter-label(ChannelStore.author-filter, ChannelStore.author-filter-name);
                         color: filter-chip.filtered ? Theme.accent : Theme.fg;
-                        font-size: 12px * Theme.font-scale;
-                        font-weight: filter-chip.filtered ? 600 : 400;
+                        font-size: Theme.text-filter-chip;
+                        font-weight: filter-chip.filtered ? Theme.weight-filter-chip-active : Theme.weight-filter-chip;
                         vertical-alignment: center;
                         accessible-role: none;
                     }
-                    if !filter-chip.filtered: Text { x: parent.width - 20px; text: "▾"; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                    if !filter-chip.filtered: Text { x: parent.width - 20px; text: "▾"; color: Theme.fg-muted; font-size: Theme.text-filter-chip-arrow; vertical-alignment: center; accessible-role: none; }
                     filter-touch := TouchArea { mouse-cursor: pointer; clicked => { filter-menu.show(); } }
                     if filter-chip.filtered: Rectangle {
                         x: parent.width - 28px;
                         y: 4px;
                         width: 22px;
                         height: 22px;
-                        border-radius: 11px;
+                        border-radius: Theme.radius-filter-chip-clear;
                         background: clear-touch.has-hover ? Theme.accent-tint : transparent;
                         accessible-role: button;
                         accessible-label: @tr("Show all posts");
                         accessible-action-default => { ChannelStore.command("filter-author", ""); }
-                        Text { text: "×"; color: Theme.accent; font-size: 15px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        Text { text: "×"; color: Theme.accent; font-size: Theme.text-filter-chip-clear; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                         clear-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.command("filter-author", ""); } }
                     }
                 }
                 IconButton {
                     icon: @image-url("../icons/more.svg");
-                    tooltip: "Posts options";
+                    tooltip: @tr("Posts options");
                     y: 6px;
                     clicked => { order-menu.show(); }
                 }
@@ -821,8 +823,7 @@ export component ChannelPosts inherits Rectangle {
             // The user scrolled (wheel, drag, scrollbar).
             scrolled => {
                 self.recheck();
-                Motion.scrolling = true;
-                posts-idle.restart();
+                root.note-scroll();
             }
             // The pane got taller or shorter (the composer, the window) while at the newest post.
             changed visible-height => {
@@ -909,24 +910,22 @@ export component ChannelPosts inherits Rectangle {
                 discard-send(id) => { root.discard-send(id); }
             }
         }
-        if ChannelStore.posts.length == 0 && ChannelStore.author-filter == "": Text {
-            text: "No posts yet. Start the conversation with Post in channel.";
-            color: Theme.fg-subtle;
-            font-size: 13px * Theme.font-scale;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        if ChannelStore.posts.length == 0 && ChannelStore.author-filter == "": PageEmpty {
             vertical-stretch: 1;
+            icon: @image-url("../icons/chat.svg");
+            title: @tr("No posts yet");
+            help: @tr("Start the conversation with Post in channel.");
         }
         // The filter hides every post loaded: an older page may hold the person's posts (the list
         // only asks for one while it has a card to scroll).
         if ChannelStore.posts.length == 0 && ChannelStore.author-filter != "": VerticalLayout {
             vertical-stretch: 1;
             alignment: center;
-            spacing: 6px;
+            spacing: Theme.gap-posts-empty;
             Text {
                 text: ChannelStore.filter-empty(ChannelStore.author-filter, ChannelStore.author-filter-name);
                 color: Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-posts-empty;
                 horizontal-alignment: center;
             }
             HorizontalLayout {
@@ -988,9 +987,14 @@ export component ChannelPosts inherits Rectangle {
             }
             posts-list.content-y = to;
             posts-list.recheck();
-            Motion.scrolling = true;
-            posts-idle.restart();
+            root.note-scroll();
         }
+    }
+    // The user scrolls: until `posts-idle` runs out. `restart` does nothing for a timer that does not
+    // run, so the first scroll starts it.
+    function note-scroll() {
+        Motion.scrolling = true;
+        if posts-idle.running { posts-idle.restart(); } else { posts-idle.running = true; }
     }
     // The user stopped scrolling: cards that come into view animate again.
     posts-idle := Timer {
@@ -1042,11 +1046,11 @@ export component ChannelPosts inherits Rectangle {
         height: 8px + 64px + min(ChannelStore.authors.length, 7) * 32px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-filter-menu;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 4px;
+                padding: Theme.pad-filter-menu;
                 FilterRow {
                     label: @tr("All posts");
                     checked: ChannelStore.author-filter == "";
@@ -1074,29 +1078,23 @@ export component ChannelPosts inherits Rectangle {
         x: root.posts-w - 264px;
         y: 44px;
         width: 248px;
-        height: 44px;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: 6px;
-            border-width: 1px;
-            border-color: Theme.border;
-            VerticalLayout {
-                padding: 4px;
-                Rectangle {
-                    height: 32px;
-                    border-radius: 4px;
-                    background: order-touch.has-hover ? Theme.surface-hover : transparent;
-                    accessible-role: button;
-                    accessible-label: "See new posts at top";
-                    accessible-checkable: true;
-                    accessible-checked: ChannelStore.newest-top;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        Text { text: "See new posts at top"; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
-                        if ChannelStore.newest-top: Text { text: "✓"; color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+        height: 32px + 10px;
+        close-policy: close-on-click-outside;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { order-menu.close(); return accept; }
+                reject
+            }
+            MenuFrame { variant: MenuFrameVariant.parity;
+                VerticalLayout {
+                    padding: Theme.pad-order-menu;
+                    MenuItem {
+                        variant: MenuItemVariant.list;
+                        label: @tr("See new posts at top");
+                        checked: ChannelStore.newest-top;
+                        clicked => { order-menu.close(); ChannelStore.command("order", ChannelStore.newest-top ? "bottom" : "top"); }
                     }
-                    order-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.command("order", ChannelStore.newest-top ? "bottom" : "top"); } }
                 }
             }
         }

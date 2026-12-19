@@ -168,10 +168,16 @@ fn a_narrow_window_fits_the_work_week_around_today_and_folds_the_view_pills() {
         testing::mock_elapsed_time(std::time::Duration::from_millis(16));
         assert_fits(&app, width, "calendar work week");
         // Today (Wednesday) is on screen; a day that does not fit is left out, not cut.
+        // The Monday to Friday of the 16th to the 20th, named the way the header reads them.
         let head = |iso: &str| {
-            ElementHandle::find_by_accessible_label(&app, &format!("Work location for {iso}"))
-                .next()
-                .unwrap_or_else(|| panic!("a header for {iso}"))
+            let day: usize = iso[8..].parse().unwrap();
+            let name = ["Mon", "Tue", "Wed", "Thu", "Fri"][day - 16];
+            ElementHandle::find_by_accessible_label(
+                &app,
+                &format!("Work location for {name} {day}"),
+            )
+            .next()
+            .unwrap_or_else(|| panic!("a header for {iso}"))
         };
         assert!(on_screen(&head("2026-11-18"), width), "today at {width}px");
         for d in 16..=20 {

@@ -309,6 +309,9 @@ pub enum SettingsCmd {
     /// Storage "Delete old update backups": the updater's `backup-*` folders, not the live
     /// message cache.
     DeleteUpdateBackups,
+    /// Settings › Chats › Ticket links "Remove" on a learned pair (prefix, workspace): the ids of
+    /// the prefix stop linking to it, and the same Linear link never teaches it again.
+    RemoveTicketLink(String, String),
 }
 
 /// A permission's label on the App permissions page.

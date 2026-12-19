@@ -1,0 +1,144 @@
+# Files and folders (paths under crates/ironteams/ui/, one per line) that must have no literal
+# `Npx` or font weight in border-radius, font-size, font-weight, padding, spacing or drop-shadow
+# (rule 5 of scripts/check-ui-layers.sh). A sweep PR adds the area it cleaned; this file fails the
+# check when a listed file gets a literal back. Blank lines and # comments are ignored.
+atoms/
+# molecules/ except the call_* files (still to sweep)
+molecules/apps_kit.slint
+molecules/background_tile.slint
+molecules/calendar_widgets.slint
+molecules/card_rail.slint
+molecules/cards.slint
+molecules/card_view.slint
+molecules/clear_search.slint
+molecules/code_block.slint
+molecules/date_time_field.slint
+molecules/delivery_mark.slint
+molecules/dial_keys.slint
+molecules/drop_zone.slint
+molecules/emoji_grid.slint
+molecules/empty_state.slint
+molecules/gif_picker.slint
+molecules/info_tip.slint
+molecules/level_meter.slint
+molecules/line_editor.slint
+molecules/loop_editor.slint
+molecules/mention_input.slint
+molecules/mention_picker.slint
+molecules/message_menu.slint
+molecules/message_table.slint
+molecules/oof_notice.slint
+molecules/page_empty.slint
+molecules/people.slint
+molecules/person_picker.slint
+molecules/pill_grid.slint
+molecules/pinned_banner.slint
+molecules/reaction_picker.slint
+molecules/save_format_menu.slint
+molecules/seen_by.slint
+molecules/select_bar.slint
+molecules/snippet_picker.slint
+molecules/spelling.slint
+molecules/teams_widgets.slint
+molecules/voice_player.slint
+# organisms/: dialogs, organism menus and the profile
+organisms/app_dialogs.slint
+organisms/teams_dialogs.slint
+organisms/forward_dialog.slint
+organisms/chat_overlays.slint
+organisms/team_menu.slint
+organisms/profile_card.slint
+organisms/profile_modal.slint
+organisms/profile_parts.slint
+# organisms/: the rail, the top bar and the chat list (the rest still to sweep)
+organisms/app_rail.slint
+organisms/apps_rail.slint
+organisms/app_top_bar.slint
+organisms/topbar.slint
+organisms/sidebar.slint
+organisms/lists.slint
+organisms/chat_list_extras.slint
+organisms/communities_section.slint
+organisms/web_parity.slint
+# the Settings area
+molecules/settings_kit.slint
+molecules/settings_widgets.slint
+organisms/theme_editor.slint
+organisms/look_trial_bar.slint
+organisms/look_sheet.slint
+pages/settings.slint
+pages/settings_pages.slint
+pages/settings_reports_sent.slint
+pages/settings_snippets.slint
+pages/settings_shortcuts.slint
+# Teams and chat side panes (C2)
+pages/teams_page.slint
+pages/storyline.slint
+organisms/channel_tabs.slint
+organisms/participants.slint
+organisms/new_chat.slint
+organisms/details_pane.slint
+organisms/chat_note.slint
+organisms/reader.slint
+organisms/shared_view.slint
+organisms/media.slint
+# Apps pages (C3)
+pages/apps_flows.slint
+pages/apps_host.slint
+pages/apps_notes.slint
+pages/apps_recaps.slint
+pages/apps_store_view.slint
+pages/apps_tasks.slint
+# Files (C4)
+pages/onedrive.slint
+organisms/drive_file_picker.slint
+organisms/drive_items.slint
+organisms/drive_nav.slint
+organisms/drive_share_dialog.slint
+organisms/file_viewer.slint
+# Sign-in and AI access (C6)
+pages/login.slint
+organisms/sign_in_brand.slint
+organisms/ai_access.slint
+# Activity, Find, Later, Engage, the palette and their organisms (C5)
+pages/activity.slint
+pages/find.slint
+pages/later.slint
+pages/engage.slint
+pages/palette.slint
+organisms/shortcuts.slint
+organisms/waiting.slint
+organisms/notice_banner.slint
+
+# organisms/: the message box (PR 8)
+organisms/composer.slint
+organisms/composer_apps.slint
+organisms/composer_attachments.slint
+organisms/composer_format.slint
+organisms/composer_importance.slint
+organisms/composer_popups.slint
+organisms/composer_send.slint
+organisms/composer_toolbar.slint
+organisms/dictation.slint
+organisms/voice_recorder.slint
+# organisms/: the chat header and messages (PR 7)
+organisms/chat_header.slint
+organisms/chat_pane_header.slint
+organisms/chat_find_bar.slint
+organisms/message_pane.slint
+organisms/message_row.slint
+organisms/chat_column.slint
+organisms/chat_window.slint
+organisms/channel_posts.slint
+organisms/reaction_card.slint
+organisms/message_toast.slint
+# the Calendar (C1)
+pages/calendar.slint
+pages/no_calendar.slint
+organisms/calendar_dialogs.slint
+organisms/calendar_event.slint
+organisms/calendar_form.slint
+organisms/meeting_card.slint
+organisms/meeting_options.slint
+organisms/jump_date.slint
+organisms/remind.slint

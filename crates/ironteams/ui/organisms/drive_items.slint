@@ -28,8 +28,8 @@ export component DriveListRow inherits Rectangle {
         x: 14px;
         text: root.r.name;
         color: Theme.fg-muted;
-        font-size: 12px * Theme.font-scale;
-        font-weight: 700;
+        font-size: Theme.text-drive-group-header;
+        font-weight: Theme.weight-drive-group-header;
         vertical-alignment: center;
     }
     touch := TouchArea {
@@ -39,19 +39,26 @@ export component DriveListRow inherits Rectangle {
         double-clicked => { root.open(); }
     }
     if !root.r.header: HorizontalLayout {
-        padding-left: 40px;
-        padding-right: 76px;
-        spacing: 10px;
+        padding-left: Theme.pad-drive-row-start;
+        padding-right: Theme.pad-drive-row-end;
+        spacing: Theme.gap-drive-row;
         Rectangle {
             width: 24px;
             KindBadge { kind: root.r.kind; size: 24px; y: (parent.height - 24px) / 2; }
         }
-        Text { text: root.r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; horizontal-stretch: 1; min-width: 80px; }
-        if DriveStore.col-modified: Text { text: root.r.modified; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: max(DriveLook.col-modified, 176px); overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
-        if DriveStore.col-modified-by: Text { text: root.r.modified-by; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-modified-by; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
-        if DriveStore.col-size: Text { text: root.r.size; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-size; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
-        if DriveStore.col-location: Text { text: root.r.location; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-location; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
-        if DriveStore.col-activity: Text { text: root.r.activity; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-activity; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        // The name is cut to this cell with "…" and the layout's gap keeps it off the next column.
+        // The cell, not the text, takes the layout's share: a long name never widens the row.
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 80px;
+            clip: true;
+            Text { x: 0px; width: parent.width; text: root.r.name; color: Theme.fg; font-size: Theme.text-drive-row-name; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        }
+        if DriveStore.col-modified: Text { text: root.r.modified; color: Theme.fg-muted; font-size: Theme.text-drive-row-cell; width: max(DriveLook.col-modified, 176px); overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-modified-by: Text { text: root.r.modified-by; color: Theme.fg-muted; font-size: Theme.text-drive-row-cell; width: DriveLook.col-modified-by; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-size: Text { text: root.r.size; color: Theme.fg-muted; font-size: Theme.text-drive-row-cell; width: DriveLook.col-size; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-location: Text { text: root.r.location; color: Theme.fg-muted; font-size: Theme.text-drive-row-cell; width: DriveLook.col-location; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-activity: Text { text: root.r.activity; color: Theme.fg-muted; font-size: Theme.text-drive-row-cell; width: DriveLook.col-activity; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
     }
     if !root.r.header && (root.hot || root.r.selected || root.any-selected): CheckBox { variant: CheckBoxVariant.drive;
         x: 12px;
@@ -86,7 +93,7 @@ export component DriveListRow inherits Rectangle {
         height: 26px;
         out property <bool> has-hover: dots-touch.has-hover;
         visible: !root.r.header && root.hot;
-        border-radius: 4px;
+        border-radius: Theme.radius-drive-row-more;
         background: dots-touch.has-hover ? Theme.surface-hover : transparent;
         accessible-role: button;
         accessible-label: @tr("More actions for {}", root.r.name);
@@ -108,7 +115,7 @@ export component DriveTile inherits Rectangle {
     width: 176px;
     height: 168px;
     property <bool> hot: touch.has-hover || star.has-hover;
-    border-radius: 6px;
+    border-radius: Theme.radius-drive-tile;
     border-width: 1px;
     border-color: root.r.selected ? Theme.accent : Theme.border;
     background: root.r.selected ? Theme.selected : (root.hot ? Theme.surface-hover : Theme.panel);
@@ -134,11 +141,11 @@ export component DriveTile inherits Rectangle {
     VerticalLayout {
         y: 116px;
         height: 50px;
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 2px;
-        Text { text: root.r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
-        Text { text: root.r.modified + (root.r.modified-by != "" ? " · " + root.r.modified-by : ""); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
+        padding-left: Theme.pad-drive-tile;
+        padding-right: Theme.pad-drive-tile;
+        spacing: Theme.gap-drive-tile-text;
+        Text { text: root.r.name; color: Theme.fg; font-size: Theme.text-drive-tile-name; font-weight: Theme.weight-drive-tile-name; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { text: root.r.modified + (root.r.modified-by != "" ? " · " + root.r.modified-by : ""); color: Theme.fg-muted; font-size: Theme.text-drive-tile-meta; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
     if root.hot || root.r.selected: CheckBox { variant: CheckBoxVariant.drive;
         x: 8px;
@@ -167,7 +174,7 @@ export component ForYouCard inherits Rectangle {
     callback open();
     width: 176px;
     height: 140px;
-    border-radius: 6px;
+    border-radius: Theme.radius-drive-card;
     border-width: 1px;
     border-color: touch.has-hover ? Theme.accent : Theme.border;
     background: touch.has-hover ? Theme.surface-hover : Theme.panel;
@@ -191,10 +198,10 @@ export component ForYouCard inherits Rectangle {
     VerticalLayout {
         y: 76px;
         height: 62px;
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 1px;
-        Text { text: root.c.title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
-        Text { text: root.c.reason; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; max-lines: 2; overflow: elide; horizontal-alignment: Theme.start-align; }
+        padding-left: Theme.pad-drive-card;
+        padding-right: Theme.pad-drive-card;
+        spacing: Theme.gap-drive-card-text;
+        Text { text: root.c.title; color: Theme.fg; font-size: Theme.text-drive-card-title; font-weight: Theme.weight-drive-card-title; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { text: root.c.reason; color: Theme.fg-muted; font-size: Theme.text-drive-card-reason; wrap: word-wrap; max-lines: 2; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
 }

@@ -25,6 +25,9 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
     log_action(name, arg);
+    if super::look::command(shared, w, name, arg) {
+        return;
+    }
     // A new action makes an old refusal under a box stale.
     if !matches!(name, "query" | "speaker-volume-live" | "mic-level") {
         field_error(w, "", "");
@@ -57,6 +60,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             }
             if arg == "appearance" {
                 push_font_families(w);
+                super::look::push_look(w, &shared.borrow());
             }
         }
         "close" => {
@@ -209,22 +213,12 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_accounts(w, &c);
             saved(w, r);
         }
-        "accent" | "density" | "font-step" | "font-scale" | "message-style" | "show-avatars"
-        | "show-timestamps" | "show-reactions" => {
+        "accent" | "font-step" | "font-scale" | "show-avatars" | "show-timestamps"
+        | "show-reactions" => {
             let mut c = shared.borrow_mut();
             let a = &mut c.local.appearance;
             match name {
                 "accent" => a.accent = Rgb::from_hex(arg),
-                "density" => {
-                    a.density = if arg == "compact" {
-                        Density::Compact
-                    } else {
-                        Density::Comfy
-                    }
-                }
-                "message-style" => {
-                    a.message_style = MessageStyle::from_slug(arg).unwrap_or_default();
-                }
                 "show-avatars" => a.show_avatars = bit(arg),
                 "show-timestamps" => a.show_timestamps = bit(arg),
                 "show-reactions" => a.show_reactions = bit(arg),
@@ -1191,6 +1185,13 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             let mut c = shared.borrow_mut();
             c.local.general.start_page =
                 appearance::general::StartPage::from_slug(arg).unwrap_or_default();
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
+        "jump-in-list" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.jump_in_list = bit(arg);
             let r = c.local.save_general();
             push_local(w, &c);
             saved(w, r);

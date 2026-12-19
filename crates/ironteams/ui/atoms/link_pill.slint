@@ -1,0 +1,64 @@
+// The address of the link under the pointer (`LinkStore.hovered-url`), like a browser's: a pill in
+// the window's bottom start corner (bottom left, bottom right in Arabic). It shows at once, goes
+// when the pointer leaves the link, when a menu opens (`hidden`) and when a list scrolls, and takes
+// no input. Mounted once, in app.slint.
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { Motion } from "../tokens/motion.slint";
+import { LinkStore } from "../stores/link_store.slint";
+
+export component LinkPill inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    // A menu is open.
+    in property <bool> hidden;
+    accessible-role: none;
+    property <string> address: LinkStore.address(LinkStore.hovered-url);
+    // A scroll moves the link from under a pointer that stays still.
+    property <bool> scrolling: Motion.scrolling;
+    changed scrolling => {
+        if root.scrolling {
+            LinkStore.hovered-url = "";
+        }
+    }
+    // The text's ticks stopped: it went without saying so.
+    property <int> seen-beats;
+    Timer {
+        interval: 700ms;
+        running: LinkStore.hovered-url != "";
+        triggered => {
+            if LinkStore.beats == root.seen-beats {
+                LinkStore.hovered-url = "";
+            }
+            root.seen-beats = LinkStore.beats;
+        }
+    }
+    if root.address != "" && !root.hidden && !root.scrolling: card := Rectangle {
+        width: min(label.preferred-width + 16px, min(640px, root.width - 16px));
+        height: label.preferred-height + 8px;
+        x: Theme.rtl ? root.width - self.width - 8px : 8px;
+        y: root.height - self.height - 8px;
+        border-radius: Theme.radius-link-pill;
+        border-width: 1px;
+        border-color: root.c.border;
+        background: root.c.surface;
+        drop-shadow-blur: Theme.elev-link-pill;
+        drop-shadow-offset-y: Theme.elev-link-pill-y;
+        drop-shadow-color: Fixed.black-60;
+        accessible-role: none;
+        label := Text {
+            x: 8px;
+            width: parent.width - 16px;
+            text: root.address;
+            color: root.c.fg-muted;
+            font-size: Theme.text-link-pill;
+            vertical-alignment: center;
+            // An address reads left to right in Arabic too.
+            horizontal-alignment: left;
+            overflow: elide;
+            accessible-role: none;
+            // Silent: the message's own text names its links.
+            accessible-label: "";
+        }
+    }
+}

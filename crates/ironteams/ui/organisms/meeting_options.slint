@@ -17,12 +17,12 @@ component OptionGroup inherits VerticalLayout {
     in property <string> field;
     in property <string> current;
     in property <[{value: string, label: string}]> choices;
-    spacing: 2px;
+    spacing: Theme.gap-meeting-options-group;
     Text {
         text: root.heading;
         color: root.c.fg-muted;
-        font-size: 12px * Theme.font-scale;
-        font-weight: 700;
+        font-size: Theme.text-meeting-options-heading;
+        font-weight: Theme.weight-meeting-options-heading;
         horizontal-alignment: Theme.start-align;
     }
     for choice in root.choices: RadioRow {
@@ -43,17 +43,17 @@ export component MeetingOptionsDialog inherits DialogFrame {
     ScrollView {
         vertical-stretch: 1;
         VerticalLayout {
-            spacing: 10px;
+            spacing: Theme.gap-meeting-options;
             alignment: start;
             if MeetingOptionsStore.loading: Text {
                 text: @tr("Loading the meeting options...");
                 color: Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-meeting-options-note;
                 horizontal-alignment: Theme.start-align;
             }
             if MeetingOptionsStore.error != "": Rectangle {
                 background: Theme.danger-soft;
-                border-radius: 4px;
+                border-radius: Theme.radius-meeting-options-error;
                 height: err.preferred-height + 14px;
                 err := Text {
                     x: 10px;
@@ -61,7 +61,7 @@ export component MeetingOptionsDialog inherits DialogFrame {
                     width: parent.width - 20px;
                     text: MeetingOptionsStore.error;
                     color: Theme.fg-strong;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-meeting-options-error;
                     wrap: word-wrap;
                     accessible-role: text;
                     accessible-label: @tr("Error: {}", MeetingOptionsStore.error);
@@ -70,12 +70,12 @@ export component MeetingOptionsDialog inherits DialogFrame {
             if MeetingOptionsStore.loaded && !MeetingOptionsStore.editable: Text {
                 text: @tr("Only the organizer can change these options.");
                 color: Theme.fg-subtle;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-meeting-options-hint;
                 wrap: word-wrap;
                 horizontal-alignment: Theme.start-align;
             }
             if MeetingOptionsStore.loaded: VerticalLayout {
-                spacing: 12px;
+                spacing: Theme.gap-meeting-options-groups;
                 OptionGroup {
                     heading: @tr("Who can bypass the lobby");
                     field: "bypass";
@@ -110,7 +110,7 @@ export component MeetingOptionsDialog inherits DialogFrame {
                     ];
                 }
                 VerticalLayout {
-                    spacing: 2px;
+                    spacing: Theme.gap-meeting-options-switches;
                     Switch {
                         variant: SwitchVariant.panel;
                         label: @tr("Allow mic for attendees");
@@ -144,7 +144,7 @@ export component MeetingOptionsDialog inherits DialogFrame {
         }
     }
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.gap-meeting-options-buttons;
         Button { variant: ButtonVariant.dialog; label: @tr("Open in browser"); clicked => { MeetingOptionsStore.command("browser", ""); } }
         Rectangle { horizontal-stretch: 1; }
         Button { variant: ButtonVariant.dialog; label: @tr("Cancel"); clicked => { MeetingOptionsStore.command("close", ""); } }

@@ -1,0 +1,2 @@
+exit 1
+out atoms/missing.slint, which matches no file

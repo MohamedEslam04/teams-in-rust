@@ -4,6 +4,7 @@ import { Fixed } from "../tokens/fixed.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
+import { FocusRing, FocusTarget } from "focus_ring.slint";
 
 export enum PillVariant {
     // A filter or quick action: the width follows the layout, colours animate.
@@ -13,6 +14,8 @@ export enum PillVariant {
     toggle,
 }
 
+// Tab focuses a pill (with the focus ring) and Space or Enter clicks it. `enabled: false` dims it
+// and ignores clicks. A picked pill (`active`) is announced as checked.
 export component Pill inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <PillVariant> variant: PillVariant.filter;
@@ -20,39 +23,67 @@ export component Pill inherits Rectangle {
     // What a screen reader says when it must say more than the label.
     in property <string> a11y-label;
     in property <bool> active;
+    in property <bool> enabled: true;
+    // A small icon before the label (the "Waiting on me" clock); none by default.
+    in property <image> icon;
     callback clicked();
     property <bool> toggle: root.variant == PillVariant.toggle;
     property <length> pad: root.toggle ? 12px : 10px;
-    // The width the label asks for.
-    out property <length> natural-width: lbl.preferred-width + root.pad * 2;
-    height: 26px;
+    property <bool> hot: t.has-hover && root.enabled;
+    property <bool> has-icon: root.icon.width > 0;
+    // The width the label (and icon) asks for.
+    out property <length> natural-width: lbl.preferred-width + root.pad * 2 + (root.has-icon ? 14px + 6px : 0px);
+    // 26px, taller when the text is scaled up.
+    height: max(26px, lbl.preferred-height + 8px);
     accessible-role: button;
     accessible-label: root.a11y-label != "" ? root.a11y-label : root.label;
-    accessible-checked: root.toggle ? root.active : false;
-    accessible-action-default => { root.clicked(); }
+    accessible-checkable: root.toggle || root.active;
+    accessible-checked: root.active;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.press(); }
+    function press() {
+        if root.enabled {
+            root.clicked();
+        }
+    }
     // The fill is a child, not the root: a root with an animated colour makes Slint copy the
     // whole pill into every screen instead of sharing one (ui/README.md, "Shared components").
     Rectangle {
-        border-radius: 13px;
+        border-radius: root.height / 2;
         border-width: 1px;
         border-color: root.active ? root.c.accent : root.c.border;
-        background: root.active ? root.c.accent-soft : (t.has-hover ? root.c.surface-hover : transparent);
+        background: root.active ? root.c.accent-soft : (root.hot ? root.c.surface-hover : transparent);
+        opacity: root.enabled ? 1.0 : 0.4;
         animate background, border-color { duration: Motion.quick; }
     }
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
+        spacing: root.has-icon ? Theme.gap-pill-icon : 0px;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Image { source: root.icon; width: 14px; height: 14px; colorize: root.c.fg; image-fit: contain; accessible-role: none; }
+        }
         lbl := Text {
             text: root.label;
             color: root.c.fg;
-            font-size: 12px * Theme.font-scale;
+            opacity: root.enabled ? 1.0 : 0.4;
+            font-size: Theme.text-pill;
             // Centred: a pill stretched by its layout keeps its label in the middle (a pill at its
             // natural width looks the same either way).
             horizontal-alignment: TextHorizontalAlignment.center;
             vertical-alignment: center;
         }
     }
-    t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    t := TouchArea {
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.press(); }
+    }
+    keys := FocusTarget {
+        enabled: root.enabled;
+        activate => { root.press(); }
+    }
+    if keys.ring: FocusRing { c: root.c; radius: root.height / 2 + 3px; }
 }
 
 export enum BadgeVariant {
@@ -69,9 +100,10 @@ export component Badge inherits Rectangle {
     in property <string> tone;
     property <bool> tag: root.variant == BadgeVariant.tag;
     property <color> tag-color: root.tone == "warn" ? root.c.warning : root.tone == "accent" ? root.c.accent : root.c.fg-muted;
-    height: root.tag ? 18px : 20px;
+    // 18px (tag) or 20px, taller when the text is scaled up.
+    height: max(root.tag ? 18px : 20px, lbl.preferred-height + 4px);
     width: lbl.preferred-width + (root.tag ? 12px : 16px);
-    border-radius: root.tag ? 9px : 10px;
+    border-radius: self.height / 2;
     border-width: root.tag ? 1px : 0px;
     border-color: root.tag-color;
     background: root.tag ? transparent
@@ -80,8 +112,8 @@ export component Badge inherits Rectangle {
         text: root.text;
         color: root.tag ? root.tag-color
             : root.tone == "ok" ? Fixed.badge-ok-fg : (root.tone == "bad" ? Fixed.badge-bad-fg : (root.tone == "warn" ? Fixed.badge-warn-fg : root.c.fg-muted));
-        font-size: (root.tag ? 10px : 11px) * Theme.font-scale;
-        font-weight: root.tag ? 400 : 600;
+        font-size: root.tag ? Theme.text-badge-tag : Theme.text-badge;
+        font-weight: root.tag ? Theme.weight-badge-tag : Theme.weight-badge;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -93,7 +125,7 @@ export component CountBadge inherits Rectangle {
     in property <int> count;
     height: 16px;
     width: max(16px, count-text.preferred-width + 8px);
-    border-radius: 8px;
+    border-radius: Theme.radius-count-badge;
     background: root.c.unread-badge;
     // It pops in when it appears (from 0.6, 150 ms), and pops once more when the count goes up.
     property <bool> shown: Theme.reduced-motion;
@@ -124,8 +156,8 @@ export component CountBadge inherits Rectangle {
     count-text := Text {
         text: root.count > 99 ? "99+" : root.count;
         color: root.c.on-badge;
-        font-size: 10px * Theme.font-scale;
-        font-weight: 700;
+        font-size: Theme.text-count-badge;
+        font-weight: Theme.weight-count-badge;
         horizontal-alignment: center;
         vertical-alignment: center;
         accessible-role: none;

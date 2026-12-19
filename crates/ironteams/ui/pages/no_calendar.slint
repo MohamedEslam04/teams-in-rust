@@ -7,13 +7,13 @@ export component NoCalendarPage inherits Rectangle {
     background: Theme.main;
     VerticalLayout {
         alignment: center;
-        padding: 32px;
-        spacing: 8px;
+        padding: Theme.pad-no-calendar;
+        spacing: Theme.gap-no-calendar;
         Text {
             text: @tr("This account has no calendar in this organization");
             color: Theme.fg;
-            font-size: 18px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-no-calendar-title;
+            font-weight: Theme.weight-no-calendar-title;
             horizontal-alignment: center;
             wrap: word-wrap;
         }

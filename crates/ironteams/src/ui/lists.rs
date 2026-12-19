@@ -15,6 +15,7 @@ impl UiHandle {
     /// The sections between Favorites and Chats, and where "Move to section" can put an item.
     pub fn sections(&self, sections: Vec<SectionData>, choices: Vec<ChoiceData>) {
         self.list_store(move |s| {
+            s.set_section_items(sections.iter().map(|d| d.items.len()).sum::<usize>() as i32);
             s.set_sections(model(
                 sections
                     .into_iter()
@@ -60,6 +61,7 @@ impl UiHandle {
             s.set_show_previews(o.previews);
             s.set_show_times(o.times);
             s.set_combined(o.combined);
+            s.set_compact(o.compact);
         });
     }
 
@@ -113,6 +115,14 @@ impl UiHandle {
 
     /// Switches the left rail to another view (`chat`, `teams`, ...).
     pub fn show_view(&self, view: &'static str) {
-        self.run(move |w| w.set_view(view.into()));
+        // Settings covers every page: a place the engine opens (a link, a hit, a command) is
+        // only seen once it is closed.
+        self.run(move |w| {
+            let settings = w.global::<crate::SettingsStore>();
+            if settings.get_open() {
+                settings.invoke_close();
+            }
+            w.set_view(view.into());
+        });
     }
 }

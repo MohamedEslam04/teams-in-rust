@@ -21,7 +21,7 @@ component AddTile inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 88px;
     height: 54px;
-    border-radius: 6px;
+    border-radius: Theme.radius-call-fx-add;
     border-width: 1px;
     border-color: touch.has-hover ? root.c.fg-subtle : root.c.border;
     background: touch.has-hover ? root.c.surface-hover : root.c.surface;
@@ -30,7 +30,7 @@ component AddTile inherits Rectangle {
     accessible-action-default => { CallStore.command("fx-add-background", ""); }
     VerticalLayout {
         alignment: center;
-        spacing: 2px;
+        spacing: Theme.gap-call-fx-add;
         HorizontalLayout {
             alignment: center;
             Icon { c: root.c; source: @image-url("../icons/plus.svg"); tint: root.c.fg; width: 16px; height: 16px; }
@@ -80,7 +80,7 @@ component FilterChip inherits Rectangle {
     property <bool> selected: VideoFxStore.filter == root.key;
     width: txt.preferred-width + 20px;
     height: 28px;
-    border-radius: 14px;
+    border-radius: self.height / 2;
     border-width: 1px;
     border-color: root.selected ? root.c.accent : root.c.border;
     background: root.selected ? root.c.selected : touch.has-hover ? root.c.surface-hover : root.c.surface;
@@ -108,7 +108,7 @@ component PanelTab inherits Rectangle {
     callback picked();
     height: 32px;
     horizontal-stretch: 1;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-fx-tab;
     background: touch.has-hover ? root.c.surface-hover : transparent;
     accessible-role: tab;
     accessible-label: root.label;
@@ -140,7 +140,7 @@ component SectionHeader inherits Rectangle {
     in property <string> label;
     in-out property <bool> open: true;
     height: 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-fx-section;
     background: touch.has-hover ? root.c.surface-hover : transparent;
     accessible-role: button;
     accessible-label: @tr("{} section", root.label);
@@ -148,8 +148,8 @@ component SectionHeader inherits Rectangle {
     accessible-expanded: root.open;
     accessible-action-default => { root.open = !root.open; }
     HorizontalLayout {
-        padding-left: 6px;
-        spacing: 6px;
+        padding-left: Theme.pad-call-fx-section-start;
+        spacing: Theme.gap-call-fx-section;
         VerticalLayout {
             alignment: center;
             Icon {
@@ -187,8 +187,8 @@ export component VideoEffectsPanel inherits Rectangle {
         CallStore.command("video-preview", "off");
     }
     VerticalLayout {
-        padding: 12px;
-        spacing: 10px;
+        padding: Theme.pad-call-side-panel;
+        spacing: Theme.gap-call-fx-panel;
         HorizontalLayout {
             height: 32px;
             Text {
@@ -210,7 +210,7 @@ export component VideoEffectsPanel inherits Rectangle {
         }
         if root.shows-preview: Rectangle {
             height: 120px;
-            border-radius: 6px;
+            border-radius: Theme.radius-call-fx-preview;
             clip: true;
             background: root.c.rail;
             if VideoFxStore.has-preview: Image {
@@ -241,7 +241,7 @@ export component VideoEffectsPanel inherits Rectangle {
             }
         }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.gap-call-fx-tabs;
             PanelTab {
                 c: root.c;
                 label: @tr("Video effects");
@@ -260,14 +260,14 @@ export component VideoEffectsPanel inherits Rectangle {
             VerticalLayout {
                 width: parent.width;
                 alignment: start;
-                spacing: 10px;
+                spacing: Theme.gap-call-fx-effects;
                 Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Background"); }
                 // The blur's strength: neither is checked until a blur is chosen.
                 VerticalLayout {
-                    spacing: 2px;
+                    spacing: Theme.gap-call-fx-blur;
                     Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Blur strength"); }
                     HorizontalLayout {
-                        spacing: 4px;
+                        spacing: Theme.gap-call-fx-blur-row;
                         RadioRow {
                             c: root.c;
                             label: @tr("Standard");
@@ -294,7 +294,7 @@ export component VideoEffectsPanel inherits Rectangle {
                     Rectangle {
                         width: rm.preferred-width + 16px;
                         height: 26px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-call-fx-remove;
                         background: rmt.has-hover ? root.c.surface-hover : transparent;
                         accessible-role: button;
                         accessible-label: @tr("Remove this background");
@@ -317,7 +317,7 @@ export component VideoEffectsPanel inherits Rectangle {
             VerticalLayout {
                 width: parent.width;
                 alignment: start;
-                spacing: 4px;
+                spacing: Theme.gap-call-fx-settings;
                 cam-head := SectionHeader { c: root.c; label: @tr("Camera"); }
                 if cam-head.open: VerticalLayout {
                     for cam[i] in VideoFxStore.cameras: RadioRow {
@@ -329,7 +329,7 @@ export component VideoEffectsPanel inherits Rectangle {
                 }
                 look-head := SectionHeader { c: root.c; label: @tr("Appearance"); }
                 if look-head.open: VerticalLayout {
-                    spacing: 4px;
+                    spacing: Theme.gap-call-fx-settings;
                     HorizontalLayout {
                         Switch { c: root.c; variant: SwitchVariant.panel;
                             horizontal-stretch: 1;
@@ -369,14 +369,14 @@ export component VideoEffectsPanel inherits Rectangle {
                     Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Filters"); }
                     HorizontalLayout {
                         alignment: start;
-                        spacing: 6px;
+                        spacing: Theme.gap-call-fx-filters;
                         FilterChip { c: root.c; key: "none"; label: @tr("Original"); description: @tr("No filter"); }
                         FilterChip { c: root.c; key: "warm"; label: @tr("Warm"); }
                         FilterChip { c: root.c; key: "cool"; label: @tr("Cool"); }
                     }
                     HorizontalLayout {
                         alignment: start;
-                        spacing: 6px;
+                        spacing: Theme.gap-call-fx-filters;
                         FilterChip { c: root.c; key: "mono"; label: @tr("B&W"); description: @tr("Black and white"); }
                         FilterChip { c: root.c; key: "vivid"; label: @tr("Vivid"); }
                     }
@@ -384,7 +384,7 @@ export component VideoEffectsPanel inherits Rectangle {
             }
         }
         if root.tab == "effects": VerticalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-call-fx-note;
             Text {
                 text: @tr("Others won't see your video while you preview.");
                 color: root.c.fg-subtle;
@@ -394,7 +394,7 @@ export component VideoEffectsPanel inherits Rectangle {
             // One row that fits the 320px panel (it ran out of it): a little less padding, and the
             // two share the width. Stacking them took the room the backgrounds need.
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-call-fx-note-buttons;
                 FlexButton { c: root.c; variant: ButtonVariant.action;
                     pad: 10px;
                     base-width: 72px;

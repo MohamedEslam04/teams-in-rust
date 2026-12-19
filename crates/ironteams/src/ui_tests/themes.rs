@@ -34,7 +34,7 @@ fn a_minute_later() {
 }
 
 /// Another window installed on the same home, as at the next start.
-fn restart(ui: &Ui) -> AppWindow {
+pub(super) fn restart(ui: &Ui) -> AppWindow {
     let app = new_window();
     app.window().set_size(LogicalSize::new(1200., 800.));
     app.set_login_state("ready".into());
@@ -805,6 +805,30 @@ fn a_short_preview_keeps_your_message_and_the_mention() {
     );
 }
 
+/// The text roles hold today's sizes, follow the Text size setting like the old `font-*` did, and
+/// `font-*` are aliases of them (docs/designs/ui-presets-phase0.md).
+#[test]
+fn text_roles_follow_the_text_size_setting() {
+    let ui = window(Home::new("text-roles"));
+    let t = ui.app.global::<Theme>();
+    for scale in [1.0_f32, 1.5] {
+        t.set_font_scale(scale);
+        let roles = [
+            (t.get_text_body(), t.get_font_body(), 13.),
+            (t.get_text_small(), t.get_font_small(), 11.),
+            (t.get_text_title(), t.get_font_title(), 20.),
+            (t.get_text_heading(), t.get_font_heading(), 15.),
+        ];
+        for (role, alias, size) in roles {
+            assert!(
+                (role - size * scale).abs() < 1e-4,
+                "{size}px at Text size {scale} is {role}"
+            );
+            assert_eq!(alias, role, "the font-* name reads the role");
+        }
+    }
+}
+
 #[test]
 fn the_caption_has_room_for_two_lines() {
     let ui = window(Home::new("theme-preview-caption"));
@@ -1209,6 +1233,54 @@ fn a_chip_preview_opens_the_import() {
     assert!(
         !crate::ui::settings::route_theme_preview(app, "photo", "x"),
         "other commands pass through"
+    );
+}
+
+#[test]
+fn a_look_chip_preview_tries_the_look_on_the_window() {
+    const STYLE: &str = "ironteams-style:1:My calm:sh=3;sp=2;ed=lines";
+    let ui = window(Home::new("look-chip"));
+    let app = &ui.app;
+    app.set_current_id("48:notes".into());
+    app.set_current_title("Notes".into());
+    let chip = Msg {
+        style_name: "My calm".into(),
+        style_line: STYLE.into(),
+        ..msg("m1", STYLE, false)
+    };
+    app.set_messages(ModelRc::new(VecModel::from(vec![chip])));
+    settle();
+    let log = Log::default();
+    let l = log.clone();
+    let weak = app.as_weak();
+    app.global::<MediaStore>().on_command(move |name, arg| {
+        l.borrow_mut().push(format!("{name} {arg}"));
+        if let Some(w) = weak.upgrade() {
+            crate::ui::settings::route_theme_preview(&w, &name, &arg);
+        }
+    });
+    let before = app.global::<Theme>().get_sizes();
+    assert!(control(app, "Preview").size().width > 0., "the chip shows");
+    press(app, "Preview");
+    assert_eq!(log.borrow().as_slice(), [format!("style-preview {STYLE}")]);
+    let st = store(app);
+    assert!(
+        !st.get_open(),
+        "the look shows on the window, not in Settings"
+    );
+    assert_eq!(st.get_look_trial_seconds(), 15, "with the Keep/Revert bar");
+    assert_eq!(st.get_look_trial_name(), "My calm");
+    assert_ne!(
+        app.global::<Theme>().get_sizes(),
+        before,
+        "the look is drawn"
+    );
+    assert!(
+        Local::load(&ui.home.paths().config_dir)
+            .styles
+            .custom
+            .is_empty(),
+        "nothing is saved until Keep"
     );
 }
 

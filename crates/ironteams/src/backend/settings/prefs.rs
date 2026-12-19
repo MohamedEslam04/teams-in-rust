@@ -139,6 +139,12 @@ pub struct Local {
     /// `themes.json`: the theme choice, the account and call themes, the fonts and the custom
     /// themes.
     pub themes: appearance::ThemesFile,
+    /// `styles.json`: the style choice and the custom styles of the Look section, which `look()`
+    /// resolves.
+    pub styles: appearance::StylesFile,
+    /// A style being tried for a few seconds. Never saved: `save_styles` writes `styles` only,
+    /// so a restart during a trial starts with the saved style.
+    pub style_trial: Option<appearance::StyleChoice>,
 }
 
 /// Reads `themes.json` from `dir`, logging once what the loader had to drop.
@@ -153,6 +159,28 @@ fn load_themes(dir: &Path) -> appearance::ThemesFile {
         );
     }
     themes
+}
+
+/// Reads `styles.json` from `dir`, logging once what the loader had to drop.
+fn load_styles(dir: &Path) -> appearance::StylesFile {
+    let (styles, note) =
+        appearance::StylesFile::load_from(&dir.join(appearance::styles_file::FILE_NAME));
+    if note.skipped > 0 || note.renamed_bad {
+        tracing::warn!(
+            skipped = note.skipped,
+            renamed_bad = note.renamed_bad,
+            "settings: styles.json had entries that could not be read"
+        );
+    }
+    styles
+}
+
+/// "Reset look" on the files in `dir`, before any window opens (`--reset-look`): Classic with no
+/// changes in `styles.json`. Custom styles stay.
+pub fn reset_look_files(dir: &Path) -> anyhow::Result<()> {
+    let mut local = Local::load(dir);
+    local.styles.reset();
+    local.save_styles()
 }
 
 /// "Reset theme" on the files in `dir`, before any window opens (`--reset-theme`): the default
@@ -185,6 +213,8 @@ impl Local {
             sounds: read_json(&dir.join(super::super::sounds::SOUNDS_FILE)),
             grants: Grants::from_json(&perms),
             themes: load_themes(dir),
+            styles: load_styles(dir),
+            style_trial: None,
         }
     }
 
@@ -204,6 +234,22 @@ impl Local {
             .save_to(&self.dir.join(appearance::themes::FILE_NAME))?;
         self.appearance.theme =
             appearance::themes::legacy_theme(&self.theme_choice(), &self.themes);
+        self.save_appearance()
+    }
+
+    /// Saves `styles.json`, then writes the saved style's message style back to
+    /// `appearance.json` when it differs from the one there, so an older build shows the same
+    /// messages. The style owns the message style; the trial is never written.
+    pub fn save_styles(&mut self) -> anyhow::Result<()> {
+        self.styles
+            .save_to(&self.dir.join(appearance::styles_file::FILE_NAME))?;
+        let (def, changes) =
+            appearance::pick_style(&self.styles, None, &self.appearance, &mut Vec::new());
+        let legacy = appearance::styles_file::to_legacy(changes.apply(def).choices.messages);
+        if legacy == self.appearance.message_style {
+            return Ok(());
+        }
+        self.appearance.message_style = legacy;
         self.save_appearance()
     }
 

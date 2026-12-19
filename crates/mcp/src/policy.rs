@@ -571,6 +571,12 @@ pub const TOOL_GATES: &[ToolGate] = &[
     row("list_chats", ResourceKind::Chat, Need::Read),
     row("read_chat", ResourceKind::Chat, Need::Read),
     row("catch_up", ResourceKind::Chat, Need::Read),
+    // What the user did since a time, in the chats and channels shared with AI: each conversation,
+    // and each call by its chat, is decided before its content is returned (`Gateway::calls`).
+    row("my_day", ResourceKind::Chat, Need::Read),
+    // The shared chats and channels whose last message waits on the user's reply (the app's
+    // "Waiting on me" rule): the account's list filtered first, then only allowed ones are read.
+    row("waiting_on_me", ResourceKind::Chat, Need::Read),
     row("search_messages", ResourceKind::Chat, Need::Read),
     // Opens an image or voice message of a chat or channel message: the conversation's level AND
     // its attachments switch (`Gateway::attachments_conversation`); a channel thread is its channel.
@@ -578,6 +584,9 @@ pub const TOOL_GATES: &[ToolGate] = &[
     // Transcribes a voice message of a chat message with the engine of Settings when no transcript
     // is stored: the same gate as opening it (`Gateway::attachments_conversation`).
     row("transcribe_voice", ResourceKind::Chat, Need::Attachments),
+    // Teams' transcript of a meeting recording announced in a chat, meeting chat or channel: the
+    // conversation's own level, as `read_chat` (the recording notice is one of its messages).
+    row("read_meeting_transcript", ResourceKind::Chat, Need::Read),
     // Follows a chat, meeting chat or channel (a channel thread is its channel): every new message
     // there is pushed to the session. Every poll is checked again (`Gateway::watch_check`).
     row("watch_conversation", ResourceKind::Chat, Need::Read),

@@ -38,9 +38,9 @@ export component NewChatPane inherits Rectangle {
                 height: 60px;
                 background: Theme.panel;
                 HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    Text { text: @tr("New message"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                    padding-left: Theme.pad-new-chat-title-start;
+                    padding-right: Theme.pad-new-chat-title-end;
+                    Text { text: @tr("New message"); color: Theme.fg; font-size: Theme.text-new-chat-title; font-weight: Theme.weight-new-chat-title; vertical-alignment: center; horizontal-stretch: 1; }
                     IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); y: 14px; clicked => { root.close(); } }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
@@ -62,7 +62,7 @@ export component NewChatPane inherits Rectangle {
                     height: 28px;
                     text: @tr("To:");
                     color: Theme.fg-muted;
-                    font-size: 14px * Theme.font-scale;
+                    font-size: Theme.text-new-chat-to-label;
                     vertical-alignment: center;
                     horizontal-alignment: Theme.start-align;
                 }
@@ -72,13 +72,13 @@ export component NewChatPane inherits Rectangle {
                     y: 9px + Math.floor(i / to-row.cols) * 32px;
                     width: to-row.chip-w;
                     height: 26px;
-                    border-radius: 13px;
+                    border-radius: Theme.radius-new-chat-chip;
                     background: Theme.accent-subtle;
                     accessible-role: button;
                     accessible-label: @tr("Remove {}", p.name);
                     accessible-action-default => { root.remove(p.id); }
-                    Text { x: Theme.rtl ? 24px : 10px; width: parent.width - 34px; text: p.name; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: none; }
-                    Text { x: Theme.rtl ? 8px : parent.width - 18px; text: "×"; color: Theme.fg-muted; font-size: 15px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                    Text { x: Theme.rtl ? 24px : 10px; width: parent.width - 34px; text: p.name; color: Theme.fg; font-size: Theme.text-new-chat-chip; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: none; }
+                    Text { x: Theme.rtl ? 8px : parent.width - 18px; text: "×"; color: Theme.fg-muted; font-size: Theme.text-new-chat-chip-remove; vertical-alignment: center; accessible-role: none; }
                     TouchArea { mouse-cursor: pointer; clicked => { root.remove(p.id); } }
                 }
                 FocusScope {
@@ -100,7 +100,7 @@ export component NewChatPane inherits Rectangle {
                     }
                     to-input := TextInput {
                         color: Theme.fg;
-                        font-size: 14px * Theme.font-scale;
+                        font-size: Theme.text-new-chat-to-input;
                         single-line: true;
                         vertical-alignment: center;
                         horizontal-alignment: Theme.start-align;
@@ -110,7 +110,7 @@ export component NewChatPane inherits Rectangle {
                         init => { self.focus(); }
                         edited => { root.query(self.text); }
                     }
-                    if to-input.text == "": Text { width: parent.width; text: root.to.length == 0 ? @tr("Enter a name") : @tr("Add another"); color: Theme.fg-subtle; font-size: 14px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: Theme.start-align; accessible-role: none; }
+                    if to-input.text == "": Text { width: parent.width; text: root.to.length == 0 ? @tr("Enter a name") : @tr("Add another"); color: Theme.fg-subtle; font-size: Theme.text-new-chat-to-input; vertical-alignment: center; horizontal-alignment: Theme.start-align; accessible-role: none; }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
             }
@@ -118,12 +118,12 @@ export component NewChatPane inherits Rectangle {
             if root.to.length >= 2: Rectangle {
                 height: 44px;
                 HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    padding-top: 8px;
-                    padding-bottom: 8px;
+                    padding-left: Theme.pad-new-chat-name-side;
+                    padding-right: Theme.pad-new-chat-name-side;
+                    padding-top: Theme.pad-new-chat-name-vertical;
+                    padding-bottom: Theme.pad-new-chat-name-vertical;
                     Rectangle {
-                        border-radius: 4px;
+                        border-radius: Theme.radius-new-chat-name;
                         background: Theme.panel;
                         border-width: 1px;
                         border-color: group-input.has-focus ? Theme.accent : Theme.border;
@@ -131,14 +131,14 @@ export component NewChatPane inherits Rectangle {
                             x: 10px;
                             width: parent.width - 20px;
                             color: Theme.fg;
-                            font-size: 13px * Theme.font-scale;
+                            font-size: Theme.text-new-chat-name;
                             single-line: true;
                             vertical-alignment: center;
                             accessible-role: text-input;
                             accessible-placeholder-text: @tr("Add group name");
                             edited => { root.name(self.text); }
                         }
-                        if group-input.text == "": Text { x: 10px; text: @tr("Add group name"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                        if group-input.text == "": Text { x: 10px; text: @tr("Add group name"); color: Theme.fg-subtle; font-size: Theme.text-new-chat-name; vertical-alignment: center; }
                     }
                 }
             }
@@ -146,7 +146,7 @@ export component NewChatPane inherits Rectangle {
             if root.hint != "": Text {
                 text: root.hint;
                 color: Theme.accent;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-new-chat-hint;
                 horizontal-alignment: left;
                 accessible-role: text;
             }
@@ -157,21 +157,21 @@ export component NewChatPane inherits Rectangle {
                 Flickable {
                     content-height: results-list.preferred-height;
                     results-list := VerticalLayout {
-                        padding: 8px;
+                        padding: Theme.pad-new-chat-results;
                         for r in root.results: result-row := Rectangle {
                             height: 48px;
-                            border-radius: 4px;
+                            border-radius: Theme.radius-new-chat-result;
                             background: result-hit.has-hover ? Theme.surface-hover : transparent;
                             accessible-role: button;
                             accessible-label: r.name;
                             HorizontalLayout {
-                                padding-left: 12px;
-                                spacing: 10px;
+                                padding-left: Theme.pad-new-chat-result-start;
+                                spacing: Theme.gap-new-chat-result;
                                 Avatar { initials: r.initials; tone: r.color; img: r.avatar; has-img: r.has-avatar; presence: r.presence; size: 32px; y: 8px; }
                                 VerticalLayout {
                                     alignment: center;
-                                    Text { text: r.name; color: Theme.fg; font-size: 14px * Theme.font-scale; overflow: elide; }
-                                    if r.subtitle != "": Text { text: r.subtitle; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; overflow: elide; }
+                                    Text { text: r.name; color: Theme.fg; font-size: Theme.text-new-chat-result-name; overflow: elide; }
+                                    if r.subtitle != "": Text { text: r.subtitle; color: Theme.fg-subtle; font-size: Theme.text-new-chat-result-subtitle; overflow: elide; }
                                 }
                             }
                             result-hit := PersonHover {
@@ -191,10 +191,10 @@ export component NewChatPane inherits Rectangle {
             Rectangle {
                 height: 90px;
                 HorizontalLayout {
-                    padding: 16px;
-                    spacing: 8px;
+                    padding: Theme.pad-new-chat-compose;
+                    spacing: Theme.gap-new-chat-compose;
                     Rectangle {
-                        border-radius: 6px;
+                        border-radius: Theme.radius-new-chat-message;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: msg-input.has-focus ? Theme.accent : Theme.border;
@@ -204,7 +204,7 @@ export component NewChatPane inherits Rectangle {
                             y: 8px;
                             width: parent.width - 24px;
                             height: parent.height - 16px;
-                            font-size: 14px * Theme.font-scale;
+                            font-size: Theme.text-new-chat-message;
                             single-line: false;
                             mention-box: "newchat";
                             mention-conv: "newchat:";
@@ -216,16 +216,16 @@ export component NewChatPane inherits Rectangle {
                                 }
                             }
                         }
-                        if msg-input.text == "": Text { x: 12px; y: 8px; text: @tr("Type a message"); color: Theme.fg-subtle; font-size: 14px * Theme.font-scale; }
+                        if msg-input.text == "": Text { x: 12px; y: 8px; text: @tr("Type a message"); color: Theme.fg-subtle; font-size: Theme.text-new-chat-message; }
                     }
                     send-btn := Rectangle {
                         width: 40px;
-                        border-radius: 6px;
+                        border-radius: Theme.radius-new-chat-send;
                         background: root.to.length > 0 && msg-input.text != "" ? Theme.accent-strong : Theme.surface;
                         accessible-role: button;
                         accessible-label: @tr("Send");
                         accessible-enabled: root.to.length > 0 && msg-input.text != "";
-                        Text { text: "➤"; color: root.to.length > 0 && msg-input.text != "" ? Theme.on-accent : Theme.fg-strong; font-size: 16px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "➤"; color: root.to.length > 0 && msg-input.text != "" ? Theme.on-accent : Theme.fg-strong; font-size: Theme.text-new-chat-send; horizontal-alignment: center; vertical-alignment: center; }
                         TouchArea {
                             mouse-cursor: pointer;
                             clicked => {

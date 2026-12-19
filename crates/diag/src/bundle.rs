@@ -213,6 +213,8 @@ Contents:\n\
                (no transcript text, no conversation names)\n\
   drift.txt    API drift, from the desktop app: which answers of Microsoft's services changed\n\
                shape (endpoint names, field paths and counts; never values)\n\
+  style.txt    the look, from the desktop app: the style id in use, whether it has changes and\n\
+               how many of its values the limits clamped (never a style's name)\n\
   logs/        log files, if any (see below)\n\
 \n\
 Left out on purpose: the refresh token (it lives in the system keyring), the message cache,\n\
@@ -607,6 +609,12 @@ mod tests {
     fn the_readme_lists_the_drift_entry() {
         assert!(README.contains("drift.txt"));
         assert!(README.contains("never values"));
+    }
+
+    #[test]
+    fn the_readme_lists_the_style_entry() {
+        assert!(README.contains("style.txt"));
+        assert!(README.contains("never a style's name"));
     }
 
     #[test]

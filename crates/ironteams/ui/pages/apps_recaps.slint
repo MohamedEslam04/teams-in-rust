@@ -22,7 +22,7 @@ component RecapButton inherits Rectangle {
     callback clicked();
     height: 30px;
     width: lbl.preferred-width + 24px;
-    border-radius: 4px;
+    border-radius: Theme.radius-recap-button;
     border-width: 1px;
     border-color: Theme.border;
     background: touch.has-hover ? Theme.surface-hover : Theme.main;
@@ -30,20 +30,20 @@ component RecapButton inherits Rectangle {
     accessible-label: root.a11y;
     accessible-action-default => { root.clicked(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    lbl := Text { text: root.label; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    lbl := Text { text: root.label; color: Theme.fg; font-size: Theme.text-recap-button; font-weight: Theme.weight-recap-button; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
 }
 
 // A week's heading in the home list.
 component WeekHeading inherits Rectangle {
     in property <string> text;
-    Text { x: 8px; width: parent.width - 16px; height: parent.height; text: root.text; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 700; vertical-alignment: bottom; overflow: elide; }
+    Text { x: 8px; width: parent.width - 16px; height: parent.height; text: root.text; color: Theme.fg-muted; font-size: Theme.text-recap-week; font-weight: Theme.weight-recap-week; vertical-alignment: bottom; overflow: elide; }
 }
 
 // One meeting of the home: the date tile, the title, the date and time, the organizer and the
 // Recap button.
 component MeetingRow inherits Rectangle {
     in property <RecapRow> m;
-    border-radius: 4px;
+    border-radius: Theme.radius-recap-meeting;
     background: touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.m.title;
@@ -51,36 +51,36 @@ component MeetingRow inherits Rectangle {
     accessible-action-default => { RecapsStore.command("recaps-open", root.m.id); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { RecapsStore.command("recaps-open", root.m.id); } }
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 12px;
+        padding-left: Theme.pad-recap-meeting-side;
+        padding-right: Theme.pad-recap-meeting-side;
+        spacing: Theme.gap-recap-meeting;
         VerticalLayout {
             alignment: center;
             Rectangle {
                 width: 44px;
                 height: 44px;
-                border-radius: 4px;
+                border-radius: Theme.radius-recap-date-tile;
                 border-width: 1px;
                 border-color: Theme.border;
                 background: Theme.surface;
                 VerticalLayout {
                     alignment: center;
-                    Text { text: root.m.month; color: root.m.canceled ? Theme.fg-subtle : Theme.accent; font-size: 10px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; accessible-role: none; }
-                    Text { text: root.m.day; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; accessible-role: none; }
+                    Text { text: root.m.month; color: root.m.canceled ? Theme.fg-subtle : Theme.accent; font-size: Theme.text-recap-date-month; font-weight: Theme.weight-recap-date-month; horizontal-alignment: center; accessible-role: none; }
+                    Text { text: root.m.day; color: Theme.fg; font-size: Theme.text-recap-date-day; font-weight: Theme.weight-recap-date-day; horizontal-alignment: center; accessible-role: none; }
                 }
             }
         }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            spacing: 2px;
-            Text { text: root.m.title; color: root.m.canceled ? Theme.fg-muted : Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; accessible-role: none; }
-            Text { text: root.m.when; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
-            if root.m.organizer != "": Text { text: root.m.organizer; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
+            spacing: Theme.gap-recap-meeting-text;
+            Text { text: root.m.title; color: root.m.canceled ? Theme.fg-muted : Theme.fg; font-size: Theme.text-recap-meeting-title; font-weight: Theme.weight-recap-meeting-title; overflow: elide; accessible-role: none; }
+            Text { text: root.m.when; color: Theme.fg-muted; font-size: Theme.text-recap-meeting-detail; overflow: elide; accessible-role: none; }
+            if root.m.organizer != "": Text { text: root.m.organizer; color: Theme.fg-subtle; font-size: Theme.text-recap-meeting-detail; overflow: elide; accessible-role: none; }
         }
         VerticalLayout {
             alignment: center;
-            RecapButton { label: "Recap"; a11y: "Recap: " + root.m.title; clicked => { RecapsStore.command("recaps-open", root.m.id); } }
+            RecapButton { label: @tr("Recap"); a11y: @tr("Recap: {}", root.m.title); clicked => { RecapsStore.command("recaps-open", root.m.id); } }
         }
     }
 }
@@ -91,50 +91,50 @@ component RecapsHome inherits Rectangle {
         Rectangle {
             height: 56px;
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 12px;
-                spacing: 8px;
-                Text { text: "Meeting Recaps"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                padding-left: Theme.pad-apps-bar-start;
+                padding-right: Theme.pad-recaps-bar-end;
+                spacing: Theme.gap-apps-bar;
+                Text { text: @tr("Meeting Recaps"); color: Theme.fg; font-size: Theme.text-apps-bar-title; font-weight: Theme.weight-apps-bar-title; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 VerticalLayout {
                     alignment: center;
-                    IconButton { icon: @image-url("../icons/sync.svg"); tooltip: "Refresh meetings"; clicked => { RecapsStore.command("recaps-refresh", ""); } }
+                    IconButton { icon: @image-url("../icons/sync.svg"); tooltip: @tr("Refresh meetings"); clicked => { RecapsStore.command("recaps-refresh", ""); } }
                 }
             }
         }
         Rectangle {
             height: 44px;
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 8px;
+                padding-left: Theme.pad-recaps-filter-side;
+                padding-right: Theme.pad-recaps-filter-side;
+                spacing: Theme.gap-recaps-filter;
                 // "Followed" needs a list of followed meetings IronTeams has no source for: All only.
                 VerticalLayout {
                     alignment: center;
-                    Pill { variant: PillVariant.toggle; width: self.natural-width; label: "All"; active: true; }
+                    Pill { variant: PillVariant.toggle; width: self.natural-width; label: @tr("All"); active: true; }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: center;
                     SearchBox {
                         width: min(280px, max(120px, root.width - 140px));
-                        placeholder: "Search for meetings";
-                        label: "Search for meetings";
+                        placeholder: @tr("Search for meetings");
+                        label: @tr("Search for meetings");
                         text <=> RecapsStore.query;
                         edited(q) => { RecapsStore.command("recaps-query", q); }
                     }
                 }
             }
         }
-        if RecapsStore.loading: KitNote { text: "Loading your meetings…"; busy: true; }
+        if RecapsStore.loading: KitNote { text: @tr("Loading your meetings…"); busy: true; }
         if RecapsStore.note != "": KitNote { text: RecapsStore.note; }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 width: parent.width - 12px;
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-bottom: 16px;
-                spacing: 2px;
+                padding-left: Theme.pad-recaps-list-side;
+                padding-right: Theme.pad-recaps-list-side;
+                padding-bottom: Theme.pad-recaps-list-bottom;
+                spacing: Theme.gap-recaps-list;
                 alignment: start;
                 for m in RecapsStore.meetings: Rectangle {
                     height: m.header ? 34px : 64px;
@@ -144,7 +144,7 @@ component RecapsHome inherits Rectangle {
                 if RecapsStore.footer != "": Text {
                     text: RecapsStore.footer;
                     color: Theme.fg-subtle;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-recaps-footer;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                     accessible-role: text;
@@ -158,7 +158,7 @@ component RecapsHome inherits Rectangle {
 // The recording area: a card that plays the recording in IronTeams's player window.
 component PlayCard inherits Rectangle {
     height: 220px;
-    border-radius: 8px;
+    border-radius: Theme.radius-recap-play-card;
     border-width: 1px;
     border-color: Theme.border;
     background: Theme.surface;
@@ -172,20 +172,20 @@ component PlayCard inherits Rectangle {
     TouchArea { enabled: RecapsStore.has-recording; mouse-cursor: RecapsStore.has-recording ? pointer : default; clicked => { RecapsStore.command("recaps-watch", ""); } }
     VerticalLayout {
         alignment: center;
-        padding: 16px;
-        spacing: 10px;
+        padding: Theme.pad-recap-play;
+        spacing: Theme.gap-recap-play;
         if RecapsStore.has-recording: HorizontalLayout {
             alignment: center;
             Rectangle {
                 width: 56px;
                 height: 56px;
-                border-radius: 28px;
+                border-radius: Theme.radius-recap-play-button;
                 background: Theme.accent-strong;
                 Icon { x: 18px; y: 16px; width: 24px; height: 24px; source: @image-url("../icons/play.svg"); tint: Theme.on-accent; }
             }
         }
-        Text { text: RecapsStore.part-label; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
-        if RecapsStore.has-recording: Text { text: "Plays in an IronTeams window, with the transcript beside the video."; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+        Text { text: RecapsStore.part-label; color: Theme.fg; font-size: Theme.text-recap-play-label; font-weight: Theme.weight-recap-play-label; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
+        if RecapsStore.has-recording: Text { text: @tr("Plays in an IronTeams window, with the transcript beside the video."); color: Theme.fg-subtle; font-size: Theme.text-recap-play-note; horizontal-alignment: center; wrap: word-wrap; accessible-role: none; }
     }
 }
 
@@ -193,7 +193,7 @@ component PlayCard inherits Rectangle {
 component FileRow inherits Rectangle {
     in property <AppRow> f;
     height: 44px;
-    border-radius: 4px;
+    border-radius: Theme.radius-recap-file;
     background: touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.f.title;
@@ -201,9 +201,9 @@ component FileRow inherits Rectangle {
     accessible-action-default => { RecapsStore.command("recaps-file", root.f.id); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { RecapsStore.command("recaps-file", root.f.id); } }
     HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 6px;
-        spacing: 10px;
+        padding-left: Theme.pad-recap-file-side;
+        padding-right: Theme.pad-recap-file-side;
+        spacing: Theme.gap-recap-file;
         VerticalLayout {
             alignment: center;
             Badge { variant: BadgeVariant.status; text: root.f.meta; }
@@ -211,9 +211,9 @@ component FileRow inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            spacing: 2px;
-            Text { text: root.f.title; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; accessible-role: none; }
-            if root.f.subtitle != "": Text { text: root.f.subtitle; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
+            spacing: Theme.gap-recap-file-text;
+            Text { text: root.f.title; color: Theme.fg; font-size: Theme.text-recap-file-name; overflow: elide; accessible-role: none; }
+            if root.f.subtitle != "": Text { text: root.f.subtitle; color: Theme.fg-subtle; font-size: Theme.text-recap-file-detail; overflow: elide; accessible-role: none; }
         }
     }
 }
@@ -229,41 +229,41 @@ component RecapsTabButton inherits Rectangle {
     accessible-checked: root.active;
     accessible-action-default => { RecapsStore.command("recaps-tab", root.key); }
     TouchArea { mouse-cursor: pointer; clicked => { RecapsStore.command("recaps-tab", root.key); } }
-    lbl := Text { x: 10px; height: parent.height - 3px; text: root.label; color: root.active ? Theme.fg : Theme.fg-muted; font-size: 13px * Theme.font-scale; font-weight: root.active ? 600 : 400; vertical-alignment: center; accessible-role: none; }
-    Rectangle { y: parent.height - 3px; height: 3px; border-radius: 1px; background: root.active ? Theme.accent : transparent; }
+    lbl := Text { x: 10px; height: parent.height - 3px; text: root.label; color: root.active ? Theme.fg : Theme.fg-muted; font-size: Theme.text-recap-tab; font-weight: root.active ? Theme.weight-recap-tab-active : Theme.weight-recap-tab; vertical-alignment: center; accessible-role: none; }
+    Rectangle { y: parent.height - 3px; height: 3px; border-radius: Theme.radius-recap-tab-underline; background: root.active ? Theme.accent : transparent; }
 }
 
 // Shared files, then the Notes and Transcript tabs.
 component RecapSide inherits Rectangle {
     VerticalLayout {
-        spacing: 10px;
+        spacing: Theme.gap-recap-side;
         alignment: start;
-        Heading { variant: HeadingVariant.title; text: "Shared files"; }
-        if RecapsStore.files-note != "": Text { text: RecapsStore.files-note; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
+        Heading { variant: HeadingVariant.title; text: @tr("Shared files"); }
+        if RecapsStore.files-note != "": Text { text: RecapsStore.files-note; color: Theme.fg-subtle; font-size: Theme.text-recap-side-note; wrap: word-wrap; }
         for f in RecapsStore.files: FileRow { f: f; }
         Rectangle { height: 1px; background: Theme.border; }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.gap-recap-tabs;
             alignment: start;
-            RecapsTabButton { label: "Notes"; key: "notes"; }
-            RecapsTabButton { label: "Transcript"; key: "transcript"; }
+            RecapsTabButton { label: @tr("Notes"); key: "notes"; }
+            RecapsTabButton { label: @tr("Transcript"); key: "transcript"; }
         }
         if RecapsStore.tab == "notes": VerticalLayout {
-            spacing: 8px;
-            Text { text: RecapsStore.notes-note; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+            spacing: Theme.gap-recap-notes;
+            Text { text: RecapsStore.notes-note; color: Theme.fg-muted; font-size: Theme.text-recap-note; wrap: word-wrap; }
             if RecapsStore.has-notes: HorizontalLayout {
                 alignment: start;
-                Button { variant: ButtonVariant.kit; label: "Open meeting notes"; clicked => { RecapsStore.command("recaps-notes", ""); } }
+                Button { variant: ButtonVariant.kit; label: @tr("Open meeting notes"); clicked => { RecapsStore.command("recaps-notes", ""); } }
             }
         }
         if RecapsStore.tab == "transcript": VerticalLayout {
-            spacing: 8px;
-            if RecapsStore.transcript-note != "": Text { text: RecapsStore.transcript-note; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+            spacing: Theme.gap-recap-notes;
+            if RecapsStore.transcript-note != "": Text { text: RecapsStore.transcript-note; color: Theme.fg-muted; font-size: Theme.text-recap-note; wrap: word-wrap; }
             if RecapsStore.has-transcript-link: HorizontalLayout {
                 alignment: start;
-                Button { variant: ButtonVariant.kit; label: "Open transcript"; clicked => { RecapsStore.command("recaps-transcript", ""); } }
+                Button { variant: ButtonVariant.kit; label: @tr("Open transcript"); clicked => { RecapsStore.command("recaps-transcript", ""); } }
             }
-            if RecapsStore.transcript != "": Text { text: RecapsStore.transcript; color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; accessible-label: "Transcript text"; }
+            if RecapsStore.transcript != "": Text { text: RecapsStore.transcript; color: Theme.fg; font-size: Theme.text-recap-transcript; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Transcript text"); }
         }
     }
 }
@@ -276,22 +276,22 @@ component RecapDetailPage inherits Rectangle {
         Rectangle {
             height: 64px;
             HorizontalLayout {
-                padding-left: RecapsStore.in-chat ? 20px : 8px;
-                padding-right: 16px;
-                spacing: 8px;
+                padding-left: RecapsStore.in-chat ? Theme.pad-recap-head-start-chat : Theme.pad-recap-head-start;
+                padding-right: Theme.pad-recap-head-end;
+                spacing: Theme.gap-recap-head;
                 if !RecapsStore.in-chat: VerticalLayout {
                     alignment: center;
-                    IconButton { icon: @image-url("../icons/back.svg"); tooltip: "Back to Meeting Recaps"; clicked => { RecapsStore.command("recaps-home", ""); } }
+                    IconButton { icon: @image-url("../icons/back.svg"); tooltip: @tr("Back to Meeting Recaps"); clicked => { RecapsStore.command("recaps-home", ""); } }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
                     alignment: center;
-                    spacing: 2px;
-                    Text { text: RecapsStore.detail-title; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; overflow: elide; accessible-role: text; accessible-label: "Meeting " + RecapsStore.detail-title; }
+                    spacing: Theme.gap-recap-head-text;
+                    Text { text: RecapsStore.detail-title; color: Theme.fg; font-size: Theme.text-recap-title; font-weight: Theme.weight-recap-title; overflow: elide; accessible-role: text; accessible-label: @tr("Meeting {}", RecapsStore.detail-title); }
                     Text {
                         text: RecapsStore.detail-when + (RecapsStore.detail-when != "" && RecapsStore.detail-organizer != "" ? " · " : "") + RecapsStore.detail-organizer;
                         color: Theme.fg-muted;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-recap-when;
                         overflow: elide;
                     }
                 }
@@ -300,9 +300,9 @@ component RecapDetailPage inherits Rectangle {
         Rectangle {
             height: 44px;
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 16px;
-                spacing: 8px;
+                padding-left: Theme.pad-recap-parts-start;
+                padding-right: Theme.pad-recap-parts-end;
+                spacing: Theme.gap-recap-parts;
                 // The parts scroll sideways when there are more than fit next to the buttons.
                 Flickable {
                     horizontal-stretch: 1;
@@ -310,7 +310,7 @@ component RecapDetailPage inherits Rectangle {
                     content-width: max(self.width, parts.preferred-width);
                     parts := HorizontalLayout {
                         alignment: start;
-                        spacing: 8px;
+                        spacing: Theme.gap-recap-parts-list;
                         for p[i] in RecapsStore.parts: VerticalLayout {
                             alignment: center;
                             Pill { variant: PillVariant.toggle; width: self.natural-width; label: p.label; active: i == RecapsStore.part; clicked => { RecapsStore.command("recaps-part", "\{i}"); } }
@@ -319,11 +319,11 @@ component RecapDetailPage inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    Button { variant: ButtonVariant.kit; label: "Share"; icon: @image-url("../icons/share.svg"); enabled: RecapsStore.has-recording; clicked => { RecapsStore.command("recaps-share", ""); } }
+                    Button { variant: ButtonVariant.kit; label: @tr("Share"); icon: @image-url("../icons/share.svg"); enabled: RecapsStore.has-recording; clicked => { RecapsStore.command("recaps-share", ""); } }
                 }
                 VerticalLayout {
                     alignment: center;
-                    Button { variant: ButtonVariant.kit; label: "Watch"; primary: true; enabled: RecapsStore.has-recording; clicked => { RecapsStore.command("recaps-watch", ""); } }
+                    Button { variant: ButtonVariant.kit; label: @tr("Watch"); primary: true; enabled: RecapsStore.has-recording; clicked => { RecapsStore.command("recaps-watch", ""); } }
                 }
                 if RecapsStore.has-recording: VerticalLayout {
                     alignment: center;
@@ -334,14 +334,14 @@ component RecapDetailPage inherits Rectangle {
                 }
             }
         }
-        if RecapsStore.detail-loading: KitNote { text: "Reading the meeting chat…"; busy: true; }
+        if RecapsStore.detail-loading: KitNote { text: @tr("Reading the meeting chat…"); busy: true; }
         if RecapsStore.detail-note != "": KitNote { text: RecapsStore.detail-note; }
         if root.wide: HorizontalLayout {
             vertical-stretch: 1;
-            padding-left: 20px;
-            padding-right: 8px;
-            padding-top: 8px;
-            spacing: 16px;
+            padding-left: Theme.pad-recap-body-start;
+            padding-right: Theme.pad-recap-body-end;
+            padding-top: Theme.pad-recap-body-top;
+            spacing: Theme.gap-recap-body;
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: start;
@@ -351,7 +351,7 @@ component RecapDetailPage inherits Rectangle {
                 width: 340px;
                 VerticalLayout {
                     width: parent.width - 12px;
-                    padding-bottom: 16px;
+                    padding-bottom: Theme.pad-recap-body-bottom;
                     alignment: start;
                     RecapSide { }
                 }
@@ -361,11 +361,11 @@ component RecapDetailPage inherits Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 width: parent.width - 12px;
-                padding-left: 20px;
-                padding-right: 8px;
-                padding-top: 8px;
-                padding-bottom: 16px;
-                spacing: 16px;
+                padding-left: Theme.pad-recap-body-start;
+                padding-right: Theme.pad-recap-body-end;
+                padding-top: Theme.pad-recap-body-top;
+                padding-bottom: Theme.pad-recap-body-bottom;
+                spacing: Theme.gap-recap-body;
                 alignment: start;
                 PlayCard { }
                 RecapSide { }
@@ -385,7 +385,7 @@ export component RecapsView inherits Rectangle {
 export component RecapsChatPane inherits Rectangle {
     background: Theme.main;
     accessible-role: groupbox;
-    accessible-label: "Meeting recap";
+    accessible-label: @tr("Meeting recap");
     if RecapsStore.detail-open: RecapDetailPage { width: parent.width; height: parent.height; }
-    if !RecapsStore.detail-open: Text { text: "Loading the recap…"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+    if !RecapsStore.detail-open: Text { text: @tr("Loading the recap…"); color: Theme.fg-subtle; font-size: Theme.text-recap-loading; horizontal-alignment: center; vertical-alignment: center; }
 }

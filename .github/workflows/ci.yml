@@ -65,7 +65,10 @@ jobs:
       # mold links the large test and GUI binaries several times faster than the default linker.
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
     steps:
+      # The whole history: the literal check compares with the merge base with origin/dev.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -75,7 +78,9 @@ jobs:
         with:
           tool: cargo-machete
       - run: cargo machete
-      # The Slint UI's layers and colour tokens (crates/ironteams/ui/README.md).
+      # The Slint UI's layers, colour tokens and literal ratchet (crates/ironteams/ui/README.md),
+      # and the self-test of its literal counter.
+      - run: bash scripts/test-check-ui-layers.sh
       - run: bash scripts/check-ui-layers.sh
       # Only the MCP gateway may name the Teams client (docs/designs/mcp-access-control.md).
       - run: bash scripts/check-mcp-layers.sh
@@ -256,10 +261,30 @@ jobs:
       # (196 MB on 2026-12-04, from about 45k lines of .slint). A component whose root element has
       # `opacity`, `visible`, a shadow or an `animate` on a built-in property is inlined at every
       # use instead of being generated once, so this number jumps when one gains such a binding.
+      # A budget for the whole of the size-roles work (docs/designs/ui-presets-phase0.md, section
+      # 5): the debug app.rs may be at most BUDGET_PERCENT larger than BASE_BYTES, its size on dev
+      # at BASE_COMMIT. The growth of several pull requests adds up against this one number. A
+      # change that needs more edits the three constants and says why in its description.
+      # BUDGET_PERCENT went from 5 to 10 for the Look release (approved 2026-12-19): Phase 0's
+      # sweep used about 79% of the 5% and the Track C sweeps (C1-C7, about 2,140 literals) project
+      # to 4-6 MB more (docs/designs/ui-presets-release2.md, Technical Plan, section 7).
       - name: Generated UI code size
+        env:
+          BASE_BYTES: 158905527
+          BASE_COMMIT: 38ef4e18
+          BUDGET_PERCENT: 10
         run: |
-          f=$(find target/debug/build -path '*ironteams*' -name app.rs -printf '%s %p\n' | sort -n | tail -1 | cut -d' ' -f2)
-          echo "generated UI code: $(numfmt --to=iec < <(wc -c < "$f"))B, $(wc -l < "$f") lines, $(grep -c 'struct Inner' "$f") sub-components"
+          # The app.rs of this build: the newest one (target/ is cached, older builds leave theirs).
+          f=$(find target/debug/build -path '*ironteams*' -name app.rs -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          size=$(wc -c < "$f")
+          echo "generated UI code: $size bytes ($(numfmt --to=iec < <(wc -c < "$f"))B), $(wc -l < "$f") lines, $(grep -c 'struct Inner' "$f") sub-components"
+          limit=$((BASE_BYTES * (100 + BUDGET_PERCENT) / 100))
+          growth=$((size - BASE_BYTES))
+          echo "size budget: base $BASE_BYTES bytes (dev at $BASE_COMMIT), limit $limit bytes (+$BUDGET_PERCENT%), now $size bytes ($growth bytes from the base), $((growth * 100 / (limit - BASE_BYTES)))% of the budget used"
+          if [ "$size" -gt "$limit" ]; then
+            echo "::error::The generated UI code is $((size - limit)) bytes over the budget. Edit BASE_BYTES, BASE_COMMIT or BUDGET_PERCENT in this step only with a reason in the pull request."
+            exit 1
+          fi
       - name: Run the tests
         timeout-minutes: 15
         run: |
@@ -325,7 +350,8 @@ jobs:
           - os: ${{ inputs.skip-macos == true && 'macos-latest' || 'none' }}
           - os: ${{ inputs.skip-macos == true && 'macos-15-intel' || 'none' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    # A cold macOS arm64 run passed 120 minutes in its last build step.
+    timeout-minutes: 180
     steps:
       # Fixtures and include_str! files must keep LF line endings on Windows.
       - run: git config --global core.autocrlf false

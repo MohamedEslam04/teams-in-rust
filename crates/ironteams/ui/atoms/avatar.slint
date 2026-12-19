@@ -5,8 +5,8 @@ import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
 import { Icon } from "widgets.slint";
 
-// Teams availability as a small dot: green, red, amber, or a grey ring for Offline (and an
-// unknown status). `presence` takes `Available`, `Busy`, `DoNotDisturb`, `BeRightBack`, `Away`,
+// Teams availability as a small dot: green, red (with a bar for Do not disturb from 12px up),
+// amber, or a grey ring for Offline (and an unknown status). `presence` takes `Available`, `Busy`, `DoNotDisturb`, `BeRightBack`, `Away`,
 // `Offline` and their `…Idle` forms.
 export component PresenceDot inherits Rectangle {
     in property <Tokens> c: Theme.content;
@@ -28,6 +28,16 @@ export component PresenceDot inherits Rectangle {
     accessible-role: image;
     accessible-label: @tr("Presence");
     accessible-value: root.presence;
+    // Do not disturb is Busy's red with a bar across it, as in Teams, so the two are not told
+    // apart by colour alone. Drawn from 12px up; a smaller dot has no room for it.
+    if root.presence == "DoNotDisturb" && root.width >= 12px: dnd-bar := Rectangle {
+        width: root.width * 0.5;
+        height: max(2px, root.width * 0.14);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: self.height / 2;
+        background: root.c.on-danger;
+    }
     if root.ring: Rectangle {
         x: 2px;
         y: 2px;
@@ -124,7 +134,7 @@ export component GroupAvatar inherits Rectangle {
             color: Fixed.white;
             // A whole circle's two letters as `Avatar` draws them; one letter in a split tile.
             font-size: (t.w < 1 || t.h < 1) ? min(parent.width, parent.height) * 0.55 : root.size * 0.38;
-            font-weight: 600;
+            font-weight: Theme.weight-avatar-initials;
             horizontal-alignment: center;
             vertical-alignment: center;
         }

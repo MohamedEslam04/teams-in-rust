@@ -18,50 +18,49 @@ component EventActions inherits VerticalLayout {
     in property <bool> full: false;
     property <bool> send: true;
     property <string> comment;
-    spacing: 8px;
+    spacing: Theme.gap-cal-actions;
 
     if CalStore.peek.has-join: HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-cal-actions-row;
         alignment: start;
         FlexButton { variant: ButtonVariant.toolbar; label: @tr("Join"); primary: true; clicked => { CalStore.command("join-event", ""); } }
-        FlexButton { variant: ButtonVariant.toolbar; label: "▾"; active: CalStore.peek-menu == "join"; preferred-width: 34px; min-width: 34px; clicked => { CalStore.peek-menu = CalStore.peek-menu == "join" ? "" : "join"; } }
+        FlexButton { variant: ButtonVariant.toolbar; label: "▾"; accessible-label: @tr("Join options"); active: CalStore.peek-menu == "join"; preferred-width: 34px; min-width: 34px; clicked => { CalStore.peek-menu = CalStore.peek-menu == "join" ? "" : "join"; } }
         if !CalStore.read-only || CalStore.peek.meeting-chat != "": FlexButton { variant: ButtonVariant.toolbar; label: @tr("Chat"); clicked => { CalStore.command("chat", ""); } }
     }
     if CalStore.peek-menu == "join": MenuFrame { variant: MenuFrameVariant.card;
         height: 66px;
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-cal-menu;
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("Join Teams meeting"); clicked => { CalStore.peek-menu = ""; CalStore.command("join-event", ""); } }
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("Copy join link"); clicked => { CalStore.peek-menu = ""; CalStore.command("copy-link", ""); } }
         }
     }
 
     if CalStore.peek.can-respond: VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-cal-actions-respond;
         Check { variant: CheckVariant.toolbar; label: @tr("Email organizer"); checked <=> root.send; }
         Field { variant: FieldVariant.bare; placeholder: @tr("Add a message (optional)"); text <=> root.comment; }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-cal-actions-row;
             alignment: start;
             FlexButton { variant: ButtonVariant.toolbar; label: @tr("Accept"); primary: CalStore.peek.response == "accepted"; active: CalStore.peek.response == "accepted"; clicked => { CalStore.command("rsvp", "accept|" + (root.send ? "1" : "0") + "|" + root.comment); } }
             FlexButton { variant: ButtonVariant.toolbar; label: @tr("Tentative"); active: CalStore.peek.response == "tentative"; clicked => { CalStore.command("rsvp", "tentative|" + (root.send ? "1" : "0") + "|" + root.comment); } }
             FlexButton { variant: ButtonVariant.toolbar; label: @tr("Decline"); danger: true; active: CalStore.peek.response == "declined"; clicked => { CalStore.command("rsvp", "decline|" + (root.send ? "1" : "0") + "|" + root.comment); } }
-            FlexButton { variant: ButtonVariant.toolbar; label: @tr("Propose new time"); clicked => { CalStore.ask("propose", @tr("Propose a new time"), @tr("Suggest another time to {}.", CalStore.peek.organizer), @tr("New start"), @tr("New end"), @tr("Decline the meeting instead of tentative"), @tr("Send proposal")); } }
         }
     }
 
     HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-cal-actions-row;
         alignment: start;
         if !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Show as: {}", CalFmt.show-as-label(CalStore.peek.show-as)) + " ▾"; active: CalStore.peek-menu == "showas"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "showas" ? "" : "showas"; } }
         if !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: CalStore.peek.category == "" ? @tr("Category") + " ▾" : CalStore.peek.category + " ▾"; active: CalStore.peek-menu == "category"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "category" ? "" : "category"; } }
-        FlexButton { variant: ButtonVariant.toolbar; label: "…"; preferred-width: 40px; min-width: 40px; active: CalStore.peek-menu == "more"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "more" ? "" : "more"; } }
+        FlexButton { variant: ButtonVariant.toolbar; label: "…"; accessible-label: @tr("More actions"); preferred-width: 40px; min-width: 40px; active: CalStore.peek-menu == "more"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "more" ? "" : "more"; } }
         if !root.full: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Open"); clicked => { CalStore.command("full", ""); } }
     }
     if CalStore.peek-menu == "showas": MenuFrame { variant: MenuFrameVariant.card;
         height: 5 * 30px + 8px;
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-cal-menu;
             for s in [{key: "busy", label: @tr("Busy")}, {key: "tentative", label: @tr("Tentative")}, {key: "free", label: @tr("Free")}, {key: "oof", label: @tr("Out of office")}, {key: "elsewhere", label: @tr("Working elsewhere")}]: MenuItem { variant: MenuItemVariant.calendar;
                 label: s.label;
                 checked: CalStore.peek.show-as == s.key;
@@ -72,16 +71,18 @@ component EventActions inherits VerticalLayout {
     if CalStore.peek-menu == "category": MenuFrame { variant: MenuFrameVariant.card;
         height: min(CalStore.categories.length, 6) * 30px + 38px;
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-cal-menu;
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("No category"); checked: CalStore.peek.category == ""; clicked => { CalStore.peek-menu = ""; CalStore.command("category", ""); } }
             for c in CalStore.categories: MenuItem { variant: MenuItemVariant.calendar; label: c; checked: CalStore.peek.category == c; clicked => { CalStore.peek-menu = ""; CalStore.command("category", c); } }
         }
     }
     if CalStore.peek-menu == "more": MenuFrame { variant: MenuFrameVariant.card;
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-cal-menu;
             if CalStore.peek.can-edit: MenuItem { variant: MenuItemVariant.calendar; label: CalStore.peek.recurring ? @tr("Edit this occurrence") : @tr("Edit"); clicked => { CalStore.peek-menu = ""; CalStore.command("edit", ""); } }
             if CalStore.peek.can-edit && CalStore.peek.recurring: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Edit series"); clicked => { CalStore.peek-menu = ""; CalStore.command("edit-series", ""); } }
+            // The answer row (Accept, Tentative, Decline) is as wide as the peek: this one lives here.
+            if CalStore.peek.can-respond: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Propose new time"); clicked => { CalStore.ask("propose", @tr("Propose a new time"), @tr("Suggest another time to {}.", CalStore.peek.organizer), @tr("New start"), @tr("New end"), @tr("Decline the meeting instead of tentative"), @tr("Send proposal")); } }
             if !CalStore.read-only: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Duplicate"); clicked => { CalStore.peek-menu = ""; CalStore.command("duplicate", ""); } }
             if !CalStore.read-only: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Forward"); clicked => { CalStore.ask("forward", @tr("Forward"), @tr("Send this event to people who are not invited yet."), @tr("To"), @tr("Message (optional)"), "", @tr("Forward")); } }
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("Export as .ics"); clicked => { CalStore.peek-menu = ""; CalStore.command("export-event", ""); } }
@@ -96,18 +97,18 @@ component EventActions inherits VerticalLayout {
 
 // The title, time, place and who invited you, shared by the peek and the full view.
 component EventSummary inherits VerticalLayout {
-    spacing: 6px;
+    spacing: Theme.gap-cal-summary;
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.gap-cal-summary-when;
         Icon { source: @image-url("../icons/calendar.svg"); width: 16px; height: 16px; y: 2px; }
-        Text { text: CalStore.peek.when; color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; horizontal-stretch: 1; }
+        Text { text: CalStore.peek.when; color: Theme.fg; font-size: Theme.text-cal-summary; wrap: word-wrap; horizontal-stretch: 1; }
         if CalStore.peek.recurring: Icon { source: @image-url("../icons/repeat.svg"); width: 16px; height: 16px; y: 2px; tint: Theme.fg-muted; }
         if CalStore.peek.private: Icon { source: @image-url("../icons/lock.svg"); width: 16px; height: 16px; y: 2px; tint: Theme.fg-muted; }
     }
-    if CalStore.peek.location != "": Text { text: @tr("Location: {}", CalStore.peek.location); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
-    if CalStore.peek.organizer != "": Text { text: CalStore.peek.organizer; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
-    if CalStore.peek.counts != "": Text { text: CalStore.peek.counts; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
-    if CalStore.peek.cancelled: Text { text: @tr("This event was cancelled."); color: Theme.danger-text; font-size: 13px * Theme.font-scale; }
+    if CalStore.peek.location != "": Text { text: @tr("Location: {}", CalStore.peek.location); color: Theme.fg-muted; font-size: Theme.text-cal-summary; wrap: word-wrap; }
+    if CalStore.peek.organizer != "": Text { text: CalStore.peek.organizer; color: Theme.fg-muted; font-size: Theme.text-cal-summary; wrap: word-wrap; }
+    if CalStore.peek.counts != "": Text { text: CalStore.peek.counts; color: Theme.fg-muted; font-size: Theme.text-cal-summary; wrap: word-wrap; }
+    if CalStore.peek.cancelled: Text { text: @tr("This event was cancelled."); color: Theme.danger-text; font-size: Theme.text-cal-summary; }
 }
 
 export component EventPeek inherits MenuFrame { variant: MenuFrameVariant.card;
@@ -119,11 +120,11 @@ export component EventPeek inherits MenuFrame { variant: MenuFrameVariant.card;
         x: 16px;
         y: 14px;
         width: parent.width - 32px;
-        spacing: 10px;
+        spacing: Theme.gap-cal-peek;
         alignment: start;
         HorizontalLayout {
-            spacing: 4px;
-            Text { text: CalStore.peek.title; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; wrap: word-wrap; horizontal-stretch: 1; accessible-role: text; }
+            spacing: Theme.gap-cal-peek-title;
+            Text { text: CalStore.peek.title; color: Theme.fg; font-size: Theme.text-cal-peek-title; font-weight: Theme.weight-cal-peek-title; wrap: word-wrap; horizontal-stretch: 1; accessible-role: text; }
             IconButton { icon: @image-url("../icons/close.svg"); size: 26px; tooltip: @tr("Close"); clicked => { CalStore.close-all(); } }
         }
         EventSummary { }
@@ -135,83 +136,83 @@ export component EventFull inherits MenuFrame { variant: MenuFrameVariant.card;
     accessible-role: groupbox;
     accessible-label: @tr("Event details {}", CalStore.peek.title);
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: Theme.pad-cal-full;
+        spacing: Theme.gap-cal-full;
         HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.gap-cal-peek-title;
             height: 30px;
-            Text { text: CalStore.peek.title; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; accessible-role: text; }
+            Text { text: CalStore.peek.title; color: Theme.fg; font-size: Theme.text-cal-full-title; font-weight: Theme.weight-cal-full-title; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; accessible-role: text; }
             IconButton { icon: @image-url("../icons/close.svg"); size: 28px; tooltip: @tr("Close"); clicked => { CalStore.close-all(); } }
         }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 12px;
+                spacing: Theme.gap-cal-full-body;
                 width: parent.width - 14px;
                 EventSummary { }
                 EventActions { full: true; }
                 if AiAccessStore.available && CalStore.peek.has-join: AiMeetingAccess { chat: CalStore.peek.meeting-chat; }
-                if CalStore.detail.loading: Text { text: @tr("Loading details…"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; }
-                if CalStore.detail.error != "": Text { text: CalStore.detail.error; color: Theme.warning; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+                if CalStore.detail.loading: Text { text: @tr("Loading details…"); color: Theme.fg-muted; font-size: Theme.text-cal-full-body; }
+                if CalStore.detail.error != "": Text { text: CalStore.detail.error; color: Theme.warning; font-size: Theme.text-cal-full-body; wrap: word-wrap; }
                 if CalStore.detail.dial-in != "": VerticalLayout {
-                    spacing: 4px;
-                    Text { text: @tr("Dial in"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; }
-                    Text { text: CalStore.detail.dial-in; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+                    spacing: Theme.gap-cal-full-section;
+                    Text { text: @tr("Dial in"); color: Theme.fg; font-size: Theme.text-cal-full-heading; font-weight: Theme.weight-cal-full-heading; }
+                    Text { text: CalStore.detail.dial-in; color: Theme.fg-muted; font-size: Theme.text-cal-full-body; wrap: word-wrap; }
                 }
                 if CalStore.detail.attendees.length > 0 || CalStore.detail.hide-attendees: VerticalLayout {
-                    spacing: 2px;
-                    Text { text: @tr("Attendees"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; }
-                    if CalStore.detail.hide-attendees: Text { text: @tr("The organizer hid the attendee list."); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; }
+                    spacing: Theme.gap-cal-full-list;
+                    Text { text: @tr("Attendees"); color: Theme.fg; font-size: Theme.text-cal-full-heading; font-weight: Theme.weight-cal-full-heading; }
+                    if CalStore.detail.hide-attendees: Text { text: @tr("The organizer hid the attendee list."); color: Theme.fg-muted; font-size: Theme.text-cal-full-body; }
                     for a in CalStore.detail.attendees: Rectangle {
                         height: 26px;
                         accessible-role: text;
                         accessible-label: @tr("{}, {}", a.name, CalFmt.response-text(a.response));
                         HorizontalLayout {
-                            spacing: 10px;
-                            Rectangle { width: 8px; height: 8px; y: 9px; border-radius: 4px; background: CalFmt.response-color(a.response); }
-                            Text { text: a.name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                            Text { text: a.kind == "optional" ? @tr("Optional") : (a.kind == "resource" ? @tr("Room") : ""); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                            Text { text: CalFmt.response-text(a.response); color: CalFmt.response-color(a.response); font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                            spacing: Theme.gap-cal-full-row;
+                            Rectangle { width: 8px; height: 8px; y: 9px; border-radius: Theme.radius-cal-response-dot; background: CalFmt.response-color(a.response); }
+                            Text { text: a.name; color: Theme.fg; font-size: Theme.text-cal-full-body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            Text { text: a.kind == "optional" ? @tr("Optional") : (a.kind == "resource" ? @tr("Room") : ""); color: Theme.fg-subtle; font-size: Theme.text-cal-full-note; vertical-alignment: center; }
+                            Text { text: CalFmt.response-text(a.response); color: CalFmt.response-color(a.response); font-size: Theme.text-cal-full-note; vertical-alignment: center; }
                         }
                     }
                 }
                 if CalStore.detail.proposals.length > 0: VerticalLayout {
-                    spacing: 4px;
-                    Text { text: @tr("Proposed new times"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; }
+                    spacing: Theme.gap-cal-full-section;
+                    Text { text: @tr("Proposed new times"); color: Theme.fg; font-size: Theme.text-cal-full-heading; font-weight: Theme.weight-cal-full-heading; }
                     for p[i] in CalStore.detail.proposals: HorizontalLayout {
                         height: 30px;
-                        spacing: 10px;
+                        spacing: Theme.gap-cal-full-row;
                         accessible-role: text;
                         accessible-label: @tr("{} proposed {}", p.name, p.when);
-                        Text { text: p.name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                        Text { text: p.when; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                        Text { text: p.response == "declined" ? @tr("Declined") : @tr("Tentative"); color: CalFmt.response-color(p.response); font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                        Text { text: p.name; color: Theme.fg; font-size: Theme.text-cal-full-body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: p.when; color: Theme.fg-muted; font-size: Theme.text-cal-full-note; vertical-alignment: center; }
+                        Text { text: p.response == "declined" ? @tr("Declined") : @tr("Tentative"); color: CalFmt.response-color(p.response); font-size: Theme.text-cal-full-note; vertical-alignment: center; }
                         FlexButton { variant: ButtonVariant.toolbar; label: @tr("Accept"); accessible-label: @tr("Accept {}'s proposed time", p.name); clicked => { CalStore.command("accept-proposal", "" + i); } }
                     }
                 }
                 if CalStore.detail.attachments.length > 0: VerticalLayout {
-                    spacing: 2px;
-                    Text { text: @tr("Attachments"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; }
+                    spacing: Theme.gap-cal-full-list;
+                    Text { text: @tr("Attachments"); color: Theme.fg; font-size: Theme.text-cal-full-heading; font-weight: Theme.weight-cal-full-heading; }
                     for f[i] in CalStore.detail.attachments: Rectangle {
                         height: 28px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-cal-attachment;
                         background: fa.has-hover ? Theme.surface-hover : transparent;
                         accessible-role: button;
                         accessible-label: @tr("Attachment {}", f.name);
                         HorizontalLayout {
-                            padding-left: 6px;
-                            spacing: 8px;
+                            padding-left: Theme.pad-cal-attachment-start;
+                            spacing: Theme.gap-cal-attachment;
                             Icon { source: @image-url("../icons/file.svg"); width: 16px; height: 16px; y: 6px; }
-                            Text { text: f.name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                            Text { text: f.size; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                            Text { text: f.name; color: Theme.fg; font-size: Theme.text-cal-full-body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            Text { text: f.size; color: Theme.fg-subtle; font-size: Theme.text-cal-full-note; vertical-alignment: center; }
                         }
                         fa := TouchArea { mouse-cursor: pointer; clicked => { CalStore.command("open-attachment", "" + i); } }
                     }
                 }
                 if CalStore.detail.body != "": VerticalLayout {
-                    spacing: 4px;
-                    Text { text: @tr("Details"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; }
-                    Text { text: CalStore.detail.body; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+                    spacing: Theme.gap-cal-full-section;
+                    Text { text: @tr("Details"); color: Theme.fg; font-size: Theme.text-cal-full-heading; font-weight: Theme.weight-cal-full-heading; }
+                    Text { text: CalStore.detail.body; color: Theme.fg-muted; font-size: Theme.text-cal-full-body; wrap: word-wrap; }
                 }
             }
         }

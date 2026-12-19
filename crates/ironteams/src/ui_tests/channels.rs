@@ -1325,6 +1325,10 @@ fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
     for _ in 0..16 {
         testing::mock_elapsed_time(std::time::Duration::from_millis(50));
     }
+    assert!(
+        !h.app.global::<crate::Motion>().get_scrolling(),
+        "the list is at rest after the wheel"
+    );
     let newest = find_label(&h.app, "↓ Jump to newest");
     assert_eq!(newest.len(), 1, "scrolled away from the newest post");
     assert!(
@@ -1678,13 +1682,7 @@ fn a_filter_that_hides_every_loaded_post_says_so_and_offers_older_posts() {
     assert!(post_ids(&h.app).is_empty());
     assert!(!find_label(&h.app, "No posts by you yet").is_empty());
     assert!(!find_label(&h.app, "Load older posts").is_empty());
-    assert!(
-        find_label(
-            &h.app,
-            "No posts yet. Start the conversation with Post in channel."
-        )
-        .is_empty()
-    );
+    assert!(find_label(&h.app, "No posts yet").is_empty());
     h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("".into())));
     assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
     assert!(find_label(&h.app, "Load older posts").is_empty());
@@ -1818,6 +1816,87 @@ fn one_post_harness(html: &str) -> Harness {
     let h = Harness::with_store(store);
     h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
     h
+}
+
+/// A link of a post, here in a list of its body, opens its own menu on a right click, as in a
+/// chat; its other words open the post's.
+#[test]
+fn a_right_click_on_a_link_of_a_post_opens_that_links_menu() {
+    let h = one_post_harness(
+        "<p>Before you start:</p><ul><li><a href=\"https://example.com/plan\">plan</a> first</li></ul>",
+    );
+    settle();
+    let mut texts: Vec<_> =
+        ElementHandle::find_by_element_type_name(&h.app, "MessageText").collect();
+    texts.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    let (first, item) = (texts.first().unwrap(), texts.last().unwrap());
+    for (e, url) in [(item, "https://example.com/plan"), (first, "")] {
+        let (p, s) = (e.absolute_position(), e.size());
+        let at = LogicalPosition::new(p.x + 6., p.y + s.height / 2.);
+        let w = h.app.window();
+        w.dispatch_event(WindowEvent::PointerMoved { position: at });
+        crate::pointer_pressed(&h.app, at);
+        w.dispatch_event(WindowEvent::PointerPressed {
+            position: at,
+            button: PointerEventButton::Right,
+        });
+        w.dispatch_event(WindowEvent::PointerReleased {
+            position: at,
+            button: PointerEventButton::Right,
+        });
+        crate::right_click_released(&h.app);
+        settle();
+        assert!(h.app.get_menu_open());
+        assert_eq!(h.app.get_menu_link_url(), url);
+        h.app.set_menu_open(false);
+        settle();
+    }
+}
+
+/// A picture of a post, or of a reply in its thread, opens its own menu on a right click.
+#[test]
+fn a_right_click_on_a_picture_of_a_post_or_a_reply_opens_that_pictures_menu() {
+    const POST: &str = "https://pics.invalid/post.png";
+    const REPLY: &str = "https://pics.invalid/reply.png";
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    for (id, parent, url) in [("1000", None, POST), ("1001", Some("1000"), REPLY)] {
+        let mut m = row(id, parent, SARA, "Sara Hassan", "", json!({}));
+        m.content_html = format!(r#"<p>Look</p><p><img src="{url}" width="120" height="90"></p>"#);
+        store.upsert_message(&m).unwrap();
+    }
+    let h = Harness::with_store(store);
+    // Side by side: the thread panel does not cover the post.
+    h.app.window().set_size(LogicalSize::new(1600., 900.));
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    let _log = wire(&h);
+    settle();
+    // Right clicks every picture on screen; the addresses whose menu opened.
+    let opened = || {
+        let mut urls = Vec::new();
+        for e in find_label(&h.app, "Open image 1") {
+            let (l, t, r, b) = edges(&e);
+            let middle = LogicalPosition::new((l + r) / 2., (t + b) / 2.);
+            super::link_hover::right_click(&h.app, middle);
+            if h.app.get_menu_open() {
+                urls.push(h.app.get_menu_image_url().to_string());
+                // The pictures cannot be fetched here: only Open shows.
+                assert_eq!(menu_labels(&h.app), ["Open"]);
+                h.app.set_menu_open(false);
+                settle();
+            }
+        }
+        urls
+    };
+    assert_eq!(opened(), [POST]);
+
+    cs(&h.app).invoke_open_thread("1000".into(), false);
+    settle();
+    // The panel is made when the tree is next read, then slides in.
+    assert_eq!(rows_in(&thread_panel(&h.app).expect("the thread panel")), 2);
+    settle();
+    let urls = opened();
+    assert!(urls.iter().any(|u| u == REPLY), "{urls:?}");
 }
 
 /// Teams draws a post as a card across the post column, its text the card's full width: a short

@@ -207,7 +207,7 @@ fn window_tweaked(home: Home, tweak: impl FnOnce(&mut SettingsEnv)) -> Ui {
 }
 
 /// A window whose engine commands arrive on `tx`, and that may apply the process-wide settings.
-fn window_with(
+pub(super) fn window_with(
     home: Home,
     tx: Option<tokio::sync::mpsc::UnboundedSender<crate::backend::Cmd>>,
     apply_globals: bool,
@@ -1374,6 +1374,88 @@ fn the_chats_page_sets_the_mouse_wheel_speed_and_keeps_it() {
     assert_eq!(Local::load(&config).general.wheel_speed, 1.0);
 }
 
+/// Chats > Ticket links: the pairs the engine learned are listed with how often they were seen, a
+/// prefix with two workspaces says so, and Remove sends that pair to the engine.
+#[test]
+fn the_chats_page_lists_the_ticket_links_and_removes_a_pair() {
+    use crate::backend::settings::SettingsCmd;
+    const EMPTY: &str =
+        "No ticket links yet. They appear after someone in your organization sends a Linear link.";
+    const CONFLICT: &str = "A prefix with two workspaces has its links off until you remove one.";
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("ticket-links"), Some(tx.clone()), false);
+    let app = &ui.app;
+    crate::ui::tickets::install(app, tx);
+    tall_window(app);
+    open_page(app, "chats");
+    while rx.try_recv().is_ok() {}
+    let shown = |label: &str| {
+        for _ in 0..3 {
+            testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        }
+        ElementHandle::find_by_accessible_label(app, label).count()
+    };
+    assert_eq!(
+        shown(EMPTY),
+        1,
+        "nothing learned yet says when links appear"
+    );
+    assert_eq!(shown(CONFLICT), 0);
+
+    let row = |prefix: &str, workspace: &str, seen: u32, conflict: bool| render::TicketRow {
+        prefix: prefix.into(),
+        workspace: workspace.into(),
+        seen,
+        conflict,
+    };
+    UiHandle::new(app.as_weak()).ticket_links(vec![
+        row("AGH", "acme", 14, false),
+        row("OPS", "acme", 5, true),
+        row("OPS", "acme-labs", 1, true),
+    ]);
+    assert_eq!(shown(EMPTY), 0);
+    assert_eq!(shown(CONFLICT), 1);
+    let agh = control(app, "AGH");
+    assert_eq!(
+        agh.accessible_description().as_deref(),
+        Some("linear.app/acme  ·  Seen: 14")
+    );
+    let ops: Vec<ElementHandle> = ElementHandle::find_by_accessible_label(app, "OPS")
+        .filter(|e| e.accessible_role() != Some(AccessibleRole::Text))
+        .collect();
+    assert_eq!(ops.len(), 2, "one row for each workspace of OPS");
+    for (e, workspace) in ops.iter().zip(["acme", "acme-labs"]) {
+        let words = e.accessible_description().unwrap_or_default().to_string();
+        assert!(
+            words.starts_with(&format!("linear.app/{workspace}")),
+            "{words}"
+        );
+        assert!(
+            words.contains("Conflict: links are off until one is removed"),
+            "{words}"
+        );
+    }
+
+    press(app, "Remove AGH linear.app/acme");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Settings(SettingsCmd::RemoveTicketLink(p, w))) if p == "AGH" && w == "acme"
+    ));
+    press(app, "Remove OPS linear.app/acme-labs");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Settings(SettingsCmd::RemoveTicketLink(p, w))) if p == "OPS" && w == "acme-labs"
+    ));
+
+    // The engine's answer after the removals: the conflict is over.
+    UiHandle::new(app.as_weak()).ticket_links(vec![row("AGH", "acme", 14, false)]);
+    assert_eq!(shown(CONFLICT), 0);
+    assert_eq!(
+        control(app, "AGH").accessible_description().as_deref(),
+        Some("linear.app/acme  ·  Seen: 14")
+    );
+}
+
 /// Chats > Reactions: a slot opens the reaction picker above Settings, the reaction picked there
 /// replaces it (an empty slot adds one) and is kept, and Reset to default brings Teams' four back.
 #[test]
@@ -1764,6 +1846,42 @@ fn a_find_result_scrolls_its_setting_into_view() {
 }
 
 #[test]
+fn a_find_result_above_the_scrolled_page_comes_back_into_view() {
+    // The page is already open and scrolled down to a lower setting: the next result's row sits
+    // above the window, at a negative place.
+    let ui = window(Home::new("find-scroll-up"));
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 500.));
+    open_page(app, "appearance");
+    for (query, result, shown) in [
+        (
+            "show avatars",
+            "Result: Show avatars in Appearance",
+            "Show avatars",
+        ),
+        (
+            "font size",
+            "Result: Font size in Appearance",
+            "Larger font",
+        ),
+    ] {
+        control(app, "Find in Settings").set_accessible_value(query);
+        press(app, result);
+        for _ in 0..4 {
+            testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+        }
+        let row = ElementHandle::find_by_accessible_label(app, shown)
+            .next()
+            .unwrap_or_else(|| panic!("{shown:?} is in view"));
+        let (y, h) = (row.absolute_position().y, row.size().height);
+        assert!(
+            y >= 0. && y + h <= 500.,
+            "{shown:?} is in view: y={y} h={h}"
+        );
+    }
+}
+
+#[test]
 fn theme_choice_changes_the_theme_global_live() {
     let ui = window(Home::new("theme"));
     let app = &ui.app;
@@ -1848,7 +1966,8 @@ fn a_mention_colour_change_asks_for_a_redraw() {
         "the loaded messages are drawn again with the new mention colour"
     );
     assert!(rx.try_recv().is_err());
-    press(app, "Message density: Compact");
+    // A message style tried from Customize (the look owns it from L5).
+    store(app).invoke_command("look-set".into(), "ms=flat".into());
     assert!(
         rx.try_recv().is_err(),
         "the mention colour did not change: nothing to draw again"
@@ -1909,38 +2028,66 @@ fn font_size_and_larger_text_scale_the_theme_font() {
     );
 }
 
-/// Appearance > Messages: the style starts as bubbles, the choice is saved to appearance.json and
-/// the next window starts with it; a name that is not a style gives the default.
+/// Customize > Messages (PR L5): the look owns the message style. It starts as Bubbles; a step is
+/// tried like any look change, and Keep saves it in styles.json and writes it back to
+/// appearance.json for older builds (Dense lines as `compact`). The next window starts with it.
+/// The old row on the Appearance page and its command are gone.
 #[test]
 fn the_appearance_page_sets_the_message_style_and_keeps_it() {
+    use appearance::MessageStyle;
+    use appearance::styles::Messages;
     let home = Home::new("message-style");
     let dir = home.paths().config_dir;
     let ui = window(home);
     let app = &ui.app;
     open_page(app, "appearance");
     tall_window(app);
+    for label in ["Message style: Bubbles", "Message style: Flat"] {
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(app, label).count(),
+            0,
+            "{label:?} is not on the page"
+        );
+    }
+    press(app, "Customize");
     assert_eq!(store(app).get_message_style(), "bubbles");
-    assert!(checked(app, "Message style: Bubbles"));
+    assert!(checked(app, "Messages: Bubbles"));
 
-    press(app, "Message style: Flat");
-    assert_eq!(store(app).get_message_style(), "flat");
-    assert!(checked(app, "Message style: Flat"));
+    press(app, "Messages: Flat");
+    assert_eq!(store(app).get_message_style(), "flat", "tried at once");
+    assert!(checked(app, "Messages: Flat"));
     assert_eq!(
         Local::load(&dir).appearance.message_style,
-        appearance::MessageStyle::Flat
+        MessageStyle::Bubbles,
+        "a trial is not written"
     );
-    press(app, "Message style: Compact");
-    let saved = Local::load(&dir).appearance;
-    assert_eq!(saved.message_style, appearance::MessageStyle::Compact);
-    // The density choice is a separate setting and stays as it was.
-    assert_eq!(saved.density, appearance::Density::Comfy);
-    assert!(ui.log.borrow().is_empty());
+    press(app, "Keep");
+    let saved = Local::load(&dir);
+    assert_eq!(
+        saved.styles.choice.and_then(|c| c.changes.messages),
+        Some(Messages::Flat)
+    );
+    assert_eq!(saved.appearance.message_style, MessageStyle::Flat);
+
+    press(app, "Messages: Dense lines");
+    assert_eq!(store(app).get_message_style(), "compact");
+    press(app, "Keep");
+    let saved = Local::load(&dir);
+    assert_eq!(
+        saved.styles.choice.and_then(|c| c.changes.messages),
+        Some(Messages::DenseLines)
+    );
+    assert_eq!(saved.appearance.message_style, MessageStyle::Compact);
+    // The old command does nothing now.
+    store(app).invoke_command("message-style".into(), "flat".into());
+    assert_eq!(store(app).get_message_style(), "compact");
+    assert_eq!(
+        Local::load(&dir).appearance.message_style,
+        MessageStyle::Compact
+    );
 
     let again = window(Home(ui.home.0.clone()));
     assert_eq!(store(&again.app).get_message_style(), "compact");
-
-    store(app).invoke_command("message-style".into(), "irc".into());
-    assert_eq!(store(app).get_message_style(), "bubbles");
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
 
@@ -1982,6 +2129,57 @@ fn the_appearance_page_switches_photos_times_and_reactions_and_keeps_them() {
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
 
+/// The Find box of Settings has a clear button while it holds text.
+#[test]
+fn the_find_box_in_settings_has_a_clear_button() {
+    let ui = window(Home::new("find-clear"));
+    let app = &ui.app;
+    open_page(app, "general");
+    assert!(find_label(app, "Clear search").is_empty());
+    control(app, "Find in Settings").set_accessible_value("sound");
+    assert_eq!(store(app).get_query(), "sound");
+    press(app, "Clear search");
+    assert_eq!(store(app).get_query(), "");
+    assert!(find_label(app, "Clear search").is_empty());
+}
+
+/// "Message density" did nothing, so the row and its search entry are gone. A file saved by an
+/// older version may still hold the choice: it is read without a problem and then ignored.
+#[test]
+fn the_message_density_setting_is_gone_and_an_old_saved_value_is_ignored() {
+    let home = Home::new("density-gone");
+    let dir = home.paths().config_dir;
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("appearance.json"),
+        r#"{"density":"compact","message_style":"flat"}"#,
+    )
+    .unwrap();
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "appearance");
+    tall_window(app);
+    for label in ["Message density: Comfy", "Message density: Compact"] {
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(app, label).count(),
+            0,
+            "{label:?} is not on the page"
+        );
+    }
+    // The rest still loads from the same file: with no styles.json, the look is derived from it
+    // and draws Flat messages.
+    assert_eq!(store(app).get_message_style(), "flat");
+    assert_eq!(
+        appearance::styles_file::from_legacy(Local::load(&dir).appearance.message_style)
+            .changes
+            .messages,
+        Some(appearance::styles::Messages::Flat)
+    );
+    assert!(crate::backend::settings::find("message density").is_empty());
+    assert!(crate::backend::settings::find("comfy").is_empty());
+    assert!(ui.log.borrow().is_empty());
+}
+
 #[test]
 fn local_preferences_round_trip_through_the_temp_home() {
     let home = Home::new("roundtrip");
@@ -1991,8 +2189,9 @@ fn local_preferences_round_trip_through_the_temp_home() {
     open_page(app, "appearance");
     // The page is taller than the window: its last sections are below it.
     tall_window(app);
-    press(app, "Message density: Compact");
-    assert!(app.global::<Theme>().get_compact());
+    // The message style is the look's (Customize > Messages): Keep writes it to appearance.json.
+    store(app).invoke_command("look-set".into(), "ms=flat".into());
+    store(app).invoke_command("look-keep".into(), "".into());
     open_page(app, "files");
     press(app, "Open files in: Desktop app");
     open_page(app, "general");
@@ -2002,7 +2201,10 @@ fn local_preferences_round_trip_through_the_temp_home() {
     press(app, "Microphone: Default microphone (default)");
 
     let saved = Local::load(&dir);
-    assert_eq!(saved.appearance.density, appearance::Density::Compact);
+    assert_eq!(
+        saved.appearance.message_style,
+        appearance::MessageStyle::Flat
+    );
     assert_eq!(
         saved.files.open_office_in,
         crate::backend::settings::OpenFilesIn::Desktop
@@ -2019,9 +2221,8 @@ fn local_preferences_round_trip_through_the_temp_home() {
 
     // A new window over the same home starts with the saved choices.
     let again = window(Home(ui.home.0.clone()));
-    assert_eq!(store(&again.app).get_density(), "compact");
+    assert_eq!(store(&again.app).get_message_style(), "flat");
     assert_eq!(store(&again.app).get_time_format(), "h24");
-    assert!(again.app.global::<Theme>().get_compact());
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
 

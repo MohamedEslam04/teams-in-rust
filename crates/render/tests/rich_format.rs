@@ -3,8 +3,9 @@
 //! synthetic; tags and attributes follow what Teams really sends.
 
 use render::{
-    FontSize, ListItem, RichBlock, RichDoc, RichList, RichTable, Span, Style, TableCell,
-    markdown_to_composer_html, markdown_to_rich, parse_rich_html,
+    FontSize, ListItem, RichBlock, RichDoc, RichList, RichTable, Span, Style, TableCell, TicketMap,
+    markdown_to_composer_html, markdown_to_composer_html_with_tickets, markdown_to_rich,
+    parse_rich_html,
 };
 
 // ---- helpers ----
@@ -1117,4 +1118,106 @@ fn a_teams_codeblock_is_a_code_block() {
 fn bidi_controls_are_dropped_from_composer_text() {
     let doc = parse_rich_html("<p>invoice\u{202e}fdp.exe</p>");
     assert_eq!(doc.blocks, vec![p("invoicefdp.exe")]);
+}
+
+// ---- ticket links on send ----
+
+fn acme() -> TicketMap {
+    let mut m = TicketMap::default();
+    assert!(m.learn("AGH", "acme"));
+    m
+}
+
+fn ticket_link(id_text: &str, id_url: &str) -> String {
+    format!(
+        "<a href=\"https://linear.app/acme/issue/{id_url}\" rel=\"noreferrer noopener\" \
+         title=\"https://linear.app/acme/issue/{id_url}\" target=\"_blank\">{id_text}</a>"
+    )
+}
+
+#[test]
+fn a_known_prefix_is_sent_as_a_link() {
+    assert_eq!(
+        markdown_to_composer_html_with_tickets("done AGH-123 now", &acme()),
+        format!("<p>done {} now</p>", ticket_link("AGH-123", "AGH-123"))
+    );
+}
+
+#[test]
+fn an_unknown_prefix_is_sent_as_plain_text() {
+    assert_eq!(
+        markdown_to_composer_html_with_tickets("see PRO-1 and AGH-2", &acme()),
+        format!("<p>see PRO-1 and {}</p>", ticket_link("AGH-2", "AGH-2"))
+    );
+    assert_eq!(
+        markdown_to_composer_html_with_tickets("see PRO-1", &TicketMap::default()),
+        markdown_to_composer_html("see PRO-1")
+    );
+}
+
+#[test]
+fn a_lowercase_id_keeps_its_text_and_the_url_is_upper_case() {
+    assert_eq!(
+        markdown_to_composer_html_with_tickets("agh-7", &acme()),
+        format!("<p>{}</p>", ticket_link("agh-7", "AGH-7"))
+    );
+}
+
+#[test]
+fn ids_in_code_stay_plain() {
+    assert_eq!(
+        markdown_to_composer_html_with_tickets("`AGH-1`", &acme()),
+        markdown_to_composer_html("`AGH-1`")
+    );
+    assert_eq!(
+        markdown_to_composer_html_with_tickets("```\nAGH-1\n```", &acme()),
+        markdown_to_composer_html("```\nAGH-1\n```")
+    );
+}
+
+#[test]
+fn an_id_inside_an_existing_link_stays_plain() {
+    let src = "[AGH-1](https://example.com/x) https://example.com/AGH-2";
+    assert_eq!(
+        markdown_to_composer_html_with_tickets(src, &acme()),
+        markdown_to_composer_html(src)
+    );
+}
+
+#[test]
+fn an_id_next_to_arabic_text_is_a_link() {
+    let html = markdown_to_composer_html_with_tickets("خلصت AGH-340 ومستني review", &acme());
+    assert!(html.contains(&ticket_link("AGH-340", "AGH-340")), "{html}");
+    assert!(html.starts_with("<p dir=\"rtl\">خلصت "), "{html}");
+}
+
+#[test]
+fn a_conflicting_prefix_stays_plain() {
+    let mut m = acme();
+    assert!(m.learn("AGH", "other"));
+    assert_eq!(
+        markdown_to_composer_html_with_tickets("AGH-1", &m),
+        markdown_to_composer_html("AGH-1")
+    );
+}
+
+#[test]
+fn ids_cut_from_a_longer_word_or_path_stay_plain() {
+    for t in ["XAGH-1", "a/AGH-1", "AGH-1abc", "AGH-1.5"] {
+        assert_eq!(
+            markdown_to_composer_html_with_tickets(t, &acme()),
+            markdown_to_composer_html(t),
+            "{t}"
+        );
+    }
+}
+
+#[test]
+fn ids_in_lists_and_formatting_are_links_too() {
+    let html = markdown_to_composer_html_with_tickets("- **AGH-1**\n> AGH-2", &acme());
+    assert!(
+        html.contains(&ticket_link("<strong>AGH-1</strong>", "AGH-1")),
+        "{html}"
+    );
+    assert!(html.contains(&ticket_link("AGH-2", "AGH-2")), "{html}");
 }

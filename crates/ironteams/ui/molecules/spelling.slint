@@ -136,15 +136,15 @@ export component SpellOverlay inherits Rectangle {
         close-policy: close-on-click-outside;
         Rectangle {
             background: root.c.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-spell-menu;
             border-width: 1px;
             border-color: root.c.border;
-            drop-shadow-blur: 8px;
+            drop-shadow-blur: Theme.elev-spell-menu;
             drop-shadow-color: Fixed.black-60;
             accessible-role: list;
             accessible-label: @tr("Spelling");
             VerticalLayout {
-                padding: 4px;
+                padding: Theme.pad-spell-menu;
                 spacing: 0px;
                 if root.menu-suggestions.length == 0: Rectangle {
                     height: 30px;
@@ -152,7 +152,7 @@ export component SpellOverlay inherits Rectangle {
                         x: 10px;
                         text: @tr("No suggestions");
                         color: root.c.fg-subtle;
-                        font-size: 13px * Theme.font-scale;
+                        font-size: Theme.text-spell-empty;
                         vertical-alignment: center;
                     }
                 }

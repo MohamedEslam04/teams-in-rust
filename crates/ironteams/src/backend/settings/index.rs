@@ -77,6 +77,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "chats",
+        "Chat list rows",
+        "chat list compact comfortable dense small one line height customize view",
+    ),
+    (
+        "chats",
+        "When I jump to a chat with something new",
+        "catch up unread jump notification toast click list marked seen read receipt",
+    ),
+    (
+        "chats",
         "Show time stamps",
         "chat list time timestamp customize view",
     ),
@@ -188,14 +198,57 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("notifications", "Likes and reactions", "notification"),
     ("notifications", "Replies", "notification"),
     ("notifications", "Meeting started", "notification"),
-    ("appearance", "Theme", "dark light mode system colour color"),
-    ("appearance", "Accent colour", "color"),
-    ("appearance", "Message density", "compact comfy"),
     (
         "appearance",
-        "Message style",
-        "bubble bubbles flat lines slack irc layout chat",
+        "Look",
+        "style preset classic calm shape corners spacing layout الشكل كلاسيكي هادئ",
     ),
+    (
+        "appearance",
+        "Customize",
+        "look style corners edges lines spacing motion animations tidy sizes save as my own custom \
+         rename delete messages message style bubble bubbles flat dense lines compact slack irc \
+         تخصيص الزوايا الحواف المسافات الحركة توحيد المقاسات احفظه باسمي الرسائل شكل الرسائل \
+         فقاعات مسطحة سطور متقاربة \
+         layout app bar side top icons app names labels الترتيب شريط التطبيقات جنب فوق أيقونات",
+    ),
+    (
+        "appearance",
+        "List width",
+        "look style customize chat list sidebar width narrow medium wide عرض القائمة ضيق متوسط عريض",
+    ),
+    (
+        "appearance",
+        "Header",
+        "look style customize chat header height tall slim رأس الشات عالي رفيع",
+    ),
+    (
+        "appearance",
+        "Message box",
+        "look style customize composer bar floating card shadow خانة الرسالة شريط عايمة",
+    ),
+    (
+        "appearance",
+        "Chat list",
+        "look style customize layout chat list rows lines cards قائمة الشات الترتيب سطور كروت",
+    ),
+    (
+        "appearance",
+        "Back to default",
+        "look style classic reset look default رجوع للافتراضي إعادة ضبط الشكل",
+    ),
+    (
+        "appearance",
+        "Copy look",
+        "look style share line send clipboard انسخ الشكل مشاركة",
+    ),
+    (
+        "appearance",
+        "Import look",
+        "look style share line paste chip preview استيراد شكل",
+    ),
+    ("appearance", "Theme", "dark light mode system colour color"),
+    ("appearance", "Accent colour", "color"),
     ("appearance", "Show avatars", "photo picture profile hide"),
     (
         "appearance",
@@ -215,11 +268,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     ("appearance", "Interface font", "typeface family text"),
     ("appearance", "Skin tone", "emoji"),
-    (
-        "appearance",
-        "Show app names",
-        "app bar rail sidebar labels",
-    ),
     (
         "appearance",
         "Auto collapse app bar",

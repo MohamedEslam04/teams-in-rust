@@ -1,6 +1,6 @@
 [package]
 name = "ironteams"
-version = "0.2.27"
+version = "0.3.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -53,6 +53,9 @@ teams-proto = { version = "0.0.0", path = "../teams-proto" }
 # server's `transcribe_voice`.
 transcribe = { version = "0.0.0", path = "../transcribe" }
 voice = { version = "0.0.0", path = "../voice" }
+# "Waiting on me": the rule and the working-hours clock, shared with the MCP server's
+# `waiting_on_me`.
+waiting = { version = "0.0.0", path = "../waiting" }
 # Self-updates for Velopack installs (Setup.exe, the .pkg, the AppImage): delta downloads from the
 # GitHub releases, applied on restart or quit. Keep it on the same version as `vpk` in release.yml.
 # `public-utils` only makes `velopack::download` and `velopack::bundle` public (no new dependency):
@@ -66,6 +69,11 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tray = { version = "0.0.0", path = "../tray" }
+# Global shortcuts: keys that work while another app is in front (`global_keys.rs`).
+hotkeys = { version = "0.0.0", path = "../hotkeys" }
+# The host of a link in a message (`markdown.rs`: the address shown after a link whose words are
+# not its address), the same version as `teams-proto`.
+url = "2.5.8"
 webhost = { version = "0.0.0", path = "../webhost" }
 spellbook = "0.4.2"
 

@@ -57,6 +57,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
 /// Chords that other parts of the app keep for themselves (the text boxes, the composer's
 /// formatting, the voice recorder, dictation, the call keys, Find in Settings). A rebind cannot take them.
 /// Ctrl+Shift+1 to 9 (the app bar) are refused in [`check`].
+///
+/// Ctrl+Shift+S, Ctrl+Shift+A and Ctrl+Shift+D answer an incoming call while its toast shows
+/// (audio, video, decline; `app_keys.slint`, as Teams does). Outside a ring Ctrl+Shift+S is
+/// dictation and the other two do nothing; they are reserved so no action can be moved onto them and then be taken over by a ringing call.
 const RESERVED: &[&str] = &[
     "Ctrl+A",
     "Ctrl+C",
@@ -85,6 +89,8 @@ const RESERVED: &[&str] = &[
     "Ctrl+Shift+K",
     "Ctrl+Shift+H",
     "Ctrl+Shift+B",
+    "Ctrl+Shift+A",
+    "Ctrl+Shift+D",
 ];
 
 /// Keys that are not one character, by the name they have in a chord's text.
@@ -454,6 +460,17 @@ pub fn display(id: &str) -> Option<String> {
     BINDINGS.with(|b| b.borrow().display(id))
 }
 
+/// Every chord the window uses now, as text: the customizable ones as bound, the reserved ones and
+/// the app bar's Ctrl+Shift+1 to 9. A global shortcut (`global_keys.rs`) on one of them would take
+/// it from the window.
+pub fn window_chords() -> Vec<String> {
+    let mut out: Vec<String> =
+        BINDINGS.with(|b| b.borrow().chords.iter().map(ToString::to_string).collect());
+    out.extend(RESERVED.iter().map(|r| (*r).to_owned()));
+    out.extend((1..=9).map(|d| format!("Ctrl+Shift+{d}")));
+    out
+}
+
 /// Shows the bindings to the Settings page and the shortcut list.
 fn push(window: &AppWindow) {
     let (rows, customized) = BINDINGS.with(|b| {
@@ -756,6 +773,9 @@ mod tests {
             "Ctrl+Shift+M",
             "Ctrl+Shift+1",
             "Ctrl+Shift+9",
+            // The incoming call's answer keys (with Ctrl+Shift+S above).
+            "Ctrl+Shift+A",
+            "Ctrl+Shift+D",
         ] {
             assert_eq!(
                 b.rebind("search", chord(reserved)),

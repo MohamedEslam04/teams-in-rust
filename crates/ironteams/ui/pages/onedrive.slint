@@ -10,6 +10,7 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { SearchBox } from "../atoms/search_box.slint";
 import { DialogFrame } from "../atoms/dialog_frame.slint";
+import { CardRail } from "../molecules/card_rail.slint";
 import { DriveLook } from "../atoms/file_kind.slint";
 import { DriveFilePicker } from "../organisms/drive_file_picker.slint";
 import { DriveListRow, DriveTile, ForYouCard } from "../organisms/drive_items.slint";
@@ -88,14 +89,14 @@ export component OneDriveView inherits Rectangle {
             width: root.narrow ? 48px : 224px;
             background: Theme.panel;
             VerticalLayout {
-                padding-top: 12px;
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 2px;
+                padding-top: Theme.pad-drive-nav-top;
+                padding-left: Theme.pad-drive-nav-side;
+                padding-right: Theme.pad-drive-nav-side;
+                spacing: Theme.gap-drive-nav;
                 alignment: start;
                 Rectangle {
                     height: 40px;
-                    if !root.narrow: Text { x: 6px; text: @tr("OneDrive"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                    if !root.narrow: Text { x: 6px; text: @tr("OneDrive"); color: Theme.fg; font-size: Theme.text-drive-title; font-weight: Theme.weight-drive-title; vertical-alignment: center; }
                 }
                 for n in [
                     {key: "home", label: @tr("Home"), icon: @image-url("../icons/home.svg")},
@@ -114,7 +115,7 @@ export component OneDriveView inherits Rectangle {
                 }
                 Rectangle {
                     height: 34px;
-                    if !root.narrow: Text { x: 14px; y: 12px; text: @tr("Browse files by"); color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; font-weight: 700; }
+                    if !root.narrow: Text { x: 14px; y: 12px; text: @tr("Browse files by"); color: Theme.fg-subtle; font-size: Theme.text-drive-nav-heading; font-weight: Theme.weight-drive-nav-heading; }
                 }
                 for n in [
                     {key: "people", label: @tr("People"), icon: @image-url("../icons/people.svg")},
@@ -129,7 +130,7 @@ export component OneDriveView inherits Rectangle {
                 }
                 if DriveStore.quick.length > 0: Rectangle {
                     height: 34px;
-                    if !root.narrow: Text { x: 14px; y: 12px; text: @tr("Quick access"); color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; font-weight: 700; }
+                    if !root.narrow: Text { x: 14px; y: 12px; text: @tr("Quick access"); color: Theme.fg-subtle; font-size: Theme.text-drive-nav-heading; font-weight: Theme.weight-drive-nav-heading; }
                 }
                 for q in DriveStore.quick: NavEntry {
                     compact: root.narrow;
@@ -153,9 +154,9 @@ export component OneDriveView inherits Rectangle {
             Rectangle {
                 height: 52px;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 12px;
+                    padding-left: Theme.pad-drive-title-row;
+                    padding-right: Theme.pad-drive-title-row;
+                    spacing: Theme.gap-drive-title-row;
                     Rectangle {
                         horizontal-stretch: 1;
                         min-width: 0px;
@@ -181,9 +182,9 @@ export component OneDriveView inherits Rectangle {
                 clip: true;
                 background: Theme.panel;
                 HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 2px;
+                    padding-left: Theme.pad-drive-command-bar;
+                    padding-right: Theme.pad-drive-command-bar;
+                    spacing: Theme.gap-drive-command-bar;
                     if !root.some: new-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
                         label: @tr("New");
@@ -239,7 +240,7 @@ export component OneDriveView inherits Rectangle {
                     if root.some: Text {
                         text: @tr("{} selected", DriveStore.sel-count);
                         color: Theme.fg-muted;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-drive-selected-count;
                         vertical-alignment: center;
                         accessible-role: text;
                         accessible-label: @tr("{} selected", DriveStore.sel-count);
@@ -275,11 +276,11 @@ export component OneDriveView inherits Rectangle {
                 height: 44px;
                 min-width: 0px;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 6px;
+                    padding-left: Theme.pad-drive-filter-row;
+                    padding-right: Theme.pad-drive-filter-row;
+                    spacing: Theme.gap-drive-filter-row;
                     if DriveStore.section == "home" || DriveStore.section == "shared" || DriveStore.section == "shared-by" || DriveStore.section == "search": HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Theme.gap-drive-filter-pills;
                         for t in [{key: "all", label: @tr("All")}, {key: "word", label: "Word"}, {key: "excel", label: "Excel"}, {key: "powerpoint", label: "PowerPoint"}, {key: "pdf", label: "PDF"}, {key: "more", label: @tr("More")}]: Pill {
                             y: 9px;
                             label: t.label;
@@ -305,14 +306,16 @@ export component OneDriveView inherits Rectangle {
                 clip: true;
                 accessible-role: groupbox;
                 accessible-label: @tr("For you");
-                Text { x: 16px; y: 2px; text: @tr("For you"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; }
-                Flickable {
-                    y: 22px;
-                    height: parent.height - 22px;
-                    content-width: DriveStore.cards.length * 188px + 16px;
-                    for c[i] in DriveStore.cards: ForYouCard {
-                        x: 16px + i * 188px;
-                        y: 2px;
+                Text { x: 16px; y: 2px; text: @tr("For you"); color: Theme.fg-muted; font-size: Theme.text-drive-for-you; font-weight: Theme.weight-drive-for-you; }
+                CardRail {
+                    x: 16px;
+                    y: 24px;
+                    width: parent.width - 32px;
+                    height: parent.height - 24px;
+                    count: DriveStore.cards.length;
+                    card-width: 176px;
+                    gap: 12px;
+                    for c in DriveStore.cards: ForYouCard {
                         c: c;
                         open => { DriveStore.command("card-open", c.id); }
                     }
@@ -324,40 +327,40 @@ export component OneDriveView inherits Rectangle {
                 min-width: 0px;
                 clip: true;
                 HorizontalLayout {
-                    padding-left: 76px;
-                    padding-right: 76px;
-                    spacing: 10px;
+                    padding-left: Theme.pad-drive-columns;
+                    padding-right: Theme.pad-drive-columns;
+                    spacing: Theme.gap-drive-columns;
                     Rectangle {
                         horizontal-stretch: 1;
                         min-width: 80px;
                         accessible-role: button;
                         accessible-label: @tr("Sort by Name");
-                        Text { x: 0px; width: parent.width; text: @tr("Name") + (DriveStore.sort == "name" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+                        Text { x: 0px; width: parent.width; text: @tr("Name") + (DriveStore.sort == "name" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: Theme.text-drive-column-head; font-weight: Theme.weight-drive-column-head; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "name"); } }
                     }
                     if DriveStore.col-modified: Rectangle {
                         width: max(DriveLook.col-modified, 176px);
                         accessible-role: button;
                         accessible-label: @tr("Sort by Modified");
-                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? @tr("Deleted") : (DriveStore.section == "shared-by" ? @tr("Shared") : @tr("Modified"))) + (DriveStore.sort == "modified" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? @tr("Deleted") : (DriveStore.section == "shared-by" ? @tr("Shared") : @tr("Modified"))) + (DriveStore.sort == "modified" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: Theme.text-drive-column-head; font-weight: Theme.weight-drive-column-head; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "modified"); } }
                     }
                     if DriveStore.col-modified-by: Rectangle {
                         width: DriveLook.col-modified-by;
                         accessible-role: button;
                         accessible-label: @tr("Sort by Modified by");
-                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? @tr("Deleted by") : @tr("Modified by")) + (DriveStore.sort == "modified-by" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? @tr("Deleted by") : @tr("Modified by")) + (DriveStore.sort == "modified-by" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: Theme.text-drive-column-head; font-weight: Theme.weight-drive-column-head; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "modified-by"); } }
                     }
                     if DriveStore.col-size: Rectangle {
                         width: DriveLook.col-size;
                         accessible-role: button;
                         accessible-label: @tr("Sort by Size");
-                        Text { x: 0px; width: parent.width; text: @tr("Size") + (DriveStore.sort == "size" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+                        Text { x: 0px; width: parent.width; text: @tr("Size") + (DriveStore.sort == "size" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: Theme.text-drive-column-head; font-weight: Theme.weight-drive-column-head; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "size"); } }
                     }
-                    if DriveStore.col-location: Text { text: @tr("Location"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; width: DriveLook.col-location; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
-                    if DriveStore.col-activity: Text { text: @tr("Activity"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; width: DriveLook.col-activity; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+                    if DriveStore.col-location: Text { text: @tr("Location"); color: Theme.fg-muted; font-size: Theme.text-drive-column-head; font-weight: Theme.weight-drive-column-head; width: DriveLook.col-location; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+                    if DriveStore.col-activity: Text { text: @tr("Activity"); color: Theme.fg-muted; font-size: Theme.text-drive-column-head; font-weight: Theme.weight-drive-column-head; width: DriveLook.col-activity; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
             }
@@ -398,7 +401,7 @@ export component OneDriveView inherits Rectangle {
                 if !DriveStore.loading && DriveStore.rows.length == 0: Text {
                     text: DriveStore.filter != "" ? @tr("No files match the filter") : (DriveStore.no-onedrive ? @tr("This account has no OneDrive in this organization") : (root.bin ? @tr("The recycle bin is empty") : @tr("Nothing here yet")));
                     color: Theme.fg-subtle;
-                    font-size: 14px * Theme.font-scale;
+                    font-size: Theme.text-drive-empty;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -408,13 +411,13 @@ export component OneDriveView inherits Rectangle {
                 height: 28px;
                 background: Theme.panel;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 12px;
+                    padding-left: Theme.pad-drive-status;
+                    padding-right: Theme.pad-drive-status;
+                    spacing: Theme.gap-drive-status;
                     Text {
                         text: DriveStore.status == "Couldn't load this list" ? @tr("Couldn't load this list") : DriveStore.status != "" ? DriveStore.status : (DriveStore.item-count == 1 ? @tr("1 item") : @tr("{} items", DriveStore.item-count));
                         color: DriveStore.status != "" ? Theme.warning : Theme.fg-muted;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-drive-status;
                         vertical-alignment: center;
                         overflow: elide;
                         accessible-role: text;
@@ -424,7 +427,7 @@ export component OneDriveView inherits Rectangle {
                     if DriveStore.more: Text {
                         text: @tr("Load more");
                         color: Theme.accent;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-drive-status-more;
                         vertical-alignment: center;
                         accessible-role: button;
                         accessible-label: @tr("Load more");
@@ -443,15 +446,15 @@ export component OneDriveView inherits Rectangle {
             y: max(8px, min(root.menu-y, root.height - self.height - 8px));
             width: 250px;
             height: items.preferred-height + 12px;
-            border-radius: 6px;
+            border-radius: Theme.radius-menu;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            drop-shadow-blur: 12px;
+            drop-shadow-blur: Theme.elev-menu;
             drop-shadow-color: Fixed.black-90;
             TouchArea { }
             items := VerticalLayout {
-                padding: 6px;
+                padding: Theme.pad-menu;
                 if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Folder"); icon: @image-url("../icons/folder.svg"); clicked => { root.ask-name("new-folder", @tr("New folder"), @tr("Untitled folder")); } }
                 if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Word document"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "word"); root.menu = ""; } }
                 if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Excel workbook"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "excel"); root.menu = ""; } }
@@ -509,10 +512,10 @@ export component OneDriveView inherits Rectangle {
             y: max(8px, (parent.height - self.height) / 2 - 60px);
             height: (DriveStore.prompt-kind == "new-link" ? 252px : 200px) + (root.name-error != "" ? 20px : 0px) + (root.url-error != "" ? 20px : 0px);
             close => { root.close-dialog(); }
-            Text { text: DriveStore.prompt-kind == "new-link" ? @tr("Name") : (DriveStore.prompt-kind == "new-folder" ? @tr("Folder name") : @tr("New name")); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+            Text { text: DriveStore.prompt-kind == "new-link" ? @tr("Name") : (DriveStore.prompt-kind == "new-folder" ? @tr("Folder name") : @tr("New name")); color: Theme.fg-muted; font-size: Theme.text-drive-prompt-label; horizontal-alignment: Theme.start-align; }
             Rectangle {
                 height: 34px;
-                border-radius: 4px;
+                border-radius: Theme.radius-drive-prompt-input;
                 background: Theme.panel;
                 border-width: 1px;
                 border-color: root.name-error != "" ? Theme.danger : (name-input.has-focus ? Theme.accent : Theme.border);
@@ -522,7 +525,7 @@ export component OneDriveView inherits Rectangle {
                     width: parent.width - 20px;
                     text <=> DriveStore.prompt-text;
                     color: Theme.fg;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-drive-prompt-input;
                     single-line: true;
                     vertical-alignment: center;
                     horizontal-alignment: Theme.start-align;
@@ -539,12 +542,12 @@ export component OneDriveView inherits Rectangle {
                     }
                 }
             }
-            if root.name-error != "": Text { text: root.name-error; color: Theme.danger-text; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: text; }
-            Text { visible: DriveStore.prompt-kind == "new-link"; height: DriveStore.prompt-kind == "new-link" ? self.preferred-height : 0px; text: @tr("Web address"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+            if root.name-error != "": Text { text: root.name-error; color: Theme.danger-text; font-size: Theme.text-drive-prompt-error; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: text; }
+            Text { visible: DriveStore.prompt-kind == "new-link"; height: DriveStore.prompt-kind == "new-link" ? self.preferred-height : 0px; text: @tr("Web address"); color: Theme.fg-muted; font-size: Theme.text-drive-prompt-label; horizontal-alignment: Theme.start-align; }
             Rectangle {
                 visible: DriveStore.prompt-kind == "new-link";
                 height: DriveStore.prompt-kind == "new-link" ? 34px : 0px;
-                border-radius: 4px;
+                border-radius: Theme.radius-drive-prompt-input;
                 background: Theme.panel;
                 border-width: 1px;
                 border-color: root.url-error != "" ? Theme.danger : (address-input.has-focus ? Theme.accent : Theme.border);
@@ -554,7 +557,7 @@ export component OneDriveView inherits Rectangle {
                     width: parent.width - 20px;
                     text <=> DriveStore.prompt-text2;
                     color: Theme.fg;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-drive-prompt-input;
                     single-line: true;
                     vertical-alignment: center;
                     accessible-role: text-input;
@@ -567,15 +570,15 @@ export component OneDriveView inherits Rectangle {
                     width: parent.width - 20px;
                     text: "https://";
                     color: Theme.fg-subtle;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-drive-prompt-input;
                     vertical-alignment: center;
                     accessible-role: none;
                 }
             }
-            if root.url-error != "": Text { text: root.url-error; color: Theme.danger-text; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: text; }
+            if root.url-error != "": Text { text: root.url-error; color: Theme.danger-text; font-size: Theme.text-drive-prompt-error; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: text; }
             HorizontalLayout {
                 height: 34px;
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
                 if Theme.rtl: Button { variant: ButtonVariant.flat; label: @tr("OK"); primary: true; clicked => { root.submit-prompt(); } }
                 Button { variant: ButtonVariant.flat; label: @tr("Cancel"); clicked => { root.close-dialog(); } }
@@ -588,10 +591,10 @@ export component OneDriveView inherits Rectangle {
             y: max(8px, (parent.height - self.height) / 2 - 60px);
             height: 150px;
             close => { root.close-dialog(); }
-            Text { text: DriveStore.sel-count == 1 ? @tr("This removes 1 item for good. You cannot get it back.") : @tr("This removes {} items for good. You cannot get them back.", DriveStore.sel-count); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+            Text { text: DriveStore.sel-count == 1 ? @tr("This removes 1 item for good. You cannot get it back.") : @tr("This removes {} items for good. You cannot get them back.", DriveStore.sel-count); color: Theme.fg-muted; font-size: Theme.text-drive-confirm; wrap: word-wrap; }
             HorizontalLayout {
                 height: 34px;
-                spacing: 8px;
+                spacing: Theme.gap-dialog-actions;
                 alignment: end;
                 Button { variant: ButtonVariant.flat; label: @tr("Cancel"); clicked => { root.close-dialog(); } }
                 Button { variant: ButtonVariant.flat;
@@ -642,18 +645,18 @@ export component OneDriveView inherits Rectangle {
                         accessible-label: @tr("Version {}", v.id);
                         accessible-description: @tr("{}, {}, {}", v.when, v.by, v.size);
                         HorizontalLayout {
-                            padding-left: 6px;
-                            spacing: 10px;
+                            padding-left: Theme.pad-drive-version-start;
+                            spacing: Theme.gap-drive-version;
                             VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
-                                Text { text: v.current ? @tr("{} (current)", v.when) : v.when; color: Theme.fg; font-size: 13px * Theme.font-scale; }
-                                Text { text: v.by + " · " + v.size; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; }
+                                Text { text: v.current ? @tr("{} (current)", v.when) : v.when; color: Theme.fg; font-size: Theme.text-drive-version-when; }
+                                Text { text: v.by + " · " + v.size; color: Theme.fg-subtle; font-size: Theme.text-drive-version-by; }
                             }
                             if !v.current: Button { variant: ButtonVariant.flat; y: 5px; label: @tr("Restore {}", v.id); clicked => { DriveStore.command("version-restore", v.id); DriveStore.dialog = ""; } }
                         }
                     }
-                    if DriveStore.versions.length == 0: Text { text: @tr("No earlier versions."); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+                    if DriveStore.versions.length == 0: Text { text: @tr("No earlier versions."); color: Theme.fg-subtle; font-size: Theme.text-drive-version-empty; }
                 }
             }
         }
@@ -670,7 +673,7 @@ export component OneDriveView inherits Rectangle {
                 info := Text {
                     text: DriveStore.info-text;
                     color: Theme.fg;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-drive-info;
                     font-family: Theme.font-code;
                     wrap: word-wrap;
                     accessible-role: text;

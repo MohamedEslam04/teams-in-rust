@@ -243,6 +243,8 @@ impl Engine {
         }
 
         self.store_sync_rows(&convs, &snap, &meta, &channel_info, &members, personal)?;
+        // "Waiting on me" keeps each chat's last message (the store has no sender for it).
+        self.waiting_note_sync(&convs, reads != Reads::Pushed);
         #[cfg(feature = "calls")]
         self.ui.direct_chats_changed();
         {
@@ -257,7 +259,10 @@ impl Engine {
         // (work only: a personal account has no chat aggregator).
         if !personal {
             let e = self.clone();
-            tokio::spawn(async move { e.lists_refresh().await });
+            tokio::spawn(async move {
+                e.lists_refresh().await;
+                e.lists_settle().await;
+            });
         }
         // If a conversation is open, refresh its newest page.
         let cur = self.view.lock().unwrap().current.clone();
