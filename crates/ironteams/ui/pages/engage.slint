@@ -62,7 +62,7 @@ component Disabled inherits Rectangle {
     in property <string> label;
     height: 28px;
     width: lbl.preferred-width + 24px;
-    border-radius: 4px;
+    border-radius: Theme.radius-engage-disabled;
     border-width: 1px;
     border-color: Theme.border;
     opacity: 0.55;
@@ -73,7 +73,7 @@ component Disabled inherits Rectangle {
     lbl := Text {
         text: root.label;
         color: Theme.fg-muted;
-        font-size: 12px * EngageType.scale;
+        font-size: Theme.text-fixed-engage-disabled * EngageType.scale;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -99,34 +99,34 @@ export component EngagePostCard inherits Rectangle {
     accessible-label: root.p.sender;
     accessible-description: root.p.text;
     lay := HorizontalLayout {
-        padding: 14px;
-        spacing: 12px;
+        padding: Theme.pad-engage-post;
+        spacing: Theme.gap-engage-post;
         Avatar { initials: root.p.initials; size: 36px; }
         VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-engage-post-body;
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-engage-post-head;
                 Text {
                     text: root.p.sender;
                     color: Theme.fg;
-                    font-size: 13px * EngageType.scale;
-                    font-weight: 600;
+                    font-size: Theme.text-fixed-engage-sender * EngageType.scale;
+                    font-weight: Theme.weight-engage-sender;
                     overflow: elide;
                 }
-                Text { text: root.p.pending ? @tr("Posting…") : root.p.reply ? @tr("replied · {}", root.p.time) : root.p.time; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
+                Text { text: root.p.pending ? @tr("Posting…") : root.p.reply ? @tr("replied · {}", root.p.time) : root.p.time; color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-time * EngageType.scale; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
             }
             if root.p.text != "": Text {
                 text: root.p.text;
                 color: Theme.fg;
-                font-size: 13px * EngageType.scale;
+                font-size: Theme.text-fixed-engage-text * EngageType.scale;
                 wrap: word-wrap;
             }
             HorizontalLayout {
-                spacing: 14px;
-                Text { text: root.p.likes == 1 ? @tr("1 like") : @tr("{} likes", root.p.likes); color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
-                Text { text: root.p.replies == 1 ? @tr("1 reply") : @tr("{} replies", root.p.replies); color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
-                if root.p.attachments > 0: Text { text: root.p.attachments == 1 ? @tr("1 attachment") : @tr("{} attachments", root.p.attachments); color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
+                spacing: Theme.gap-engage-post-stats;
+                Text { text: root.p.likes == 1 ? @tr("1 like") : @tr("{} likes", root.p.likes); color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-stat * EngageType.scale; vertical-alignment: center; }
+                Text { text: root.p.replies == 1 ? @tr("1 reply") : @tr("{} replies", root.p.replies); color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-stat * EngageType.scale; vertical-alignment: center; }
+                if root.p.attachments > 0: Text { text: root.p.attachments == 1 ? @tr("1 attachment") : @tr("{} attachments", root.p.attachments); color: Theme.fg-subtle; font-size: Theme.text-fixed-engage-stat * EngageType.scale; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 if !root.writable: Disabled { label: @tr("Like"); }
                 if !root.writable: Disabled { label: @tr("Reply"); }
@@ -146,7 +146,7 @@ export component EngagePostCard inherits Rectangle {
                 if root.p.url != "": Text {
                     text: @tr("Open in browser");
                     color: Theme.accent;
-                    font-size: 11px * EngageType.scale;
+                    font-size: Theme.text-fixed-engage-open-web * EngageType.scale;
                     vertical-alignment: center;
                     accessible-role: button;
                     accessible-label: @tr("Open in browser");
@@ -155,7 +155,7 @@ export component EngagePostCard inherits Rectangle {
                 }
             }
             if root.writable && EngageStore.reply-to == root.p.id: HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-engage-reply;
                 Field {
                     variant: FieldVariant.bare;
                     placeholder: @tr("Write a reply");
@@ -194,16 +194,16 @@ export component EngageView inherits Rectangle {
     }
     TouchArea { }
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: Theme.pad-engage-view;
+        spacing: Theme.gap-engage-view;
         HorizontalLayout {
-            spacing: 10px;
+            spacing: Theme.gap-engage-head;
             height: 36px;
             Text {
                 text: EngageStore.title != "" ? EngageStore.title : "Community";
                 color: Theme.fg;
-                font-size: 18px * EngageType.scale;
-                font-weight: 700;
+                font-size: Theme.text-fixed-engage-title * EngageType.scale;
+                font-weight: Theme.weight-engage-title;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -225,9 +225,9 @@ export component EngageView inherits Rectangle {
             border-radius: Theme.radius-engage-new-post;
             background: Theme.surface;
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 10px;
+                padding-left: Theme.pad-engage-new-post;
+                padding-right: Theme.pad-engage-new-post;
+                spacing: Theme.gap-engage-new-post;
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
@@ -253,7 +253,7 @@ export component EngageView inherits Rectangle {
         if EngageStore.notice != "": Text {
             text: EngageStore.notice;
             color: Theme.danger-text;
-            font-size: 12px * EngageType.scale;
+            font-size: Theme.text-fixed-engage-notice * EngageType.scale;
             wrap: word-wrap;
             accessible-role: text;
             accessible-label: @tr("Notice: {}", EngageStore.notice);
@@ -261,7 +261,7 @@ export component EngageView inherits Rectangle {
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-engage-list;
                 alignment: start;
                 if EngageStore.loading && EngageStore.posts.length == 0: SkeletonList {
                     count: 4;
@@ -278,9 +278,9 @@ export component EngageView inherits Rectangle {
                     accessible-role: text;
                     accessible-label: @tr("Error: {}", EngageStore.error);
                     err-lay := HorizontalLayout {
-                        padding: 12px;
-                        spacing: 12px;
-                        Text { text: EngageStore.error; color: Theme.fg; font-size: 13px * EngageType.scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                        padding: Theme.pad-engage-error;
+                        spacing: Theme.gap-engage-error;
+                        Text { text: EngageStore.error; color: Theme.fg; font-size: Theme.text-fixed-engage-error * EngageType.scale; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
                         Button { variant: ButtonVariant.dialog; label: @tr("Try again"); clicked => { EngageStore.command("refresh", ""); } }
                     }
                 }
@@ -292,13 +292,13 @@ export component EngageView inherits Rectangle {
                 }
                 for p in EngageStore.posts: EngagePostCard { p: p; writable: true; }
                 if EngageStore.loading && EngageStore.posts.length > 0: HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-engage-loading;
                     alignment: start;
                     Spinner { }
                     Text {
                         text: @tr("Loading…");
                         color: Theme.fg-subtle;
-                        font-size: 12px * EngageType.scale;
+                        font-size: Theme.text-fixed-engage-loading * EngageType.scale;
                         accessible-role: text;
                         accessible-label: @tr("Loading");
                     }

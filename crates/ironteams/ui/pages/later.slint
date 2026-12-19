@@ -14,7 +14,7 @@ component LaterItem inherits Rectangle {
     callback snooze(string);
     property <bool> reminder: root.data.kind == "reminder";
     height: 98px;
-    border-radius: 4px;
+    border-radius: Theme.radius-later-item;
     background: row-touch.has-hover ? Theme.surface-hover : Theme.panel;
     accessible-role: list-item;
     accessible-label: root.data.preview;
@@ -25,14 +25,14 @@ component LaterItem inherits Rectangle {
         clicked => { root.open(); }
     }
     VerticalLayout {
-        padding: 10px;
-        spacing: 4px;
+        padding: Theme.pad-later-item;
+        spacing: Theme.gap-later-item;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-later-item-head;
             Text {
                 text: root.data.chat + (root.data.author != "" ? "  ·  " + root.data.author : "");
                 color: Theme.fg-muted;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-later-chat;
                 overflow: elide;
                 horizontal-alignment: Theme.start-align;
                 horizontal-stretch: 1;
@@ -40,20 +40,20 @@ component LaterItem inherits Rectangle {
             Text {
                 text: root.reminder ? (root.data.overdue ? @tr("Overdue · {}", root.data.time) : @tr("Due {}", root.data.time)) : @tr("Saved {}", root.data.time);
                 color: root.data.overdue ? Theme.danger : (root.reminder ? Theme.accent : Theme.fg-subtle);
-                font-size: 12px * Theme.font-scale;
-                font-weight: root.reminder ? 700 : 400;
+                font-size: Theme.text-later-status;
+                font-weight: root.reminder ? Theme.weight-later-status-reminder : Theme.weight-later-status;
                 horizontal-stretch: 0;
             }
         }
         Text {
             text: root.data.preview;
             color: Theme.fg;
-            font-size: 13px * Theme.font-scale;
+            font-size: Theme.text-later-preview;
             overflow: elide;
             horizontal-alignment: Theme.start-align;
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-later-item-actions;
             alignment: start;
             open-btn := Button { variant: ButtonVariant.subtle; label: @tr("Open"); clicked => { root.open(); } }
             done-btn := Button { variant: ButtonVariant.subtle; label: @tr("Mark done"); clicked => { root.done(); } }
@@ -80,16 +80,16 @@ export component LaterPage inherits Rectangle {
         alignment: center;
         VerticalLayout {
             width: min(760px, root.width - 32px);
-            padding-top: 16px;
-            padding-bottom: 16px;
-            spacing: 10px;
+            padding-top: Theme.pad-later-page-y;
+            padding-bottom: Theme.pad-later-page-y;
+            spacing: Theme.gap-later-page;
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-later-page-head;
                 Text {
                     text: @tr("Later");
                     color: Theme.fg;
-                    font-size: 20px * Theme.font-scale;
-                    font-weight: 700;
+                    font-size: Theme.text-later-heading;
+                    font-weight: Theme.weight-later-heading;
                     vertical-alignment: center;
                     horizontal-alignment: Theme.start-align;
                     horizontal-stretch: 1;
@@ -100,11 +100,11 @@ export component LaterPage inherits Rectangle {
             ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-later-list;
                     if RemindStore.later.length == 0: Text {
                         text: @tr("Nothing here yet. Use \"Remind me\" or \"Save this message\" in a message's menu.");
                         color: Theme.fg-subtle;
-                        font-size: 13px * Theme.font-scale;
+                        font-size: Theme.text-later-empty;
                         wrap: word-wrap;
                         horizontal-alignment: Theme.start-align;
                     }

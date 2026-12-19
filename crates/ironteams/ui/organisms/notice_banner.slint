@@ -19,7 +19,7 @@ component BannerButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.a11y-label;
     accessible-action-default => { root.clicked(); }
-    Text { text: root.label; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    Text { text: root.label; color: Theme.fg-strong; font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -96,7 +96,7 @@ export component NoticeBanner inherits Rectangle {
     height: !root.two-lines ? 36px
         : root.has-buttons ? 2 * root.text-gap + 2 * root.pad-end + root.wrapped-height + root.button-height
         : max(36px, root.wrapped-height + 2 * root.text-gap + 2 * root.pad-end);
-    border-radius: 6px;
+    border-radius: Theme.radius-notice-banner;
     background: root.saved ? Theme.success-soft : root.banner-info || root.crash-notice ? Theme.info-soft : Theme.danger-soft;
     border-width: 1px;
     border-color: root.saved ? Theme.success : root.banner-info || root.crash-notice ? Theme.accent : Theme.danger;
@@ -105,7 +105,7 @@ export component NoticeBanner inherits Rectangle {
     banner-text := Text {
         text: root.shown-banner;
         color: Theme.fg-strong;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-notice-banner;
         x: Theme.rtl ? root.pad-end + root.close-size + root.text-gap : root.pad-start;
         y: root.two-lines ? root.text-gap + root.pad-end : 0px;
         width: root.two-lines ? root.wrapped-width : root.row-text-width;
@@ -118,7 +118,7 @@ export component NoticeBanner inherits Rectangle {
     }
     // The buttons: beside the text on one line, under it when the text wraps.
     buttons := HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.gap-notice-banner-buttons;
         alignment: start;
         width: root.buttons-width;
         height: root.button-height;
@@ -166,16 +166,16 @@ export component NoticeBanner inherits Rectangle {
         clicked => { root.dismiss-banner(); }
     }
     // Measures the text on one line; never drawn.
-    text-measure := Text { text: root.shown-banner; font-size: 12px * Theme.font-scale; visible: false; }
+    text-measure := Text { text: root.shown-banner; font-size: Theme.text-notice-banner; visible: false; }
     // Measures the text wrapped to the room it has when it wraps; never drawn.
-    wrap-measure := Text { text: root.shown-banner; font-size: 12px * Theme.font-scale; width: root.wrapped-width; wrap: word-wrap; visible: false; }
+    wrap-measure := Text { text: root.shown-banner; font-size: Theme.text-notice-banner; width: root.wrapped-width; wrap: word-wrap; visible: false; }
     // Measures the Show in folder label; never drawn.
-    folder-measure := Text { text: @tr("Show in folder"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    folder-measure := Text { text: @tr("Show in folder"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
     // Measure the buttons' labels; never drawn.
-    browser-measure := Text { text: @tr("Choose browser…"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
-    chrome-measure := Text { text: @tr("Get Chrome"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
-    turn-off-measure := Text { text: @tr("Turn off"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
-    privacy-measure := Text { text: @tr("Privacy settings"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    browser-measure := Text { text: @tr("Choose browser…"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
+    chrome-measure := Text { text: @tr("Get Chrome"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
+    turn-off-measure := Text { text: @tr("Turn off"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
+    privacy-measure := Text { text: @tr("Privacy settings"); font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
     // Measures the action's label; never drawn.
-    action-measure := Text { text: root.shown-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    action-measure := Text { text: root.shown-action; font-size: Theme.text-notice-banner-button; font-weight: Theme.weight-notice-banner-button; visible: false; }
 }
