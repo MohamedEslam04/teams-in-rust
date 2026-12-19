@@ -4,8 +4,8 @@
 //!
 //! *   Buttons and rows are at least 24 px. This measures the controls with a literal height,
 //!     which the resolver does not clamp. Classic's own sizes are frozen: a control Classic already
-//!     draws under 24 px is printed, and Calm may keep it at that size but not make it smaller
-//!     or add one.
+//!     draws under 24 px on one of the screens is printed, and Calm may keep it at that size but
+//!     not make it smaller or add one.
 //! *   Tab puts a focus ring on an icon button, and the ring shows in the drawn frame.
 //! *   No text role a look changed is under 11 px (the resolver's rule).
 //! *   The app bar, the top band and the content panes do not overlap, and an open overlay (a
@@ -414,8 +414,10 @@ fn classic_and_calm_pass_the_accessibility_checks_on_the_style_screens() {
     let s = |ar: bool| scene_of(&app, &window, ar);
 
     let mut problems: Vec<String> = Vec::new();
-    // Classic's controls on each screen: their sizes are the floor Calm may not go under.
-    let mut classic: BTreeMap<String, BTreeMap<String, (f32, f32)>> = BTreeMap::new();
+    // Classic's controls on the twelve screens, per language: their sizes are the floor Calm may
+    // not go under. One floor for all the screens: Calm draws some of Classic's own controls on
+    // other screens (its flat messages name me, as Classic's `messages-flat` does).
+    let mut classic: BTreeMap<&str, BTreeMap<String, (f32, f32)>> = BTreeMap::new();
     for preset in [None, Some(CALM_ID)] {
         let look = if preset.is_some() { "Calm" } else { "Classic" };
         for language in ["en", "ar"] {
@@ -437,10 +439,14 @@ fn classic_and_calm_pass_the_accessibility_checks_on_the_style_screens() {
                             for (k, size) in seen.iter().filter(|(_, sz)| small(**sz)) {
                                 eprintln!("Classic draws under 24 px on {screen}: {k} {size:?}");
                             }
-                            classic.insert(screen, seen);
+                            let floor = classic.entry(language).or_default();
+                            for (k, (w, h)) in seen {
+                                let size = floor.entry(k).or_insert((w, h));
+                                *size = (size.0.min(w), size.1.min(h));
+                            }
                         }
                         Some(_) => {
-                            let floor = classic.get(&screen).cloned().unwrap_or_default();
+                            let floor = classic.get(language).cloned().unwrap_or_default();
                             for (k, (w, h)) in seen.into_iter().filter(|(_, sz)| small(*sz)) {
                                 match floor.get(&k) {
                                     Some(&(cw, ch)) if cw <= w + 0.5 && ch <= h + 0.5 => {}
