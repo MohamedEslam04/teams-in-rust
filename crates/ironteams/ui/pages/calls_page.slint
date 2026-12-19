@@ -31,18 +31,18 @@ component PersonLine inherits Rectangle {
     callback down();
     height: 48px;
     background: line-touch.has-hover ? Theme.surface-hover : transparent;
-    border-radius: 4px;
+    border-radius: Theme.radius-calls-person-row;
     // The buttons sit inside the TouchArea so it keeps its hover while they are pointed at.
     line-touch := TouchArea {
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 4px;
-            spacing: 4px;
+            padding-left: Theme.pad-calls-person-row-start;
+            padding-right: Theme.pad-calls-person-row-end;
+            spacing: Theme.gap-calls-person-row;
             Avatar { size: 32px; y: 8px; initials: root.person.initials; tone: root.person.color; img: root.person.avatar; has-img: root.person.has-avatar; PersonHover { person: root.person.mri; } }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
-                padding-left: 4px;
+                padding-left: Theme.pad-calls-person-text-start;
                 Text { text: root.person.name; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
                 if root.person.detail != "": Text { text: root.person.detail; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
             }
@@ -50,7 +50,7 @@ component PersonLine inherits Rectangle {
                 y: 10px;
                 width: 28px;
                 height: 28px;
-                border-radius: 4px;
+                border-radius: Theme.radius-calls-reorder;
                 background: up-touch.has-hover ? Theme.surface-hover : transparent;
                 accessible-role: button;
                 accessible-label: @tr("Move up");
@@ -99,14 +99,14 @@ component HistoryLine inherits Rectangle {
             }
         }
         HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 12px;
-        spacing: 12px;
+        padding-left: Theme.pad-calls-row-start;
+        padding-right: Theme.pad-calls-row-end;
+        spacing: Theme.gap-calls-row;
         Avatar { size: 36px; y: 10px; initials: root.item.initials; tone: root.item.color; img: root.item.avatar; has-img: root.item.has-avatar; PersonHover { person: root.item.mri; } }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            spacing: 2px;
+            spacing: Theme.gap-calls-row-text;
             Text {
                 text: root.item.name;
                 color: root.item.missed ? Theme.danger-text : Theme.fg;
@@ -116,7 +116,7 @@ component HistoryLine inherits Rectangle {
                 horizontal-alignment: Theme.start-align;
             }
             HorizontalLayout {
-                spacing: 4px;
+                spacing: Theme.gap-calls-history-meta;
                 alignment: start;
                 Icon {
                     width: 14px;
@@ -143,7 +143,7 @@ component HistoryLine inherits Rectangle {
         Rectangle {
             width: 100px;
             if root.item.mri != "": HorizontalLayout {
-                spacing: 2px;
+                spacing: Theme.gap-calls-history-actions;
                 IconButton {
                     y: 12px;
                     size: 32px;
@@ -189,14 +189,14 @@ component VoicemailLine inherits Rectangle {
     clip: true;
     background: vm-touch.has-hover ? Theme.surface-hover : transparent;
     vm-touch := TouchArea { HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 12px;
-        spacing: 12px;
+        padding-left: Theme.pad-calls-row-start;
+        padding-right: Theme.pad-calls-row-end;
+        spacing: Theme.gap-calls-row;
         Avatar { size: 36px; y: 18px; initials: root.item.initials; tone: root.item.color; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            spacing: 2px;
+            spacing: Theme.gap-calls-row-text;
             Text { text: root.item.name; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: root.item.unread ? 700 : 400; overflow: elide; horizontal-alignment: Theme.start-align; }
             Text {
                 text: root.item.transcript != "" ? root.item.transcript : @tr("No transcript");
@@ -272,11 +272,11 @@ export component CallsPage inherits Rectangle {
             width: root.narrow ? 240px : 320px;
             background: Theme.panel;
             VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding: Theme.pad-calls-left;
+                spacing: Theme.gap-calls-left;
                 Text { text: @tr("Calls"); color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; horizontal-alignment: Theme.start-align; }
                 HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-calls-search;
                 query := ClearSearch {
                     horizontal-stretch: 1;
                     label: @tr("Type a name");
@@ -317,7 +317,7 @@ export component CallsPage inherits Rectangle {
                 // A phone number: Call it, in E.164, or say why it can't be called.
                 if CallsPageStore.dial != "": Rectangle {
                     height: 40px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-calls-dial;
                     background: root.can-dial && dial-touch.has-hover ? Theme.surface-hover : Theme.surface;
                     accessible-role: button;
                     accessible-label: @tr("Call {}", CallsPageStore.dial);
@@ -330,9 +330,9 @@ export component CallsPage inherits Rectangle {
                         clicked => { root.dial-now(); }
                     }
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 8px;
+                        padding-left: Theme.pad-calls-dial-side;
+                        padding-right: Theme.pad-calls-dial-side;
+                        spacing: Theme.gap-calls-dial;
                         Icon { source: @image-url("../icons/call-direct.svg"); width: 16px; height: 16px; y: 12px; tint: root.can-dial ? Theme.accent : Theme.fg-subtle; }
                         Text { text: @tr("Call {}", CallsPageStore.dial); color: root.can-dial ? Theme.fg : Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
                     }
@@ -350,7 +350,7 @@ export component CallsPage inherits Rectangle {
                     star => { CallsPageStore.command("speed-toggle", p.mri); }
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-calls-speed-head;
                     Text { text: @tr("Speed dial"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; horizontal-stretch: 1; }
                     // Add: find the person above, then star them (speed dial is kept on this computer).
                     IconButton { icon: @image-url("../icons/plus.svg"); size: 26px; tooltip: @tr("Add to speed dial"); clicked => { query.focus-input(); root.adding = true; } }
@@ -381,7 +381,7 @@ export component CallsPage inherits Rectangle {
                 // Call forwarding: IronTeams can't read or change it yet (Settings › Calls says why).
                 Rectangle {
                     height: 34px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-calls-forwarding;
                     border-width: 1px;
                     border-color: Theme.border;
                     accessible-role: button;
@@ -389,9 +389,9 @@ export component CallsPage inherits Rectangle {
                     accessible-description: @tr("Unknown: IronTeams can't read it yet");
                     accessible-action-default => { SettingsStore.show("calls"); }
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 6px;
+                        padding-left: Theme.pad-calls-forwarding-side;
+                        padding-right: Theme.pad-calls-forwarding-side;
+                        spacing: Theme.gap-calls-forwarding;
                         Icon { source: @image-url("../icons/forward.svg"); width: 14px; height: 14px; y: 10px; }
                         Text { text: @tr("Call forwarding"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
                         // It opens Settings › Calls: a "go to" chevron, pointing the reading way.
@@ -401,7 +401,7 @@ export component CallsPage inherits Rectangle {
                 }
                 // The two links side by side, each half the column, labels centred.
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-calls-links;
                     Pill { label: @tr("View contacts"); horizontal-stretch: 1; clicked => { root.view-contacts(); } }
                     Pill { label: @tr("Call settings"); horizontal-stretch: 1; clicked => { SettingsStore.show("calls"); } }
                 }
@@ -413,9 +413,9 @@ export component CallsPage inherits Rectangle {
             horizontal-stretch: 1;
             HorizontalLayout {
                 height: 56px;
-                padding-left: 16px;
-                padding-right: 12px;
-                spacing: 8px;
+                padding-left: Theme.pad-calls-head-start;
+                padding-right: Theme.pad-calls-head-end;
+                spacing: Theme.gap-calls-head;
                 if !root.narrow: Text { text: @tr("History"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                 for f in [
                     {key: "all", label: @tr("All")},
@@ -526,7 +526,7 @@ export component CallsPage inherits Rectangle {
             accessible-label: @tr("Call actions");
             TouchArea { }
             history-menu := VerticalLayout {
-                padding: 6px;
+                padding: Theme.pad-calls-menu;
                 if root.menu-item.mri != "": MenuItem { variant: MenuItemVariant.file; label: @tr("Call back"); clicked => { root.menu-open = false; CallsPageStore.command("call", root.menu-item.mri); } }
                 if root.menu-item.mri != "": MenuItem { variant: MenuItemVariant.file; label: @tr("Chat"); clicked => { root.menu-open = false; root.open-chat(root.menu-item.mri); } }
                 if root.menu-item.mri != "": MenuItem { variant: MenuItemVariant.file;

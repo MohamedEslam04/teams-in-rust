@@ -17,10 +17,10 @@ import { ScrollView } from "std-widgets.slint";
 // The preview, who joins, and the camera and mic switches under it.
 component PreJoinMedia inherits VerticalLayout {
     in property <Tokens> c: Theme.call;
-    spacing: 12px;
+    spacing: Theme.gap-call-prejoin-media;
     VideoPreview { c: root.c; }
     HorizontalLayout {
-        spacing: 12px;
+        spacing: Theme.gap-call-prejoin-media-row;
         Text {
             text: @tr("Join as {}", CallStore.my-name);
             color: root.c.fg;
@@ -50,7 +50,7 @@ component PreJoinMedia inherits VerticalLayout {
 // Room, which IronTeams cannot use, so they are shown but not offered.
 component PreJoinAudio inherits VerticalLayout {
     in property <Tokens> c: Theme.call;
-    spacing: 12px;
+    spacing: Theme.gap-call-prejoin-audio;
     VerticalLayout {
         RadioRow { c: root.c; label: @tr("Computer audio"); selected: CallStore.prejoin-audio; picked => { CallStore.command("prejoin-audio", "computer"); } }
         RadioRow { c: root.c; label: @tr("Phone audio"); enabled: false; tip: @tr("Phone audio isn't available yet"); }
@@ -74,15 +74,15 @@ export component PreJoin inherits Rectangle {
                 width: parent.width;
                 min-height: sv.visible-height;
                 alignment: center;
-                padding-top: 20px;
-                padding-bottom: 20px;
+                padding-top: Theme.pad-call-prejoin-body-y;
+                padding-bottom: Theme.pad-call-prejoin-body-y;
                 HorizontalLayout {
                     alignment: center;
                     VerticalLayout {
                         width: root.column;
-                        spacing: 16px;
+                        spacing: Theme.gap-call-prejoin-body;
                         VerticalLayout {
-                            spacing: 4px;
+                            spacing: Theme.gap-call-prejoin-heading;
                             Text {
                                 text: @tr("Choose your video and audio options");
                                 color: root.c.fg-muted;
@@ -102,7 +102,7 @@ export component PreJoin inherits Rectangle {
                             }
                         }
                         if root.wide: HorizontalLayout {
-                            spacing: 32px;
+                            spacing: Theme.gap-call-prejoin-columns;
                             alignment: stretch;
                             PreJoinMedia { c: root.c; horizontal-stretch: 1; }
                             VerticalLayout {
@@ -112,7 +112,7 @@ export component PreJoin inherits Rectangle {
                             }
                         }
                         if !root.wide: VerticalLayout {
-                            spacing: 16px;
+                            spacing: Theme.gap-call-prejoin-stack;
                             PreJoinMedia { c: root.c; }
                             PreJoinAudio { c: root.c; }
                         }
@@ -126,11 +126,11 @@ export component PreJoin inherits Rectangle {
             background: root.c.bg;
             Rectangle { y: 0; height: 1px; background: root.c.border; }
             footer := HorizontalLayout {
-                padding-top: 12px;
-                padding-bottom: 12px;
-                padding-left: max(16px, (root.width - root.column) / 2);
-                padding-right: max(16px, (root.width - root.column) / 2);
-                spacing: 8px;
+                padding-top: Theme.pad-call-prejoin-footer-y;
+                padding-bottom: Theme.pad-call-prejoin-footer-y;
+                padding-left: max(Theme.pad-call-prejoin-footer-min, (root.width - root.column) / 2);
+                padding-right: max(Theme.pad-call-prejoin-footer-min, (root.width - root.column) / 2);
+                spacing: Theme.gap-call-prejoin-footer;
                 Text {
                     text: CallStore.error;
                     color: root.c.danger;

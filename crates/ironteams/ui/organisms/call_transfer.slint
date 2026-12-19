@@ -21,8 +21,8 @@ export component TransferCard inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Transfer");
     card := VerticalLayout {
-        padding: 12px;
-        spacing: 10px;
+        padding: Theme.pad-call-popover;
+        spacing: Theme.gap-call-popover;
         Text {
             text: @tr("Transfer");
             color: root.c.fg;
@@ -44,7 +44,7 @@ export component TransferCard inherits Rectangle {
             }
         }
         if root.to-id != "": HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-call-transfer-to;
             Text {
                 text: @tr("To: {}", root.to-name);
                 color: root.c.fg;
@@ -60,7 +60,7 @@ export component TransferCard inherits Rectangle {
         }
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
+            spacing: Theme.gap-call-transfer-buttons;
             Button { c: root.c; variant: ButtonVariant.action;
                 label: @tr("Cancel");
                 clicked => { CallStore.menu = ""; }

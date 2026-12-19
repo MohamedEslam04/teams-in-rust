@@ -41,7 +41,7 @@ component ClipButton inherits Rectangle {
     height: 32px;
     min-width: label-text.preferred-width + 28px;
     horizontal-stretch: 0;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-clip-button;
     border-width: root.primary ? 0 : 1px;
     border-color: Theme.border;
     background: !root.enabled ? Theme.surface-hover : root.primary ? (touch.has-hover ? Theme.accent : Theme.accent-strong) : (touch.has-hover ? Theme.surface-hover : transparent);
@@ -74,7 +74,7 @@ component RecordButton inherits Rectangle {
     callback clicked();
     width: 44px;
     height: 44px;
-    border-radius: 22px;
+    border-radius: self.height / 2;
     border-width: 3px;
     border-color: root.enabled ? Theme.fg : Theme.fg-subtle;
     background: transparent;
@@ -87,7 +87,7 @@ component RecordButton inherits Rectangle {
     Rectangle {
         width: root.recording ? 16px : 30px;
         height: self.width;
-        border-radius: root.recording ? 3px : 15px;
+        border-radius: root.recording ? Theme.radius-call-record-stop : self.width / 2;
         background: root.enabled ? Theme.danger : Theme.fg-subtle;
     }
     TouchArea {
@@ -115,10 +115,10 @@ export component ClipRecorderPanel inherits Rectangle {
         }
     }
     VerticalLayout {
-        padding: 10px;
-        spacing: 8px;
+        padding: Theme.pad-call-clip;
+        spacing: Theme.gap-call-clip;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-call-clip-head;
             Icon { source: @image-url("../icons/video.svg"); width: 18px; height: 18px; y: 5px; tint: Theme.accent; }
             Text {
                 text: @tr("Record video clip");
@@ -142,7 +142,7 @@ export component ClipRecorderPanel inherits Rectangle {
             preview := Rectangle {
                 width: 320px;
                 height: 180px;
-                border-radius: 6px;
+                border-radius: Theme.radius-call-clip-preview;
                 background: Fixed.black;
                 clip: true;
                 if ClipStore.has-picture: Image {
@@ -167,7 +167,7 @@ export component ClipRecorderPanel inherits Rectangle {
                 if root.recorded: Rectangle {
                     width: 48px;
                     height: 48px;
-                    border-radius: 24px;
+                    border-radius: self.height / 2;
                     background: play-take.has-hover ? Fixed.black-cc : Fixed.black-99;
                     accessible-role: button;
                     accessible-label: @tr("Play the clip");
@@ -184,13 +184,13 @@ export component ClipRecorderPanel inherits Rectangle {
                     y: 8px;
                     width: timer.preferred-width + 24px;
                     height: 22px;
-                    border-radius: 11px;
+                    border-radius: self.height / 2;
                     background: Fixed.black-aa;
                     if root.state == "recording": Rectangle {
                         x: 8px;
                         width: 8px;
                         height: 8px;
-                        border-radius: 4px;
+                        border-radius: self.height / 2;
                         background: Theme.danger;
                     }
                     timer := Text {
@@ -213,7 +213,7 @@ export component ClipRecorderPanel inherits Rectangle {
             overflow: elide;
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-call-clip-buttons;
             alignment: center;
             height: 44px;
             if !root.recorded: VerticalLayout {
@@ -261,7 +261,7 @@ export component VideoClipCard inherits Rectangle {
     in property <VideoClipItem> item;
     width: 260px;
     height: 146px;
-    border-radius: 6px;
+    border-radius: Theme.radius-call-clip-card;
     background: Fixed.black;
     clip: true;
     accessible-role: button;
@@ -282,7 +282,7 @@ export component VideoClipCard inherits Rectangle {
     Rectangle {
         width: 44px;
         height: 44px;
-        border-radius: 22px;
+        border-radius: self.height / 2;
         background: touch.has-hover ? Fixed.black-cc : Fixed.black-99;
         Icon { source: @image-url("../icons/play.svg"); width: 20px; height: 20px; tint: Fixed.white; }
     }
@@ -291,7 +291,7 @@ export component VideoClipCard inherits Rectangle {
         y: parent.height - self.height - 8px;
         width: length-text.preferred-width + 12px;
         height: 20px;
-        border-radius: 4px;
+        border-radius: Theme.radius-call-clip-length;
         background: Fixed.black-aa;
         length-text := Text {
             text: VoiceStore.clock(root.item.duration-ms);

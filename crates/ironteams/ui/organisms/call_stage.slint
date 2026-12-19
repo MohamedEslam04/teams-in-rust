@@ -58,7 +58,7 @@ export component Tile inherits Rectangle {
     // A click on the tile opens the person's card: for a person with an MRI, not a bot (`28:`).
     // The floating call's tiles (no menu) open none.
     property <bool> card-enabled: root.menu-enabled && root.p.id != "" && !root.p.id.starts-with("28:");
-    border-radius: 8px;
+    border-radius: Theme.radius-call-tile;
     // The tile's colour (the floating call's tiles are on the window colour).
     in property <brush> fill: root.c.surface;
     // A tile fades in (250 ms) when someone joins or a page of the gallery opens.
@@ -124,12 +124,12 @@ export component Tile inherits Rectangle {
             y: root.height - self.height - 8px;
             height: 24px;
             width: max(0px, min(row.preferred-width, root.width - 16px));
-            border-radius: 4px;
+            border-radius: Theme.radius-call-tile-name;
             background: Fixed.black-99;
             row := HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 6px;
+                padding-left: Theme.pad-call-tile-name-side;
+                padding-right: Theme.pad-call-tile-name-side;
+                spacing: Theme.gap-call-tile-name;
                 Text {
                     text: root.p.me ? @tr("{} (You)", CallStore.tagged-name(root.p)) : CallStore.tagged-name(root.p);
                     color: Fixed.white;
@@ -188,7 +188,7 @@ export component Tile inherits Rectangle {
             y: pill.y;
             width: 24px;
             height: 24px;
-            border-radius: 4px;
+            border-radius: Theme.radius-call-tile-more;
             background: more-touch.has-hover ? Fixed.black-cc : Fixed.black-99;
             opacity: hover.has-hover || more-touch.has-hover ? 1 : 0;
             accessible-role: button;
@@ -250,7 +250,7 @@ component TileMenuRow inherits Rectangle {
     in property <bool> ring: false;
     callback activated();
     height: 36px;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-tile-menu-row;
     border-width: root.ring && root.enabled ? 1px : 0px;
     border-color: root.c.fg-strong;
     background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
@@ -264,9 +264,9 @@ component TileMenuRow inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: Theme.pad-call-tile-menu-row-side;
+        padding-right: Theme.pad-call-tile-menu-row-side;
+        spacing: Theme.gap-call-tile-menu-row;
         opacity: root.enabled ? 1 : 0.4;
         Icon {
             c: root.c;
@@ -321,7 +321,7 @@ component TileMenu inherits Rectangle {
         CallStore.command(name, root.p.id);
         root.close();
     }
-    border-radius: 8px;
+    border-radius: Theme.radius-call-tile-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -347,7 +347,7 @@ component TileMenu inherits Rectangle {
             return reject;
         }
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-call-tile-menu;
             if root.moderate: TileMenuRow {
                 c: root.c;
                 icon: @image-url("../icons/mic-off.svg");
@@ -408,7 +408,7 @@ component PagerArrow inherits Rectangle {
     callback clicked();
     width: 28px;
     height: 28px;
-    border-radius: 4px;
+    border-radius: Theme.radius-call-stage-tool;
     background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
     opacity: root.enabled ? 1 : 0.35;
     accessible-role: button;
@@ -502,15 +502,15 @@ export component ZoomImage inherits Rectangle {
         y: 8px;
         width: tools.preferred-width + 8px;
         height: 36px;
-        border-radius: 6px;
+        border-radius: Theme.radius-call-zoom-bar;
         background: root.c.surface;
         border-width: 1px;
         border-color: root.c.border;
         accessible-role: list;
         accessible-label: @tr("Zoom");
         tools := HorizontalLayout {
-            padding: 4px;
-            spacing: 2px;
+            padding: Theme.pad-call-zoom-bar;
+            spacing: Theme.gap-call-zoom-bar;
             PagerArrow {
                 c: root.c;
                 icon: @image-url("../icons/minus.svg");
@@ -522,7 +522,7 @@ export component ZoomImage inherits Rectangle {
             Rectangle {
                 width: 52px;
                 height: 28px;
-                border-radius: 4px;
+                border-radius: Theme.radius-call-stage-tool;
                 background: fit-touch.has-hover && root.zoomed ? root.c.surface-hover : transparent;
                 opacity: root.zoomed ? 1 : 0.6;
                 accessible-role: button;
@@ -572,11 +572,11 @@ component ContentStage inherits Rectangle {
         : CallStore.kind == "direct" ? CallStore.title : @tr("Someone");
     property <bool> controlling: CallStore.control-mode == "controlling";
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
+        padding: Theme.pad-call-content;
+        spacing: Theme.gap-call-content;
         screen := Rectangle {
             vertical-stretch: 1;
-            border-radius: 8px;
+            border-radius: Theme.radius-call-content-screen;
             clip: true;
             background: Fixed.black;
             border-width: root.controlling ? 2px : 0px;
@@ -658,7 +658,7 @@ component ContentStage inherits Rectangle {
         }
         HorizontalLayout {
             alignment: start;
-            spacing: 8px;
+            spacing: Theme.gap-call-content-bar;
             Icon {
                 c: root.c;
                 source: @image-url("../icons/screen-share.svg");
@@ -741,7 +741,7 @@ component StripArrow inherits Rectangle {
     callback clicked();
     width: 32px;
     height: 32px;
-    border-radius: 16px;
+    border-radius: self.height / 2;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
@@ -765,7 +765,7 @@ component GalleryPager inherits Rectangle {
     width: row.preferred-width;
     height: 28px;
     row := HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-call-pager;
         PagerArrow {
             c: root.c;
             icon: @image-url("../icons/chevron-left.svg");
@@ -902,7 +902,7 @@ export component Stage inherits Rectangle {
         VerticalLayout {
             width: min(560px, root.width - 48px);
             alignment: center;
-            spacing: 14px;
+            spacing: Theme.gap-call-waiting;
             HorizontalLayout {
                 alignment: center;
                 Avatar { c: root.c; initials: CallStore.my-initials; size: 88px; }
@@ -1089,7 +1089,7 @@ export component ViewMenu inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     card := VerticalLayout {
-        padding: 6px;
+        padding: Theme.pad-call-view-menu;
         for item[i] in [
             { mode: "gallery", label: @tr("Gallery"), why: "" },
             { mode: "speaker", label: @tr("Speaker"), why: "" },
@@ -1097,7 +1097,7 @@ export component ViewMenu inherits Rectangle {
         ]: Rectangle {
             property <bool> enabled: item.why == "";
             height: 32px;
-            border-radius: 3px;
+            border-radius: Theme.radius-call-view-row;
             background: touch.has-hover && self.enabled ? root.c.surface-hover : transparent;
             accessible-role: list-item;
             accessible-label: item.label;
@@ -1113,8 +1113,8 @@ export component ViewMenu inherits Rectangle {
                 }
             }
             HorizontalLayout {
-                padding-left: 8px;
-                spacing: 8px;
+                padding-left: Theme.pad-call-view-row-start;
+                spacing: Theme.gap-call-view-row;
                 opacity: parent.enabled ? 1 : 0.4;
                 Text {
                     text: CallStore.view-mode == item.mode ? "✓" : "";
@@ -1144,7 +1144,7 @@ export component ViewMenu inherits Rectangle {
         Rectangle { height: 1px; background: root.c.border; }
         // Where the filmstrip of people goes while someone shares (persisted).
         HorizontalLayout {
-            padding-left: 8px;
+            padding-left: Theme.pad-call-view-heading-start;
             height: 24px;
             Text {
                 text: @tr("Filmstrip");
@@ -1159,7 +1159,7 @@ export component ViewMenu inherits Rectangle {
             { pos: "hidden", label: @tr("Hidden"), aria: @tr("Hide the filmstrip") },
         ]: Rectangle {
             height: 32px;
-            border-radius: 3px;
+            border-radius: Theme.radius-call-view-row;
             background: striptouch.has-hover ? root.c.surface-hover : transparent;
             accessible-role: list-item;
             accessible-label: strip.aria;
@@ -1167,8 +1167,8 @@ export component ViewMenu inherits Rectangle {
             accessible-item-selected: root.fs-pos == strip.pos;
             accessible-action-default => { CallStore.filmstrip-pos = strip.pos; CallStore.menu = ""; }
             HorizontalLayout {
-                padding-left: 8px;
-                spacing: 8px;
+                padding-left: Theme.pad-call-view-row-start;
+                spacing: Theme.gap-call-view-row;
                 Text {
                     text: root.fs-pos == strip.pos ? "✓" : "";
                     width: 12px;
@@ -1192,7 +1192,7 @@ export component ViewMenu inherits Rectangle {
         // Immersive full screen (Esc exits).
         Rectangle {
             height: 32px;
-            border-radius: 3px;
+            border-radius: Theme.radius-call-view-row;
             background: fstouch.has-hover ? root.c.surface-hover : transparent;
             accessible-role: list-item;
             accessible-label: CallStore.fullscreen ? @tr("Exit full screen") : @tr("Full screen");
@@ -1200,8 +1200,8 @@ export component ViewMenu inherits Rectangle {
             accessible-item-selected: CallStore.fullscreen;
             accessible-action-default => { CallStore.fullscreen = !CallStore.fullscreen; CallStore.menu = ""; }
             HorizontalLayout {
-                padding-left: 8px;
-                spacing: 8px;
+                padding-left: Theme.pad-call-view-row-start;
+                spacing: Theme.gap-call-view-row;
                 Text {
                     text: CallStore.fullscreen ? "✓" : "";
                     width: 12px;
