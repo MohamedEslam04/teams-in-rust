@@ -5,7 +5,8 @@
 // named steps, or its note (the high contrast and Reduce motion sentences). A step tries its value
 // with the Keep/Revert bar (`look-set key=value`). The close button and Esc send
 // `look-sheet-close`, which also reverts a look being tried. The Keep/Revert bar of a look being
-// tried is drawn under the title. app.slint hosts it while `SettingsStore.look-sheet-open`.
+// tried is drawn under the title. The tiles and rows scroll between the title and the foot.
+// app.slint hosts it while `SettingsStore.look-sheet-open`.
 //
 // `LookAskLayer` is the name dialog of a custom look: Save as my own, Rename, or Delete's question.
 import { Tokens } from "../tokens/types.slint";
@@ -18,6 +19,7 @@ import { Field } from "../atoms/field.slint";
 import { LookRow, SettingsStore } from "../stores/settings_store.slint";
 import { LookActions, LookLink, LookTileGrid } from "../molecules/settings_widgets.slint";
 import { LookTrialBar } from "look_trial_bar.slint";
+import { ScrollView } from "std-widgets.slint";
 
 // The steps of one row side by side, from the logical start, the one drawn filled. A radio button
 // "<row>: <step>" each, with the step's one-line description.
@@ -155,36 +157,43 @@ export component LookSheet inherits Rectangle {
                     max-w: root.width - 2 * Theme.pad-look-sheet;
                 }
             }
-            LookTileGrid {
-                fill: true;
-                // Only the space above the foot takes the room left.
-                vertical-stretch: 0;
-            }
-            Text {
-                vertical-stretch: 0;
-                text: SettingsStore.look-now();
-                color: root.c.fg;
-                font-size: Theme.font-body;
-                font-weight: Theme.weight-look-group;
-                horizontal-alignment: Theme.start-align;
-                overflow: elide;
-            }
-            LookActions {
-                c: root.c;
-                vertical-stretch: 0;
-            }
-            for r in SettingsStore.look-values: VerticalLayout {
-                spacing: Theme.gap-look-group;
-                if r.group != "": Text {
-                    text: SettingsStore.look-text(r.group);
-                    color: root.c.fg-muted;
-                    font-size: Theme.text-look-group;
-                    font-weight: Theme.weight-look-group;
-                    horizontal-alignment: Theme.start-align;
+            // The tiles and the rows scroll between the pinned title (and bar) and the foot, so
+            // every row is reachable in a short window (560 px).
+            body := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    width: body.visible-width;
+                    height: self.preferred-height;
+                    spacing: Theme.gap-look-sheet;
+                    LookTileGrid {
+                        fill: true;
+                    }
+                    Text {
+                        text: SettingsStore.look-now();
+                        color: root.c.fg;
+                        font-size: Theme.font-body;
+                        font-weight: Theme.weight-look-group;
+                        horizontal-alignment: Theme.start-align;
+                        overflow: elide;
+                    }
+                    LookActions {
+                        c: root.c;
+                    }
+                    for r in SettingsStore.look-values: VerticalLayout {
+                        spacing: Theme.gap-look-group;
+                        if r.group != "": Text {
+                            text: SettingsStore.look-text(r.group);
+                            color: root.c.fg-muted;
+                            font-size: Theme.text-look-group;
+                            font-weight: Theme.weight-look-group;
+                            horizontal-alignment: Theme.start-align;
+                        }
+                        LookSeedRow { c: root.c; r: r; }
+                    }
                 }
-                LookSeedRow { c: root.c; r: r; }
             }
-            Rectangle { vertical-stretch: 1; }
             Rectangle {
                 height: 1px;
                 background: root.c.border;

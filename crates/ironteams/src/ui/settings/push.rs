@@ -118,6 +118,9 @@ fn px(s: &appearance::style_resolve::Sizes, name: &str) -> f32 {
     num(s, name) as f32
 }
 
+/// The height of the chat headers under "Header: slim", in logical pixels.
+const SLIM_HEADER: f32 = 44.;
+
 /// The Slint `SizeTokens` of a style's sizes. A struct literal without `..`, one line per role,
 /// so a field added to `SizeTokens` without its line here fails to compile
 /// (`crates/ironteams/ui/README.md`, "Size roles").
@@ -2643,6 +2646,9 @@ fn size_tokens(s: &appearance::style_resolve::Sizes) -> crate::SizeTokens {
         gap_call_fx_filters: px(s, "gap-call-fx-filters"),
         gap_call_fx_note: px(s, "gap-call-fx-note"),
         gap_call_fx_note_buttons: px(s, "gap-call-fx-note-buttons"),
+        size_header_pane: px(s, "size-header-pane"),
+        size_header_column: px(s, "size-header-column"),
+        size_header_column_plain: px(s, "size-header-column-plain"),
         size_row: px(s, "size-row"),
         size_row_preview: px(s, "size-row-preview"),
         size_row_compact: px(s, "size-row-compact"),
@@ -6414,6 +6420,12 @@ pub(crate) fn size_tokens_read(t: &crate::SizeTokens) -> Vec<(&'static str, i32)
             "gap-call-fx-note-buttons",
             t.gap_call_fx_note_buttons as i32,
         ),
+        ("size-header-pane", t.size_header_pane as i32),
+        ("size-header-column", t.size_header_column as i32),
+        (
+            "size-header-column-plain",
+            t.size_header_column_plain as i32,
+        ),
         ("size-row", t.size_row as i32),
         ("size-row-preview", t.size_row_preview as i32),
         ("size-row-compact", t.size_row_compact as i32),
@@ -6789,9 +6801,17 @@ pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
     let font = |f: &Option<String>| f.as_deref().filter(|f| fonts::installed(f)).map(s);
     t.set_font_code(font(&lk.font_code).unwrap_or_else(|| s("monospace")));
     t.set_font_ui(font(&lk.font_ui).unwrap_or_default());
-    t.set_sizes(size_tokens(&lk.style.sizes));
-    t.set_motion_pct(i32::from(lk.style.motion.0));
     let layout = &lk.style.layout;
+    let mut sizes = size_tokens(&lk.style.sizes);
+    // "Header: slim" (Technical Plan, section 4): the three header roles are 44 px; the call's
+    // chat keeps 60 px (`ChatColumn.slim-header`).
+    if layout.header_slim {
+        sizes.size_header_pane = SLIM_HEADER;
+        sizes.size_header_column = SLIM_HEADER;
+        sizes.size_header_column_plain = SLIM_HEADER;
+    }
+    t.set_sizes(sizes);
+    t.set_motion_pct(i32::from(lk.style.motion.0));
     t.set_layout(crate::LayoutFlags {
         composer_floating: layout.composer_floating,
         header_slim: layout.header_slim,

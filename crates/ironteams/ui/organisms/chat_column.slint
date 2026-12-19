@@ -33,6 +33,9 @@ export component ChatColumn inherits Rectangle {
     in property <int> scroll-tick;
     // The split view's pane: a close button, Esc closes it.
     in property <bool> closable: false;
+    // With a close button, the header follows "Header: slim"; the call's chat passes false and
+    // keeps today's 60 px header.
+    in property <bool> slim-header: true;
     // The close button's tooltip.
     in property <string> close-tip: @tr("Close split view");
     // The split view's pane is the one the keyboard shortcuts go to.
@@ -81,8 +84,8 @@ export component ChatColumn inherits Rectangle {
     }
 
     VerticalLayout {
-        Rectangle {
-            height: root.closable ? 60px : 52px;
+        head := Rectangle {
+            height: root.closable ? (root.slim-header ? Theme.size-header-column : 60px) : Theme.size-header-column-plain;
             background: root.closable ? Theme.panel : Theme.topbar;
             TouchArea {
                 clicked => { root.activated(); }
@@ -139,7 +142,7 @@ export component ChatColumn inherits Rectangle {
                     picked(l) => { root.ai-set-level(l); }
                 }
                 if root.closable: IconButton {
-                    y: 14px;
+                    y: (parent.height - self.height) / 2;
                     icon: @image-url("../icons/close.svg");
                     tooltip: root.close-tip;
                     clicked => { root.close(); }

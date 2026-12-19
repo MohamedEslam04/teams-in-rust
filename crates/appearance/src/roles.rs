@@ -3102,6 +3102,10 @@ pub static ROLES: &[RoleSpec] = &[
     gap("gap-call-fx-filters", 6, 6),
     gap("gap-call-fx-note", 8, 8),
     gap("gap-call-fx-note-buttons", 8, 8),
+    // The chat headers: tall today, 44 px under "Header: slim" (`apply_look`).
+    size("size-header-pane", 60),
+    size("size-header-column", 60),
+    size("size-header-column-plain", 52),
     // The chat list rows (PR L4): Lines, then Cards; compact stays per account.
     size("size-row", 40),
     size("size-row-preview", 56),
