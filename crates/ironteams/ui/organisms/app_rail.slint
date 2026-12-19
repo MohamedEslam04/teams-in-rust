@@ -7,6 +7,7 @@ import { SettingsStore } from "../stores/settings_store.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Motion, PopIn } from "../tokens/motion.slint";
 import { RailApps } from "apps_rail.slint";
+import { Shell } from "../stores/shell.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Tokens } from "../tokens/types.slint";
 
@@ -50,9 +51,10 @@ export component AppRail inherits Rectangle {
                 background: rt.has-hover && !ri.current ? root.c.surface-hover : transparent;
                 animate background { duration: Motion.quick; }
             }
-            // The bar beside the open app grows in from its middle as the app opens (150 ms).
+            // The bar beside the open app grows in from its middle as the app opens (150 ms). It
+            // sits on the start edge: the window's side in English, the content's in Arabic.
             Rectangle {
-                x: 0;
+                x: Shell.start-in(parent.width, 0px, self.width);
                 width: 3px;
                 height: 32px;
                 y: 12px;
@@ -72,7 +74,8 @@ export component AppRail inherits Rectangle {
             }
             if ri.badge-count > 0: PopIn {
                 from-scale: Theme.reduced-motion ? 1.0 : 0.3;
-                x: parent.width / 2 + 2px;
+                // On the icon's end corner (top right in English, top left in Arabic).
+                x: Shell.start-in(parent.width, parent.width / 2 + 2px, self.width);
                 y: 4px;
                 height: 16px;
                 width: max(16px, badge-text.preferred-width + 8px);
