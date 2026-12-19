@@ -50,3 +50,14 @@ organisms/team_menu.slint
 organisms/profile_card.slint
 organisms/profile_modal.slint
 organisms/profile_parts.slint
+# organisms/: the message box (PR 8)
+organisms/composer.slint
+organisms/composer_apps.slint
+organisms/composer_attachments.slint
+organisms/composer_format.slint
+organisms/composer_importance.slint
+organisms/composer_popups.slint
+organisms/composer_send.slint
+organisms/composer_toolbar.slint
+organisms/dictation.slint
+organisms/voice_recorder.slint
