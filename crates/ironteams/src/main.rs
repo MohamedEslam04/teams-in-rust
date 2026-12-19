@@ -1275,7 +1275,8 @@ fn main() -> anyhow::Result<()> {
         let tx = tx.clone();
         let weak = window.as_weak();
         window.global::<MediaStore>().on_command(move |name, arg| {
-            // "Preview" on a theme chip in a message (a chat popout forwards its commands here).
+            // "Preview" on a theme or look chip in a message (a chat popout forwards its commands
+            // here): theme-preview and style-preview.
             if let Some(w) = weak.upgrade()
                 && ui::settings::route_theme_preview(&w, &name, &arg)
             {

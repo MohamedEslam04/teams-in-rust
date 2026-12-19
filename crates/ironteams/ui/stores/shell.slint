@@ -11,7 +11,9 @@
 // places are right as soon as the window is resized (a copy in a global, as
 // `AppsStore.window-width`, is only updated by a `changed` handler, on the next event loop turn).
 import { Theme } from "../tokens/theme.slint";
-import { AppsStore } from "apps_store.slint";
+import { AppsStore, RailFixed } from "apps_store.slint";
+import { AccountStore } from "account_store.slint";
+import { CallsPageStore } from "calls_page_store.slint";
 
 export global Shell {
     // From Rust (the style). The app bar across the top instead of down the side; the chat list's
@@ -39,6 +41,12 @@ export global Shell {
     out property <length> corner-inset: 20px;
     // The gap between the app bar and a flyout or menu it opens.
     out property <length> fly-gap: 4px;
+    // An entry of the app bar across the top (its width and height).
+    out property <length> top-entry: 40px;
+    // What the top bar keeps beside the app bar across the top (the logo, Back and Forward, the
+    // search box at its narrowest, More, my photo, the paddings and gaps), so a narrow window
+    // never pushes them out.
+    out property <length> top-keep: 440px;
 
     // Right-to-left interface language; the shell mirrors with it, so a live language change
     // turns it with no Rust call.
@@ -79,6 +87,22 @@ export global Shell {
     // A box `child-w` wide on the logical start side of a box at `x`, `w` wide, `gap` apart.
     public pure function before(x: length, w: length, child-w: length, gap: length) -> length {
         return root.mirror ? x + w + gap : x - child-w - gap;
+    }
+
+    // A built-in entry of the app bar takes room: shown in Settings, there for the account (a
+    // personal one has no Teams, Calls or OneDrive) and Calls only in a build with calls.
+    public pure function entry-shown(f: RailFixed) -> bool {
+        return f.shown && !AccountStore.hidden(f.key) && (f.key != "calls" || CallsPageStore.available);
+    }
+    // How many of `n` app bar entries fit across the top in a window `ww` wide, with "More apps"
+    // after them: the bar takes at most 40% of the window and leaves the top bar `top-keep`.
+    public pure function top-fit(ww: length, n: int) -> int {
+        return max(0, min(n, floor(min(ww * 0.4, ww - root.top-keep) / root.top-entry) - 1));
+    }
+    // The width of the app bar across the top (Technical Plan, section 4): the entries that fit
+    // and "More apps".
+    public pure function top-apps(ww: length, n: int) -> length {
+        return (root.top-fit(ww, n) + 1) * root.top-entry;
     }
 
     // Below `AppsStore.narrow-width` one pane shows at a time.

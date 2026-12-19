@@ -1,12 +1,13 @@
 // The pinned apps on the left rail (after the fixed Activity, Chat, Teams, Calendar and OneDrive
 // entries), the Store button and "…", and the overlays they open: the right click menu, the
-// "View more apps" flyout and the confirm and input dialog of the app screens.
+// "View more apps" flyout and the confirm and input dialog of the app screens. Also the app bar
+// across the top (`AppBarTop`, the style's App bar: Top), which the top bar holds.
 import { Theme } from "../tokens/theme.slint";
 import { Shell } from "../stores/shell.slint";
 import { Motion } from "../tokens/motion.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { AccountStore } from "../stores/account_store.slint";
-import { AppsStore, RailApp } from "../stores/apps_store.slint";
+import { AppsStore, RailApp, RailItems } from "../stores/apps_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { ScrollView } from "std-widgets.slint";
 import { AppTile } from "../molecules/apps_kit.slint";
@@ -18,6 +19,7 @@ import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { Pill, PillVariant } from "../atoms/chip.slint";
 import { DateTimeField } from "../molecules/date_time_field.slint";
+import { TipSource } from "../atoms/tooltip.slint";
 
 // One field of the app screens' dialog, with the control its kind needs (AppsStore.form-kind*):
 // a text box, Yes / No, or a day picked from a calendar, so a Lists item or a task due date is
@@ -254,6 +256,314 @@ export component RailApps inherits Rectangle {
     }
 }
 
+// One entry of the app bar across the top: the icon only (the name is its accessible label and
+// its tooltip), the open one marked by a bar under it, an unread count on its end corner.
+component TopEntry inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> label;
+    in property <image> glyph;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> letter;
+    in property <color> tone: root.c.accent-strong;
+    in property <bool> active;
+    in property <int> badge;
+    callback clicked();
+    callback context();
+    width: Shell.top-entry;
+    height: Shell.top-entry;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.active ? @tr("Current") : "";
+    accessible-action-default => { root.clicked(); }
+    // The hover fill: a rounded square behind the icon.
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: Theme.radius-rail-item;
+        background: ta.has-hover ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
+    if root.glyph.width > 0: Icon { c: root.c; source: root.glyph; tint: root.active || ta.has-hover ? root.c.accent : root.c.fg-muted; width: 20px; height: 20px; x: (parent.width - 20px) / 2; y: (parent.height - 20px) / 2; }
+    if root.glyph.width == 0: AppTile { c: root.c; icon: root.icon; has-icon: root.has-icon; letter: root.letter; tone: root.tone; size: 22px; x: (parent.width - 22px) / 2; y: (parent.height - 22px) / 2; }
+    // The open app: a bar under its icon, as the side bar has one beside it.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height;
+        width: 16px;
+        height: 3px;
+        border-radius: Theme.radius-rail-mark;
+        background: root.active ? root.c.accent : transparent;
+        animate background { duration: Motion.fast; }
+    }
+    if root.badge > 0: Rectangle {
+        // On the icon's end corner (top right in English, top left in Arabic).
+        x: Shell.start-in(parent.width, parent.width / 2 + 2px, self.width);
+        y: 2px;
+        height: 16px;
+        width: max(16px, top-badge.preferred-width + 8px);
+        border-radius: Theme.radius-rail-badge;
+        background: root.c.unread-badge;
+        accessible-role: text;
+        accessible-label: @tr("{} unread", root.badge);
+        top-badge := Text { text: root.badge > 99 ? "99+" : root.badge; color: root.c.on-badge; font-size: Theme.text-rail-badge; font-weight: Theme.weight-rail-badge; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.context();
+            }
+        }
+        clicked => { root.clicked(); }
+    }
+    // The name, under the entry, as the app's other icon buttons show theirs.
+    TipSource { text: root.label; hovered: ta.has-hover; pressed: ta.pressed; }
+}
+
+// The app bar across the top (the style's App bar: Top; docs/designs/ui-presets-release2.md,
+// Technical Plan, section 4), at the top bar's logical start: the built-in entries, the pinned
+// apps, an app open from "More apps" and the Store, icons only, in the side bar's order, then
+// "More apps". It is `Shell.top-apps` wide: the entries that do not fit are not drawn here but at
+// the top of the "More apps" panel (`TopOverflow`). The entries lie in one row as wide as all of
+// them, cut at the room they have; in Arabic the row runs from the right.
+export component AppBarTop inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <length> window-width;
+    in property <int> activity-unread;
+    in property <int> chats-unread;
+    in-out property <string> view;
+    callback navigate(string);
+    // The entries shown (each `Shell.top-entry` wide) and the room for the ones that fit.
+    property <int> count: round(strip.preferred-width / Shell.top-entry);
+    property <length> room: Shell.top-fit(root.window-width, root.count) * Shell.top-entry;
+    // The place of an entry in the row: reversed in Arabic, as the top bar's own items.
+    pure function flip(i: int) -> int {
+        return Shell.mirror ? -i : 0;
+    }
+    // An entry at `x` in the row fits in the room, counted from the row's logical start.
+    pure function fits(x: length) -> bool {
+        return Shell.start-in(strip.width, x, Shell.top-entry) + Shell.top-entry <= root.room;
+    }
+    width: Shell.top-apps(root.window-width, root.count);
+    height: Shell.top-entry;
+    accessible-role: list;
+    accessible-label: @tr("App bar");
+    Rectangle {
+        x: Shell.start-in(root.width, 0px, self.width);
+        width: root.room;
+        clip: true;
+        strip := HorizontalLayout {
+            x: Shell.start-in(parent.width, 0px, self.width);
+            width: self.preferred-width;
+            height: parent.height;
+            for item[i] in AppsStore.rail-fixed: Rectangle {
+                property <bool> shown: Shell.entry-shown(item);
+                layout-order: root.flip(i);
+                width: self.shown ? Shell.top-entry : 0px;
+                visible: self.shown && root.fits(self.x);
+                TopEntry {
+                    c: root.c;
+                    label: RailItems.label(item.key);
+                    glyph: RailItems.icon(item.key);
+                    // While Settings is open the bar marks none: Settings is what shows.
+                    active: root.view == item.key && !SettingsStore.open;
+                    badge: item.key == "activity" ? root.activity-unread : (item.key == "chat" ? root.chats-unread : 0);
+                    clicked => { root.navigate(item.key); }
+                    // Right click: the menu to move or hide the entry, under the top bar.
+                    context => {
+                        AppsStore.menu-fixed-y = Shell.top-band;
+                        AppsStore.menu-fixed = item.key;
+                    }
+                }
+            }
+            for a[i] in AppsStore.rail: Rectangle {
+                layout-order: root.flip(100 + i);
+                width: Shell.top-entry;
+                visible: root.fits(self.x);
+                TopEntry {
+                    c: root.c;
+                    label: a.name;
+                    icon: a.icon;
+                    has-icon: a.has-icon;
+                    letter: a.letter;
+                    tone: a.color;
+                    active: root.view == a.view && AppsStore.active-app == a.id && !SettingsStore.open;
+                    clicked => {
+                        if SettingsStore.open { SettingsStore.close(); }
+                        AppsStore.command("open-app", a.id);
+                    }
+                    context => {
+                        AppsStore.menu-y = Shell.top-band;
+                        AppsStore.menu-app = a.id;
+                    }
+                }
+            }
+            if AppsStore.has-temp-app && root.view == AppsStore.temp-app.view: Rectangle {
+                layout-order: root.flip(1000);
+                width: Shell.top-entry;
+                visible: root.fits(self.x);
+                TopEntry {
+                    c: root.c;
+                    label: AppsStore.temp-app.name;
+                    icon: AppsStore.temp-app.icon;
+                    has-icon: AppsStore.temp-app.has-icon;
+                    letter: AppsStore.temp-app.letter;
+                    tone: AppsStore.temp-app.color;
+                    active: !SettingsStore.open;
+                    clicked => {
+                        if SettingsStore.open { SettingsStore.close(); }
+                        AppsStore.command("open-app", AppsStore.temp-app.id);
+                    }
+                }
+            }
+            if !AccountStore.hidden("store"): Rectangle {
+                layout-order: root.flip(1001);
+                width: Shell.top-entry;
+                visible: root.fits(self.x);
+                TopEntry {
+                    c: root.c;
+                    label: @tr("Store");
+                    glyph: @image-url("../icons/store.svg");
+                    active: root.view == "store" && !SettingsStore.open;
+                    clicked => {
+                        if SettingsStore.open { SettingsStore.close(); }
+                        if root.view == "store" {
+                            AppsStore.command("store-open", "");
+                        } else {
+                            root.view = "store";
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // "More apps" after the entries that fit: the installed apps, and the entries that do not.
+    TopEntry {
+        x: Shell.start-in(root.width, root.room, self.width);
+        c: root.c;
+        label: @tr("More apps");
+        glyph: @image-url("../icons/more.svg");
+        active: AppsStore.flyout-open;
+        clicked => {
+            if AppsStore.flyout-open {
+                AppsStore.flyout-open = false;
+                AppsStore.command("flyout-close", "");
+            } else {
+                AppsStore.flyout-open = true;
+                AppsStore.command("flyout-open", "");
+            }
+        }
+    }
+}
+
+// One entry of the app bar across the top that did not fit in it, in the "More apps" panel.
+component OverflowRow inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> label;
+    in property <image> glyph;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> letter;
+    in property <color> tone: root.c.accent-strong;
+    in property <bool> active;
+    callback clicked();
+    border-radius: Theme.radius-flyout-row;
+    background: touch.has-hover ? root.c.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.active ? @tr("Current") : "";
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: Theme.pad-flyout-row;
+        padding-right: Theme.pad-flyout-row;
+        spacing: Theme.gap-flyout-row;
+        if root.glyph.width > 0: Icon { c: root.c; source: root.glyph; tint: root.active ? root.c.accent : root.c.fg-muted; width: 20px; height: 20px; y: (parent.height - 20px) / 2; }
+        if root.glyph.width == 0: AppTile { c: root.c; icon: root.icon; has-icon: root.has-icon; letter: root.letter; tone: root.tone; size: 20px; y: (parent.height - 20px) / 2; }
+        Text { text: root.label; color: root.active ? root.c.accent : root.c.fg; font-size: Theme.text-flyout-row-name; vertical-alignment: center; horizontal-alignment: Theme.start-align; horizontal-stretch: 1; overflow: elide; }
+    }
+}
+
+// The entries the app bar across the top had no room for (`AppBarTop`), in its order. The rows
+// are laid out like the bar, one per entry it shows, and only the ones from the first that did
+// not fit are in view.
+component TopOverflow inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <length> window-width;
+    in property <string> view;
+    callback navigate(string);
+    callback opened();
+    property <length> row-h: Shell.top-entry;
+    property <int> count: round(all.preferred-height / root.row-h);
+    property <int> fit: Shell.top-fit(root.window-width, root.count);
+    height: (root.count - root.fit) * root.row-h;
+    Rectangle {
+        clip: true;
+        all := VerticalLayout {
+            y: -root.fit * root.row-h;
+            height: self.preferred-height;
+            for item in AppsStore.rail-fixed: Rectangle {
+                height: Shell.entry-shown(item) ? root.row-h : 0px;
+                visible: Shell.entry-shown(item);
+                OverflowRow {
+                    c: root.c;
+                    label: RailItems.label(item.key);
+                    glyph: RailItems.icon(item.key);
+                    active: root.view == item.key && !SettingsStore.open;
+                    clicked => { root.opened(); root.navigate(item.key); }
+                }
+            }
+            for a in AppsStore.rail: Rectangle {
+                height: root.row-h;
+                OverflowRow {
+                    c: root.c;
+                    label: a.name;
+                    icon: a.icon;
+                    has-icon: a.has-icon;
+                    letter: a.letter;
+                    tone: a.color;
+                    active: root.view == a.view && AppsStore.active-app == a.id && !SettingsStore.open;
+                    clicked => {
+                        root.opened();
+                        if SettingsStore.open { SettingsStore.close(); }
+                        AppsStore.command("open-app", a.id);
+                    }
+                }
+            }
+            if AppsStore.has-temp-app && root.view == AppsStore.temp-app.view: Rectangle {
+                height: root.row-h;
+                OverflowRow {
+                    c: root.c;
+                    label: AppsStore.temp-app.name;
+                    icon: AppsStore.temp-app.icon;
+                    has-icon: AppsStore.temp-app.has-icon;
+                    letter: AppsStore.temp-app.letter;
+                    tone: AppsStore.temp-app.color;
+                    active: !SettingsStore.open;
+                    clicked => {
+                        root.opened();
+                        if SettingsStore.open { SettingsStore.close(); }
+                        AppsStore.command("open-app", AppsStore.temp-app.id);
+                    }
+                }
+            }
+            if !AccountStore.hidden("store"): Rectangle {
+                height: root.row-h;
+                OverflowRow {
+                    c: root.c;
+                    label: @tr("Store");
+                    glyph: @image-url("../icons/store.svg");
+                    active: root.view == "store" && !SettingsStore.open;
+                    clicked => { root.opened(); root.navigate("store"); }
+                }
+            }
+        }
+    }
+}
+
 // One installed app in the flyout.
 component FlyoutRow inherits Rectangle {
     in property <Tokens> c: Theme.content;
@@ -301,6 +611,10 @@ component FlyoutRow inherits Rectangle {
 // The overlays of the app bar. Put it last in the window so it draws over everything.
 export component AppsOverlays inherits Rectangle {
     in property <Tokens> c: Theme.content;
+    // The page open, and the way to open one (an entry of the app bar across the top that did
+    // not fit in it opens from the "More apps" panel).
+    in property <string> view;
+    callback navigate(string);
     // The confirm button of the dialog: the text fields joined by newlines.
     function submit() {
         AppsStore.command("form-submit", AppsStore.form-text1 + "\n" + AppsStore.form-text2 + "\n" + AppsStore.form-text3);
@@ -392,7 +706,8 @@ export component AppsOverlays inherits Rectangle {
             x: Shell.win-x(root.width, Shell.fly-gap, self.width);
             width: 340px;
             height: min(parent.height - 64px, 560px);
-            y: parent.height - self.height - 12px;
+            // Above "More apps" at the bottom of the side bar; under it with the bar across the top.
+            y: Shell.bar-top ? Shell.top-band + Shell.fly-gap : parent.height - self.height - 12px;
             border-radius: Theme.radius-apps-flyout;
             background: root.c.surface;
             border-width: 1px;
@@ -406,9 +721,20 @@ export component AppsOverlays inherits Rectangle {
                 HorizontalLayout {
                     spacing: Theme.gap-apps-flyout-head;
                     Text { text: @tr("Apps"); color: root.c.fg; font-size: Theme.text-apps-flyout-title; font-weight: Theme.weight-apps-flyout-title; vertical-alignment: center; horizontal-stretch: 1; }
-                    Button { c: root.c; variant: ButtonVariant.kit;
+                    // The side bar's names; the bar across the top has none.
+                    if !Shell.bar-top: Button { c: root.c; variant: ButtonVariant.kit;
                         label: AppsStore.rail-collapsed ? @tr("Expand the bar") : @tr("Collapse the bar");
                         clicked => { AppsStore.command("rail-collapse", ""); }
+                    }
+                }
+                if Shell.bar-top: TopOverflow {
+                    c: root.c;
+                    window-width: root.width;
+                    view: root.view;
+                    navigate(v) => { root.navigate(v); }
+                    opened => {
+                        AppsStore.flyout-open = false;
+                        AppsStore.command("flyout-close", "");
                     }
                 }
                 flyout-search := SearchBox {

@@ -209,7 +209,8 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "look style corners edges lines spacing motion animations tidy sizes save as my own custom \
          rename delete messages message style bubble bubbles flat dense lines compact slack irc \
          تخصيص الزوايا الحواف المسافات الحركة توحيد المقاسات احفظه باسمي الرسائل شكل الرسائل \
-         فقاعات مسطحة سطور متقاربة",
+         فقاعات مسطحة سطور متقاربة \
+         layout app bar side top icons app names labels الترتيب شريط التطبيقات جنب فوق أيقونات",
     ),
     (
         "appearance",
@@ -230,6 +231,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "appearance",
         "Back to default",
         "look style classic reset look default رجوع للافتراضي إعادة ضبط الشكل",
+    ),
+    (
+        "appearance",
+        "Copy look",
+        "look style share line send clipboard انسخ الشكل مشاركة",
+    ),
+    (
+        "appearance",
+        "Import look",
+        "look style share line paste chip preview استيراد شكل",
     ),
     ("appearance", "Theme", "dark light mode system colour color"),
     ("appearance", "Accent colour", "color"),
@@ -252,11 +263,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     ("appearance", "Interface font", "typeface family text"),
     ("appearance", "Skin tone", "emoji"),
-    (
-        "appearance",
-        "Show app names",
-        "app bar rail sidebar labels",
-    ),
     (
         "appearance",
         "Auto collapse app bar",

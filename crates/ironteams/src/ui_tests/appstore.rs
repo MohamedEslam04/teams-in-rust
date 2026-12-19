@@ -302,6 +302,23 @@ fn ctrl_shift_digits_open_the_nth_entry_and_the_bar_collapses() {
     assert_eq!(a.store().get_rail_width(), 68.);
 }
 
+#[test]
+fn the_look_sets_icons_only_and_the_collapse_button_still_flips_it() {
+    let a = AppsHarness::open();
+    // The style's App bar: Icons (PR L1), sent by the look.
+    a.run(AppsCmd::RailCollapsed(true));
+    assert_eq!(a.store().get_rail_width(), 52.);
+    a.run(AppsCmd::RailCollapsed(true));
+    assert_eq!(a.store().get_rail_width(), 52., "setting is not flipping");
+    // The bar's own Collapse/Expand button (`rail-collapse`) flips it for the session.
+    a.send("rail-collapse", "");
+    assert_eq!(a.store().get_rail_width(), 68.);
+    a.send("rail-collapse", "");
+    assert_eq!(a.store().get_rail_width(), 52.);
+    a.run(AppsCmd::RailCollapsed(false));
+    assert_eq!(a.store().get_rail_width(), 68.);
+}
+
 // -- S1.2 the flyout ------------------------------------------------------------------------
 
 #[test]
