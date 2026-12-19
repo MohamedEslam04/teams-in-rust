@@ -3,7 +3,7 @@
 # (rule 5 of scripts/check-ui-layers.sh). A sweep PR adds the area it cleaned; this file fails the
 # check when a listed file gets a literal back. Blank lines and # comments are ignored.
 atoms/
-# molecules/ except the call_*, settings_kit and settings_widgets files (still to sweep)
+# molecules/ except the call_* files (still to sweep)
 molecules/apps_kit.slint
 molecules/background_tile.slint
 molecules/calendar_widgets.slint
@@ -51,6 +51,15 @@ organisms/lists.slint
 organisms/chat_list_extras.slint
 organisms/communities_section.slint
 organisms/web_parity.slint
+# the Settings area
+molecules/settings_kit.slint
+molecules/settings_widgets.slint
+organisms/theme_editor.slint
+pages/settings.slint
+pages/settings_pages.slint
+pages/settings_reports_sent.slint
+pages/settings_snippets.slint
+pages/settings_shortcuts.slint
 # organisms/: the message box (PR 8)
 organisms/composer.slint
 organisms/composer_apps.slint
