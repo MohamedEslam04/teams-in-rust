@@ -838,6 +838,115 @@ fn with_the_previews_off_each_chat_row_is_one_line_tall() {
     assert_eq!(row_heights(&h.app), full, "and they grow back");
 }
 
+/// The style's chat list rows (Customize > Chat list), set on the window as `apply_look` does.
+fn set_cards(app: &AppWindow, on: bool) {
+    let t = app.global::<crate::Theme>();
+    let mut layout = t.get_layout();
+    layout.list_cards = on;
+    t.set_layout(layout);
+}
+
+fn list_option(h: &Harness, name: &str, on: bool) {
+    h.runner()(Cmd::Lists(ListsCmd::Option(name.into(), on)));
+}
+
+/// An element's `(x, y, width, height)` in the window.
+fn rect(e: &ElementHandle) -> (f32, f32, f32, f32) {
+    let (p, s) = (e.absolute_position(), e.size());
+    (p.x, p.y, s.width, s.height)
+}
+
+/// Every chat row with the fill drawn inside it (the card under Cards).
+fn rows_and_cards(app: &AppWindow) -> Vec<((f32, f32, f32, f32), (f32, f32, f32, f32))> {
+    let rows: Vec<_> = ElementHandle::find_by_element_type_name(app, "ChatItem")
+        .map(|e| rect(&e))
+        .collect();
+    let cards: Vec<_> = ElementHandle::find_by_element_id(app, "ChatItem::card")
+        .map(|e| rect(&e))
+        .collect();
+    assert_eq!(rows.len(), cards.len());
+    rows.into_iter().zip(cards).collect()
+}
+
+/// Each row's height is `height`, and its fill sits `side` px in from the start and the end and
+/// `top` px down, one `side` shorter than the row (Technical Plan, section 4).
+fn assert_rows(app: &AppWindow, height: f32, side: f32, top: f32) {
+    let all = rows_and_cards(app);
+    assert!(!all.is_empty());
+    for (row, card) in all {
+        assert_eq!(row.3, height, "row {row:?}");
+        assert_eq!(
+            card,
+            (row.0 + side, row.1 + top, row.2 - 2. * side, height - side),
+            "the fill of row {row:?}"
+        );
+    }
+}
+
+/// The row roles per kind: Lines as today (56, 40 and compact 32 px, no margin), Cards (64 and
+/// 48 px with a 6 px margin) and small cards when compact is on (32 px, a 3 px margin).
+#[test]
+fn chat_rows_take_their_height_and_margin_from_the_row_roles_under_lines_and_cards() {
+    let h = harness();
+    wire(&h);
+    let app = &h.app;
+    assert_rows(app, 56., 0., 0.);
+    list_option(&h, "previews", false);
+    assert_rows(app, 40., 0., 0.);
+    list_option(&h, "compact", true);
+    assert_rows(app, 32., 0., 0.);
+
+    set_cards(app, true);
+    assert_rows(app, 32., 3., 1.);
+    list_option(&h, "compact", false);
+    assert_rows(app, 48., 6., 3.);
+    list_option(&h, "previews", true);
+    assert_rows(app, 64., 6., 3.);
+    // A compact account keeps one-line small cards even with the previews on.
+    list_option(&h, "compact", true);
+    assert_rows(app, 32., 3., 1.);
+    list_option(&h, "compact", false);
+
+    set_cards(app, false);
+    assert_rows(app, 56., 0., 0.);
+}
+
+/// Under Cards the star and "…" of a hovered row are drawn inside its card.
+#[test]
+fn under_cards_the_hover_buttons_sit_inside_the_card() {
+    let h = harness();
+    wire(&h);
+    set_cards(&h.app, true);
+    let row = find_label(&h.app, "Ahmed Ali").remove(0);
+    hover(&h.app, &row);
+    let (x, y) = {
+        let (p, s) = (row.absolute_position(), row.size());
+        (p.x + s.width / 2., p.y + s.height / 2.)
+    };
+    let card = rows_and_cards(&h.app)
+        .into_iter()
+        .map(|(_, card)| card)
+        .find(|c| x >= c.0 && x <= c.0 + c.2 && y >= c.1 && y <= c.1 + c.3)
+        .expect("the hovered row's card");
+    // The star is "Favorite" or "Unfavorite", as the chat is.
+    for labels in [&["More options"][..], &["Favorite", "Unfavorite"]] {
+        let label = labels.join(" or ");
+        let b = labels
+            .iter()
+            .flat_map(|l| find_label(&h.app, l))
+            .map(|e| rect(&e))
+            .find(|b| b.2 > 0.)
+            .unwrap_or_else(|| panic!("{label} on the hovered row"));
+        assert!(
+            b.0 >= card.0
+                && b.0 + b.2 <= card.0 + card.2
+                && b.1 >= card.1
+                && b.1 + b.3 <= card.1 + card.3,
+            "{label} {b:?} inside the card {card:?}"
+        );
+    }
+}
+
 /// The button or switch labelled `label` on the Settings page (the list's own menu is closed, so
 /// it is the only one).
 fn settings_control(app: &AppWindow, label: &str) -> ElementHandle {

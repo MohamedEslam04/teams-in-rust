@@ -637,6 +637,9 @@ fn the_look_and_its_recovery_are_found_in_both_languages() {
         ("تخصيص", "Customize"),
         ("الزوايا", "Customize"),
         ("الحركة", "Customize"),
+        ("cards", "Chat list"),
+        ("chat list lines", "Chat list"),
+        ("كروت", "Chat list"),
     ] {
         assert!(
             find(q)

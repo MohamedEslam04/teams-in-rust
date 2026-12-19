@@ -211,6 +211,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "appearance",
+        "Chat list",
+        "look style customize layout chat list rows lines cards قائمة الشات الترتيب سطور كروت",
+    ),
+    (
+        "appearance",
         "Back to default",
         "look style classic reset look default رجوع للافتراضي إعادة ضبط الشكل",
     ),

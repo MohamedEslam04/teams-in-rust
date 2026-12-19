@@ -232,13 +232,17 @@ fn customize_opens_the_sheet_over_the_window_with_settings_closed() {
     open_sheet(app);
     assert!(!store(app).get_open(), "Settings closes");
     assert!(store(app).get_look_sheet_open());
-    // U1b's rows: Shape (corners, edges), Space (spacing), More (motion, tidy sizes).
+    // U1b's rows: Shape (corners, edges), Space (spacing), Layout (L4's chat list), More (motion,
+    // tidy sizes).
     let keys: Vec<String> = store(app)
         .get_look_values()
         .iter()
         .map(|r| format!("{} {}", r.key, r.group))
         .collect();
-    assert_eq!(keys, ["sh Shape", "ed ", "sp Space", "mo More", "nz "]);
+    assert_eq!(
+        keys,
+        ["sh Shape", "ed ", "sp Space", "lr Layout", "mo More", "nz "]
+    );
     assert!(checked(app, "Corners: Classic"));
     assert!(checked(app, "Edges: Classic"));
     assert!(checked(app, "Tidy sizes: Off"));
@@ -485,4 +489,32 @@ fn the_trial_bar_never_covers_the_customize_sheet() {
             command(app, "look-revert", "");
         }
     }
+}
+
+/// PR L4's row: "Chat list" tries Cards, which every window draws from `Theme.layout.list-cards`,
+/// and Keep saves it; Lines is today's list.
+#[test]
+fn the_chat_list_row_tries_cards_and_keep_saves_them() {
+    let ui = window(Home::new("look-list-rows"));
+    let app = &ui.app;
+    let cards = || app.global::<Theme>().get_layout().list_cards;
+    // Tall enough that every row of the sheet is in view.
+    app.window().set_size(LogicalSize::new(1280., 1600.));
+    open_sheet(app);
+    assert!(checked(app, "Chat list: Lines"));
+    assert!(!cards());
+
+    press(app, "Chat list: Cards");
+    assert_eq!(store(app).get_look_trial_seconds(), 15);
+    assert!(checked(app, "Chat list: Cards"));
+    assert!(cards());
+    press(app, "Keep");
+    assert_eq!(
+        saved(&ui).expect("a kept look").changes.list_rows,
+        Some(appearance::styles::ListRows::Cards)
+    );
+
+    press(app, "Chat list: Lines");
+    assert!(!cards());
+    assert!(checked(app, "Chat list: Lines"));
 }

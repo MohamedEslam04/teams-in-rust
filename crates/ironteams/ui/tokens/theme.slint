@@ -190,7 +190,7 @@ export global Theme {
     // Slint does not mirror layouts, so only text alignment follows it (`start-align`).
     in-out property <bool> rtl: @tr("text direction" => "ltr") == "rtl";
     // The style's layout choices that are on or off (`LayoutFlags`), Classic's values until Rust
-    // sets them. `line(c)` reads `line-fg-subtle`; nothing reads the others yet.
+    // sets them. `line(c)` reads `line-fg-subtle`; the chat list rows read `list-cards`.
     in-out property <LayoutFlags> layout: {
         composer-floating: false,
         header-slim: false,
@@ -2721,11 +2721,23 @@ export global Theme {
         gap-call-fx-filters: 6px,
         gap-call-fx-note: 8px,
         gap-call-fx-note-buttons: 8px,
+        size-row: 40px,
+        size-row-preview: 56px,
+        size-row-compact: 32px,
+        size-row-avatar: 32px,
+        size-row-avatar-compact: 20px,
+        size-card-row: 48px,
+        size-card-row-preview: 64px,
+        size-card-row-compact: 32px,
+        pad-list-card: 6px,
+        pad-list-card-compact: 3px,
+        radius-list-card: 8px,
         line-card: 1px,
         line-bubble: 0px,
         line-menu: 1px,
         line-dialog: 1px,
         line-composer: 1px,
+        line-list-card: 1px,
         radius-cal-event: 4px,
         pad-cal-event-start: 8px,
         pad-cal-event-end: 4px,
@@ -5499,11 +5511,23 @@ export global Theme {
     out property <length> gap-call-fx-filters: sizes.gap-call-fx-filters;
     out property <length> gap-call-fx-note: sizes.gap-call-fx-note;
     out property <length> gap-call-fx-note-buttons: sizes.gap-call-fx-note-buttons;
+    out property <length> size-row: sizes.size-row;
+    out property <length> size-row-preview: sizes.size-row-preview;
+    out property <length> size-row-compact: sizes.size-row-compact;
+    out property <length> size-row-avatar: sizes.size-row-avatar;
+    out property <length> size-row-avatar-compact: sizes.size-row-avatar-compact;
+    out property <length> size-card-row: sizes.size-card-row;
+    out property <length> size-card-row-preview: sizes.size-card-row-preview;
+    out property <length> size-card-row-compact: sizes.size-card-row-compact;
+    out property <length> pad-list-card: sizes.pad-list-card;
+    out property <length> pad-list-card-compact: sizes.pad-list-card-compact;
+    out property <length> radius-list-card: sizes.radius-list-card;
     out property <length> line-card: sizes.line-card;
     out property <length> line-bubble: sizes.line-bubble;
     out property <length> line-menu: sizes.line-menu;
     out property <length> line-dialog: sizes.line-dialog;
     out property <length> line-composer: sizes.line-composer;
+    out property <length> line-list-card: sizes.line-list-card;
     out property <length> radius-cal-event: sizes.radius-cal-event;
     out property <length> pad-cal-event-start: sizes.pad-cal-event-start;
     out property <length> pad-cal-event-end: sizes.pad-cal-event-end;

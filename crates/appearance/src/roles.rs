@@ -3102,12 +3102,29 @@ pub static ROLES: &[RoleSpec] = &[
     gap("gap-call-fx-filters", 6, 6),
     gap("gap-call-fx-note", 8, 8),
     gap("gap-call-fx-note-buttons", 8, 8),
+    // The chat list rows (PR L4): Lines, then Cards; compact stays per account.
+    size("size-row", 40),
+    size("size-row-preview", 56),
+    size("size-row-compact", 32),
+    size("size-row-avatar", 32),
+    size("size-row-avatar-compact", 20),
+    size("size-card-row", 48),
+    size("size-card-row-preview", 64),
+    size("size-card-row-compact", 32),
+    pad("pad-list-card", 6, 6),
+    pad("pad-list-card-compact", 3, 4),
+    // The small card (compact on), 32 px with its margin.
+    RoleSpec {
+        cap: Some(Cap::Role("size-card-row-compact")),
+        ..row("radius-list-card", RoleKind::Radius, 8, 8)
+    },
     line("line-card", 1, Surface::Card),
     // A bubble has no border in Classic; `Lines` gives it one.
     line("line-bubble", 0, Surface::Bubble),
     line("line-menu", 1, Surface::Menu),
     line("line-dialog", 1, Surface::Dialog),
     line("line-composer", 1, Surface::MessageBox),
+    line("line-list-card", 1, Surface::ListCard),
     radius("radius-cal-event", 4, 4, 8),
     pad("pad-cal-event-start", 8, 8),
     pad("pad-cal-event-end", 4, 4),
@@ -3532,7 +3549,7 @@ mod tests {
         );
     }
 
-    /// C8's line roles: one per covered surface but list cards (L4), each a covered surface's.
+    /// C8's line roles and L4's list card line: one per covered surface, each a covered surface's.
     #[test]
     fn line_roles_belong_to_a_covered_surface() {
         let lines: Vec<(&str, i32, Option<Surface>)> = ROLES
@@ -3548,6 +3565,7 @@ mod tests {
                 ("line-menu", 1, Some(Surface::Menu)),
                 ("line-dialog", 1, Some(Surface::Dialog)),
                 ("line-composer", 1, Some(Surface::MessageBox)),
+                ("line-list-card", 1, Some(Surface::ListCard)),
             ]
         );
     }
