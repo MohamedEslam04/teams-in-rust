@@ -23,27 +23,27 @@ export component ForwardDialog inherits Rectangle {
 
     width: 460px;
     height: 520px;
-    border-radius: 8px;
+    border-radius: Theme.radius-forward-dialog;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-forward-dialog;
     drop-shadow-color: Fixed.black-a0;
 
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: Theme.pad-forward-dialog;
+        spacing: Theme.gap-forward-dialog;
         HorizontalLayout {
             height: 28px;
-            Text { text: @tr("Forward"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; }
+            Text { text: @tr("Forward"); color: Theme.fg; font-size: Theme.text-forward-title; font-weight: Theme.weight-forward-title; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; }
             IconButton { icon: @image-url("../icons/close.svg"); size: 28px; tooltip: @tr("Close"); clicked => { root.cancel(); } }
         }
 
         // A fixed height: the list below takes the room that is left, never this label.
-        Text { height: 16px; vertical-stretch: 0; text: @tr("Add recipients"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+        Text { height: 16px; vertical-stretch: 0; text: @tr("Add recipients"); color: Theme.fg-muted; font-size: Theme.text-forward-label; horizontal-alignment: Theme.start-align; }
         Rectangle {
             height: 32px;
-            border-radius: 4px;
+            border-radius: Theme.radius-forward-search-box;
             background: Theme.panel;
             border-width: 1px;
             border-color: recipient-input.has-focus ? Theme.accent : Theme.border;
@@ -51,7 +51,7 @@ export component ForwardDialog inherits Rectangle {
                 x: 10px;
                 width: parent.width - 20px;
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-forward-search-input;
                 single-line: true;
                 vertical-alignment: center;
                 horizontal-alignment: Theme.start-align;
@@ -67,21 +67,21 @@ export component ForwardDialog inherits Rectangle {
                 horizontal-alignment: Theme.start-align;
                 text: @tr("Search chats and channels");
                 color: Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-forward-search-hint;
                 vertical-alignment: center;
             }
         }
 
         if root.picked.length > 0: HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-forward-chips;
             alignment: start;
             for p in root.picked: Rectangle {
                 height: 24px;
                 width: min(chip-text.preferred-width, 160px) + 26px;
-                border-radius: 12px;
+                border-radius: Theme.radius-forward-chip;
                 background: Theme.accent-subtle;
-                chip-text := Text { x: 10px; width: parent.width - 26px; text: p.title; color: Theme.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                Text { x: parent.width - 16px; text: "×"; color: Theme.fg-muted; font-size: 14px * Theme.font-scale; vertical-alignment: center; }
+                chip-text := Text { x: 10px; width: parent.width - 26px; text: p.title; color: Theme.fg; font-size: Theme.text-forward-chip; vertical-alignment: center; overflow: elide; }
+                Text { x: parent.width - 16px; text: "×"; color: Theme.fg-muted; font-size: Theme.text-forward-chip-remove; vertical-alignment: center; }
                 TouchArea { mouse-cursor: pointer; clicked => { root.toggle(p.id); } }
             }
         }
@@ -101,18 +101,18 @@ export component ForwardDialog inherits Rectangle {
             list := VerticalLayout {
                 for r in root.results: Rectangle {
                     height: 40px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-forward-result;
                     background: hit.has-hover ? Theme.surface-hover : transparent;
                     accessible-role: checkbox;
                     accessible-label: r.title;
                     accessible-checked: r.picked;
                     HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 10px;
+                        padding-left: Theme.pad-forward-result;
+                        padding-right: Theme.pad-forward-result;
+                        spacing: Theme.gap-forward-result;
                         Avatar { initials: r.initials; tone: r.color; size: 28px; y: 6px; }
-                        Text { text: r.title; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                        Text { text: r.picked ? "✓" : ""; color: Theme.accent; font-size: 15px * Theme.font-scale; vertical-alignment: center; }
+                        Text { text: r.title; color: Theme.fg; font-size: Theme.text-forward-result-name; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: r.picked ? "✓" : ""; color: Theme.accent; font-size: Theme.text-forward-result-mark; vertical-alignment: center; }
                     }
                     hit := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(r.id); } }
                 }
@@ -121,29 +121,29 @@ export component ForwardDialog inherits Rectangle {
 
         Rectangle {
             height: 56px;
-            border-radius: 4px;
+            border-radius: Theme.radius-forward-preview;
             background: Theme.panel;
             HorizontalLayout {
-                padding: 8px;
-                spacing: 8px;
+                padding: Theme.pad-forward-preview;
+                spacing: Theme.gap-forward-preview;
                 Rectangle { width: 3px; background: Theme.accent; }
                 VerticalLayout {
                     alignment: center;
                     Text {
                         text: root.count > 1 ? @tr("{} messages", root.count) : root.preview-author;
                         color: Theme.fg-muted;
-                        font-size: 11px * Theme.font-scale;
-                        font-weight: 600;
+                        font-size: Theme.text-forward-preview-author;
+                        font-weight: Theme.weight-forward-preview-author;
                         overflow: elide;
                     }
-                    if root.count <= 1: Text { text: root.preview-text; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; }
+                    if root.count <= 1: Text { text: root.preview-text; color: Theme.fg-muted; font-size: Theme.text-forward-preview-text; overflow: elide; }
                 }
             }
         }
 
         Rectangle {
             height: 32px;
-            border-radius: 4px;
+            border-radius: Theme.radius-forward-note-box;
             background: Theme.panel;
             border-width: 1px;
             border-color: note.has-focus ? Theme.accent : Theme.border;
@@ -162,30 +162,30 @@ export component ForwardDialog inherits Rectangle {
                 x: 10px;
                 text: @tr("Add a message (optional)");
                 color: Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-forward-note-hint;
                 vertical-alignment: center;
             }
         }
 
         HorizontalLayout {
             height: 34px;
-            spacing: 8px;
+            spacing: Theme.gap-forward-buttons;
             alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
             Rectangle {
                 width: 80px;
-                border-radius: 4px;
+                border-radius: Theme.radius-forward-cancel;
                 background: cancel-touch.has-hover ? Theme.surface-hover : transparent;
-                Text { text: @tr("Cancel"); color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: @tr("Cancel"); color: Theme.fg; font-size: Theme.text-forward-cancel; horizontal-alignment: center; vertical-alignment: center; }
                 cancel-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel(); } }
             }
             Rectangle {
                 width: 90px;
-                border-radius: 4px;
+                border-radius: Theme.radius-forward-send;
                 opacity: root.picked.length > 0 ? 1.0 : 0.5;
                 background: Theme.accent-strong;
                 accessible-role: button;
                 accessible-label: @tr("Forward message");
-                Text { text: @tr("Forward"); color: Theme.on-accent; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: @tr("Forward"); color: Theme.on-accent; font-size: Theme.text-forward-send; font-weight: Theme.weight-forward-send; horizontal-alignment: center; vertical-alignment: center; }
                 send-touch := TouchArea {
                     enabled: root.picked.length > 0;
                     mouse-cursor: pointer;
