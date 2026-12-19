@@ -9,6 +9,9 @@
     [decisions after the review](../egm/concepts_brief_ui_presets.md#decided-after-the-review-2026-12-17-author)
 *   **Review:** [consolidated_review_report.md](../egm/consolidated_review_report.md) (13 decisions,
     all taken by the author on 2026-12-17)
+*   **Superseded in part by:** [ui-presets-release2.md](ui-presets-release2.md): Releases 2 and 3
+    are one Look release, and shell geometry and Arabic mirroring are designed there (its
+    section "Supersedes").
 
 --------------------------------------------------------------------------------
 

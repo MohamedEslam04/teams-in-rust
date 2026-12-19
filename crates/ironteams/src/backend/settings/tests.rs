@@ -703,6 +703,12 @@ fn the_look_and_its_recovery_are_found_in_both_languages() {
         ("cards", "Chat list"),
         ("chat list lines", "Chat list"),
         ("كروت", "Chat list"),
+        ("copy look", "Copy look"),
+        ("share look", "Copy look"),
+        ("انسخ الشكل", "Copy look"),
+        ("import look", "Import look"),
+        ("paste", "Import look"),
+        ("استيراد", "Import look"),
     ] {
         assert!(
             find(q)
