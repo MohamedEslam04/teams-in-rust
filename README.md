@@ -516,8 +516,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     brings back like, heart, laugh and surprised)
   - Settings › General › Start: open Activity, Chat (the default), Teams, Calendar or where you left off
     when IronTeams starts
-  - Settings › Appearance › Messages: Message style (Bubbles, Flat with a line per message like a
-    chat app, or Compact with tighter spacing and a smaller photo) and switches for Show avatars, Show
+  - Customize › Text › Messages (from Settings › Appearance › Look): Bubbles, Flat with a line per
+    message like a chat app, or Dense lines (the old Compact) with tighter spacing and a smaller photo;
+    pop-out chats follow it. Settings › Appearance › Messages keeps the switches for Show avatars, Show
     time stamps (the time shows again while the pointer is on the message) and Show reactions (the
     reactions stay on the message and you can still react from the hover bar)
   - Settings › Keyboard shortcuts: 27 window shortcuts with their keys; click the keys of a row, press
