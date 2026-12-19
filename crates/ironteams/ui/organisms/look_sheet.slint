@@ -145,8 +145,13 @@ export component LookSheet inherits Rectangle {
                 }
                 if !Theme.rtl: IconButton { c: root.c; icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); clicked => { root.close(); } }
             }
-            LookTileGrid { fill: true; }
+            LookTileGrid {
+                fill: true;
+                // Only the space above the foot takes the room left.
+                vertical-stretch: 0;
+            }
             Text {
+                vertical-stretch: 0;
                 text: SettingsStore.look-now();
                 color: root.c.fg;
                 font-size: Theme.font-body;
@@ -154,7 +159,10 @@ export component LookSheet inherits Rectangle {
                 horizontal-alignment: Theme.start-align;
                 overflow: elide;
             }
-            LookActions { c: root.c; }
+            LookActions {
+                c: root.c;
+                vertical-stretch: 0;
+            }
             for r in SettingsStore.look-values: VerticalLayout {
                 spacing: Theme.gap-look-group;
                 if r.group != "": Text {
