@@ -509,6 +509,15 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   app permissions; accounts; storage (the active account's media and the total over all accounts,
   with Clear media for the active account only); accessibility; updates (always on).
 - **Make it yours:**
+  - Settings › Appearance › Look: pick Classic (today's look, unchanged) or Calm (more space, softer
+    corners, thin lines instead of shadows, flat messages and a slim header), or open Customize to set
+    shape, edges, spacing, motion and Tidy sizes, and the layout: the app bar at the side, on top or as
+    icons only, the message box as a bar or a floating card, the chat list width, a tall or slim
+    conversation header, chat list rows as lines or cards, and the message style. Every change is
+    tried on the real window for 15 seconds with Keep and Revert; save your own looks (up to 50),
+    Copy look to share one as a single line, Import it, or Preview a look someone sent in a chat.
+    Themes stay separate, so any look works with any theme. Reset look in the command palette or
+    `--reset-look` puts Classic back
   - Settings › Chats: a Chat list section with the list's view options (message previews, time
     stamps, chats and channels together, Show Muted section and Show Meeting chats section, which Teams
     keeps in your account, New section, and Send to Teams for sections made on this computer before sections were saved to Teams; with previews off, rows are one line) and Quick
@@ -790,6 +799,7 @@ under the old keyring name is moved to the new one when it is first read, so you
 | `--account label[@tenant]` | Start on that account, or on an organization of it, and keep it as the active one. An unknown label falls back to the saved choice |
 | `--hidden` | Start in the tray without showing the window |
 | `--reset-theme` | Put the theme back to the default (IronTeams Light and Dark following the system), drop the active account's own theme, the call theme and the fonts, then start as usual. Custom themes stay |
+| `--reset-look` | Put the look back to Classic with no changes, then start as usual. Your saved looks and the theme stay |
 | `--report-problem` | Write the local problem report (see below) |
 | `<link>` | A `msteams:` or `https://teams.microsoft.com/...` link (also `teams.cloud.microsoft`, `teams.live.com`) to open in IronTeams; `xdg-open` passes `msteams:` links this way |
 
@@ -961,4 +971,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 285c398c ("Merge pull request #362: docs for Waiting on me, ticket links, global shortcuts and my_day", 2026-12-18)
+Docs synced to commit c17da48f ("Merge pull request #332: CLIENT_VERSION raised to the current Teams web build", 2026-12-19)
