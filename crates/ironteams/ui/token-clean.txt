@@ -65,6 +65,7 @@ molecules/settings_kit.slint
 molecules/settings_widgets.slint
 organisms/theme_editor.slint
 organisms/look_trial_bar.slint
+organisms/look_sheet.slint
 pages/settings.slint
 pages/settings_pages.slint
 pages/settings_reports_sent.slint

@@ -2,7 +2,10 @@
 // section 6): "Keep this look? It goes back in 15 s", Keep and Revert. app.slint shows it under the
 // top bar at the logical start, above Settings, while `SettingsStore.look-trial-seconds` is above
 // 0; Rust counts the seconds down and puts the saved look back at 0 (`ui/settings/look.rs`).
-// It reads the toast's roles: it is a floating notice of the same kind.
+// It reads the toast's roles: it is a floating notice of the same kind. While the Customize sheet
+// is open it is drawn inside the sheet, under its title (organisms/look_sheet.slint), so it never
+// covers the sheet; there `max-w` is the sheet's room, and when one line does not fit, Keep and
+// Revert go on a second line.
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -11,15 +14,20 @@ import { SettingsStore } from "../stores/settings_store.slint";
 
 export component LookTrialBar inherits Rectangle {
     in property <Tokens> c: Theme.content;
+    // The most room it may take; one line wider than this puts Keep and Revert on a second line.
+    in property <length> max-w: 100000px;
     property <length> pad: Theme.pad-toast;
     property <length> gap: Theme.gap-toast;
     property <length> row-h: max(keep.height, ask.preferred-height);
     // The logical x of each part, from the start edge.
     property <length> secs-x: root.pad + ask.width + root.gap;
-    property <length> keep-x: root.secs-x + secs.width + root.gap;
+    property <length> line-w: root.secs-x + secs.width + root.gap + keep.width + root.gap + revert.width + root.pad;
+    property <bool> two-lines: root.line-w > root.max-w;
+    property <length> keep-x: root.two-lines ? root.pad : root.secs-x + secs.width + root.gap;
     property <length> revert-x: root.keep-x + keep.width + root.gap;
-    width: root.revert-x + revert.width + root.pad;
-    height: root.row-h + 2 * root.pad;
+    property <length> buttons-y: root.two-lines ? root.pad + root.row-h + root.gap : root.pad;
+    width: root.two-lines ? max(root.secs-x + secs.width, root.revert-x + revert.width) + root.pad : root.line-w;
+    height: root.buttons-y + root.row-h + root.pad;
     border-radius: Theme.radius-toast;
     background: root.c.accent-soft;
     drop-shadow-blur: Theme.elev-toast;
@@ -53,7 +61,7 @@ export component LookTrialBar inherits Rectangle {
     }
     keep := Button {
         x: root.at(root.keep-x, self.width);
-        y: root.pad + (root.row-h - self.height) / 2;
+        y: root.buttons-y + (root.row-h - self.height) / 2;
         c: root.c;
         variant: ButtonVariant.settings;
         primary: true;
@@ -62,7 +70,7 @@ export component LookTrialBar inherits Rectangle {
     }
     revert := Button {
         x: root.at(root.revert-x, self.width);
-        y: root.pad + (root.row-h - self.height) / 2;
+        y: root.buttons-y + (root.row-h - self.height) / 2;
         c: root.c;
         variant: ButtonVariant.settings;
         label: @tr("look" => "Revert");

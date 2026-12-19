@@ -9,7 +9,7 @@ import { SettingsStore, SOption, SNotify } from "../stores/settings_store.slint"
 import { AccountStore } from "../stores/account_store.slint";
 import { EmojiItem } from "../tokens/types.slint";
 import { PeopleStore } from "../molecules/people.slint";
-import { LookTileCard, LookTileMetrics, SRadio, SRadioList, ThemeTile, ThemeTileMetrics } from "../molecules/settings_widgets.slint";
+import { LookActions, LookLink, LookTileGrid, SRadio, SRadioList, ThemeTile, ThemeTileMetrics } from "../molecules/settings_widgets.slint";
 import { FontChoiceRow, SettingsBlock, SettingsButtonRow, SettingsChoiceRow, SettingsMetrics, SettingsNote, SettingsOrderRow, SettingsRow, SettingsSection, SettingsSections, SettingsSwitchRow, SPersonRow, ThemeChoiceRow } from "../molecules/settings_kit.slint";
 import { SnippetsSection } from "settings_snippets.slint";
 import { TicketLinksSection } from "settings_tickets.slint";
@@ -1081,37 +1081,44 @@ component ThemeTileMenu inherits Rectangle {
 }
 
 export component AppearancePage inherits SettingsSections {
+    // Customize: the sheet opens over the window and Settings closes, so the window shows behind.
+    function customize() {
+        SettingsStore.look-sheet-open = true;
+        SettingsStore.close();
+    }
     // The look: shapes, spacing and layout, apart from the colours (ui/settings/look.rs). A tile
     // tries its look with the Keep/Revert bar; "Back to default" tries Classic the same way.
+    // "Customize" closes Settings and opens the Customize sheet over the window
+    // (organisms/look_sheet.slint).
     SettingsSection {
         title: @tr("look" => "Look");
         SettingsRow {
             label: @tr("look" => "Look");
             description: SettingsStore.look-now();
             stacked: true;
-            looks := Rectangle {
-                property <int> cols: max(1, Math.floor((self.width + 12px) / (LookTileMetrics.width + 12px)));
-                min-height: max(0px, Math.ceil(SettingsStore.look-tiles.length / self.cols) * (LookTileMetrics.height + 12px) - 12px);
-                for t[i] in SettingsStore.look-tiles: LookTileCard {
-                    property <int> tile-col: Math.mod(i, looks.cols);
-                    x: Theme.rtl ? looks.width - self.width - self.tile-col * (LookTileMetrics.width + 12px) : self.tile-col * (LookTileMetrics.width + 12px);
-                    y: Math.floor(i / looks.cols) * (LookTileMetrics.height + 12px);
-                    t: t;
-                    clicked => { SettingsStore.command("look-pick", t.id); }
-                }
-            }
+            LookTileGrid { }
         }
         SettingsBlock {
-            HorizontalLayout {
-                alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                Text {
-                    text: @tr("look" => "Back to default");
-                    color: Theme.accent;
-                    font-size: Theme.font-body;
-                    accessible-role: button;
-                    accessible-label: self.text;
-                    accessible-action-default => { SettingsStore.command("look-pick", "builtin:classic"); }
-                    TouchArea { mouse-cursor: pointer; clicked => { SettingsStore.command("look-pick", "builtin:classic"); } }
+            VerticalLayout {
+                spacing: Theme.gap-look-sheet;
+                LookActions { }
+                HorizontalLayout {
+                    spacing: Theme.gap-look-status;
+                    alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                    if !Theme.rtl: Button {
+                        variant: ButtonVariant.settings;
+                        label: @tr("look" => "Customize");
+                        clicked => { root.customize(); }
+                    }
+                    LookLink {
+                        text: @tr("look" => "Back to default");
+                        clicked => { SettingsStore.command("look-pick", "builtin:classic"); }
+                    }
+                    if Theme.rtl: Button {
+                        variant: ButtonVariant.settings;
+                        label: @tr("look" => "Customize");
+                        clicked => { root.customize(); }
+                    }
                 }
             }
         }

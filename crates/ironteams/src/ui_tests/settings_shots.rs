@@ -10,7 +10,8 @@
 //! Settings: its results in English and Arabic and the page a result opens (`find-*.png`), Reports
 //! sent with a crash report of each kind (`dark-900-reports-sent.png`), the "Saved." toast
 //! (`toast-*-general.png`), the Keep/Revert bar of a look being tried
-//! (`look-trial-*-appearance.png`) and the crash reports notice over the conversation
+//! (`look-trial-*-appearance.png`), the Customize sheet over the window (`look-sheet-*.png`) and
+//! the crash reports notice over the conversation
 //! (`notice-*-crash.png`).
 
 use super::settings::{Home, env, server};
@@ -414,5 +415,26 @@ fn settings_pages_to_png() {
         false,
         &dir.join("notice-ar-900-crash.png"),
     );
+    lang("en");
+    app.set_crash_notice(false);
+
+    // The Customize sheet over the window, with Settings closed: Calm tried with one change, so
+    // the tile, "(changed)", Go back, Save as my own, Use Moss too and the bar show. Wide and in
+    // Arabic. Last, so the pictures above keep the mocked clock they had.
+    for (tag, width) in [("en", 1920), ("ar", 900)] {
+        lang(tag);
+        g.invoke_command("look-pick".into(), "builtin:calm".into());
+        g.invoke_command("look-set".into(), "sh=4".into());
+        g.invoke_close();
+        g.set_look_sheet_open(true);
+        shoot(
+            &window,
+            width,
+            1080,
+            false,
+            &dir.join(format!("look-sheet-{tag}-{width}.png")),
+        );
+        g.invoke_command("look-sheet-close".into(), "".into());
+    }
     lang("en");
 }

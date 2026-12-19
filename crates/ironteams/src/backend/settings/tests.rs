@@ -629,6 +629,14 @@ fn the_look_and_its_recovery_are_found_in_both_languages() {
         ("reset look", "Back to default"),
         ("رجوع للافتراضي", "Back to default"),
         ("إعادة ضبط الشكل", "Back to default"),
+        ("calm", "Look"),
+        ("هادئ", "Look"),
+        ("customize", "Customize"),
+        ("corners", "Customize"),
+        ("save as my own", "Customize"),
+        ("تخصيص", "Customize"),
+        ("الزوايا", "Customize"),
+        ("الحركة", "Customize"),
     ] {
         assert!(
             find(q)

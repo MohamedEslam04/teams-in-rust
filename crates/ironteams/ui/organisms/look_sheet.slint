@@ -1,0 +1,272 @@
+// The Customize sheet (docs/designs/ui-presets-release2.md, Technical Plan, section 6, PR U1b): a
+// side sheet at the logical end of the window, over the content area, so the real window shows
+// behind it while a look is tried. The look tiles and what can be done with the look drawn, then
+// the rows Rust sends (`SettingsStore.look-values`) under their group titles: each a picker of
+// named steps, or its note (the high contrast and Reduce motion sentences). A step tries its value
+// with the Keep/Revert bar (`look-set key=value`). The close button and Esc send
+// `look-sheet-close`, which also reverts a look being tried. The Keep/Revert bar of a look being
+// tried is drawn under the title. app.slint hosts it while `SettingsStore.look-sheet-open`.
+//
+// `LookAskLayer` is the name dialog of a custom look: Save as my own, Rename, or Delete's question.
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { IconButton } from "../atoms/widgets.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { DialogFrame } from "../atoms/dialog_frame.slint";
+import { Field } from "../atoms/field.slint";
+import { LookRow, SettingsStore } from "../stores/settings_store.slint";
+import { LookActions, LookLink, LookTileGrid } from "../molecules/settings_widgets.slint";
+import { LookTrialBar } from "look_trial_bar.slint";
+
+// The steps of one row side by side, from the logical start, the one drawn filled. A radio button
+// "<row>: <step>" each, with the step's one-line description.
+component LookPicker inherits Rectangle {
+    in property <Tokens> c;
+    in property <LookRow> r;
+    property <int> n: root.r.steps.length;
+    property <length> seg-w: root.width / max(1, root.n);
+    height: probe.preferred-height + 2 * Theme.pad-look-segment;
+    border-radius: Theme.radius-look-segment;
+    border-width: 1px;
+    border-color: root.c.border;
+    clip: true;
+    probe := Text {
+        visible: false;
+        text: "Ag";
+        font-size: Theme.text-look-segment;
+        accessible-role: none;
+    }
+    for i in root.n: seg := Rectangle {
+        property <int> k: Theme.rtl ? root.n - 1 - i : i;
+        property <bool> on: root.r.steps[self.k].v == root.r.value;
+        x: i * root.seg-w;
+        width: root.seg-w;
+        height: root.height;
+        background: self.on ? root.c.accent : (ta.has-hover ? root.c.surface-hover : transparent);
+        accessible-role: radio-button;
+        accessible-label: @tr("look" => "{}: {}", SettingsStore.look-text(root.r.label), SettingsStore.look-step(root.r.steps[self.k].l));
+        accessible-description: SettingsStore.look-step(root.r.steps[self.k].d);
+        accessible-checked: self.on;
+        accessible-action-default => { SettingsStore.command("look-set", root.r.key + "=" + root.r.steps[self.k].v); }
+        Text {
+            x: Theme.pad-look-segment;
+            width: parent.width - 2 * Theme.pad-look-segment;
+            height: parent.height;
+            text: SettingsStore.look-step(root.r.steps[seg.k].l);
+            color: seg.on ? root.c.on-accent : root.c.fg-muted;
+            font-size: Theme.text-look-segment;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { SettingsStore.command("look-set", root.r.key + "=" + root.r.steps[seg.k].v); }
+        }
+    }
+}
+
+// A row's label.
+component LookRowLabel inherits Text {
+    in property <Tokens> c;
+    width: Theme.size-look-row-label;
+    color: root.c.fg;
+    font-size: Theme.text-look-row-label;
+    horizontal-alignment: Theme.start-align;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// One row: its label at the logical start, then its picker or its note.
+component LookSeedRow inherits HorizontalLayout {
+    in property <Tokens> c;
+    in property <LookRow> r;
+    spacing: Theme.gap-look-row;
+    if !Theme.rtl: LookRowLabel { c: root.c; text: SettingsStore.look-text(root.r.label); }
+    if root.r.note == "": LookPicker {
+        horizontal-stretch: 1;
+        c: root.c;
+        r: root.r;
+    }
+    if root.r.note != "": Text {
+        horizontal-stretch: 1;
+        text: SettingsStore.look-text(root.r.note);
+        color: root.c.fg-muted;
+        font-size: Theme.text-look-row-label;
+        horizontal-alignment: Theme.start-align;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    if Theme.rtl: LookRowLabel { c: root.c; text: SettingsStore.look-text(root.r.label); }
+}
+
+export component LookSheet inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    background: root.c.surface;
+    drop-shadow-blur: Theme.elev-look-sheet;
+    drop-shadow-color: Fixed.black-80;
+    accessible-role: groupbox;
+    accessible-label: @tr("look" => "Customize");
+    function close() {
+        SettingsStore.command("look-sheet-close", "");
+    }
+    init => { keys.focus(); }
+    TouchArea { }
+    // The line on the side that faces the window.
+    Rectangle {
+        x: Theme.rtl ? root.width - self.width : 0px;
+        width: 1px;
+        background: root.c.border;
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: Theme.pad-look-sheet;
+            spacing: Theme.gap-look-sheet;
+            HorizontalLayout {
+                spacing: Theme.gap-look-row;
+                if Theme.rtl: IconButton { c: root.c; icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); clicked => { root.close(); } }
+                Text {
+                    text: @tr("look" => "Customize");
+                    color: root.c.fg;
+                    font-size: Theme.text-look-sheet-title;
+                    font-weight: Theme.weight-look-sheet-title;
+                    horizontal-alignment: Theme.start-align;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if !Theme.rtl: IconButton { c: root.c; icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); clicked => { root.close(); } }
+            }
+            // A look being tried: Keep or Revert, here under the title instead of over the window,
+            // so it never covers the sheet (app.slint hides its own bar while the sheet is open).
+            if SettingsStore.look-trial-seconds > 0: HorizontalLayout {
+                alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                LookTrialBar {
+                    c: root.c;
+                    max-w: root.width - 2 * Theme.pad-look-sheet;
+                }
+            }
+            LookTileGrid {
+                fill: true;
+                // Only the space above the foot takes the room left.
+                vertical-stretch: 0;
+            }
+            Text {
+                vertical-stretch: 0;
+                text: SettingsStore.look-now();
+                color: root.c.fg;
+                font-size: Theme.font-body;
+                font-weight: Theme.weight-look-group;
+                horizontal-alignment: Theme.start-align;
+                overflow: elide;
+            }
+            LookActions {
+                c: root.c;
+                vertical-stretch: 0;
+            }
+            for r in SettingsStore.look-values: VerticalLayout {
+                spacing: Theme.gap-look-group;
+                if r.group != "": Text {
+                    text: SettingsStore.look-text(r.group);
+                    color: root.c.fg-muted;
+                    font-size: Theme.text-look-group;
+                    font-weight: Theme.weight-look-group;
+                    horizontal-alignment: Theme.start-align;
+                }
+                LookSeedRow { c: root.c; r: r; }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Rectangle {
+                height: 1px;
+                background: root.c.border;
+            }
+            HorizontalLayout {
+                alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+                LookLink {
+                    c: root.c;
+                    text: @tr("look" => "Back to default");
+                    clicked => { SettingsStore.command("look-pick", "builtin:classic"); }
+                }
+            }
+        }
+    }
+}
+
+// The name dialog of a custom look: "Save as my own" and Rename ask for a name (a taken name gets
+// " (2)"); Delete asks first. Esc, the close button and Cancel close it.
+export component LookAskLayer inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    property <bool> naming: SettingsStore.look-ask != "delete";
+    background: root.c.scrim;
+    function cancel() {
+        SettingsStore.look-ask = "";
+        SettingsStore.look-ask-error = "";
+    }
+    function done(name: string) {
+        if SettingsStore.look-ask == "save" {
+            SettingsStore.command("look-save-as", name);
+        } else if SettingsStore.look-ask == "rename" {
+            SettingsStore.command("look-rename", SettingsStore.j2(SettingsStore.look-active-id, name));
+        } else {
+            SettingsStore.command("look-delete", SettingsStore.look-active-id);
+        }
+    }
+    TouchArea { }
+    DialogFrame {
+        c: root.c;
+        title: SettingsStore.look-ask == "save" ? @tr("look" => "Save as my own")
+            : SettingsStore.look-ask == "rename" ? @tr("look" => "Rename look")
+            : @tr("look" => "Delete look");
+        dialog-width: min(420px, root.width - 32px);
+        grab: !root.naming;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        close => { root.cancel(); }
+        if root.naming: Field {
+            c: root.c;
+            label: @tr("Name");
+            text: SettingsStore.look-ask-name;
+            autofocus: true;
+            accepted(t) => { root.done(t); }
+            edited(t) => { SettingsStore.look-ask-name = t; }
+        }
+        if !root.naming: Text {
+            text: @tr("look" => "Delete “{}”? Classic takes its place.", SettingsStore.look-status);
+            color: root.c.fg;
+            font-size: Theme.font-body;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.start-align;
+        }
+        if SettingsStore.look-ask-problem() != "": Text {
+            text: SettingsStore.look-ask-problem();
+            color: root.c.danger-text;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: @tr("Problem");
+            accessible-value: self.text;
+        }
+        HorizontalLayout {
+            spacing: Theme.gap-dialog-actions;
+            alignment: end;
+            Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { root.cancel(); } }
+            Button {
+                c: root.c;
+                variant: ButtonVariant.settings;
+                label: root.naming ? @tr("Save") : @tr("Delete");
+                primary: root.naming;
+                danger: !root.naming;
+                clicked => { root.done(SettingsStore.look-ask-name); }
+            }
+        }
+    }
+}

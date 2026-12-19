@@ -201,7 +201,13 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     (
         "appearance",
         "Look",
-        "style preset classic shape corners spacing layout الشكل كلاسيكي",
+        "style preset classic calm shape corners spacing layout الشكل كلاسيكي هادئ",
+    ),
+    (
+        "appearance",
+        "Customize",
+        "look style corners edges lines spacing motion animations tidy sizes save as my own custom \
+         rename delete تخصيص الزوايا الحواف المسافات الحركة توحيد المقاسات احفظه باسمي",
     ),
     (
         "appearance",
