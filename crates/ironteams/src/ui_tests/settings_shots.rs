@@ -269,13 +269,7 @@ fn settings_pages_to_png() {
             false,
             "switch",
         ),
-        (
-            "appearance",
-            "Message style",
-            "Message style: Bubbles",
-            false,
-            "pill",
-        ),
+        ("appearance", "Skin tone", "Skin tone: 👋", false, "pill"),
         ("appearance", "Font size", "Reset font size", true, "button"),
         ("devices", "", "Speaker: System default", false, "radio"),
     ] {

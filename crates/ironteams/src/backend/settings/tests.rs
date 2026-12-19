@@ -432,7 +432,7 @@ fn a_downgrade_builds_files_load_unchanged_after_save_styles() {
     assert_eq!(
         std::fs::read(dir.join(appearance::prefs::FILE_NAME)).unwrap(),
         appearance_json,
-        "appearance.json is not written before L5"
+        "Calm's messages are the Flat already there: appearance.json is not written"
     );
     assert_eq!(
         std::fs::read(dir.join(appearance::themes::FILE_NAME)).unwrap(),
@@ -442,6 +442,50 @@ fn a_downgrade_builds_files_load_unchanged_after_save_styles() {
     assert_eq!(back.appearance, before.appearance);
     assert_eq!(back.themes, before.themes);
     assert_eq!(back.styles, l.styles);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// From L5 the style owns the message style: every save writes it back to appearance.json
+/// (Dense lines as `compact`), so an older build shows the same messages; the other fields stay.
+#[test]
+fn save_styles_writes_the_message_style_back_for_older_builds() {
+    use appearance::MessageStyle;
+    use appearance::styles::Messages;
+    let dir = tempfile_dir("styles-write-back");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(appearance::prefs::FILE_NAME),
+        br#"{"theme": "light", "message_style": "bubbles", "show_avatars": false}"#,
+    )
+    .unwrap();
+    let mut l = Local::load(&dir);
+    let calm = appearance::StyleChoice {
+        id: appearance::styles::CALM_ID.into(),
+        changes: Default::default(),
+    };
+    for (choice, want) in [
+        (
+            classic_with(Some(Messages::DenseLines)),
+            MessageStyle::Compact,
+        ),
+        (calm, MessageStyle::Flat),
+        (classic_with(None), MessageStyle::Bubbles),
+    ] {
+        l.styles.choice = Some(choice);
+        l.save_styles().unwrap();
+        let back = Local::load(&dir);
+        assert_eq!(back.appearance.message_style, want);
+        assert_eq!(back.appearance.theme, appearance::Theme::Light);
+        assert!(!back.appearance.show_avatars, "the other fields stay");
+        assert_eq!(back.styles, l.styles);
+    }
+    // A trial is not the saved style: it is not written back either.
+    l.style_trial = Some(classic_with(Some(Messages::Flat)));
+    l.save_styles().unwrap();
+    assert_eq!(
+        Local::load(&dir).appearance.message_style,
+        MessageStyle::Bubbles
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -606,16 +650,35 @@ fn find_matches_labels_pages_and_keywords() {
     assert!(find("zzz").is_empty());
 }
 
+/// From L5 the message style is the Messages row of Customize, under Look: the search finds it
+/// there in both languages, and the old row's entry is gone.
 #[test]
-fn the_message_style_is_found_on_the_appearance_page() {
-    for q in ["message style", "bubble", "flat", "slack"] {
+fn the_message_style_is_found_under_customize() {
+    for q in [
+        "message style",
+        "messages",
+        "bubble",
+        "flat",
+        "dense lines",
+        "slack",
+        "الرسائل",
+        "فقاعات",
+        "مسطحة",
+        "سطور متقاربة",
+    ] {
         assert!(
             find(q)
                 .iter()
-                .any(|f| f.page == "appearance" && f.label == "Message style"),
+                .any(|f| f.page == "appearance" && f.label == "Customize"),
             "{q}"
         );
     }
+    assert!(
+        find("message style")
+            .iter()
+            .all(|f| f.label != "Message style"),
+        "the old row's entry is gone"
+    );
 }
 
 #[test]
