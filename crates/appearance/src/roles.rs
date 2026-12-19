@@ -810,6 +810,42 @@ pub static ROLES: &[RoleSpec] = &[
     radius("radius-profile-menu", 8, 8, 0),
     // 48 px: a circle.
     radius("radius-profile-menu-photo", 24, 24, 24),
+    // Follows its content.
+    radius("radius-call-audio-menu", 6, 6, 0),
+    // Follows its content.
+    radius("radius-call-camera-menu", 6, 6, 0),
+    // Follows its content.
+    radius("radius-call-keypad", 6, 6, 0),
+    // 44 px.
+    radius("radius-sharing-banner", 6, 6, 22),
+    // Follows its content.
+    radius("radius-view-menu", 6, 6, 0),
+    // Follows its content.
+    radius("radius-leave-menu", 6, 6, 0),
+    // Follows its content.
+    radius("radius-leave-confirm", 6, 6, 0),
+    // Follows its content.
+    radius("radius-share-picker", 6, 6, 0),
+    // Follows its content.
+    radius("radius-share-menu", 6, 6, 0),
+    // Follows its content.
+    radius("radius-call-transfer", 6, 6, 0),
+    // Follows its content.
+    radius("radius-clip-recorder", 6, 6, 0),
+    // 220 px.
+    radius("radius-video-preview", 6, 6, 110),
+    // Follows its content.
+    radius("radius-engage-post", 6, 6, 0),
+    // 48 px.
+    radius("radius-engage-new-post", 6, 6, 24),
+    // Follows its content.
+    radius("radius-engage-error", 6, 6, 0),
+    // Follows its content.
+    radius("radius-storyline-card", 6, 6, 0),
+    // Follows its content.
+    radius("radius-storyline-compose", 6, 6, 0),
+    // Follows its content.
+    radius("radius-waiting-panel", 6, 6, 0),
     weight("weight-avatar-initials", 600),
     weight("weight-button-strong", 600),
     weight("weight-button", 400),

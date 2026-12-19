@@ -50,7 +50,7 @@ export component VideoPreview inherits Rectangle {
     // Also while only the Video effects panel's Preview runs (the camera is not sent).
     property <bool> live: VideoFxStore.has-preview;
     height: 220px;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-video-preview;
     clip: true;
     background: root.c.rail;
     if root.live: Image {

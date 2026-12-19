@@ -24,7 +24,7 @@ export component CameraMenu inherits Rectangle {
     property <int> pictures: min(max(VideoFxStore.backgrounds.length - 2, 0), 8);
     width: 300px;
     height: min(col.preferred-height, root.avail-height);
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-call-camera-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;

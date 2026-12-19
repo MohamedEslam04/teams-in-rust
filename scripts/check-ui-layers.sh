@@ -10,8 +10,8 @@
 #     `Theme.fg`, `Theme.dark`, ...), so the nav and the call screen can have colours of their
 #     own. Areas: atoms (ui/atoms/ and tokens/motion.slint), molecules, nav (`nav_set`) and call
 #     (`call_set`); the other organisms and the pages may read the flat colours. The forbidden
-#     names are read from tokens/theme.slint. Non-colour `Theme` properties (`Theme.radius`,
-#     `Theme.font-body`, ...) stay readable. Comments are not checked.
+#     names are read from tokens/theme.slint. Non-colour `Theme` properties (`Theme.font-body`,
+#     `Theme.radius-card`, ...) stay readable. Comments are not checked.
 #  4. Every `Theme.x` and `Fixed.x` read names a property the global declares, so a removed
 #     alias (`Theme.sidebar`, `Theme.card`) or a misspelt token fails here, not only in CI.
 #  5. Literal ratchet (docs/designs/ui-presets-phase0.md). Outside ui/tokens/ and comments, a
