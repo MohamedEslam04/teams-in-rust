@@ -15,12 +15,13 @@
 //! messages, so they are one place to change): `rail-wide` (the chat view: the rail at its wide
 //! width, the top bar, a group chat header, the chat list with previews, message bubbles),
 //! `header-1to1` (a 1:1 chat header), `message-menu`, `dialog-forward`, `call`, `call-panel` (the
-//! call's People side panel), `more-menu` and `settings-appearance`. Six are made here, from the
+//! call's People side panel), `more-menu` and `settings-appearance`. Nine are made here, from the
 //! same chat view: `rail-icons` (the rail icons only), `appbar-top` (the app bar across the top,
 //! PR L1), `list-no-previews`, `header-slim` (the chat header under "Header: slim", PR L3),
 //! `messages-flat` and `format-toolbar` (the message box with the format toolbar open).
 //! `composer-floating` is the chat view under "Message box: Floating" (PR L2), with a draft in the
-//! box.
+//! box. Last come `list-cards` and `list-cards-compact` (the chat list under "Chat list: Cards",
+//! compact off and on, PR L4).
 //!
 //! The pictures must not depend on the day, the machine or the network: nothing here goes through
 //! the engine, the models are filled by hand, animations run on the mocked clock (which is per
@@ -170,6 +171,35 @@ pub(super) fn style_scenes() -> Vec<(&'static str, Scene)> {
     ]
 }
 
+/// The scenes drawn after every other picture, in English then Arabic, so the pictures before
+/// them keep the mocked clock they had: the chat list under "Chat list: Cards" (PR L4).
+fn late_scenes() -> Vec<(&'static str, Scene)> {
+    vec![
+        (
+            "list-cards",
+            scene("list-cards", true, |s: &S| {
+                open_chat(s.app);
+                keep_cards(s.app);
+            }),
+        ),
+        (
+            "list-cards-compact",
+            scene("list-cards-compact", true, |s: &S| {
+                open_chat(s.app);
+                keep_cards(s.app);
+                s.app.global::<ListStore>().set_compact(true);
+            }),
+        ),
+    ]
+}
+
+/// Keeps "Chat list: Cards", so no Keep/Revert bar is drawn over the window.
+fn keep_cards(app: &AppWindow) {
+    let g = app.global::<SettingsStore>();
+    g.invoke_command("look-set".into(), "lr=cards".into());
+    g.invoke_command("look-keep".into(), "".into());
+}
+
 /// Puts back what only these scenes change (`audit_shots::reset` does the rest), and Classic
 /// after a kept look.
 pub(super) fn undo(app: &AppWindow) {
@@ -179,10 +209,12 @@ pub(super) fn undo(app: &AppWindow) {
     app.global::<AppsStore>().set_rail_collapsed(false);
     app.global::<Shell>().set_bar_top(false);
     app.global::<ListStore>().set_show_previews(true);
+    app.global::<ListStore>().set_compact(false);
     app.global::<SettingsStore>()
         .set_message_style("bubbles".into());
     let layout = app.global::<Theme>().get_layout();
-    if layout.header_slim || layout.line_fg_subtle || layout.composer_floating {
+    if layout.header_slim || layout.line_fg_subtle || layout.list_cards || layout.composer_floating
+    {
         let g = app.global::<SettingsStore>();
         g.invoke_command("look-reset".into(), "".into());
         g.set_notice("".into());
@@ -247,13 +279,16 @@ fn draw(theme: &str, preset: Option<&str>) {
         })
     };
 
-    let scenes: Vec<_> = style_scenes()
-        .into_iter()
-        .filter(|(name, _)| preset.is_none() || CALM_SCREENS.contains(name))
-        .collect();
+    // A preset draws only its twelve screens, none of the layout choices' own scenes.
+    let keep = |list: Vec<(&'static str, Scene)>| -> Vec<(&'static str, Scene)> {
+        list.into_iter()
+            .filter(|(name, _)| preset.is_none() || CALM_SCREENS.contains(name))
+            .collect()
+    };
+    let (scenes, late) = (keep(style_scenes()), keep(late_scenes()));
     if preset.is_some() {
         assert_eq!(
-            scenes.len(),
+            scenes.len() + late.len(),
             CALM_SCREENS.len(),
             "style_shots names every Calm screen"
         );
@@ -262,48 +297,59 @@ fn draw(theme: &str, preset: Option<&str>) {
         Some(id) => format!("style-{}", id.trim_start_matches("builtin:")),
         None => "style".to_string(),
     };
+    // Every scene in English then in Arabic, and the late scenes after all of them.
+    let order: Vec<(&str, &(&str, Scene))> = [&scenes, &late]
+        .into_iter()
+        .flat_map(|list| {
+            ["en", "ar"]
+                .into_iter()
+                .flat_map(move |l| list.iter().map(move |sc| (l, sc)))
+        })
+        .collect();
     // One screen failing (a label that changed, a missing element) does not stop the others; the
     // run fails at the end and names each one.
     let mut failures = Vec::new();
     let mut count = 0;
-    for language in ["en", "ar"] {
-        lang(language);
-        for (name, sc) in &scenes {
-            let ar = if language == "ar" { "-ar" } else { "" };
-            let file = format!("{prefix}-{name}-{W}x{H}{ar}-{theme}.png");
-            let r = catch_unwind(AssertUnwindSafe(|| {
-                // `reset` gives the dark theme back; the look is applied after it (it also
-                // sets the colour mentions are drawn in, so the messages are made after).
-                reset(&app);
-                settings.invoke_command("theme".into(), theme.into());
-                assert_eq!(app.global::<Theme>().get_dark(), theme == "dark");
-                if let Some(id) = preset {
-                    keep_look(&app, id);
-                }
-                warm(&window, W, H);
-                let s = S {
-                    app: &app,
-                    win: &window,
-                    w: W,
-                    h: H,
-                    ar: language == "ar",
-                };
-                (sc.setup)(&s);
-                warm_settle(&s);
-                shoot(&window, W, H, false, &dir.join(&file));
-            }));
-            let _ = catch_unwind(AssertUnwindSafe(|| undo(&app)));
-            match r {
-                Ok(()) => count += 1,
-                Err(e) => {
-                    let why = e
-                        .downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
-                        .unwrap_or_default();
-                    eprintln!("FAILED {file}: {why}");
-                    failures.push(format!("{file}: {why}"));
-                }
+    let mut drawn_in = "";
+    for (language, (name, sc)) in order {
+        if language != drawn_in {
+            lang(language);
+            drawn_in = language;
+        }
+        let ar = if language == "ar" { "-ar" } else { "" };
+        let file = format!("{prefix}-{name}-{W}x{H}{ar}-{theme}.png");
+        let r = catch_unwind(AssertUnwindSafe(|| {
+            // `reset` gives the dark theme back; the look is applied after it (it also
+            // sets the colour mentions are drawn in, so the messages are made after).
+            reset(&app);
+            settings.invoke_command("theme".into(), theme.into());
+            assert_eq!(app.global::<Theme>().get_dark(), theme == "dark");
+            if let Some(id) = preset {
+                keep_look(&app, id);
+            }
+            warm(&window, W, H);
+            let s = S {
+                app: &app,
+                win: &window,
+                w: W,
+                h: H,
+                ar: language == "ar",
+            };
+            (sc.setup)(&s);
+            warm_settle(&s);
+            shoot(&window, W, H, false, &dir.join(&file));
+        }));
+        let _ = catch_unwind(AssertUnwindSafe(|| undo(&app)));
+        match r {
+            Ok(()) => count += 1,
+            Err(e) => {
+                let why = e
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                eprintln!("FAILED {file}: {why}");
+                failures.push(format!("{file}: {why}"));
             }
         }
     }
