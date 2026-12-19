@@ -4,9 +4,11 @@
 //! renderer into memory and saved as PNG files. The workflow draws them at the base commit and at
 //! the pull request, and `scripts/ci/compare-shots.sh` compares the pixels. By hand:
 //! `IRONTEAMS_SHOTS_DIR=/tmp/shots cargo test -p ironteams --bin ironteams -- --ignored --exact ui_tests::style_shots::style_light_to_png`
-//! (and `style_dark_to_png`).
+//! (and `style_dark_to_png`, `style_calm_light_to_png`, `style_calm_dark_to_png`).
 //!
-//! Files: `style-<screen>-1280x800[-ar]-<light|dark>.png`, the whole window. The names stay the
+//! Files: `style-<screen>-1280x800[-ar]-<light|dark>.png`, the whole window. Calm (PR U3) draws
+//! the twelve screens of [`CALM_SCREENS`] again with its look kept over the theme:
+//! `style-calm-<screen>-1280x800[-ar]-<light|dark>.png`. The names stay the
 //! same from the first pull request on, so every later one has pictures to compare with. Light and
 //! dark are two test functions, so each fits the workflow's 10-minute limit in a process of its
 //! own. Most screens are scenes of `audit_shots` (its fake names and
@@ -33,8 +35,34 @@ use slint::PhysicalSize;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-const W: u32 = 1280;
-const H: u32 = 800;
+pub(super) const W: u32 = 1280;
+pub(super) const H: u32 = 800;
+
+/// The screens a preset other than Classic is drawn on (`style_shots` without the layout
+/// choices' own scenes, which are drawn with Classic only).
+pub(super) const CALM_SCREENS: [&str; 12] = [
+    "rail-wide",
+    "header-1to1",
+    "message-menu",
+    "dialog-forward",
+    "call",
+    "call-panel",
+    "more-menu",
+    "settings-appearance",
+    "rail-icons",
+    "list-no-previews",
+    "messages-flat",
+    "format-toolbar",
+];
+
+/// Picks the look `id` and keeps it, as the Look section does: no Keep/Revert bar and no
+/// "Saved." left in Settings.
+pub(super) fn keep_look(app: &AppWindow, id: &str) {
+    let g = app.global::<SettingsStore>();
+    g.invoke_command("look-pick".into(), id.into());
+    g.invoke_command("look-keep".into(), "".into());
+    g.set_notice("".into());
+}
 
 /// The "Aa" button of the message box: its root, which knows whether the toolbar is open.
 fn format_toggle(app: &AppWindow) -> Option<ElementHandle> {
@@ -50,7 +78,7 @@ fn click_format_toggle(app: &AppWindow) {
 }
 
 /// The scenes this file draws, in file order: the name of the picture and the scene.
-fn style_scenes() -> Vec<(&'static str, Scene)> {
+pub(super) fn style_scenes() -> Vec<(&'static str, Scene)> {
     let mut audit = scenes();
     let mut take = |picture: &'static str, from: &str| {
         let i = audit
@@ -122,8 +150,9 @@ fn style_scenes() -> Vec<(&'static str, Scene)> {
     ]
 }
 
-/// Puts back what only these scenes change (`audit_shots::reset` does the rest).
-fn undo(app: &AppWindow) {
+/// Puts back what only these scenes change (`audit_shots::reset` does the rest), and Classic
+/// after a kept look.
+pub(super) fn undo(app: &AppWindow) {
     if format_toggle(app).is_some_and(|t| t.accessible_checked() == Some(true)) {
         click_format_toggle(app);
     }
@@ -131,7 +160,8 @@ fn undo(app: &AppWindow) {
     app.global::<ListStore>().set_show_previews(true);
     app.global::<SettingsStore>()
         .set_message_style("bubbles".into());
-    if app.global::<Theme>().get_layout().header_slim {
+    let layout = app.global::<Theme>().get_layout();
+    if layout.header_slim || layout.line_fg_subtle {
         let g = app.global::<SettingsStore>();
         g.invoke_command("look-reset".into(), "".into());
         g.set_notice("".into());
@@ -141,17 +171,31 @@ fn undo(app: &AppWindow) {
 #[test]
 #[ignore = "writes PNGs; run by .github/workflows/ui-compare.yml"]
 fn style_light_to_png() {
-    draw("light");
+    draw("light", None);
 }
 
 #[test]
 #[ignore = "writes PNGs; run by .github/workflows/ui-compare.yml"]
 fn style_dark_to_png() {
-    draw("dark");
+    draw("dark", None);
 }
 
-/// Draws every screen in English and Arabic in `theme`.
-fn draw(theme: &str) {
+#[test]
+#[ignore = "writes PNGs; run by .github/workflows/ui-compare.yml"]
+fn style_calm_light_to_png() {
+    draw("light", Some(appearance::styles::CALM_ID));
+}
+
+#[test]
+#[ignore = "writes PNGs; run by .github/workflows/ui-compare.yml"]
+fn style_calm_dark_to_png() {
+    draw("dark", Some(appearance::styles::CALM_ID));
+}
+
+/// Draws every screen in English and Arabic in `theme`; with `preset` (a built-in style id),
+/// only [`CALM_SCREENS`], that look kept after the theme, in files named after it
+/// (`style-calm-…`).
+fn draw(theme: &str, preset: Option<&str>) {
     let dir = std::path::PathBuf::from(
         std::env::var_os("IRONTEAMS_SHOTS_DIR").expect("set IRONTEAMS_SHOTS_DIR to a directory"),
     );
@@ -182,7 +226,21 @@ fn draw(theme: &str) {
         })
     };
 
-    let scenes = style_scenes();
+    let scenes: Vec<_> = style_scenes()
+        .into_iter()
+        .filter(|(name, _)| preset.is_none() || CALM_SCREENS.contains(name))
+        .collect();
+    if preset.is_some() {
+        assert_eq!(
+            scenes.len(),
+            CALM_SCREENS.len(),
+            "style_shots names every Calm screen"
+        );
+    }
+    let prefix = match preset {
+        Some(id) => format!("style-{}", id.trim_start_matches("builtin:")),
+        None => "style".to_string(),
+    };
     // One screen failing (a label that changed, a missing element) does not stop the others; the
     // run fails at the end and names each one.
     let mut failures = Vec::new();
@@ -191,13 +249,16 @@ fn draw(theme: &str) {
         lang(language);
         for (name, sc) in &scenes {
             let ar = if language == "ar" { "-ar" } else { "" };
-            let file = format!("style-{name}-{W}x{H}{ar}-{theme}.png");
+            let file = format!("{prefix}-{name}-{W}x{H}{ar}-{theme}.png");
             let r = catch_unwind(AssertUnwindSafe(|| {
                 // `reset` gives the dark theme back; the look is applied after it (it also
                 // sets the colour mentions are drawn in, so the messages are made after).
                 reset(&app);
                 settings.invoke_command("theme".into(), theme.into());
                 assert_eq!(app.global::<Theme>().get_dark(), theme == "dark");
+                if let Some(id) = preset {
+                    keep_look(&app, id);
+                }
                 warm(&window, W, H);
                 let s = S {
                     app: &app,

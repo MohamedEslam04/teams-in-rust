@@ -68,6 +68,7 @@ mod list_parity;
 mod list_stability;
 mod lists;
 mod look;
+mod look_a11y;
 mod media;
 mod meeting_cards;
 mod message_menu;
