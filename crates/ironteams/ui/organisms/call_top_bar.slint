@@ -290,7 +290,7 @@ export component LeaveMenu inherits Rectangle {
     property <bool> confirm: false;
     width: 260px;
     height: card.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-leave-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -342,7 +342,7 @@ export component LeaveConfirm inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 260px;
     height: card.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-leave-confirm;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -451,7 +451,7 @@ export component SharePicker inherits Rectangle {
     in property <length> avail-height: 600px;
     width: CallStore.share-lists ? 320px : 280px;
     height: min(card.preferred-height, root.avail-height);
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-share-picker;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;
@@ -577,7 +577,7 @@ export component ShareMenu inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 240px;
     height: card.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-share-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;

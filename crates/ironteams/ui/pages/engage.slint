@@ -93,7 +93,7 @@ export component EngagePostCard inherits Rectangle {
         }
     }
     height: lay.preferred-height;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-engage-post;
     background: Theme.surface;
     accessible-role: list-item;
     accessible-label: root.p.sender;
@@ -222,7 +222,7 @@ export component EngageView inherits Rectangle {
         // A new post: shown at once, sent to the open community.
         Rectangle {
             height: 48px;
-            border-radius: Theme.radius;
+            border-radius: Theme.radius-engage-new-post;
             background: Theme.surface;
             HorizontalLayout {
                 padding-left: 10px;
@@ -271,7 +271,7 @@ export component EngageView inherits Rectangle {
                 }
                 if EngageStore.error != "": Rectangle {
                     height: err-lay.preferred-height;
-                    border-radius: Theme.radius;
+                    border-radius: Theme.radius-engage-error;
                     border-width: 1px;
                     border-color: Theme.danger;
                     background: Theme.surface;

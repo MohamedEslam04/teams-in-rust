@@ -100,7 +100,7 @@ component RecordButton inherits Rectangle {
 export component ClipRecorderPanel inherits Rectangle {
     property <string> state: ClipStore.state;
     property <bool> recorded: root.state == "recorded";
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-clip-recorder;
     background: Theme.panel;
     accessible-role: groupbox;
     accessible-label: @tr("Record video clip");

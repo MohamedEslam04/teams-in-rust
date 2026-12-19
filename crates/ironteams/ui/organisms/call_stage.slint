@@ -698,7 +698,7 @@ component ContentStage inherits Rectangle {
 component SharingBanner inherits Rectangle {
     in property <Tokens> c: Theme.call;
     height: 44px;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-sharing-banner;
     border-width: 2px;
     // Red, as Teams marks what is being presented.
     border-color: root.c.danger;
@@ -1082,7 +1082,7 @@ export component ViewMenu inherits Rectangle {
     height: card.preferred-height;
     // The filmstrip position to show as selected ("auto" resolves to right).
     property <string> fs-pos: CallStore.filmstrip-pos == "auto" ? "right" : CallStore.filmstrip-pos;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-view-menu;
     border-width: 1px;
     border-color: root.c.border;
     background: root.c.surface;

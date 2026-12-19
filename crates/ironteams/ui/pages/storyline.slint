@@ -88,7 +88,7 @@ export component StorylineView inherits Rectangle {
         // The person's card.
         Rectangle {
             height: card.preferred-height;
-            border-radius: Theme.radius;
+            border-radius: Theme.radius-storyline-card;
             background: Theme.surface;
             card := HorizontalLayout {
                 padding: 16px;
@@ -124,7 +124,7 @@ export component StorylineView inherits Rectangle {
         // The write controls, disabled.
         Rectangle {
             height: compose.preferred-height;
-            border-radius: Theme.radius;
+            border-radius: Theme.radius-storyline-compose;
             background: Theme.surface;
             compose := VerticalLayout {
                 padding: 12px;
