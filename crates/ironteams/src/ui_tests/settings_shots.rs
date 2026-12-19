@@ -217,27 +217,6 @@ fn settings_pages_to_png() {
     }
     lang("en");
 
-    // The Customize sheet over the window, with Settings closed: Calm tried with one change, so
-    // the tile, "(changed)", Go back, Save as my own, Use Moss too and the bar show. Wide and in
-    // Arabic.
-    for (tag, width) in [("en", 1920), ("ar", 900)] {
-        lang(tag);
-        g.invoke_command("look-pick".into(), "builtin:calm".into());
-        g.invoke_command("look-set".into(), "sh=4".into());
-        g.invoke_close();
-        g.set_look_sheet_open(true);
-        shoot(
-            &window,
-            width,
-            1080,
-            false,
-            &dir.join(format!("look-sheet-{tag}-{width}.png")),
-        );
-        g.invoke_command("look-sheet-close".into(), "".into());
-        g.invoke_show("appearance".into());
-    }
-    lang("en");
-
     // The keyboard's focus ring: a click on one control, then Tab (or Shift+Tab) to the next.
     let find = |label: &str| {
         ElementHandle::find_by_accessible_label(&app, label)
@@ -436,5 +415,26 @@ fn settings_pages_to_png() {
         false,
         &dir.join("notice-ar-900-crash.png"),
     );
+    lang("en");
+    app.set_crash_notice(false);
+
+    // The Customize sheet over the window, with Settings closed: Calm tried with one change, so
+    // the tile, "(changed)", Go back, Save as my own, Use Moss too and the bar show. Wide and in
+    // Arabic. Last, so the pictures above keep the mocked clock they had.
+    for (tag, width) in [("en", 1920), ("ar", 900)] {
+        lang(tag);
+        g.invoke_command("look-pick".into(), "builtin:calm".into());
+        g.invoke_command("look-set".into(), "sh=4".into());
+        g.invoke_close();
+        g.set_look_sheet_open(true);
+        shoot(
+            &window,
+            width,
+            1080,
+            false,
+            &dir.join(format!("look-sheet-{tag}-{width}.png")),
+        );
+        g.invoke_command("look-sheet-close".into(), "".into());
+    }
     lang("en");
 }
