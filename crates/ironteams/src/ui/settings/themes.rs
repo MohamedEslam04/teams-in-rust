@@ -224,6 +224,10 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) -> 
     ) {
         return false;
     }
+    if name == "theme-import" && arg.trim_start().starts_with(share::STYLE_PREFIX) {
+        // The Import dialog takes a look line too: it is tried on the window (ui/settings/look.rs).
+        return super::look::command(shared, w, "look-import", arg);
+    }
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
     let mut c = shared.borrow_mut();
@@ -379,14 +383,19 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) -> 
 }
 
 /// A chat message's "Preview" on a theme chip: Settings > Appearance with the import preview of
-/// the line. Nothing is saved until Save. False for any other name.
+/// the line. Nothing is saved until Save. On a look chip (`style-preview`): the look is tried on
+/// the window with the Keep/Revert bar, Settings stays as it is, and nothing is saved until Keep.
+/// False for any other name.
 pub fn route_theme_preview(w: &AppWindow, name: &str, arg: &str) -> bool {
-    if name != "theme-preview" {
-        return false;
-    }
     let g = w.global::<SettingsStore>();
-    g.invoke_show(s("appearance"));
-    g.invoke_command(s("theme-import"), s(arg));
+    match name {
+        "theme-preview" => {
+            g.invoke_show(s("appearance"));
+            g.invoke_command(s("theme-import"), s(arg));
+        }
+        "style-preview" => g.invoke_command(s("look-import"), s(arg)),
+        _ => return false,
+    }
     let _ = w.show();
     true
 }

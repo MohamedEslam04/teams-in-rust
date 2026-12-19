@@ -1089,7 +1089,18 @@ export component AppearancePage inherits SettingsSections {
     // The look: shapes, spacing and layout, apart from the colours (ui/settings/look.rs). A tile
     // tries its look with the Keep/Revert bar; "Back to default" tries Classic the same way.
     // "Customize" closes Settings and opens the Customize sheet over the window
-    // (organisms/look_sheet.slint).
+    // (organisms/look_sheet.slint). "Copy look" puts the look's share line on the clipboard;
+    // "Import" opens the Import dialog for a look line (it takes a theme line too); both sit on a
+    // line under Customize.
+    function look-action(cmd: string) {
+        if cmd == "copy" {
+            SettingsStore.command("look-copy", "");
+        } else {
+            SettingsStore.editor-error = "";
+            SettingsStore.import-look = true;
+            SettingsStore.import-open = true;
+        }
+    }
     SettingsSection {
         title: @tr("look" => "Look");
         SettingsRow {
@@ -1118,6 +1129,24 @@ export component AppearancePage inherits SettingsSections {
                         variant: ButtonVariant.settings;
                         label: @tr("look" => "Customize");
                         clicked => { root.customize(); }
+                    }
+                }
+                // Sharing, on a line of its own so both lines fit a narrow window: Copy look and
+                // Import from the logical start. Import is named "Import look" for a screen reader,
+                // apart from the Theme section's Import.
+                share-row := HorizontalLayout {
+                    property <[{cmd: string, label: string, a11y: string}]> actions: [
+                        { cmd: "copy", label: @tr("look" => "Copy look"), a11y: @tr("look" => "Copy look") },
+                        { cmd: "import", label: @tr("look" => "Import"), a11y: @tr("look" => "Import look") }
+                    ];
+                    spacing: Theme.gap-look-status;
+                    alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                    for i in share-row.actions.length: Button {
+                        property <int> k: Theme.rtl ? share-row.actions.length - 1 - i : i;
+                        variant: ButtonVariant.settings;
+                        label: share-row.actions[self.k].label;
+                        accessible-label: share-row.actions[self.k].a11y;
+                        clicked => { root.look-action(share-row.actions[self.k].cmd); }
                     }
                 }
             }
@@ -1163,7 +1192,7 @@ export component AppearancePage inherits SettingsSections {
                     spacing: Theme.gap-theme-buttons;
                     alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                     Button { variant: ButtonVariant.settings; label: @tr("New custom theme"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.command("theme-new", ""); } }
-                    Button { variant: ButtonVariant.settings; label: @tr("Import"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.editor-error = ""; SettingsStore.import-open = true; } }
+                    Button { variant: ButtonVariant.settings; label: @tr("Import"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.editor-error = ""; SettingsStore.import-look = false; SettingsStore.import-open = true; } }
                 }
                 if SettingsStore.themes-full: SettingsNote { text: SettingsStore.share-error("limit"); }
             }

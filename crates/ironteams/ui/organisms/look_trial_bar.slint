@@ -5,7 +5,8 @@
 // It reads the toast's roles: it is a floating notice of the same kind. While the Customize sheet
 // is open it is drawn inside the sheet, under its title (organisms/look_sheet.slint), so it never
 // covers the sheet; there `max-w` is the sheet's room, and when one line does not fit, Keep and
-// Revert go on a second line.
+// Revert go on a second line. A look line being tried (Import, a chat chip's Preview) names the
+// look in the question, and a last line lists the keys this version left out.
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -26,8 +27,10 @@ export component LookTrialBar inherits Rectangle {
     property <length> keep-x: root.two-lines ? root.pad : root.secs-x + secs.width + root.gap;
     property <length> revert-x: root.keep-x + keep.width + root.gap;
     property <length> buttons-y: root.two-lines ? root.pad + root.row-h + root.gap : root.pad;
+    property <bool> has-note: SettingsStore.look-ignored-keys != "";
+    property <length> note-y: root.buttons-y + root.row-h + root.gap;
     width: root.two-lines ? max(root.secs-x + secs.width, root.revert-x + revert.width) + root.pad : root.line-w;
-    height: root.buttons-y + root.row-h + root.pad;
+    height: (root.has-note ? root.note-y + note.height : root.buttons-y + root.row-h) + root.pad;
     border-radius: Theme.radius-toast;
     background: root.c.accent-soft;
     drop-shadow-blur: Theme.elev-toast;
@@ -43,7 +46,9 @@ export component LookTrialBar inherits Rectangle {
         y: root.pad;
         width: self.preferred-width;
         height: root.row-h;
-        text: @tr("look" => "Keep this look? It goes back in");
+        text: SettingsStore.look-trial-name != ""
+            ? @tr("look" => "Keep “{}”? It goes back in", SettingsStore.look-trial-name)
+            : @tr("look" => "Keep this look? It goes back in");
         color: root.c.fg;
         font-size: Theme.font-body;
         vertical-alignment: center;
@@ -67,6 +72,18 @@ export component LookTrialBar inherits Rectangle {
         primary: true;
         label: @tr("look" => "Keep");
         clicked => { SettingsStore.command("look-keep", ""); }
+    }
+    note := Text {
+        x: root.pad;
+        y: root.note-y;
+        width: root.width - 2 * root.pad;
+        height: self.preferred-height;
+        visible: root.has-note;
+        text: @tr("look" => "Not known to this version: {}", SettingsStore.look-ignored-keys);
+        color: root.c.fg-muted;
+        font-size: Theme.font-small;
+        horizontal-alignment: Theme.start-align;
+        overflow: elide;
     }
     revert := Button {
         x: root.at(root.revert-x, self.width);
