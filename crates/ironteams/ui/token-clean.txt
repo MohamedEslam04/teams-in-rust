@@ -41,3 +41,12 @@ molecules/snippet_picker.slint
 molecules/spelling.slint
 molecules/teams_widgets.slint
 molecules/voice_player.slint
+# organisms/: dialogs, organism menus and the profile
+organisms/app_dialogs.slint
+organisms/teams_dialogs.slint
+organisms/forward_dialog.slint
+organisms/chat_overlays.slint
+organisms/team_menu.slint
+organisms/profile_card.slint
+organisms/profile_modal.slint
+organisms/profile_parts.slint
