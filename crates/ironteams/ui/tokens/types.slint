@@ -579,6 +579,124 @@ export struct SizeTokens {
     text-voice-clock: length,
     // The playback speed of a voice message.
     text-voice-speed: length,
+    // The text size of the name in the reply bar.
+    text-reply-bar-author: length,
+    // The text size of the quoted text in the reply bar.
+    text-reply-bar-preview: length,
+    // The text size of the subject line of a channel post.
+    text-composer-subject: length,
+    // The text size of the text typed in the message box.
+    text-composer-input: length,
+    // The text size of the file name on a chip.
+    text-pending-chip-name: length,
+    // The text size of the file size on a chip.
+    text-pending-chip-detail: length,
+    // The text size of the IMPORTANT or URGENT tag.
+    text-importance-tag: length,
+    // The text size of the remove button of the importance tag.
+    text-importance-remove: length,
+    // The text size of the status line of the dictation panel.
+    text-dictation-status: length,
+    // The text size of the elapsed time of the dictation panel.
+    text-dictation-clock: length,
+    // The text size of the text the dictation panel heard.
+    text-dictation-preview: length,
+    // The text size of the warning that dictated text may be wrong.
+    text-dictation-uncertain: length,
+    // The text size of the starting and sending status of the recorder bar.
+    text-voice-recorder-status: length,
+    // The text size of the recording clock of the recorder bar.
+    text-voice-recorder-clock: length,
+    // The text size of the listen-back position of the recorder bar.
+    text-voice-recorder-position: length,
+    // The text size of the letter tile of an apps picker row.
+    text-apps-row-letter: length,
+    // The text size of the title of an apps picker row.
+    text-apps-row-title: length,
+    // The text size of the detail line of an apps picker row.
+    text-apps-row-detail: length,
+    // The text size of the hint of an apps picker row.
+    text-apps-row-hint: length,
+    // The text size of the title of the apps picker.
+    text-apps-title: length,
+    // The text size of the status line of the apps picker.
+    text-apps-status: length,
+    // The text size of a small heading of the apps picker.
+    text-apps-label: length,
+    // The text size of the title of an app form or preview.
+    text-apps-heading: length,
+    // The text size of the note of the apps picker.
+    text-apps-note: length,
+    // The text size of the name of a card in the message.
+    text-apps-card-name: length,
+    // The text size of a button of the formatting bar.
+    text-format-button: length,
+    // The text size of the label of a stepper.
+    text-stepper-label: length,
+    // The text size of the value of a stepper.
+    text-stepper-value: length,
+    // The text size of the Aa button of the message box.
+    text-format-toggle: length,
+    // The text size of the title of the message preview.
+    text-format-preview-title: length,
+    // The text size of the heading of a formatting popup.
+    text-format-popup-label: length,
+    // The text size of the Insert button of the table and link popups.
+    text-format-insert: length,
+    // The text size of the address box of the link popup.
+    text-format-link-input: length,
+    // The text size of the hint of the link address box.
+    text-format-link-hint: length,
+    // The text size of the emoji of a suggestion row.
+    text-emoji-suggestion-glyph: length,
+    // The text size of the name of a suggestion row.
+    text-emoji-suggestion-name: length,
+    // The text size of the search box of the emoji picker.
+    text-emoji-search: length,
+    // The text size of a category tab of the emoji picker.
+    text-emoji-tab: length,
+    // The text size of the Recent heading of the emoji picker.
+    text-emoji-recent: length,
+    // The text size of the label of the skin tone row.
+    text-emoji-skin-label: length,
+    // The text size of the skin tone row of the emoji picker.
+    text-emoji-skin: length,
+    // The text size of the title of the more menu.
+    text-composer-menu-title: length,
+    // The text size of a row of the more and attach menus.
+    text-composer-menu-row: length,
+    // The text size of a row of the send options menu.
+    text-send-option: length,
+    // The text size of the detail of a send options row.
+    text-send-option-detail: length,
+    // The text size of a quick time choice of the schedule picker.
+    text-quick-chip: length,
+    // The text size of the unit between the time step buttons.
+    text-unit-step: length,
+    // The text size of the title of the schedule picker.
+    text-schedule-title: length,
+    // The text size of the day button and the time box of the schedule picker.
+    text-schedule-field: length,
+    // The text size of the time error of the schedule picker.
+    text-schedule-error: length,
+    // The text size of the sends-on line of the schedule picker.
+    text-schedule-hint: length,
+    // The text size of a button of the schedule picker.
+    text-schedule-button: length,
+    // The text size of the month title of the calendar.
+    text-schedule-month: length,
+    // The text size of a weekday letter of the calendar.
+    text-schedule-weekday: length,
+    // The text size of the number of a calendar day.
+    text-schedule-day-number: length,
+    // The text size of the note under the calendar.
+    text-schedule-note: length,
+    // The text size of the schedule banner above the message box.
+    text-schedule-banner: length,
+    // The text size of the send time of a scheduled message.
+    text-scheduled-label: length,
+    // The text size of the text of a scheduled message.
+    text-scheduled-text: length,
     // Corner radii.
     // Buttons: every variant's corners.
     radius-button: length,
@@ -738,6 +856,90 @@ export struct SizeTokens {
     radius-voice-speed: length,
     // The progress bar of a voice message transcript.
     radius-voice-progress: length,
+    // The corner radius of the reply bar above the message box.
+    radius-reply-bar: length,
+    // The corner radius of the message box.
+    radius-composer-box: length,
+    // The corner radius of a file chip waiting to be sent.
+    radius-pending-chip: length,
+    // The corner radius of the preview of a file chip waiting to be sent.
+    radius-pending-chip-preview: length,
+    // The corner radius of the remove button of a file chip.
+    radius-pending-chip-remove: length,
+    // The corner radius of the IMPORTANT or URGENT tag.
+    radius-importance-tag: length,
+    // The corner radius of the remove button of the importance tag.
+    radius-importance-remove: length,
+    // The corner radius of the dot of the dictation status.
+    radius-dictation-dot: length,
+    // The corner radius of the microphone level bar of the dictation panel.
+    radius-dictation-level: length,
+    // The corner radius of the dictation panel.
+    radius-dictation: length,
+    // The corner radius of the recording dot of the recorder bar.
+    radius-voice-recorder-dot: length,
+    // The corner radius of the send button of the recorder bar.
+    radius-voice-recorder-send: length,
+    // The corner radius of the voice message recorder bar.
+    radius-voice-recorder: length,
+    // The corner radius of a row of the apps picker.
+    radius-apps-row: length,
+    // The corner radius of a row of the apps picker with a thumbnail, above and below it.
+    radius-apps-row-tile: length,
+    // The corner radius of the apps picker panel.
+    radius-apps-panel: length,
+    // The corner radius of a button of the formatting bar.
+    radius-format-button: length,
+    // The corner radius of a colour swatch of the formatting bar.
+    radius-format-swatch: length,
+    // The corner radius of the minus and plus buttons of a stepper.
+    radius-stepper-button: length,
+    // The corner radius of the Aa button of the message box.
+    radius-format-toggle: length,
+    // The corner radius of the message preview of the formatting bar.
+    radius-format-preview: length,
+    // The corner radius of a popup of the formatting bar.
+    radius-format-popup: length,
+    // The corner radius of the Insert button of the table and link popups.
+    radius-format-insert: length,
+    // The corner radius of the address box of the link popup.
+    radius-format-link-input: length,
+    // The corner radius of the emoji suggestion list.
+    radius-emoji-suggestions: length,
+    // The corner radius of a row of the emoji suggestion list.
+    radius-emoji-suggestion: length,
+    // The corner radius of the emoji picker.
+    radius-emoji-panel: length,
+    // The corner radius of the search box of the emoji picker.
+    radius-emoji-search: length,
+    // The corner radius of a category tab of the emoji picker.
+    radius-emoji-tab: length,
+    // The corner radius of the skin tone row of the emoji picker.
+    radius-emoji-skin: length,
+    // The corner radius of the more and attach menus of the message box.
+    radius-composer-menu: length,
+    // The corner radius of a row of the more and attach menus.
+    radius-composer-menu-row: length,
+    // The corner radius of a row of the send options menu.
+    radius-send-option: length,
+    // The corner radius of the Send button.
+    radius-send-button: length,
+    // The corner radius of the chevron next to the Send button.
+    radius-send-options-button: length,
+    // The corner radius of the send options menu.
+    radius-send-menu: length,
+    // The corner radius of a quick time choice of the schedule picker.
+    radius-quick-chip: length,
+    // The corner radius of the schedule picker.
+    radius-schedule-picker: length,
+    // The corner radius of the day button and the time box of the schedule picker.
+    radius-schedule-field: length,
+    // The corner radius of a button of the schedule picker.
+    radius-schedule-button: length,
+    // The corner radius of a day of the calendar.
+    radius-schedule-day-cell: length,
+    // The corner radius of a scheduled message.
+    radius-scheduled-bubble: length,
     // Font weights.
     // The initials in a group avatar tile.
     weight-avatar-initials: int,
@@ -825,6 +1027,42 @@ export struct SizeTokens {
     weight-snippet-name: int,
     // The playback speed of a voice message.
     weight-voice-speed: int,
+    // The font weight of the name in the reply bar.
+    weight-reply-bar-author: int,
+    // The font weight of the subject line of a channel post.
+    weight-composer-subject: int,
+    // The font weight of the file name on a chip.
+    weight-pending-chip-name: int,
+    // The font weight of the IMPORTANT or URGENT tag.
+    weight-importance-tag: int,
+    // The font weight of the status line of the dictation panel.
+    weight-dictation-status: int,
+    // The font weight of the letter tile of an apps picker row.
+    weight-apps-row-letter: int,
+    // The font weight of the title of the apps picker.
+    weight-apps-title: int,
+    // The font weight of a small heading of the apps picker.
+    weight-apps-label: int,
+    // The font weight of the title of an app form or preview.
+    weight-apps-heading: int,
+    // The font weight of the bold letter of a formatting bar button.
+    weight-format-button-bold: int,
+    // The font weight of a button of the formatting bar.
+    weight-format-button: int,
+    // The font weight of the Aa button of the message box.
+    weight-format-toggle: int,
+    // The font weight of the title of the message preview.
+    weight-format-preview-title: int,
+    // The font weight of the heading of a formatting popup.
+    weight-format-popup-label: int,
+    // The font weight of the Recent heading of the emoji picker.
+    weight-emoji-recent: int,
+    // The font weight of the title of the schedule picker.
+    weight-schedule-title: int,
+    // The font weight of the Continue button of the schedule picker.
+    weight-schedule-continue: int,
+    // The font weight of the month title of the calendar.
+    weight-schedule-month: int,
     // Padding: the edge a container keeps free around its content.
     // The inside edge of a dialog card.
     pad-dialog: length,
@@ -916,6 +1154,82 @@ export struct SizeTokens {
     pad-snippet-row: length,
     // The inside edge of the spelling menu.
     pad-spell-menu: length,
+    // The inside edge of the reply bar above the message box.
+    pad-reply-bar: length,
+    // The inside edge of the message box on its start and end sides.
+    pad-composer-side: length,
+    // The inside edge of the message box below it.
+    pad-composer-bottom: length,
+    // The inside edge of the message box above it.
+    pad-composer-top: length,
+    // The inside edge of the subject line of a channel post.
+    pad-composer-subject: length,
+    // The inside edge of the loop editor and the dictation panel above the text.
+    pad-composer-extension: length,
+    // The inside edge of a file chip waiting to be sent.
+    pad-pending-chip: length,
+    // The inside edge of the importance tag on its start side.
+    pad-importance-start: length,
+    // The inside edge of the importance tag above it.
+    pad-importance-top: length,
+    // The inside edge of the message box toolbar on its start and end sides.
+    pad-composer-toolbar-side: length,
+    // The inside edge of the message box toolbar below it.
+    pad-composer-toolbar-bottom: length,
+    // The inside edge of the dictation panel.
+    pad-dictation: length,
+    // The inside edge of the voice message recorder bar on its start and end sides.
+    pad-voice-recorder-side: length,
+    // The inside edge of a row of the apps picker on its start and end sides.
+    pad-apps-row-side: length,
+    // The inside edge of a row of the apps picker with a thumbnail, above and below it.
+    pad-apps-row-tile: length,
+    // The inside edge of the apps picker panel.
+    pad-apps-panel: length,
+    // The inside edge of the message preview of the formatting bar.
+    pad-format-preview: length,
+    // The inside edge of the formatting bar on its start and end sides.
+    pad-format-bar-side: length,
+    // The inside edge of the formatting bar above it.
+    pad-format-bar-top: length,
+    // The inside edge of the colour popups of the formatting bar.
+    pad-format-colours: length,
+    // The inside edge of a menu popup of the formatting bar.
+    pad-format-menu: length,
+    // The inside edge of the table and link popups.
+    pad-format-form: length,
+    // The inside edge of the emoji suggestion list.
+    pad-emoji-suggestions: length,
+    // The inside edge of a row of the emoji suggestion list.
+    pad-emoji-suggestion: length,
+    // The inside edge of the emoji picker.
+    pad-emoji-panel: length,
+    // The inside edge of the more and attach menus of the message box.
+    pad-composer-menu: length,
+    // The inside edge of a row of the more and attach menus.
+    pad-composer-menu-row: length,
+    // The inside edge of a row of the send options menu on its start and end sides.
+    pad-send-option-side: length,
+    // The inside edge of the send options menu.
+    pad-send-menu: length,
+    // The inside edge of the schedule picker.
+    pad-schedule-picker: length,
+    // The inside edge of the day button and the time box of the schedule picker.
+    pad-schedule-field: length,
+    // The inside edge of the month calendar of the schedule picker.
+    pad-schedule-calendar: length,
+    // The inside edge of the schedule banner on its start and end sides.
+    pad-schedule-banner-side: length,
+    // The inside edge of the schedule banner above it.
+    pad-schedule-banner-top: length,
+    // The inside edge of the scheduled messages list on its start and end sides.
+    pad-scheduled-list-side: length,
+    // The inside edge of the scheduled messages list above it.
+    pad-scheduled-list-top: length,
+    // The inside edge of a scheduled message.
+    pad-scheduled-bubble: length,
+    // The inside edge of a scheduled message on its start side.
+    pad-scheduled-bubble-start: length,
     // Spacing between the children of a layout.
     // Between a colour picker's caption and its swatches.
     gap-colour-caption: length,
@@ -1029,6 +1343,98 @@ export struct SizeTokens {
     gap-voice-switch: length,
     // Inside the transcription status row of a voice message.
     gap-voice-status: length,
+    // The space between the children of the reply bar above the message box.
+    gap-reply-bar: length,
+    // The space between the children of a file chip waiting to be sent.
+    gap-pending-chip: length,
+    // The space between the children of the buttons of the message box toolbar.
+    gap-composer-toolbar: length,
+    // The space between the children of the dictation panel.
+    gap-dictation: length,
+    // The space between the children of the status and the text of the dictation panel.
+    gap-dictation-text: length,
+    // The space between the children of the status line of the dictation panel.
+    gap-dictation-status: length,
+    // The space between the children of the voice message recorder bar.
+    gap-voice-recorder: length,
+    // The space between the children of the starting and sending status of the recorder bar.
+    gap-voice-recorder-status: length,
+    // The space between the children of the recording clock of the recorder bar.
+    gap-voice-recorder-clock: length,
+    // The space between the children of the listen-back controls of the recorder bar.
+    gap-voice-recorder-preview: length,
+    // The space between the children of a row of the apps picker.
+    gap-apps-row: length,
+    // The space between the children of the apps picker panel.
+    gap-apps-panel: length,
+    // The space between the children of the title row of the apps picker.
+    gap-apps-head: length,
+    // The space between the children of the command list of the apps picker.
+    gap-apps-commands: length,
+    // The space between the children of a form, preview or search view of the apps picker.
+    gap-apps-section: length,
+    // The space between the children of the buttons under an app message preview.
+    gap-apps-actions: length,
+    // The space between the children of the list of cards already in the message.
+    gap-apps-cards: length,
+    // The space between the children of a card row of the apps picker.
+    gap-apps-card-row: length,
+    // The space between the children of a stepper of the table popup.
+    gap-stepper: length,
+    // The space between the children of the message preview of the formatting bar.
+    gap-format-preview: length,
+    // The space between the children of the parts of the message preview.
+    gap-format-preview-parts: length,
+    // The space between the children of the formatting bar.
+    gap-format-bar: length,
+    // The space between the children of the colour popups of the formatting bar.
+    gap-format-colours: length,
+    // The space between the children of the swatches of a colour popup.
+    gap-format-swatches: length,
+    // The space between the children of a menu popup of the formatting bar.
+    gap-format-menu: length,
+    // The space between the children of the rows of a formatting menu list.
+    gap-format-list: length,
+    // The space between the children of the table and link popups.
+    gap-format-form: length,
+    // The space between the children of the input row of the link popup.
+    gap-format-form-row: length,
+    // The space between the children of a row of the emoji suggestion list.
+    gap-emoji-suggestion: length,
+    // The space between the children of the emoji picker.
+    gap-emoji-panel: length,
+    // The space between the children of the category tabs of the emoji picker.
+    gap-emoji-tabs: length,
+    // The space between the children of the skin tone row of the emoji picker.
+    gap-emoji-skin: length,
+    // The space between the children of the more and attach menus of the message box.
+    gap-composer-menu: length,
+    // The space between the children of a row of the more and attach menus.
+    gap-composer-menu-row: length,
+    // The space between the children of a row of the send options menu.
+    gap-send-option: length,
+    // The space between the children of the schedule picker.
+    gap-schedule-picker: length,
+    // The space between the children of the day and time rows of the schedule picker.
+    gap-schedule-row: length,
+    // The space between the children of the day button and the time box of the schedule picker.
+    gap-schedule-field: length,
+    // The space between the children of the messages under the time box.
+    gap-schedule-messages: length,
+    // The space between the children of the buttons of the schedule picker.
+    gap-schedule-buttons: length,
+    // The space between the children of the month calendar of the schedule picker.
+    gap-schedule-calendar: length,
+    // The space between the children of the month title row of the calendar.
+    gap-schedule-month-head: length,
+    // The space between the children of the schedule banner above the message box.
+    gap-schedule-banner: length,
+    // The space between the children of the scheduled messages list.
+    gap-scheduled-list: length,
+    // The space between the children of a scheduled message.
+    gap-scheduled-bubble: length,
+    // The space between the children of the heading row of a scheduled message.
+    gap-scheduled-head: length,
     // Shadow blur and offset.
     // The shadow of a dialog card.
     elev-dialog: length,
@@ -1050,6 +1456,8 @@ export struct SizeTokens {
     elev-seen-by: length,
     // The shadow of the spelling menu.
     elev-spell-menu: length,
+    // The shadow of the apps picker panel.
+    elev-apps-panel: length,
     // Organisms: the app bar, top bar and chat list.
     // The padding of the app rail top.
     pad-app-rail-top: length,

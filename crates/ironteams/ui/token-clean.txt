@@ -51,3 +51,14 @@ organisms/lists.slint
 organisms/chat_list_extras.slint
 organisms/communities_section.slint
 organisms/web_parity.slint
+# organisms/: the message box (PR 8)
+organisms/composer.slint
+organisms/composer_apps.slint
+organisms/composer_attachments.slint
+organisms/composer_format.slint
+organisms/composer_importance.slint
+organisms/composer_popups.slint
+organisms/composer_send.slint
+organisms/composer_toolbar.slint
+organisms/dictation.slint
+organisms/voice_recorder.slint

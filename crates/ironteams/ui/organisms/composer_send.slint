@@ -82,7 +82,7 @@ component SendOptionRow inherits Rectangle {
     in property <bool> checkable: false;
     callback clicked();
     height: root.detail != "" ? 48px : 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-send-option;
     background: touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -91,15 +91,15 @@ component SendOptionRow inherits Rectangle {
     accessible-checked: root.checked;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
-        if root.checkable: Text { width: 14px; text: root.checked ? "✓" : ""; color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+        padding-left: Theme.pad-send-option-side;
+        padding-right: Theme.pad-send-option-side;
+        spacing: Theme.gap-send-option;
+        if root.checkable: Text { width: 14px; text: root.checked ? "✓" : ""; color: Theme.accent; font-size: Theme.text-send-option; vertical-alignment: center; accessible-role: none; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.label; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; accessible-role: none; }
-            if root.detail != "": Text { text: root.detail; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; wrap: word-wrap; accessible-role: none; }
+            Text { text: root.label; color: Theme.fg; font-size: Theme.text-send-option; overflow: elide; accessible-role: none; }
+            if root.detail != "": Text { text: root.detail; color: Theme.fg-subtle; font-size: Theme.text-send-option-detail; wrap: word-wrap; accessible-role: none; }
         }
         if root.chevron: Icon { source: @image-url("../icons/chevron-right.svg"); width: 14px; height: 14px; y: (parent.height - 14px) / 2; }
     }
@@ -115,7 +115,7 @@ export component SendButton inherits HorizontalLayout {
     send-btn := Rectangle {
         width: 32px;
         height: 32px;
-        border-radius: 4px;
+        border-radius: Theme.radius-send-button;
         background: touch.has-hover ? Theme.surface-hover : transparent;
         animate background { duration: Motion.quick; }
         accessible-role: button;
@@ -142,7 +142,7 @@ export component SendButton inherits HorizontalLayout {
     options-btn := Rectangle {
         width: 18px;
         height: 32px;
-        border-radius: 4px;
+        border-radius: Theme.radius-send-options-button;
         background: options-touch.has-hover ? Theme.surface-hover : transparent;
         animate background { duration: Motion.quick; }
         accessible-role: button;
@@ -170,14 +170,14 @@ export component SendMenu inherits Rectangle {
         y: parent.height - self.height;
         height: (root.view == "main" ? (root.can-schedule ? 2 : 1) * 32px : 32px + 3 * 48px) + 8px;
         background: Theme.surface;
-        border-radius: 6px;
+        border-radius: Theme.radius-send-menu;
         border-width: 1px;
         border-color: Theme.border;
     }
     VerticalLayout {
         y: panel.y;
         height: panel.height;
-        padding: 4px;
+        padding: Theme.pad-send-menu;
         if root.view == "main": VerticalLayout {
             if root.can-schedule: SendOptionRow { label: @tr("Schedule message"); clicked => { root.schedule(); } }
             SendOptionRow { label: @tr("Set delivery options"); chevron: true; clicked => { root.view = "delivery"; } }
@@ -214,7 +214,7 @@ component QuickChip inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
     callback clicked();
-    border-radius: 15px;
+    border-radius: Theme.radius-quick-chip;
     border-width: 1px;
     border-color: root.active ? Theme.accent : Theme.border;
     background: touch.has-hover ? Theme.surface-hover : Theme.panel;
@@ -228,7 +228,7 @@ component QuickChip inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: Theme.fg;
-        font-size: 12px * Theme.font-scale;
+        font-size: Theme.text-quick-chip;
         overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -245,7 +245,7 @@ component UnitStep inherits HorizontalLayout {
     callback next();
     spacing: 0px;
     IconButton { icon: @image-url("../icons/chevron-left.svg"); size: 26px; tooltip: @tr("Earlier {}", root.what); clicked => { root.back(); } }
-    Text { width: 14px; text: root.unit; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    Text { width: 14px; text: root.unit; color: Theme.fg-subtle; font-size: Theme.text-unit-step; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
     IconButton { icon: @image-url("../icons/chevron-right.svg"); size: 26px; tooltip: @tr("Later {}", root.what); clicked => { root.next(); } }
 }
 
@@ -270,7 +270,7 @@ export component SchedulePicker inherits Rectangle {
     width: 320px;
     height: 322px;
     background: Theme.surface;
-    border-radius: 8px;
+    border-radius: Theme.radius-schedule-picker;
     border-width: 1px;
     border-color: Theme.border;
     accessible-role: groupbox;
@@ -334,9 +334,9 @@ export component SchedulePicker inherits Rectangle {
     Rectangle {
         visible: !SendStore.cal-open;
         VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
-            Text { height: 20px; text: @tr("Send this message on"); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; overflow: elide; horizontal-alignment: Theme.start-align; }
+            padding: Theme.pad-schedule-picker;
+            spacing: Theme.gap-schedule-picker;
+            Text { height: 20px; text: @tr("Send this message on"); color: Theme.fg; font-size: Theme.text-schedule-title; font-weight: Theme.weight-schedule-title; overflow: elide; horizontal-alignment: Theme.start-align; }
             Rectangle {
                 height: 66px;
                 for q[i] in SendStore.quick: QuickChip {
@@ -355,11 +355,11 @@ export component SchedulePicker inherits Rectangle {
             // The day: ‹ › by one day, or the label for a month calendar.
             HorizontalLayout {
                 height: 32px;
-                spacing: 6px;
+                spacing: Theme.gap-schedule-row;
                 IconButton { icon: @image-url("../icons/chevron-left.svg"); size: 28px; tooltip: @tr("Earlier day"); clicked => { SendStore.pick-day = max(0, SendStore.pick-day - 1); } }
                 Rectangle {
                     horizontal-stretch: 1;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-schedule-field;
                     background: date-touch.has-hover ? Theme.surface-hover : Theme.panel;
                     border-width: 1px;
                     border-color: Theme.border;
@@ -368,10 +368,10 @@ export component SchedulePicker inherits Rectangle {
                     accessible-description: @tr("Choose a date");
                     accessible-action-default => { root.open-calendar(); }
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 6px;
-                        Text { horizontal-stretch: 1; text: SendStore.day-label(SendStore.pick-day); color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        padding-left: Theme.pad-schedule-field;
+                        padding-right: Theme.pad-schedule-field;
+                        spacing: Theme.gap-schedule-field;
+                        Text { horizontal-stretch: 1; text: SendStore.day-label(SendStore.pick-day); color: Theme.fg; font-size: Theme.text-schedule-field; overflow: elide; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                         Icon { source: @image-url("../icons/calendar.svg"); width: 14px; height: 14px; y: (parent.height - 14px) / 2; tint: Theme.fg-muted; }
                     }
                     date-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-calendar(); } }
@@ -381,7 +381,7 @@ export component SchedulePicker inherits Rectangle {
             // The time: type it, or step the hour and the minute.
             HorizontalLayout {
                 height: 32px;
-                spacing: 6px;
+                spacing: Theme.gap-schedule-row;
                 FocusScope {
                     horizontal-stretch: 1;
                     capture-key-pressed(event) => {
@@ -402,7 +402,7 @@ export component SchedulePicker inherits Rectangle {
                         reject
                     }
                     Rectangle {
-                        border-radius: 4px;
+                        border-radius: Theme.radius-schedule-field;
                         background: Theme.panel;
                         border-width: 1px;
                         border-color: SendStore.time-error ? Theme.danger : (time-input.has-focus ? Theme.accent : Theme.border);
@@ -411,7 +411,7 @@ export component SchedulePicker inherits Rectangle {
                             width: parent.width - 20px;
                             height: parent.height;
                             color: Theme.fg;
-                            font-size: 13px * Theme.font-scale;
+                            font-size: Theme.text-schedule-field;
                             single-line: true;
                             vertical-alignment: center;
                             horizontal-alignment: Theme.start-align;
@@ -432,36 +432,36 @@ export component SchedulePicker inherits Rectangle {
             }
             VerticalLayout {
                 vertical-stretch: 1;
-                spacing: 2px;
-                Text { height: 16px; text: SendStore.time-error ? @tr("Not a time. Try 8:35 PM or 20:35.") : (root.picked == "" ? @tr("Pick a time in the future") : ""); color: Theme.danger; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
-                Text { height: 16px; text: root.picked != "" ? @tr("Sends {}", SendStore.when-label(root.picked)) : ""; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
+                spacing: Theme.gap-schedule-messages;
+                Text { height: 16px; text: SendStore.time-error ? @tr("Not a time. Try 8:35 PM or 20:35.") : (root.picked == "" ? @tr("Pick a time in the future") : ""); color: Theme.danger; font-size: Theme.text-schedule-error; overflow: elide; horizontal-alignment: Theme.start-align; }
+                Text { height: 16px; text: root.picked != "" ? @tr("Sends {}", SendStore.when-label(root.picked)) : ""; color: Theme.fg-muted; font-size: Theme.text-schedule-hint; overflow: elide; horizontal-alignment: Theme.start-align; }
             }
             HorizontalLayout {
                 alignment: end;
-                spacing: 8px;
+                spacing: Theme.gap-schedule-buttons;
                 cancel-btn := Rectangle {
                     width: 80px;
                     height: 30px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-schedule-button;
                     background: cancel-touch.has-hover ? Theme.surface-hover : transparent;
                     border-width: 1px;
                     border-color: Theme.border;
                     accessible-role: button;
                     accessible-label: @tr("Cancel");
                     accessible-action-default => { root.done(); }
-                    Text { text: @tr("Cancel"); color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                    Text { text: @tr("Cancel"); color: Theme.fg; font-size: Theme.text-schedule-button; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                     cancel-touch := TouchArea { mouse-cursor: pointer; clicked => { root.done(); } }
                 }
                 continue-btn := Rectangle {
                     width: 90px;
                     height: 30px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-schedule-button;
                     background: !root.can-go ? Theme.surface-hover : (continue-touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent-strong);
                     accessible-role: button;
                     accessible-label: @tr("Continue");
                     accessible-enabled: root.can-go;
                     accessible-action-default => { root.confirm(); }
-                    Text { text: @tr("Continue"); color: !root.can-go ? Theme.fg-subtle : Theme.on-accent; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                    Text { text: @tr("Continue"); color: !root.can-go ? Theme.fg-subtle : Theme.on-accent; font-size: Theme.text-schedule-button; font-weight: Theme.weight-schedule-continue; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                     continue-touch := TouchArea { mouse-cursor: !root.can-go ? MouseCursor.default : MouseCursor.pointer; clicked => { root.confirm(); } }
                 }
             }
@@ -470,14 +470,14 @@ export component SchedulePicker inherits Rectangle {
 
     // The month calendar, in place of the rest: today through 60 days ahead can be picked.
     if SendStore.cal-open: VerticalLayout {
-        padding: 14px;
-        spacing: 6px;
+        padding: Theme.pad-schedule-calendar;
+        spacing: Theme.gap-schedule-calendar;
         HorizontalLayout {
             height: 32px;
-            spacing: 4px;
+            spacing: Theme.gap-schedule-month-head;
             if SendStore.month-ok(SendStore.cal-month - 1): IconButton { icon: @image-url("../icons/chevron-left.svg"); size: 28px; tooltip: @tr("Previous month"); clicked => { SendStore.cal-month -= 1; } }
             if !SendStore.month-ok(SendStore.cal-month - 1): Rectangle { width: 28px; }
-            Text { horizontal-stretch: 1; text: SendStore.month-title(SendStore.cal-month); color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 700; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
+            Text { horizontal-stretch: 1; text: SendStore.month-title(SendStore.cal-month); color: Theme.fg; font-size: Theme.text-schedule-month; font-weight: Theme.weight-schedule-month; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
             if SendStore.month-ok(SendStore.cal-month + 1): IconButton { icon: @image-url("../icons/chevron-right.svg"); size: 28px; tooltip: @tr("Next month"); clicked => { SendStore.cal-month += 1; } }
             if !SendStore.month-ok(SendStore.cal-month + 1): Rectangle { width: 28px; }
         }
@@ -490,7 +490,7 @@ export component SchedulePicker inherits Rectangle {
                 height: 20px;
                 text: l;
                 color: Theme.fg-subtle;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-schedule-weekday;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 accessible-role: none;
@@ -511,7 +511,7 @@ export component SchedulePicker inherits Rectangle {
                     height: 24px;
                     x: (parent.width - 24px) / 2;
                     y: (parent.height - 24px) / 2;
-                    border-radius: 12px;
+                    border-radius: Theme.radius-schedule-day-cell;
                     border-width: c.today ? 1px : 0px;
                     border-color: Theme.accent;
                     background: c.enabled && c.day == SendStore.pick-day ? Theme.accent-strong : (c.enabled && cell-touch.has-hover ? Theme.surface-hover : transparent);
@@ -519,7 +519,7 @@ export component SchedulePicker inherits Rectangle {
                         text: c.number;
                         color: c.enabled && c.day == SendStore.pick-day ? Theme.on-accent : (c.in-month ? Theme.fg : Theme.fg-muted);
                         opacity: c.enabled ? 1.0 : 0.4;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-schedule-day-number;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-role: none;
@@ -532,21 +532,21 @@ export component SchedulePicker inherits Rectangle {
                 }
             }
         }
-        Text { height: 16px; text: @tr("Up to 60 days ahead."); color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { height: 16px; text: @tr("Up to 60 days ahead."); color: Theme.fg-subtle; font-size: Theme.text-schedule-note; overflow: elide; horizontal-alignment: Theme.start-align; }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             alignment: end;
             Rectangle {
                 width: 80px;
                 height: 30px;
-                border-radius: 4px;
+                border-radius: Theme.radius-schedule-button;
                 background: back-touch.has-hover ? Theme.surface-hover : transparent;
                 border-width: 1px;
                 border-color: Theme.border;
                 accessible-role: button;
                 accessible-label: @tr("Back");
                 accessible-action-default => { SendStore.cal-open = false; }
-                Text { text: @tr("Back"); color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                Text { text: @tr("Back"); color: Theme.fg; font-size: Theme.text-schedule-button; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                 back-touch := TouchArea { mouse-cursor: pointer; clicked => { SendStore.cal-open = false; } }
             }
         }
@@ -559,15 +559,15 @@ export component ScheduleBanner inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Select Send to deliver on {}", SendStore.schedule-label);
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-top: 6px;
-        spacing: 6px;
+        padding-left: Theme.pad-schedule-banner-side;
+        padding-right: Theme.pad-schedule-banner-side;
+        padding-top: Theme.pad-schedule-banner-top;
+        spacing: Theme.gap-schedule-banner;
         Icon { source: @image-url("../icons/history.svg"); width: 14px; height: 14px; y: 5px; tint: Theme.accent; }
         Text {
             text: @tr("Select Send to deliver on {}", SendStore.schedule-label);
             color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-schedule-banner;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
@@ -589,16 +589,16 @@ export component ScheduleBanner inherits Rectangle {
 // own messages), each with Edit and Delete.
 export component ScheduledList inherits VerticalLayout {
     in property <length> max-bubble: 520px;
-    padding-left: 20px;
-    padding-right: 20px;
-    padding-top: 4px;
-    spacing: 6px;
+    padding-left: Theme.pad-scheduled-list-side;
+    padding-right: Theme.pad-scheduled-list-side;
+    padding-top: Theme.pad-scheduled-list-top;
+    spacing: Theme.gap-scheduled-list;
     for s in SendStore.scheduled: HorizontalLayout {
         alignment: end;
         bubble := Rectangle {
             width: min(root.max-bubble, max(280px, bubble-text.preferred-width + 24px));
             height: bubble-col.preferred-height;
-            border-radius: 6px;
+            border-radius: Theme.radius-scheduled-bubble;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
@@ -606,17 +606,17 @@ export component ScheduledList inherits VerticalLayout {
             accessible-label: s.label;
             accessible-description: s.text;
             bubble-col := VerticalLayout {
-                padding: 8px;
-                padding-left: 12px;
-                spacing: 2px;
+                padding: Theme.pad-scheduled-bubble;
+                padding-left: Theme.pad-scheduled-bubble-start;
+                spacing: Theme.gap-scheduled-bubble;
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-scheduled-head;
                     Icon { source: @image-url("../icons/history.svg"); width: 14px; height: 14px; y: 6px; tint: Theme.fg-subtle; }
-                    Text { text: s.label; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
+                    Text { text: s.label; color: Theme.fg-subtle; font-size: Theme.text-scheduled-label; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
                     IconButton { icon: @image-url("../icons/edit.svg"); size: 26px; tooltip: @tr("Edit"); clicked => { SendStore.command("edit", s.id); } }
                     IconButton { icon: @image-url("../icons/trash.svg"); size: 26px; tooltip: @tr("Delete"); clicked => { SendStore.command("delete", s.id); } }
                 }
-                bubble-text := Text { text: s.text; color: Theme.fg; font-size: 14px * Theme.font-scale; wrap: word-wrap; accessible-role: none; }
+                bubble-text := Text { text: s.text; color: Theme.fg; font-size: Theme.text-scheduled-text; wrap: word-wrap; accessible-role: none; }
             }
         }
     }
