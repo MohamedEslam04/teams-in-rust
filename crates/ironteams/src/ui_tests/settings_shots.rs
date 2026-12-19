@@ -81,12 +81,14 @@ pub(super) fn shoot(
     let mut rows = h;
     if whole {
         // The page's own column (right of the page list): cut the rows that only show its
-        // background, keeping a margin.
+        // background, keeping a margin. Short of the window's right edge, where the app bar is
+        // in Arabic.
         let x0 = (w / 2) as usize;
+        let x1 = w as usize - 80;
         let bg = buf[((h - 1) * w) as usize + x0];
         let blank = |y: u32| {
             let row = &buf[(y * w) as usize..((y + 1) * w) as usize];
-            row[x0..].iter().all(|p| *p == bg)
+            row[x0..x1].iter().all(|p| *p == bg)
         };
         while rows > 400 && blank(rows - 1) {
             rows -= 1;

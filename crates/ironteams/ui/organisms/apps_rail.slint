@@ -92,8 +92,9 @@ component RailEntry inherits Rectangle {
         background: ta.has-hover && !root.active && !root.dragging ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
+    // On the start edge, as the fixed entries' bar.
     Rectangle {
-        x: 0;
+        x: Shell.start-in(parent.width, 0px, self.width);
         width: 3px;
         height: 32px;
         y: 12px;

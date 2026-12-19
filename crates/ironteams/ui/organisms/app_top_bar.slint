@@ -1,10 +1,11 @@
 // The window's top bar: the logo, Back and Forward, the search box, the connection and Focus
 // notices, the More button and my photo.
 import { Avatar } from "../atoms/avatar.slint";
-import { MoreButton, NavButtons, TopSearch } from "topbar.slint";
+import { MoreButton, NavButtons, TopBarStore, TopSearch } from "topbar.slint";
 import { PeopleStore, PersonHover } from "../molecules/people.slint";
 import { Pill } from "../atoms/chip.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
+import { Shell } from "../stores/shell.slint";
 import { Theme } from "../tokens/theme.slint";
 
 // The self-update in the top bar, on every screen: "Updating 45% · 40 MB of 88 MB · 1.2 MB/s"
@@ -129,25 +130,42 @@ export component AppTopBar inherits Rectangle {
     // The keyboard shortcuts' entry points into the search box.
     public function focus-search() { top-search.focus-input(); }
     public function start-command() { top-search.start-command(); }
+    // The place of an item in a row, `i` from the row's start: none in English, so the row keeps
+    // the order it is written in, and the reverse order while the shell is mirrored (Arabic). The
+    // row's paddings are the same on both sides, so the reversed row is the English one mirrored.
+    pure function flip(i: int) -> int {
+        return Shell.mirror ? -i : 0;
+    }
     height: 48px;
     background: Theme.topbar;
+    // Its start (the logo, Back and Forward, the search box), a stretch, and its end (the notices,
+    // the update chip, More and my photo).
     HorizontalLayout {
         padding-left: Theme.pad-app-top-bar;
         padding-right: Theme.pad-app-top-bar;
         spacing: Theme.gap-app-top-bar;
         HorizontalLayout {
+            layout-order: root.flip(1);
             // Narrow windows give the room to the search box: the logo alone.
             width: root.window-width < 1000px ? 30px : 260px;
             spacing: Theme.gap-app-top-bar-title;
-            Image { source: @image-url("../icons/logo.svg"); colorize: Theme.accent; width: 22px; height: 22px; y: (parent.height - self.height) / 2; }
-            if root.window-width >= 1000px: Text { text: "IronTeams"; color: Theme.fg; font-size: Theme.text-app-top-bar-title; font-weight: Theme.weight-app-top-bar-title; vertical-alignment: center; }
+            Image { layout-order: root.flip(1); source: @image-url("../icons/logo.svg"); colorize: Theme.accent; width: 22px; height: 22px; y: (parent.height - self.height) / 2; }
+            // Beside the logo in Arabic too, where the name's own direction would put it at the
+            // other end of the room.
+            if root.window-width >= 1000px: Text { layout-order: root.flip(2); text: "IronTeams"; color: Theme.fg; font-size: Theme.text-app-top-bar-title; font-weight: Theme.weight-app-top-bar-title; vertical-alignment: center; horizontal-alignment: Shell.mirror ? TextHorizontalAlignment.right : TextHorizontalAlignment.start; }
         }
-        NavButtons { }
-        top-search := TopSearch { }
-        Rectangle { horizontal-stretch: 1; }
-        if !root.connected: Text { text: @tr("Reconnecting…"); color: Theme.warning; font-size: Theme.text-app-top-bar-status; vertical-alignment: center; }
+        NavButtons { layout-order: root.flip(2); }
+        top-search := TopSearch {
+            layout-order: root.flip(3);
+            // The dropdown opens under the box. In Arabic the box moves when the window or the
+            // language changes while its width may not (`TopSearch` follows its width).
+            changed x => { TopBarStore.box-x = self.absolute-position.x; }
+        }
+        Rectangle { layout-order: root.flip(4); horizontal-stretch: 1; }
+        if !root.connected: Text { layout-order: root.flip(5); text: @tr("Reconnecting…"); color: Theme.warning; font-size: Theme.text-app-top-bar-status; vertical-alignment: center; }
         // Focus mode (banners held back, this device only): click to turn it off.
         if SettingsStore.focus-on: Pill {
+            layout-order: root.flip(6);
             y: (parent.height - self.height) / 2;
             label: @tr("Focus");
             active: true;
@@ -156,15 +174,17 @@ export component AppTopBar inherits Rectangle {
         }
         // Only a copy that updates itself has anything to show.
         if SettingsStore.update-progress >= 0 && !SettingsStore.update-ready: UpdateProgressChip {
+            layout-order: root.flip(7);
             y: (parent.height - self.height) / 2;
             narrow: root.window-width < 1000px;
         }
         if SettingsStore.update-ready || (SettingsStore.update-failed && SettingsStore.update-progress < 0): UpdateActionChip {
+            layout-order: root.flip(8);
             y: (parent.height - self.height) / 2;
             narrow: root.window-width < 1000px;
         }
-        MoreButton { y: (parent.height - self.height) / 2; }
-        Avatar { initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: (parent.height - self.height) / 2;
+        MoreButton { layout-order: root.flip(9); y: (parent.height - self.height) / 2; }
+        Avatar { layout-order: root.flip(10); initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: (parent.height - self.height) / 2;
             // A rest shows our own card, as in Teams; a click opens the profile menu.
             me-photo := PersonHover { person: PeopleStore.me; click-opens: false; activated => { if !root.profile-closed-by-press { SettingsStore.open-profile(); } root.profile-closed-by-press = false; } accessible-role: button; accessible-label: @tr("Profile menu"); accessible-value: SettingsStore.others-unread > 0 ? @tr("{} unread in other accounts", SettingsStore.others-unread) : ""; accessible-action-default => { SettingsStore.open-profile(); } }
             // Unread chats in another account or organization (backend/other_accounts.rs), as
