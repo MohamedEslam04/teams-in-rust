@@ -26,8 +26,8 @@ component ProfileTab inherits Rectangle {
     lbl := Text {
         text: root.label;
         color: root.active ? Theme.accent : touch.has-hover ? Theme.fg : Theme.fg-muted;
-        font-size: 14px * Theme.font-scale;
-        font-weight: root.active ? 700 : 400;
+        font-size: Theme.text-profile-tab;
+        font-weight: root.active ? Theme.weight-profile-tab-active : Theme.weight-profile-tab;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -46,16 +46,16 @@ component OrgPersonCard inherits Rectangle {
     in property <PersonItem> p;
     callback clicked();
     height: 56px;
-    border-radius: 6px;
+    border-radius: Theme.radius-org-person;
     border-width: 1px;
     border-color: touch.has-hover ? Theme.accent : Theme.border;
     background: touch.has-hover ? Theme.surface-hover : transparent;
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-top: 9px;
-        padding-bottom: 9px;
-        spacing: 12px;
+        padding-left: Theme.pad-org-person-side;
+        padding-right: Theme.pad-org-person-side;
+        padding-top: Theme.pad-org-person-vertical;
+        padding-bottom: Theme.pad-org-person-vertical;
+        spacing: Theme.gap-org-person;
         Avatar {
             initials: root.p.initials;
             tone: root.p.color;
@@ -64,7 +64,7 @@ component OrgPersonCard inherits Rectangle {
             presence: root.p.presence;
             size: 36px;
         }
-        Text { text: root.p.name; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Text { text: root.p.name; color: Theme.fg; font-size: Theme.text-org-person-name; font-weight: Theme.weight-org-person-name; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -99,7 +99,7 @@ export component ProfileModal inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         clip: true;
-        border-radius: 8px;
+        border-radius: Theme.radius-profile-modal;
         border-width: 1px;
         border-color: Theme.border;
         background: Theme.surface;
@@ -120,10 +120,10 @@ export component ProfileModal inherits Rectangle {
             }
             VerticalLayout {
                 HorizontalLayout {
-                    padding: 24px;
+                    padding: Theme.pad-profile-modal-header;
                     // Room for the close button, so a long name never runs under it.
-                    padding-right: 56px;
-                    spacing: 20px;
+                    padding-right: Theme.pad-profile-modal-header-end;
+                    spacing: Theme.gap-profile-modal-header;
                     Avatar {
                         initials: PeopleStore.card.initials;
                         tone: PeopleStore.card.color;
@@ -134,8 +134,8 @@ export component ProfileModal inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        spacing: 10px;
-                        modal-name := Text { text: PeopleStore.card.name; color: Theme.fg; font-size: 24px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; accessible-label: PeopleStore.card.name; }
+                        spacing: Theme.gap-profile-modal-name;
+                        modal-name := Text { text: PeopleStore.card.name; color: Theme.fg; font-size: Theme.text-profile-modal-name; font-weight: Theme.weight-profile-modal-name; wrap: word-wrap; accessible-role: text; accessible-label: PeopleStore.card.name; }
                         ProfileActions {
                             spread: false;
                             height: 40px;
@@ -146,8 +146,8 @@ export component ProfileModal inherits Rectangle {
                     }
                 }
                 HorizontalLayout {
-                    padding-left: 12px;
-                    spacing: 4px;
+                    padding-left: Theme.pad-profile-modal-tabs;
+                    spacing: Theme.gap-profile-modal-tabs;
                     alignment: start;
                     overview-tab := ProfileTab { label: @tr("Overview"); active: PeopleStore.profile-tab == 0; clicked => { PeopleStore.profile-tab = 0; } }
                     profile-tab := ProfileTab { label: @tr("Profile"); active: PeopleStore.profile-tab == 1; clicked => { PeopleStore.profile-tab = 1; } }
@@ -176,8 +176,8 @@ export component ProfileModal inherits Rectangle {
                     vertical-stretch: 1;
                     VerticalLayout {
                         width: parent.width - 12px;
-                        padding: 24px;
-                        spacing: 6px;
+                        padding: Theme.pad-profile-modal-fields;
+                        spacing: Theme.gap-profile-modal-fields;
                         alignment: start;
                         if PeopleStore.card-email != "": Rectangle {
                             height: email-row.height;
@@ -198,10 +198,10 @@ export component ProfileModal inherits Rectangle {
                 if PeopleStore.profile-tab == 2: VerticalLayout {
                     vertical-stretch: 1;
                     HorizontalLayout {
-                        padding-left: 24px;
-                        padding-top: 8px;
-                        padding-bottom: 4px;
-                        spacing: 4px;
+                        padding-left: Theme.pad-org-bar-start;
+                        padding-top: Theme.pad-org-bar-top;
+                        padding-bottom: Theme.pad-org-bar-bottom;
+                        spacing: Theme.gap-org-bar;
                         alignment: start;
                         height: 44px;
                         IconButton { icon: @image-url("../icons/home.svg"); tooltip: @tr("Organization home"); size: 32px; clicked => { PeopleStore.command("org-home", ""); } }
@@ -220,9 +220,9 @@ export component ProfileModal inherits Rectangle {
                         vertical-stretch: 1;
                         VerticalLayout {
                             width: parent.width - 12px;
-                            padding: 20px;
+                            padding: Theme.pad-org-chart;
                             alignment: start;
-                            if PeopleStore.org-loading: Text { text: @tr("Loading…"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; horizontal-alignment: center; accessible-role: text; accessible-label: @tr("Loading organization"); }
+                            if PeopleStore.org-loading: Text { text: @tr("Loading…"); color: Theme.fg-muted; font-size: Theme.text-org-loading; horizontal-alignment: center; accessible-role: text; accessible-label: @tr("Loading organization"); }
                             // Their manager above them.
                             if PeopleStore.org-manager.id != "": VerticalLayout {
                                 HorizontalLayout {
@@ -241,14 +241,14 @@ export component ProfileModal inherits Rectangle {
                                 focus-card := Rectangle {
                                     width: min(440px, parent.width);
                                     height: focus-lay.preferred-height + 2px;
-                                    border-radius: 8px;
+                                    border-radius: Theme.radius-org-focus-card;
                                     border-width: 1px;
                                     border-color: Theme.border;
                                     focus-lay := VerticalLayout {
-                                        padding: 16px;
-                                        spacing: 12px;
+                                        padding: Theme.pad-org-focus-card;
+                                        spacing: Theme.gap-org-focus-card;
                                         HorizontalLayout {
-                                            spacing: 14px;
+                                            spacing: Theme.gap-org-focus-header;
                                             Avatar {
                                                 initials: PeopleStore.org-focus.initials;
                                                 tone: PeopleStore.org-focus.color;
@@ -259,32 +259,32 @@ export component ProfileModal inherits Rectangle {
                                             }
                                             VerticalLayout {
                                                 alignment: center;
-                                                spacing: 2px;
-                                                org-name := Text { text: PeopleStore.org-focus.name; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; accessible-label: PeopleStore.org-focus.name; }
+                                                spacing: Theme.gap-org-focus-name;
+                                                org-name := Text { text: PeopleStore.org-focus.name; color: Theme.fg; font-size: Theme.text-org-focus-name; font-weight: Theme.weight-org-focus-name; wrap: word-wrap; accessible-role: text; accessible-label: PeopleStore.org-focus.name; }
                                                 if PeopleStore.org-location-kind != "": org-location := Text {
                                                     text: PeopleStore.org-location-kind == "remote" ? @tr("Working remotely") : @tr("In the office");
                                                     color: Theme.fg-muted;
-                                                    font-size: 13px * Theme.font-scale;
+                                                    font-size: Theme.text-org-focus-location;
                                                 }
                                             }
                                         }
                                         Rectangle { height: 1px; background: Theme.border; }
                                         HorizontalLayout {
-                                            spacing: 12px;
+                                            spacing: Theme.gap-org-focus-actions;
                                             view-profile := Rectangle {
                                                 width: 150px;
                                                 height: 32px;
-                                                border-radius: 4px;
+                                                border-radius: Theme.radius-org-view-profile;
                                                 border-width: 1px;
                                                 border-color: view-touch.has-hover ? Theme.accent : Theme.border;
                                                 background: view-touch.has-hover ? Theme.surface-hover : transparent;
                                                 HorizontalLayout {
-                                                    padding-left: 12px;
-                                                    padding-right: 12px;
-                                                    spacing: 8px;
+                                                    padding-left: Theme.pad-org-view-profile;
+                                                    padding-right: Theme.pad-org-view-profile;
+                                                    spacing: Theme.gap-org-view-profile;
                                                     alignment: center;
                                                     Icon { source: @image-url("../icons/id-card.svg"); tint: Theme.fg; width: 18px; height: 18px; y: 7px; }
-                                                    Text { text: @tr("View profile"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                                                    Text { text: @tr("View profile"); color: Theme.fg; font-size: Theme.text-org-view-profile; font-weight: Theme.weight-org-view-profile; vertical-alignment: center; }
                                                 }
                                                 view-touch := TouchArea {
                                                     mouse-cursor: pointer;
@@ -298,7 +298,7 @@ export component ProfileModal inherits Rectangle {
                                             if PeopleStore.org-reports-count > 0: org-count := Text {
                                                 text: PeopleStore.org-reports-count == 1 ? @tr("1 direct report") : @tr("{} direct reports", "" + PeopleStore.org-reports-count);
                                                 color: Theme.fg-muted;
-                                                font-size: 12px * Theme.font-scale;
+                                                font-size: Theme.text-org-reports-count;
                                                 vertical-alignment: center;
                                                 horizontal-alignment: right;
                                                 accessible-role: text;
@@ -313,11 +313,11 @@ export component ProfileModal inherits Rectangle {
                             if PeopleStore.org-reports-count > 0: VerticalLayout {
                                 Connector { }
                                 HorizontalLayout {
-                                    spacing: 10px;
-                                    padding-bottom: 14px;
+                                    spacing: Theme.gap-org-reports-head;
+                                    padding-bottom: Theme.pad-org-reports-head-bottom;
                                     Rectangle { horizontal-stretch: 1; Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Theme.border; } }
-                                    Text { text: @tr("People reporting to"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
-                                    Text { text: PeopleStore.org-focus.name; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                                    Text { text: @tr("People reporting to"); color: Theme.fg-muted; font-size: Theme.text-org-reports-label; vertical-alignment: center; }
+                                    Text { text: PeopleStore.org-focus.name; color: Theme.fg; font-size: Theme.text-org-reports-name; font-weight: Theme.weight-org-reports-name; vertical-alignment: center; }
                                     Rectangle { horizontal-stretch: 1; Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Theme.border; } }
                                 }
                                 HorizontalLayout {

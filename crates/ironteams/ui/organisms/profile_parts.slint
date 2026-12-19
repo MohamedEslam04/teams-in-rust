@@ -16,7 +16,7 @@ export component ActionIcon inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
     min-width: 40px;
-    border-radius: 4px;
+    border-radius: Theme.radius-action-icon;
     background: touch.has-hover && root.enabled ? Theme.surface-hover : transparent;
     animate background { duration: 120ms; }
     accessible-role: button;
@@ -41,7 +41,7 @@ export component ActionIcon inherits Rectangle {
         z: 100;
         width: tip-text.preferred-width + 16px;
         height: tip-text.preferred-height + 10px;
-        border-radius: 4px;
+        border-radius: Theme.radius-profile-tip;
         border-width: 1px;
         border-color: Theme.border;
         background: Theme.surface;
@@ -50,7 +50,7 @@ export component ActionIcon inherits Rectangle {
             y: 5px;
             text: root.tip;
             color: Theme.fg;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-profile-tip;
         }
     }
 }
@@ -64,7 +64,7 @@ export component ProfileActions inherits Rectangle {
     callback org();
     callback video();
     HorizontalLayout {
-        spacing: root.spread ? 0px : 4px;
+        spacing: root.spread ? 0px : Theme.gap-profile-actions;
         alignment: root.spread ? LayoutAlignment.stretch : LayoutAlignment.start;
         chat-icon := ActionIcon {
             icon: @image-url("../icons/chat.svg");
@@ -108,9 +108,9 @@ export component InfoRow inherits Rectangle {
     accessible-label: root.label;
     accessible-value: root.value;
     HorizontalLayout {
-        spacing: 12px;
-        Text { text: root.label; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 96px; horizontal-stretch: 0; }
-        val := Text { text: root.value; color: root.link ? Theme.accent : Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+        spacing: Theme.gap-info-row;
+        Text { text: root.label; color: Theme.fg-subtle; font-size: Theme.text-info-label; vertical-alignment: center; width: 96px; horizontal-stretch: 0; }
+        val := Text { text: root.value; color: root.link ? Theme.accent : Theme.fg; font-size: Theme.text-info-value; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
     }
 }
 
@@ -120,7 +120,7 @@ component RoundIcon inherits Rectangle {
     in property <string> tip;
     width: 32px;
     height: 32px;
-    border-radius: 16px;
+    border-radius: Theme.radius-round-icon;
     border-width: 1px;
     border-color: Theme.border;
     background: touch.has-hover ? Theme.surface-hover : transparent;
@@ -141,7 +141,7 @@ component RoundIcon inherits Rectangle {
         z: 100;
         width: tip-text.preferred-width + 16px;
         height: tip-text.preferred-height + 10px;
-        border-radius: 4px;
+        border-radius: Theme.radius-profile-tip;
         border-width: 1px;
         border-color: Theme.border;
         background: Theme.surface;
@@ -150,7 +150,7 @@ component RoundIcon inherits Rectangle {
             y: 5px;
             text: root.tip;
             color: Theme.fg;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-profile-tip;
         }
     }
 }
@@ -179,17 +179,17 @@ export component ProfileBody inherits Rectangle {
 
     lay := VerticalLayout {
         padding: root.pad;
-        spacing: 12px;
+        spacing: Theme.gap-profile-body;
         alignment: start;
 
         if PeopleStore.card-ooo != "": Rectangle {
             height: 30px;
-            border-radius: 4px;
+            border-radius: Theme.radius-profile-ooo;
             background: Fixed.highlight-pink;
             accessible-role: text;
             accessible-label: @tr("Out of office");
             accessible-value: PeopleStore.card-ooo;
-            card-ooo := Text { x: 10px; width: parent.width - 20px; text: PeopleStore.card-ooo; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            card-ooo := Text { x: 10px; width: parent.width - 20px; text: PeopleStore.card-ooo; color: Theme.fg; font-size: Theme.text-profile-ooo; font-weight: Theme.weight-profile-ooo; vertical-alignment: center; overflow: elide; }
         }
 
         // The details (email, location, time) are being read.
@@ -197,23 +197,23 @@ export component ProfileBody inherits Rectangle {
 
         if root.is-person && !PeopleStore.card-loading: Rectangle {
             height: 36px;
-            border-radius: 4px;
+            border-radius: Theme.radius-profile-quick;
             background: Theme.main;
             border-width: 1px;
             border-color: quick.has-focus ? Theme.accent : Theme.border;
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 4px;
-                padding-top: 3px;
-                padding-bottom: 3px;
-                spacing: 4px;
+                padding-left: Theme.pad-profile-quick-start;
+                padding-right: Theme.pad-profile-quick-end;
+                padding-top: Theme.pad-profile-quick-vertical;
+                padding-bottom: Theme.pad-profile-quick-vertical;
+                spacing: Theme.gap-profile-quick;
                 Rectangle {
                     horizontal-stretch: 1;
                     quick := TextInput {
                         width: parent.width;
                         height: parent.height;
                         color: Theme.fg;
-                        font-size: 13px * Theme.font-scale;
+                        font-size: Theme.text-profile-quick-input;
                         single-line: true;
                         vertical-alignment: center;
                         accessible-role: text-input;
@@ -225,7 +225,7 @@ export component ProfileBody inherits Rectangle {
                             }
                         }
                     }
-                    if quick.text == "": Text { x: 0; text: @tr("Send a quick message"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; height: parent.height; }
+                    if quick.text == "": Text { x: 0; text: @tr("Send a quick message"); color: Theme.fg-subtle; font-size: Theme.text-profile-quick-hint; vertical-alignment: center; height: parent.height; }
                 }
                 quick-send := IconButton {
                     icon: @image-url("../icons/send.svg");
@@ -241,36 +241,36 @@ export component ProfileBody inherits Rectangle {
             }
         }
 
-        if PeopleStore.card-note != "": card-note := Text { text: PeopleStore.card-note; color: Theme.fg; font-size: 12px * Theme.font-scale; font-italic: true; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Status message"); accessible-value: self.text; }
+        if PeopleStore.card-note != "": card-note := Text { text: PeopleStore.card-note; color: Theme.fg; font-size: Theme.text-profile-note; font-italic: true; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Status message"); accessible-value: self.text; }
 
         // Status box: presence and when they are free, work hours and location; the time there.
         if root.is-person && !PeopleStore.card-loading && (root.has-status || PeopleStore.card-time != ""): status-box := Rectangle {
-            border-radius: 4px;
+            border-radius: Theme.radius-profile-status;
             border-width: 1px;
             border-color: Theme.border;
             height: status-lay.preferred-height + 2px;
             status-lay := VerticalLayout {
                 if root.has-status: HorizontalLayout {
-                    padding: 12px;
-                    spacing: 10px;
+                    padding: Theme.pad-profile-status-row;
+                    spacing: Theme.gap-profile-status-row;
                     Rectangle {
                         width: 16px;
                         Rectangle {
                             y: 2px;
                             width: 14px;
                             height: 14px;
-                            border-radius: 7px;
+                            border-radius: Theme.radius-profile-status-dot;
                             background: root.dot;
                         }
                     }
                     VerticalLayout {
-                        spacing: 2px;
+                        spacing: Theme.gap-profile-status-text;
                         horizontal-stretch: 1;
                         card-presence := Text {
                             text: PeopleStore.card-presence-label + (PeopleStore.card-free-at != "" ? ((PeopleStore.card-presence-label != "" ? " • " : "") + @tr("Free at {}", PeopleStore.card-free-at)) : "");
                             color: Theme.fg;
-                            font-size: 13px * Theme.font-scale;
-                            font-weight: 700;
+                            font-size: Theme.text-profile-status-presence;
+                            font-weight: Theme.weight-profile-status-presence;
                             wrap: word-wrap;
                             accessible-role: text;
                             accessible-label: @tr("Availability");
@@ -279,7 +279,7 @@ export component ProfileBody inherits Rectangle {
                         if PeopleStore.card-work-hours != "": card-work-hours := Text {
                             text: @tr("Work hours: {}", PeopleStore.card-work-hours);
                             color: Theme.fg-muted;
-                            font-size: 12px * Theme.font-scale;
+                            font-size: Theme.text-profile-status-hours;
                             wrap: word-wrap;
                         }
                     }
@@ -290,8 +290,8 @@ export component ProfileBody inherits Rectangle {
                 }
                 if root.has-status && PeopleStore.card-time != "": Rectangle { height: 1px; background: Theme.border; }
                 if PeopleStore.card-time != "": HorizontalLayout {
-                    padding: 12px;
-                    spacing: 10px;
+                    padding: Theme.pad-profile-status-time;
+                    spacing: Theme.gap-profile-status-time;
                     Rectangle {
                         width: 16px;
                         Icon { source: @image-url("../icons/clock.svg"); tint: Theme.fg-muted; width: 16px; height: 16px; y: 1px; }
@@ -299,7 +299,7 @@ export component ProfileBody inherits Rectangle {
                     card-time := Text {
                         text: PeopleStore.card-time;
                         color: Theme.fg;
-                        font-size: 13px * Theme.font-scale;
+                        font-size: Theme.text-profile-status-time;
                         wrap: word-wrap;
                         horizontal-stretch: 1;
                         accessible-role: text;
@@ -312,7 +312,7 @@ export component ProfileBody inherits Rectangle {
 
         // Profile >, the email and phone as links, and the rest under Show more.
         if root.is-person && !PeopleStore.card-loading: VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-profile-contact;
             card-profile-head := Rectangle {
                 height: 26px;
                 accessible-role: button;
@@ -320,38 +320,38 @@ export component ProfileBody inherits Rectangle {
                 accessible-action-default => { root.open-profile(); }
                 HorizontalLayout {
                     alignment: start;
-                    spacing: 2px;
-                    Text { text: @tr("Profile"); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                    spacing: Theme.gap-profile-heading;
+                    Text { text: @tr("Profile"); color: Theme.fg; font-size: Theme.text-profile-heading; font-weight: Theme.weight-profile-heading; vertical-alignment: center; }
                     Icon { source: @image-url("../icons/chevron-right.svg"); tint: Theme.fg; width: 18px; height: 18px; y: 4px; }
                 }
                 head-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-profile(); } }
             }
             if PeopleStore.card-email != "": card-email := Rectangle {
                 height: 28px;
-                border-radius: 4px;
+                border-radius: Theme.radius-profile-contact-row;
                 background: email-touch.has-hover ? Theme.surface-hover : transparent;
                 accessible-role: button;
                 accessible-label: @tr("Copy email {}", PeopleStore.card-email);
                 HorizontalLayout {
-                    padding-left: 2px;
-                    spacing: 10px;
+                    padding-left: Theme.pad-profile-contact-row;
+                    spacing: Theme.gap-profile-contact-row;
                     Rectangle { width: 18px; Icon { source: @image-url("../icons/envelope.svg"); tint: Theme.fg-muted; width: 18px; height: 18px; y: 5px; } }
-                    Text { text: PeopleStore.card-email; color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                    Text { text: PeopleStore.card-email; color: Theme.accent; font-size: Theme.text-profile-contact-row; vertical-alignment: center; overflow: elide; }
                 }
                 email-touch := TouchArea { mouse-cursor: pointer; clicked => { root.copy-email(); } }
             }
             if root.shown-phone != "": card-phone := Rectangle {
                 height: 28px;
-                border-radius: 4px;
+                border-radius: Theme.radius-profile-contact-row;
                 background: phone-touch.has-hover ? Theme.surface-hover : transparent;
                 accessible-role: button;
                 accessible-label: PeopleStore.card-phone != "" ? @tr("Work phone") : @tr("Mobile");
                 accessible-value: root.shown-phone;
                 HorizontalLayout {
-                    padding-left: 2px;
-                    spacing: 10px;
+                    padding-left: Theme.pad-profile-contact-row;
+                    spacing: Theme.gap-profile-contact-row;
                     Rectangle { width: 18px; Icon { source: @image-url("../icons/call-direct.svg"); tint: Theme.fg-muted; width: 18px; height: 18px; y: 5px; } }
-                    Text { text: root.shown-phone; color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                    Text { text: root.shown-phone; color: Theme.accent; font-size: Theme.text-profile-contact-row; vertical-alignment: center; overflow: elide; }
                 }
                 phone-touch := TouchArea { mouse-cursor: pointer; clicked => { root.call-number(root.shown-phone); } }
             }
@@ -360,7 +360,7 @@ export component ProfileBody inherits Rectangle {
                 accessible-role: button;
                 accessible-label: root.more ? @tr("Show less") : @tr("Show more");
                 accessible-action-default => { root.more = !root.more; }
-                Text { x: 2px; text: root.more ? @tr("Show less") : @tr("Show more"); color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                Text { x: 2px; text: root.more ? @tr("Show less") : @tr("Show more"); color: Theme.accent; font-size: Theme.text-profile-show-more; vertical-alignment: center; }
                 more-touch := TouchArea { mouse-cursor: pointer; clicked => { root.more = !root.more; } }
             }
             if root.more && PeopleStore.card-job-title != "": InfoRow { label: @tr("Job title"); value: PeopleStore.card-job-title; }
@@ -373,7 +373,7 @@ export component ProfileBody inherits Rectangle {
 
         // Organization: the direct reports and who they report to.
         if root.is-person && !PeopleStore.card-loading && (PeopleStore.card-reports-count > 0 || PeopleStore.card-manager-person.id != ""): VerticalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-profile-org;
             Rectangle { height: 1px; background: Theme.border; }
             if PeopleStore.card-reports-count > 0: reports-head := Rectangle {
                 height: 26px;
@@ -382,14 +382,14 @@ export component ProfileBody inherits Rectangle {
                 accessible-action-default => { root.open-org(); }
                 HorizontalLayout {
                     alignment: start;
-                    spacing: 2px;
-                    Text { text: @tr("Direct reports ({})", "" + PeopleStore.card-reports-count); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                    spacing: Theme.gap-profile-heading;
+                    Text { text: @tr("Direct reports ({})", "" + PeopleStore.card-reports-count); color: Theme.fg; font-size: Theme.text-profile-heading; font-weight: Theme.weight-profile-heading; vertical-alignment: center; }
                     Icon { source: @image-url("../icons/chevron-right.svg"); tint: Theme.fg; width: 18px; height: 18px; y: 4px; }
                 }
                 reports-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-org(); } }
             }
             if PeopleStore.card-reports-count > 0: HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap-profile-reports;
                 alignment: start;
                 height: 32px;
                 for r in PeopleStore.card-reports: Avatar {
@@ -403,13 +403,13 @@ export component ProfileBody inherits Rectangle {
                 }
             }
             if PeopleStore.card-manager-person.id != "": HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-profile-manager;
                 alignment: start;
                 height: 28px;
                 accessible-role: text;
                 accessible-label: @tr("Reports to");
                 accessible-value: PeopleStore.card-manager-person.name;
-                Text { text: @tr("Reports to"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                Text { text: @tr("Reports to"); color: Theme.fg-subtle; font-size: Theme.text-profile-manager-label; vertical-alignment: center; }
                 Avatar {
                     initials: PeopleStore.card-manager-person.initials;
                     tone: PeopleStore.card-manager-person.color;
@@ -418,14 +418,14 @@ export component ProfileBody inherits Rectangle {
                     size: 24px;
                     y: 2px;
                 }
-                Text { text: PeopleStore.card-manager-person.name; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Text { text: PeopleStore.card-manager-person.name; color: Theme.fg; font-size: Theme.text-profile-manager-name; font-weight: Theme.weight-profile-manager-name; vertical-alignment: center; overflow: elide; }
             }
             show-org := Rectangle {
                 height: 26px;
                 accessible-role: button;
                 accessible-label: @tr("Show organization");
                 accessible-action-default => { root.open-org(); }
-                Text { x: 2px; text: @tr("Show organization"); color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                Text { x: 2px; text: @tr("Show organization"); color: Theme.accent; font-size: Theme.text-profile-show-org; vertical-alignment: center; }
                 org-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-org(); } }
             }
         }

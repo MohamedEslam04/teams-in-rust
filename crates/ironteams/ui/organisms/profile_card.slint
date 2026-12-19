@@ -27,11 +27,11 @@ export component ProfileCard inherits Rectangle {
     width: 340px;
     height: min(content.preferred-height, root.limit);
     clip: true;
-    border-radius: 4px;
+    border-radius: Theme.radius-profile-card;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-profile-card;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
     accessible-label: @tr("Profile card");
@@ -51,8 +51,8 @@ export component ProfileCard inherits Rectangle {
     hover-area := TouchArea {
     content := VerticalLayout {
         HorizontalLayout {
-            padding: 16px;
-            spacing: 14px;
+            padding: Theme.pad-profile-card-header;
+            spacing: Theme.gap-profile-card-header;
             Avatar {
                 initials: PeopleStore.card.initials;
                 tone: PeopleStore.card.color;
@@ -71,9 +71,9 @@ export component ProfileCard inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 2px;
-                card-name := Text { text: PeopleStore.card.name; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; accessible-label: PeopleStore.card.name; }
-                if PeopleStore.card-badge != "": card-badge := Text { text: "(" + PeopleStore.card-badge + ")"; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; accessible-role: text; accessible-label: PeopleStore.card-badge; }
+                spacing: Theme.gap-profile-card-name;
+                card-name := Text { text: PeopleStore.card.name; color: Theme.fg; font-size: Theme.text-profile-card-name; font-weight: Theme.weight-profile-card-name; wrap: word-wrap; accessible-role: text; accessible-label: PeopleStore.card.name; }
+                if PeopleStore.card-badge != "": card-badge := Text { text: "(" + PeopleStore.card-badge + ")"; color: Theme.fg-muted; font-size: Theme.text-profile-card-badge; accessible-role: text; accessible-label: PeopleStore.card-badge; }
             }
         }
         // The action icons sit above the body, so their tooltips are not cut by it.
