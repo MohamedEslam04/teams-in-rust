@@ -543,8 +543,11 @@ mod tests {
             ..none()
         };
         let got = resolve_style(classic(), &lines, 1.0, false, false);
-        // Menus and dialogs float: their shadow stays.
-        assert_eq!(got.sizes, classic_sizes());
+        // Menus and dialogs float: their shadow stays. Every covered surface draws a 1 px line:
+        // the bubble gains one, the others have it already.
+        let mut want = classic_sizes();
+        want.0[roles::index("line-bubble").unwrap()] = 1;
+        assert_eq!(got.sizes, want);
         assert_eq!(got.layout.line_colour, LineColour::FgSubtle);
 
         let table = [

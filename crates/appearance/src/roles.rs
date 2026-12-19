@@ -161,6 +161,14 @@ const fn elev(name: &'static str, classic: i32, surface: Option<Surface>) -> Rol
     }
 }
 
+/// A border width role of a covered surface.
+const fn line(name: &'static str, classic: i32, surface: Surface) -> RoleSpec {
+    RoleSpec {
+        surface: Some(surface),
+        ..row(name, RoleKind::Line, classic, classic)
+    }
+}
+
 /// Every size role, in the field order of `SizeTokens`. A radius row's comment gives the height
 /// its cap comes from (the smallest element that reads the role).
 pub static ROLES: &[RoleSpec] = &[
@@ -1832,6 +1840,12 @@ pub static ROLES: &[RoleSpec] = &[
     text("text-profile-manager-name", 13),
     weight("weight-profile-manager-name", 600),
     text("text-profile-show-org", 13),
+    line("line-card", 1, Surface::Card),
+    // A bubble has no border in Classic; `Lines` gives it one.
+    line("line-bubble", 0, Surface::Bubble),
+    line("line-menu", 1, Surface::Menu),
+    line("line-dialog", 1, Surface::Dialog),
+    line("line-composer", 1, Surface::MessageBox),
 ];
 
 #[cfg(test)]
@@ -1985,6 +1999,26 @@ mod tests {
                 "radius-forward-chip",
                 "radius-round-icon",
                 "radius-profile-status-dot",
+            ]
+        );
+    }
+
+    /// C8's line roles: one per covered surface but list cards (L4), each a covered surface's.
+    #[test]
+    fn line_roles_belong_to_a_covered_surface() {
+        let lines: Vec<(&str, i32, Option<Surface>)> = ROLES
+            .iter()
+            .filter(|r| r.kind == RoleKind::Line)
+            .map(|r| (r.name, r.classic, r.surface))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("line-card", 1, Some(Surface::Card)),
+                ("line-bubble", 0, Some(Surface::Bubble)),
+                ("line-menu", 1, Some(Surface::Menu)),
+                ("line-dialog", 1, Some(Surface::Dialog)),
+                ("line-composer", 1, Some(Surface::MessageBox)),
             ]
         );
     }

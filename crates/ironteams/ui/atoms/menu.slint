@@ -277,8 +277,8 @@ export component MenuFrame inherits Rectangle {
     in property <MenuFrameVariant> variant: MenuFrameVariant.parity;
     border-radius: Theme.radius-menu;
     background: root.c.surface;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: Theme.line-menu;
+    border-color: Theme.line(root.c);
     drop-shadow-blur: Theme.elev-menu;
     drop-shadow-color: Fixed.black-90;
     // It fades in and grows from 0.97 (150 ms) each time it opens.
@@ -302,8 +302,8 @@ export component MenuColumn inherits Rectangle {
     height: inner.preferred-height + 12px;
     border-radius: Theme.radius-menu;
     background: root.c.surface;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: Theme.line-menu;
+    border-color: Theme.line(root.c);
     drop-shadow-blur: Theme.elev-menu;
     drop-shadow-color: Fixed.black-90;
     // It fades in and grows from 0.97 (150 ms) each time it opens.
