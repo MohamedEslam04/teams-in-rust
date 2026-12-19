@@ -95,6 +95,10 @@ organisms/drive_items.slint
 organisms/drive_nav.slint
 organisms/drive_share_dialog.slint
 organisms/file_viewer.slint
+# Sign-in and AI access (C6)
+pages/login.slint
+organisms/sign_in_brand.slint
+organisms/ai_access.slint
 # Activity, Find, Later, Engage, the palette and their organisms (C5)
 pages/activity.slint
 pages/find.slint
