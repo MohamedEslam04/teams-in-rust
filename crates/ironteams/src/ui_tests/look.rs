@@ -434,3 +434,55 @@ fn sentences_replace_the_pickers_under_high_contrast_and_reduce_motion() {
         .is_some()
     );
 }
+
+/// The bar of a look being tried never covers the Customize sheet: while the sheet is open the
+/// sheet draws it, inside its edges, under the title and above the tiles (two lines when one does
+/// not fit), at 900 and 1920 px in both directions; with the sheet closed the window draws it.
+#[test]
+fn the_trial_bar_never_covers_the_customize_sheet() {
+    let ui = window(Home::new("look-bar-sheet"));
+    let app = &ui.app;
+    type Rect = (f32, f32, f32, f32);
+    let rect = |e: &ElementHandle| -> Rect {
+        let (p, s) = (e.absolute_position(), e.size());
+        (p.x, p.y, p.x + s.width, p.y + s.height)
+    };
+    let all = |ty: &str| -> Vec<Rect> {
+        ElementHandle::find_by_element_type_name(app, ty)
+            .map(|e| rect(&e))
+            .collect()
+    };
+    for rtl in [false, true] {
+        app.global::<Theme>().set_rtl(rtl);
+        for width in [900., 1920.] {
+            let what = format!("{width} px, rtl {rtl}");
+            app.window().set_size(LogicalSize::new(width, 800.));
+            open_sheet(app);
+            press(app, "Spacing: Roomy");
+            let first_tile = rect(&control(app, "Look: Classic"));
+            let (sheets, bars) = (all("LookSheet"), all("LookTrialBar"));
+            assert_eq!((sheets.len(), bars.len()), (1, 1), "{what}");
+            let (sheet, bar) = (sheets[0], bars[0]);
+            assert!(
+                bar.0 >= sheet.0 && bar.2 <= sheet.2 && bar.1 >= sheet.1 && bar.3 <= sheet.3,
+                "{what}: the bar {bar:?} is inside the sheet {sheet:?}"
+            );
+            let close = ElementHandle::find_by_accessible_label(app, "Close")
+                .map(|e| rect(&e))
+                .find(|r| r.0 >= sheet.0 && r.2 <= sheet.2)
+                .expect("the sheet's close button");
+            assert!(bar.1 >= close.3, "{what}: under the title row");
+            assert!(bar.3 <= first_tile.1, "{what}: above the tiles");
+            command(app, "look-sheet-close", "");
+
+            // With the sheet closed the window draws the bar.
+            command(app, "look-set", "sp=2");
+            for _ in 0..3 {
+                testing::mock_elapsed_time(Duration::from_millis(16));
+            }
+            assert_eq!(all("LookSheet").len(), 0, "{what}");
+            assert_eq!(all("LookTrialBar").len(), 1, "{what}");
+            command(app, "look-revert", "");
+        }
+    }
+}

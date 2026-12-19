@@ -1845,8 +1845,9 @@ export component AppWindow inherits Window {
         height: root.height;
     }
     // A look being tried: Keep or Revert, under the top bar at the logical start, above Settings
-    // (z 60) and the app bar flyouts (61), so a trial started from Settings shows it.
-    if root.login-state == "ready" && SettingsStore.look-trial-seconds > 0: LookTrialBar {
+    // (z 60) and the app bar flyouts (61), so a trial started from Settings shows it. While the
+    // Customize sheet is open, the sheet draws the bar under its title instead.
+    if root.login-state == "ready" && SettingsStore.look-trial-seconds > 0 && !SettingsStore.look-sheet-open: LookTrialBar {
         x: Shell.win-x(root.width, 8px, self.width);
         y: Shell.top-band + 8px;
         z: 63;

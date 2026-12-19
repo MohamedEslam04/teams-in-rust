@@ -4,8 +4,8 @@
 // the rows Rust sends (`SettingsStore.look-values`) under their group titles: each a picker of
 // named steps, or its note (the high contrast and Reduce motion sentences). A step tries its value
 // with the Keep/Revert bar (`look-set key=value`). The close button and Esc send
-// `look-sheet-close`, which also reverts a look being tried. app.slint hosts it while
-// `SettingsStore.look-sheet-open`.
+// `look-sheet-close`, which also reverts a look being tried. The Keep/Revert bar of a look being
+// tried is drawn under the title. app.slint hosts it while `SettingsStore.look-sheet-open`.
 //
 // `LookAskLayer` is the name dialog of a custom look: Save as my own, Rename, or Delete's question.
 import { Tokens } from "../tokens/types.slint";
@@ -17,6 +17,7 @@ import { DialogFrame } from "../atoms/dialog_frame.slint";
 import { Field } from "../atoms/field.slint";
 import { LookRow, SettingsStore } from "../stores/settings_store.slint";
 import { LookActions, LookLink, LookTileGrid } from "../molecules/settings_widgets.slint";
+import { LookTrialBar } from "look_trial_bar.slint";
 
 // The steps of one row side by side, from the logical start, the one drawn filled. A radio button
 // "<row>: <step>" each, with the step's one-line description.
@@ -144,6 +145,15 @@ export component LookSheet inherits Rectangle {
                     overflow: elide;
                 }
                 if !Theme.rtl: IconButton { c: root.c; icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); clicked => { root.close(); } }
+            }
+            // A look being tried: Keep or Revert, here under the title instead of over the window,
+            // so it never covers the sheet (app.slint hides its own bar while the sheet is open).
+            if SettingsStore.look-trial-seconds > 0: HorizontalLayout {
+                alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                LookTrialBar {
+                    c: root.c;
+                    max-w: root.width - 2 * Theme.pad-look-sheet;
+                }
             }
             LookTileGrid {
                 fill: true;
