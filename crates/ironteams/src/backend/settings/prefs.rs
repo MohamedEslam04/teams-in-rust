@@ -237,12 +237,20 @@ impl Local {
         self.save_appearance()
     }
 
-    /// Saves `styles.json`. Only that file: until L5, `appearance.json` keeps the message style
-    /// and the Settings control writes it there. The trial is never written.
+    /// Saves `styles.json`, then writes the saved style's message style back to
+    /// `appearance.json` when it differs from the one there, so an older build shows the same
+    /// messages. The style owns the message style; the trial is never written.
     pub fn save_styles(&mut self) -> anyhow::Result<()> {
-        Ok(self
-            .styles
-            .save_to(&self.dir.join(appearance::styles_file::FILE_NAME))?)
+        self.styles
+            .save_to(&self.dir.join(appearance::styles_file::FILE_NAME))?;
+        let (def, changes) =
+            appearance::pick_style(&self.styles, None, &self.appearance, &mut Vec::new());
+        let legacy = appearance::styles_file::to_legacy(changes.apply(def).choices.messages);
+        if legacy == self.appearance.message_style {
+            return Ok(());
+        }
+        self.appearance.message_style = legacy;
+        self.save_appearance()
     }
 
     pub fn save_appearance(&self) -> anyhow::Result<()> {

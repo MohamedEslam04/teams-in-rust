@@ -8,8 +8,9 @@
 //!
 //!
 //! The Customize sheet (PR U1b) shows the seeds as rows (`look-values`): Shape (corners, edges),
-//! Space (spacing, list width, header: PR L3) and More (motion, tidy sizes); the other layout rows
-//! come with their PRs. Calm's tile
+//! Space (spacing, list width, header: PR L3), Text (messages, PR L5) and More (motion, tidy
+//! sizes); the other layout rows come with their PRs. From L5 the look owns the message style:
+//! Keep writes it back to `appearance.json` (`Local::save_styles`) for older builds. Calm's tile
 //! offers its theme ("Use Moss too"), applied only when asked, through the normal theme pick. A
 //! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
 //! renamed and deleted.
@@ -166,6 +167,15 @@ const TIDY_STEPS: &[Step] = &[
     ("0", "Off", "Each size as it is today"),
     ("1", "On", "Every size on one even scale"),
 ];
+const MESSAGE_STEPS: &[Step] = &[
+    ("bubbles", "Bubbles", "Messages in bubbles, as today"),
+    (
+        "flat",
+        "Flat",
+        "Every message as a line with the photo and name",
+    ),
+    ("dense", "Dense lines", "Lines with less room between them"),
+];
 
 /// A Customize row: its share-line key, the group it opens ("" for a row inside a group), its
 /// label, the value drawn, its steps and the sentence shown instead of them ("" for none).
@@ -236,6 +246,14 @@ fn rows(def: &StyleDef, high_contrast: bool, reduced_motion: bool) -> Vec<LookRo
             "Header",
             def.choices.header.slug().to_string(),
             HEADER_STEPS,
+            "",
+        ),
+        row(
+            "ms",
+            "Text",
+            "Messages",
+            def.choices.messages.slug().to_string(),
+            MESSAGE_STEPS,
             "",
         ),
         row(
