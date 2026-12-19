@@ -27,9 +27,9 @@ fn plain_start(args: &[String]) -> bool {
     args.iter().all(|a| {
         !a.starts_with("--")
             || matches!(
-                    a.as_str(),
-                    "--hidden" | "--reset-theme" | "--reset-look" | "--account"
-                )
+                a.as_str(),
+                "--hidden" | "--reset-theme" | "--reset-look" | "--account"
+            )
             || a.starts_with("--account=")
     })
 }

@@ -75,7 +75,10 @@ fn a_trial_reaches_the_main_window_and_an_open_popout_and_is_not_saved() {
     assert_eq!(store(app).get_look_trial_seconds(), 15);
     assert!(store(app).get_look_changed());
     assert_eq!(store(app).invoke_look_now(), "Now: Classic (changed)");
-    assert!(control(app, "Keep this look?").size().width > 0., "the bar shows");
+    assert!(
+        control(app, "Keep this look?").size().width > 0.,
+        "the bar shows"
+    );
     assert_eq!(saved(&ui), None, "a trial is never written");
 }
 
