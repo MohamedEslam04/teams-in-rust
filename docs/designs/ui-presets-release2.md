@@ -413,7 +413,8 @@ and the project's workflow:
 *   **CI:** `ui-compare.yml` runs on `ui/**`, `src/ui/**`, `style_shots.rs` and
     `crates/appearance/**` (`:38`), among others, and runs `style_light_to_png` and
     `style_dark_to_png` by exact name, each under a 600 s limit. The "Generated UI code size"
-    step in `ci.yml` holds `BASE_BYTES` 158,905,527 at `38ef4e18` with a 5% budget.
+    step in `ci.yml` holds `BASE_BYTES` 158,905,527 at `38ef4e18` with a 10% budget (5% until
+    C8 raised it for the Look release, approved 2026-12-19).
 *   **Baseline:** #369, #367, #366 and `fix/ui-page-overflow` touch direction and widths but not
     the shell; they merge into dev before the shell track starts.
 
@@ -962,7 +963,9 @@ them.
 *   **Size roles** come with the PR that needs them: the header roles in L3, the row and card
     roles in L4, the floating box roles in L2. The other `size` lines of the listed files (about
     54 at `bd75a1d3`) stay literals on the ratchet.
-*   **Budget.** Phase 0's budget stays: `BASE_BYTES` in `ci.yml` with 5%. C1, B1 and L2 measure
+*   **Budget.** Phase 0's base stays: `BASE_BYTES` in `ci.yml`, with the budget raised from 5% to
+    10% in C8 for the Look release (approved 2026-12-19; Phase 0's sweep had used about 79% of
+    the 5%). C1, B1 and L2 measure
     the generated code. A PR that goes over the budget raises it in `ci.yml` and gives the reason
     in its body (Risks and Mitigations). At Phase 0's own rate (+5.0-5.5% for about 1,700
     literals), Track C's about 2,140 literals project to roughly +6-7% more, so the budget is
@@ -1367,7 +1370,7 @@ ratio, weight contrast and motion.
 ## Non-Functional Requirements
 
 *   **Build size and time.** Every role read is a property binding. Phase 0's "Generated UI code
-    size" step in `ci.yml` (`BASE_BYTES` 158,905,527 at `38ef4e18`, budget 5%) stays the gate. It
+    size" step in `ci.yml` (`BASE_BYTES` 158,905,527 at `38ef4e18`, budget 10% from C8) stays the gate. It
     is measured again after the first page sweep (C1), after the shell (B1) and after the
     floating message box (L2); a PR over the budget raises it with a reason in its body (Risks
     and Mitigations).

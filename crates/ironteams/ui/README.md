@@ -59,9 +59,10 @@ Rule 5 is a ratchet on the `px` and weight literals.
 A length used in many places becomes a token when it earns it.
 
 **Size budget.** The "Generated UI code size" step in `ci.yml` fails when the debug `app.rs` is
-more than 5% larger than on dev when the size limit landed (the base size and its commit are
+more than 10% larger than on dev when the size limit landed (the base size and its commit are
 constants in the step). The budget is for the whole of the size-roles work, not per pull request:
-a change that needs more edits the constants and says why in its description.
+a change that needs more edits the constants and says why in its description. It was 5% for
+Phase 0 and became 10% for the Look release (C8, approved 2026-12-19), for the Track C sweeps.
 
 ## Shared components
 
