@@ -16,12 +16,12 @@ component SnippetForm inherits VerticalLayout {
         name-input.text = name;
         body-input.text = text;
     }
-    spacing: 6px;
-    Text { horizontal-alignment: Theme.start-align; text: root.editing ? @tr("Edit snippet") : @tr("New snippet"); color: Theme.fg; font-size: Theme.font-body; font-weight: 600; }
+    spacing: Theme.gap-snippet-form;
+    Text { horizontal-alignment: Theme.start-align; text: root.editing ? @tr("Edit snippet") : @tr("New snippet"); color: Theme.fg; font-size: Theme.font-body; font-weight: Theme.weight-snippet-form-title; }
     Text { horizontal-alignment: Theme.start-align; text: @tr("Name (what you type after /)"); color: Theme.fg-muted; font-size: Theme.font-small; }
     Rectangle {
         height: max(30px, name-input.preferred-height + 12px);
-        border-radius: 4px;
+        border-radius: Theme.radius-field;
         background: Theme.surface;
         border-width: 1px;
         border-color: name-input.has-focus ? Theme.accent : Theme.border;
@@ -40,7 +40,7 @@ component SnippetForm inherits VerticalLayout {
     Text { horizontal-alignment: Theme.start-align; text: @tr("Text"); color: Theme.fg-muted; font-size: Theme.font-small; }
     Rectangle {
         height: max(80px, body-input.preferred-height + 16px);
-        border-radius: 4px;
+        border-radius: Theme.radius-field;
         background: Theme.surface;
         border-width: 1px;
         border-color: body-input.has-focus ? Theme.accent : Theme.border;
@@ -68,7 +68,7 @@ component SnippetForm inherits VerticalLayout {
         accessible-value: root.error;
     }
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.gap-snippet-form-actions;
         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
         Button { variant: ButtonVariant.settings; label: @tr("Save snippet"); primary: true; clicked => { root.save(name-input.text, body-input.text); } }
         if root.editing: Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { root.cancel(); } }

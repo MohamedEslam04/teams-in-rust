@@ -4,7 +4,6 @@
 // that could not be delivered is marked "Not sent". The rows come from `SettingsStore.reports-sent`
 // (src/ui/settings/push.rs); nothing here changes anything.
 import { Theme } from "../tokens/theme.slint";
-import { Space } from "../tokens/space.slint";
 import { SettingsStore, ReportSentRow } from "../stores/settings_store.slint";
 import { SettingsBlock, SettingsNote, SettingsSection, SettingsSections } from "../molecules/settings_kit.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
@@ -34,7 +33,7 @@ component ReportEntry inherits SettingsBlock {
     accessible-label: @tr("Report sent {}", root.r.when);
     accessible-description: root.status-text;
     HorizontalLayout {
-        spacing: Space.s;
+        spacing: Theme.gap-report-entry;
         Text {
             horizontal-alignment: Theme.start-align;
             text: root.r.when;
@@ -47,7 +46,7 @@ component ReportEntry inherits SettingsBlock {
             text: root.status-text;
             color: root.r.delivered ? Theme.success : Theme.danger-text;
             font-size: Theme.font-body;
-            font-weight: 700;
+            font-weight: Theme.weight-report-status;
             vertical-alignment: center;
         }
         Rectangle { horizontal-stretch: 1; }
@@ -61,7 +60,7 @@ component ReportEntry inherits SettingsBlock {
     }
     Rectangle {
         height: json.preferred-height + 12px;
-        border-radius: 4px;
+        border-radius: Theme.radius-report-json;
         background: Theme.surface;
         json := Text {
             x: 8px;

@@ -579,6 +579,38 @@ export struct SizeTokens {
     text-voice-clock: length,
     // The playback speed of a voice message.
     text-voice-speed: length,
+    // The emoji of a quick reaction slot in Settings.
+    text-quick-reaction: length,
+    // The sign-in code on the Accounts page.
+    text-accounts-code: length,
+    // The label of an app in the theme editor's preview rail.
+    text-preview-rail-label: length,
+    // The number in the preview rail's unread badge.
+    text-preview-rail-badge: length,
+    // The initials of an avatar in the theme editor's preview.
+    text-preview-avatar-initials: length,
+    // The name of a chat in the theme editor's preview.
+    text-preview-chat-name: length,
+    // The number in a preview chat's unread badge.
+    text-preview-chat-badge: length,
+    // The hint in the theme editor's preview search box.
+    text-preview-search: length,
+    // The title above the preview's chat list.
+    text-preview-list-title: length,
+    // The name in the preview's chat header.
+    text-preview-chat-title: length,
+    // The day label between the preview's messages.
+    text-preview-day: length,
+    // The text of a message in the theme editor's preview.
+    text-preview-bubble: length,
+    // The code chip in a preview message.
+    text-preview-code: length,
+    // The hint in the preview's message box.
+    text-preview-box-hint: length,
+    // The label of the preview's Send button.
+    text-preview-send: length,
+    // The theme line shown when importing a theme.
+    text-theme-editor-line: length,
     // Corner radii.
     // Buttons: every variant's corners.
     radius-button: length,
@@ -738,6 +770,82 @@ export struct SizeTokens {
     radius-voice-speed: length,
     // The progress bar of a voice message transcript.
     radius-voice-progress: length,
+    // The card that holds the rows of a Settings section.
+    radius-settings-card: length,
+    // The keyboard focus ring of a Settings row.
+    radius-settings-row-ring: length,
+    // A stepper button of the zoom row.
+    radius-zoom-button: length,
+    // One option of a Settings choice shown as radio rows.
+    radius-choice-radio: length,
+    // The focus ring of a Settings choice, radio, nav item or select.
+    radius-settings-widget-ring: length,
+    // An entry of the Settings navigation.
+    radius-settings-nav-item: length,
+    // The bar beside the current Settings navigation entry.
+    radius-settings-nav-mark: length,
+    // The drawing of a theme tile.
+    radius-theme-tile: length,
+    // The accent dot of a theme tile.
+    radius-theme-tile-dot: length,
+    // A message bar in a theme tile.
+    radius-theme-tile-bar: length,
+    // The selection ring round a theme tile's drawing.
+    radius-theme-tile-ring: length,
+    // The button of a theme or font select.
+    radius-settings-select-button: length,
+    // One entry of the theme select's list.
+    radius-settings-select-option: length,
+    // The bar beside the active app in the theme editor's preview rail.
+    radius-preview-rail-mark: length,
+    // The unread badge on the preview rail.
+    radius-preview-rail-badge: length,
+    // A chat row of the theme editor's preview.
+    radius-preview-chat-row: length,
+    // An avatar in the theme editor's preview.
+    radius-preview-avatar: length,
+    // The presence dot in the theme editor's preview.
+    radius-preview-presence: length,
+    // The unread badge of a preview chat.
+    radius-preview-chat-badge: length,
+    // The whole preview in the theme editor.
+    radius-theme-preview: length,
+    // The search box of the theme editor's preview.
+    radius-preview-search: length,
+    // A message bubble in the theme editor's preview.
+    radius-preview-bubble: length,
+    // The code chip in a preview message.
+    radius-preview-code: length,
+    // The message box of the theme editor's preview.
+    radius-preview-box: length,
+    // The Send button of the theme editor's preview.
+    radius-preview-send: length,
+    // A planned change shown as the request it would send.
+    radius-dry-run-row: length,
+    // A quick reaction slot in Settings.
+    radius-quick-reaction: length,
+    // A choice of the accent colour.
+    radius-accent-swatch: length,
+    // The level bar of the speaker and microphone tests.
+    radius-test-meter: length,
+    // A progress bar on a Settings page.
+    radius-settings-progress: length,
+    // The text of a report on the Reports sent page.
+    radius-report-json: length,
+    // The notice at the foot of Settings.
+    radius-settings-notice: length,
+    // A row of the profile menu's status list.
+    radius-status-menu-row: length,
+    // A flyout of the profile menu.
+    radius-fly-panel: length,
+    // An account row of the profile menu.
+    radius-account-entry: length,
+    // The picture of an account row.
+    radius-account-entry-icon: length,
+    // The profile menu card.
+    radius-profile-menu: length,
+    // The photo in the profile menu.
+    radius-profile-menu-photo: length,
     // Font weights.
     // The initials in a group avatar tile.
     weight-avatar-initials: int,
@@ -825,6 +933,74 @@ export struct SizeTokens {
     weight-snippet-name: int,
     // The playback speed of a voice message.
     weight-voice-speed: int,
+    // The title of a Settings section.
+    weight-settings-section-title: int,
+    // The current entry of the Settings navigation.
+    weight-settings-nav-item-active: int,
+    // An entry of the Settings navigation.
+    weight-settings-nav-item: int,
+    // The name of the chosen theme tile.
+    weight-theme-tile-name-checked: int,
+    // The name of a theme tile.
+    weight-theme-tile-name: int,
+    // The name of a colour row in the theme editor.
+    weight-theme-colour-row-name: int,
+    // The number in the preview rail's unread badge.
+    weight-preview-rail-badge: int,
+    // The initials of an avatar in the theme editor's preview.
+    weight-preview-avatar-initials: int,
+    // The name of an unread chat in the preview.
+    weight-preview-chat-name-unread: int,
+    // The name of a chat in the preview.
+    weight-preview-chat-name: int,
+    // The number in a preview chat's unread badge.
+    weight-preview-chat-badge: int,
+    // The title above the preview's chat list.
+    weight-preview-list-title: int,
+    // The name in the preview's chat header.
+    weight-preview-chat-title: int,
+    // A link in a preview message.
+    weight-preview-link: int,
+    // A mention in a preview message.
+    weight-preview-mention: int,
+    // The label of the preview's Send button.
+    weight-preview-send: int,
+    // A heading in the theme editor's colour list.
+    weight-theme-editor-heading: int,
+    // An organization name on the Accounts page.
+    weight-accounts-org: int,
+    // The sign-in code on the Accounts page.
+    weight-accounts-code: int,
+    // The line that says an account was added.
+    weight-accounts-added: int,
+    // The group name of a notification type row.
+    weight-notify-type-group: int,
+    // The letter on the desktop accent choice.
+    weight-accent-swatch-glyph: int,
+    // The value of a storage row that is bold.
+    weight-storage-row-bold: int,
+    // The value of a storage row.
+    weight-storage-row: int,
+    // The status line on the Speech page.
+    weight-speech-status: int,
+    // The status of a report on the Reports sent page.
+    weight-report-status: int,
+    // The title of the snippet form.
+    weight-snippet-form-title: int,
+    // The Settings title above the navigation.
+    weight-settings-nav-title: int,
+    // The title of a Settings page.
+    weight-settings-page-title: int,
+    // The organization name in the profile menu.
+    weight-profile-menu-org: int,
+    // The name in the profile menu.
+    weight-profile-menu-name: int,
+    // The Accounts and orgs heading in the profile menu.
+    weight-profile-menu-accounts: int,
+    // The current account row of the profile menu.
+    weight-account-entry-active: int,
+    // An account row of the profile menu.
+    weight-account-entry: int,
     // Padding: the edge a container keeps free around its content.
     // The inside edge of a dialog card.
     pad-dialog: length,
@@ -916,6 +1092,72 @@ export struct SizeTokens {
     pad-snippet-row: length,
     // The inside edge of the spelling menu.
     pad-spell-menu: length,
+    // The padding round a Settings page.
+    pad-settings-page: length,
+    // The padding round a Settings page in a narrow window.
+    pad-settings-page-narrow: length,
+    // The padding at the sides of a Settings row.
+    pad-settings-row-x: length,
+    // The padding above and below a Settings row.
+    pad-settings-row-y: length,
+    // The padding round the Settings navigation.
+    pad-settings-nav: length,
+    // The padding inside the border of a Settings card.
+    pad-settings-card: length,
+    // The padding at the sides of a Settings section's title.
+    pad-settings-section-title: length,
+    // The padding at the label side of the zoom row.
+    pad-zoom-row-label: length,
+    // The padding at the stepper side of the zoom row.
+    pad-zoom-row-stepper: length,
+    // The padding at the sides of a choice pill's label.
+    pad-settings-choice-pill: length,
+    // The padding at the sides of a status line under a Settings page.
+    pad-page-note: length,
+    // The space above an organization on the Accounts page.
+    pad-accounts-group: length,
+    // The padding at the sides of the Settings notice.
+    pad-settings-notice-x: length,
+    // The padding above and below the Settings notice.
+    pad-settings-notice-y: length,
+    // The room between the Settings notice and the window's edge.
+    pad-settings-notice-edge: length,
+    // The padding of a flyout of the profile menu.
+    pad-fly-panel: length,
+    // The padding before a status row of the profile menu.
+    pad-status-menu-row-start: length,
+    // The padding after a status row of the profile menu.
+    pad-status-menu-row-end: length,
+    // The padding before an account row of the profile menu.
+    pad-account-entry-start: length,
+    // The padding after an account row of the profile menu.
+    pad-account-entry-end: length,
+    // The padding above and below an account row.
+    pad-account-entry-y: length,
+    // The padding above the profile menu's rows.
+    pad-profile-menu-top: length,
+    // The padding below the profile menu's rows.
+    pad-profile-menu-bottom: length,
+    // The padding at the sides of a block of the profile menu.
+    pad-profile-menu-x: length,
+    // The padding above the profile menu's name block.
+    pad-profile-menu-card-top: length,
+    // The padding below the profile menu's name block.
+    pad-profile-menu-card-bottom: length,
+    // The padding above a status or reply editor in the profile menu.
+    pad-profile-menu-editor-top: length,
+    // The padding above the buttons of a Settings dialog.
+    pad-dialog-actions-top: length,
+    // The padding above the preview rail's apps.
+    pad-preview-rail-top: length,
+    // The padding round the preview's chat list.
+    pad-preview-chat-list: length,
+    // The padding round the preview's messages, in a compact style.
+    pad-preview-messages-compact: length,
+    // The padding round the preview's messages.
+    pad-preview-messages: length,
+    // The padding after the theme editor's colour list.
+    pad-theme-editor-colours-end: length,
     // Spacing between the children of a layout.
     // Between a colour picker's caption and its swatches.
     gap-colour-caption: length,
@@ -1029,6 +1271,130 @@ export struct SizeTokens {
     gap-voice-switch: length,
     // Inside the transcription status row of a voice message.
     gap-voice-status: length,
+    // The space between two Settings sections.
+    gap-settings-section: length,
+    // The space between a section's heading and its card.
+    gap-settings-heading: length,
+    // The space between a Settings row's text and its control.
+    gap-settings-control: length,
+    // The space between a section's title and its description.
+    gap-settings-section-title: length,
+    // The space between a Settings row's text and its control when stacked.
+    gap-settings-row-stack: length,
+    // The space between a Settings row's label and its description.
+    gap-settings-row-text: length,
+    // The space between the parts of a Settings row's control.
+    gap-settings-row-control: length,
+    // The space between the children of a free block in a Settings card.
+    gap-settings-block: length,
+    // The space between the blocks of a Settings page.
+    gap-settings-page: length,
+    // The space between the parts of the zoom row.
+    gap-zoom-row: length,
+    // The space between a select's button and its list.
+    gap-settings-select: length,
+    // The space between the entries of a select's list.
+    gap-settings-select-list: length,
+    // The space between the rows of the Settings navigation.
+    gap-settings-nav: length,
+    // The space between the Settings title and its back button.
+    gap-settings-nav-header: length,
+    // The space between the quick reaction slots.
+    gap-quick-reactions: length,
+    // The space between the entries of an organization on the Accounts page.
+    gap-accounts-group: length,
+    // The space between the parts of an account entry.
+    gap-accounts-entry: length,
+    // The space between the parts of the add account steps.
+    gap-accounts-add: length,
+    // The space between the lines that say an account was added.
+    gap-accounts-added: length,
+    // The space between the buttons of the Accounts page.
+    gap-accounts-actions: length,
+    // The space between the keyword box and its Add button.
+    gap-keyword-add: length,
+    // The space between the parts of the time zone picker.
+    gap-zone-picker: length,
+    // The space between the parts of the quiet hours row.
+    gap-quiet-hours: length,
+    // The space between the fields of the quiet hours.
+    gap-quiet-hours-fields: length,
+    // The space between the parts of a sound row.
+    gap-sound-row: length,
+    // The space between the rows of the theme buttons.
+    gap-theme-actions: length,
+    // The space between the theme buttons.
+    gap-theme-buttons: length,
+    // The space between the fields of the theme schedule.
+    gap-theme-schedule: length,
+    // The space between the accent choices.
+    gap-accent-swatches: length,
+    // The space between the parts of the text size row.
+    gap-text-size: length,
+    // The space between a test button and its level bar.
+    gap-test-meter: length,
+    // The space between the parts of a call device row.
+    gap-call-target-row: length,
+    // The space between the parts of the ringtone row.
+    gap-ringtone: length,
+    // The space between the buttons of the Storage page.
+    gap-storage-actions: length,
+    // The space between the buttons of the Speech page.
+    gap-speech-actions: length,
+    // The space between the parts of a report entry.
+    gap-report-entry: length,
+    // The space between the parts of the snippet form.
+    gap-snippet-form: length,
+    // The space between the buttons of the snippet form.
+    gap-snippet-form-actions: length,
+    // The space between the parts of a status row of the profile menu.
+    gap-status-menu-row: length,
+    // The space between the parts of an account row of the profile menu.
+    gap-account-entry: length,
+    // The space between the rows of the profile menu.
+    gap-profile-menu: length,
+    // The space between the parts of the organization line.
+    gap-profile-menu-org: length,
+    // The space between the photo and the name block.
+    gap-profile-menu-card: length,
+    // The space between the lines of the name block.
+    gap-profile-menu-name: length,
+    // The space between the parts of the View account link.
+    gap-profile-menu-link: length,
+    // The space between the lines of the automatic replies block.
+    gap-profile-menu-oof: length,
+    // The space between the parts of a status or reply editor.
+    gap-profile-menu-editor: length,
+    // The space between the parts of a row in an editor.
+    gap-profile-menu-editor-row: length,
+    // The space between the parts of the sign out question.
+    gap-profile-menu-confirm: length,
+    // The space between the buttons of the sign out question.
+    gap-profile-menu-confirm-actions: length,
+    // The space between the parts of the custom duration.
+    gap-profile-menu-custom: length,
+    // The space between the parts of a Settings confirm dialog.
+    gap-confirm-dialog: length,
+    // The space between the buttons of a Settings dialog.
+    gap-dialog-actions: length,
+    // The space between the chats of the theme editor's preview.
+    gap-preview-chat-list: length,
+    // The space between the preview's messages, in a compact style.
+    gap-preview-messages-compact: length,
+    // The space between the preview's messages.
+    gap-preview-messages: length,
+    // The space between the name and the swatches of a colour row.
+    gap-theme-colour-row: length,
+    // The space between the swatches of a colour row.
+    gap-theme-colour-row-swatches: length,
+    // The space between the preview and its caption.
+    gap-theme-editor-preview: length,
+    // The space between the parts of the theme editor's colour list.
+    gap-theme-editor-colours: length,
+    // The space between the colour rows.
+    gap-theme-editor-rows: length,
+    // The space between the parts of an adjusted colour line.
+    gap-theme-editor-adjusted: length,
     // Shadow blur and offset.
     // The shadow of a dialog card.
     elev-dialog: length,
@@ -1050,6 +1416,10 @@ export struct SizeTokens {
     elev-seen-by: length,
     // The shadow of the spelling menu.
     elev-spell-menu: length,
+    // The shadow of a flyout of the profile menu.
+    elev-fly-panel: length,
+    // The shadow of the profile menu card.
+    elev-profile-menu: length,
 }
 
 // One fixed accent colour of Settings > Appearance: its value (`v`, "#rrggbb"), name and colour.

@@ -142,8 +142,9 @@ so it follows the Text size setting; a role named `text-fixed-<role>` does not. 
 four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`Theme.font-body`,
 `font-small`, `font-title` and `font-heading` are aliases of them), and the roles the atoms read
 (`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element) and the
-roles the molecules read. `atoms/` and every molecule except the `call_*` files, `settings_kit`
-and `settings_widgets` are in `token-clean.txt`, so they have no counted literal. A radius of
+roles the molecules and the Settings area read. `atoms/`, every molecule except the `call_*` files,
+and the Settings files (`pages/settings*.slint`, `organisms/theme_editor.slint`) are in
+`token-clean.txt`, so they have no counted literal. A radius of
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
 pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
 style the user picked; Classic gives the defaults.
@@ -300,9 +301,10 @@ grow with the text size (`max(token, text + padding)`).
 
 ## The Settings kit
 
-`molecules/settings_kit.slint` builds every Settings page; `tokens/space.slint` holds the spacing
-scale (`Space.xxs` 2px to `Space.xxl` 32px) and `SettingsMetrics` the kit's sizes (section gap,
-row padding, smallest row height, content width), both exported to Rust for the UI tests.
+`molecules/settings_kit.slint` builds every Settings page; `SettingsMetrics` holds the kit's sizes
+(section gap, row padding, smallest row height, content width), exported to Rust for the UI tests.
+Its gaps, paddings and radius read size roles of `Theme` (`pad-settings-row-x`, `gap-settings-section`
+and so on); the old `Space` scale and `tokens/space.slint` are gone.
 
 - `SettingsSections`: a page's column of sections, `SettingsMetrics.section-gap` apart.
 - `SettingsSection` (`title`, `description`, `danger`): a heading over a card (`Theme.panel`, a
