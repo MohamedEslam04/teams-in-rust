@@ -40,24 +40,24 @@ export component DictationPanel inherits Rectangle {
         : root.finishing ? (DictationStore.left == 1 ? @tr("Finishing: 1 part left") : @tr("Finishing: {} parts left", DictationStore.left))
         : @tr("Listening");
     background: Theme.panel;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-dictation;
     accessible-role: groupbox;
     accessible-label: @tr("Dictation");
     HorizontalLayout {
-        padding: 8px;
-        spacing: 10px;
+        padding: Theme.pad-dictation;
+        spacing: Theme.gap-dictation;
         VerticalLayout {
             alignment: start;
-            spacing: 4px;
+            spacing: Theme.gap-dictation-text;
             horizontal-stretch: 1;
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.gap-dictation-status;
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
                         width: 10px;
                         height: 10px;
-                        border-radius: 5px;
+                        border-radius: Theme.radius-dictation-dot;
                         background: root.listening ? Theme.danger : Theme.fg-subtle;
                         // Pulses while it works (still with reduced motion).
                         opacity: Theme.reduced-motion ? 1 : (mod(animation-tick() / 1ms, 1000) < 600 ? 1 : 0.3);
@@ -66,8 +66,8 @@ export component DictationPanel inherits Rectangle {
                 Text {
                     text: root.status;
                     color: Theme.fg;
-                    font-size: 13px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-dictation-status;
+                    font-weight: Theme.weight-dictation-status;
                     vertical-alignment: center;
                     accessible-role: text;
                     accessible-label: @tr("Dictation status");
@@ -76,7 +76,7 @@ export component DictationPanel inherits Rectangle {
                 if root.listening: Text {
                     text: VoiceStore.clock(DictationStore.elapsed-ms);
                     color: Theme.fg-muted;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-dictation-clock;
                     vertical-alignment: center;
                 }
                 // The level of what the microphone hears now.
@@ -85,7 +85,7 @@ export component DictationPanel inherits Rectangle {
                     Rectangle {
                         width: 60px;
                         height: 6px;
-                        border-radius: 3px;
+                        border-radius: Theme.radius-dictation-level;
                         background: Theme.border;
                         accessible-role: progress-indicator;
                         accessible-label: @tr("Microphone level");
@@ -93,7 +93,7 @@ export component DictationPanel inherits Rectangle {
                         Rectangle {
                             x: 0;
                             width: parent.width * clamp(DictationStore.level, 0, 1);
-                            border-radius: 3px;
+                            border-radius: Theme.radius-dictation-level;
                             background: Theme.accent;
                         }
                     }
@@ -104,7 +104,7 @@ export component DictationPanel inherits Rectangle {
             if DictationStore.preview != "" || !root.finishing: Text {
                 text: DictationStore.preview != "" ? DictationStore.preview : @tr("Speak, then press Ctrl+Shift+S: the text goes into the box. Esc cancels.");
                 color: DictationStore.preview != "" ? Theme.fg : Theme.fg-subtle;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-dictation-preview;
                 wrap: word-wrap;
                 overflow: elide;
                 max-height: 80px;
@@ -116,7 +116,7 @@ export component DictationPanel inherits Rectangle {
             if DictationStore.uncertain: Text {
                 text: @tr("Some of this may be wrong: check it before you send.");
                 color: Theme.fg-muted;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-dictation-uncertain;
                 wrap: word-wrap;
                 horizontal-alignment: Theme.start-align;
             }
