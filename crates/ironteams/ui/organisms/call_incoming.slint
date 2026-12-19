@@ -87,7 +87,7 @@ export component CallRoundButton inherits VerticalLayout {
     // The chord that does the same from the keyboard, shown under the label.
     in property <string> hint;
     callback clicked();
-    spacing: 6px;
+    spacing: Theme.gap-call-incoming-button;
     alignment: start;
     // The circle sits centred over its label (a fixed-width child of a vertical layout would
     // otherwise hug the start edge).
@@ -96,7 +96,7 @@ export component CallRoundButton inherits VerticalLayout {
         btn := Rectangle {
             width: 48px;
             height: 48px;
-            border-radius: 24px;
+            border-radius: self.height / 2;
             background: touch.has-hover ? root.tone.brighter(0.15) : root.tone;
             accessible-role: button;
             accessible-label: root.label;
@@ -152,7 +152,7 @@ export component CallIncoming inherits Rectangle {
     in property <Tokens> c: Theme.call;
     width: 340px;
     height: card.preferred-height;
-    border-radius: 8px;
+    border-radius: Theme.radius-call-incoming;
     background: root.c.surface;
     border-width: 1px;
     border-color: root.c.border;
@@ -175,10 +175,10 @@ export component CallIncoming inherits Rectangle {
     TouchArea { }
 
     card := VerticalLayout {
-        padding: 18px;
-        spacing: 14px;
+        padding: Theme.pad-call-incoming;
+        spacing: Theme.gap-call-incoming;
         HorizontalLayout {
-            spacing: 14px;
+            spacing: Theme.gap-call-incoming-head;
             // In Arabic the face is on the right, before the name.
             if !Theme.rtl: Avatar {
                 c: root.c;
@@ -191,7 +191,7 @@ export component CallIncoming inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
-                spacing: 2px;
+                spacing: Theme.gap-call-incoming-text;
                 Text {
                     text: DirectCallStore.incoming-name;
                     color: root.c.fg;

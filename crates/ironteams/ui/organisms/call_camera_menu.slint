@@ -38,11 +38,11 @@ export component CameraMenu inherits Rectangle {
         content-width: self.width;
         col := VerticalLayout {
             width: parent.width;
-            padding: 12px;
-            spacing: 4px;
+            padding: Theme.pad-call-menu;
+            spacing: Theme.gap-call-menu;
             Rectangle {
                 height: 150px;
-                border-radius: 6px;
+                border-radius: Theme.radius-call-camera-preview;
                 clip: true;
                 background: root.c.rail;
                 if VideoFxStore.has-preview: Image {
@@ -108,7 +108,7 @@ export component CameraMenu inherits Rectangle {
                 }
             }
             if root.strengths: VerticalLayout {
-                padding-left: 26px;
+                padding-left: Theme.pad-call-camera-strengths-start;
                 RadioRow {
                     c: root.c;
                     label: @tr("Standard");
