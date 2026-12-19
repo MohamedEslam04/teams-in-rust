@@ -350,7 +350,8 @@ fn wire_composer(app: &AppWindow, cw: &ChatWindow) {
 
 /// Copies what the engine shows in the main window's composer stores into the pop-out's own
 /// copies: the chips, the composer preferences, the voice message and clip recorders, the GIF and
-/// apps pickers, the @mention list, the snippets, the spell checker and the images in the text.
+/// apps pickers, the @mention list, the snippets, the spell checker, the images in the text and
+/// how messages are drawn.
 /// What the pop-out's box changes itself (the chosen send time, the GIF tab, its cursor, its Loop
 /// paragraph) stays its own. Run whenever the engine changes one of them.
 pub(crate) fn mirror(app: &AppWindow) {
@@ -408,7 +409,22 @@ fn mirror_into(app: &AppWindow, cw: &ChatWindow) {
     b.set_dictation(a.get_dictation());
     cw.global::<VoiceStore>()
         .set_stt_installed(app.global::<VoiceStore>().get_stt_installed());
+    message_prefs_into(app, cw);
     dictation_into(app, cw);
+}
+
+/// The message style and the photo, time stamp and reaction switches, copied into the pop-out so
+/// its rows are drawn as the main window's are. Settings runs it whenever one of them changes.
+pub(crate) fn mirror_message_prefs(app: &AppWindow) {
+    with_popout(|cw| message_prefs_into(app, cw));
+}
+
+fn message_prefs_into(app: &AppWindow, cw: &ChatWindow) {
+    let (a, b) = (app.global::<SettingsStore>(), cw.global::<SettingsStore>());
+    b.set_message_style(a.get_message_style());
+    b.set_show_avatars(a.get_show_avatars());
+    b.set_show_timestamps(a.get_show_timestamps());
+    b.set_show_reactions(a.get_show_reactions());
 }
 
 /// The dictation panel's state (`DictationStore`), copied into the pop-out window: alone, as it

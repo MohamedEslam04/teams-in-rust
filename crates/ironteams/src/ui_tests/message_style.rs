@@ -1,9 +1,11 @@
-//! Message style (Settings > Appearance > Messages): bubbles are today's look, flat draws every
-//! message as a line with the photo and name on the left (mine too), compact does the same with
-//! less room around it. The default keeps the bubbles where they were.
+//! Message style (Customize > Messages, owned by the look from PR L5): bubbles are today's look,
+//! flat draws every message as a line with the photo and name on the left (mine too), Dense lines
+//! (`compact`, the old Compact) does the same with less room around it. The default keeps the
+//! bubbles where they were, and an old `appearance.json` draws as it did before the look.
 
+use super::settings::{Home, checked, control, open_page, store, window};
 use super::*;
-use crate::SettingsStore;
+use crate::{SettingsStore, Theme};
 
 /// Lets the window lay out what a changed setting or the pointer moved.
 fn tick() {
@@ -40,6 +42,98 @@ fn show(app: &AppWindow, avatars: bool, times: bool, reactions: bool) {
 
 fn all_rows_height(app: &AppWindow) -> f32 {
     rows(app).iter().map(|r| r.size().height).sum()
+}
+
+/// The two messages in the open chat of a Settings test window, as `app_with_messages` shows them.
+fn show_two(app: &AppWindow) {
+    app.set_current_id("48:notes".into());
+    app.set_current_title("Notes".into());
+    app.set_messages(ModelRc::new(VecModel::from(two_messages())));
+    tick();
+}
+
+/// Where each row and each photo or name button is: the drawing, as far as the rows go.
+fn geometry(app: &AppWindow) -> Vec<(f32, f32, f32, f32)> {
+    rows(app)
+        .into_iter()
+        .chain(profile_buttons(app))
+        .map(|e| {
+            let (p, s) = (e.absolute_position(), e.size());
+            (p.x, p.y, s.width, s.height)
+        })
+        .collect()
+}
+
+/// Goal 9: an `appearance.json` from before the look (Flat or Compact, no `styles.json`) draws the
+/// messages exactly as that build did: Classic's sizes and layout, and the same rows at the same
+/// places as a window whose message style is set straight from the file, the way the old Settings
+/// row did. Nothing is written.
+#[test]
+fn an_old_flat_or_compact_appearance_json_draws_exactly_as_before() {
+    for slug in ["flat", "compact"] {
+        let home = Home::new(&format!("legacy-{slug}"));
+        let dir = home.config_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = format!(r#"{{"message_style":"{slug}"}}"#);
+        std::fs::write(dir.join("appearance.json"), &file).unwrap();
+        let ui = window(home);
+        show_two(&ui.app);
+        let before = window(Home::new(&format!("legacy-{slug}-before")));
+        store(&before.app).set_message_style(slug.into());
+        show_two(&before.app);
+
+        assert_eq!(store(&ui.app).get_message_style(), slug);
+        let (now, then) = (ui.app.global::<Theme>(), before.app.global::<Theme>());
+        assert_eq!(now.get_sizes(), then.get_sizes(), "{slug}: Classic's sizes");
+        assert_eq!(
+            now.get_layout(),
+            then.get_layout(),
+            "{slug}: Classic's layout"
+        );
+        assert_eq!(geometry(&ui.app), geometry(&before.app), "{slug}");
+        assert!(
+            !dir.join("styles.json").exists(),
+            "{slug}: nothing is written"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("appearance.json")).unwrap(),
+            file
+        );
+    }
+}
+
+/// The Messages row of the Customize sheet draws the rows at once, while the look is tried.
+#[test]
+fn the_customize_messages_row_draws_the_rows() {
+    let ui = window(Home::new("messages-row"));
+    let app = &ui.app;
+    show_two(app);
+    let bubbles = profile_buttons(app).len();
+    open_page(app, "appearance");
+    control(app, "Customize").invoke_accessible_default_action();
+    control(app, "Messages: Flat").invoke_accessible_default_action();
+    tick();
+    assert!(checked(app, "Messages: Flat"));
+    assert_eq!(
+        profile_buttons(app).len(),
+        bubbles + 2,
+        "a photo and a name on my row too"
+    );
+    let flat = all_rows_height(app);
+    control(app, "Messages: Dense lines").invoke_accessible_default_action();
+    tick();
+    assert_eq!(store(app).get_message_style(), "compact");
+    assert!(
+        all_rows_height(app) < flat,
+        "Dense lines is the old Compact"
+    );
+    store(app).invoke_command("look-revert".into(), "".into());
+    tick();
+    assert_eq!(
+        profile_buttons(app).len(),
+        bubbles,
+        "Revert brings the bubbles back"
+    );
 }
 
 #[test]

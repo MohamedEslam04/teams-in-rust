@@ -3861,18 +3861,6 @@ msgstr "مضغوطة"
 msgid "Messages"
 msgstr "الرسائل"
 
-msgid "Message style"
-msgstr "نمط الرسائل"
-
-msgid "Bubbles is the usual look. Flat and Compact draw every message, yours too, as a line with the photo and name on the left. Compact also tightens the spacing."
-msgstr "«فقاعات» هو الشكل المعتاد. أما «مسطّح» و«مضغوط» فيعرضان كل رسالة، ورسائلك أيضًا، في سطر تظهر على يساره الصورة والاسم. ويقلّل «مضغوط» المسافات كذلك."
-
-msgid "Bubbles"
-msgstr "فقاعات"
-
-msgid "Flat"
-msgstr "مسطّح"
-
 msgid "Show avatars"
 msgstr "إظهار الصور الرمزية"
 
@@ -8899,6 +8887,14 @@ msgid "Tidy sizes"
 msgstr "توحيد المقاسات"
 
 msgctxt "look"
+msgid "Text"
+msgstr "النص"
+
+msgctxt "look"
+msgid "Messages"
+msgstr "الرسائل"
+
+msgctxt "look"
 msgid "High contrast draws lines with every look except Classic"
 msgstr "التباين العالي بيرسم خطوط مع كل شكل ما عدا الكلاسيكي"
 
@@ -9008,6 +9004,18 @@ msgid "On"
 msgstr "أيوه"
 
 msgctxt "look step"
+msgid "Bubbles"
+msgstr "فقاعات"
+
+msgctxt "look step"
+msgid "Flat"
+msgstr "مسطحة"
+
+msgctxt "look step"
+msgid "Dense lines"
+msgstr "سطور متقاربة"
+
+msgctxt "look step"
 msgid "Square corners"
 msgstr "زوايا حادة"
 
@@ -9094,3 +9102,15 @@ msgstr "كل مقاس زي ما هو"
 msgctxt "look step"
 msgid "Every size on one even scale"
 msgstr "كل المقاسات على مقياس واحد منتظم"
+
+msgctxt "look step"
+msgid "Messages in bubbles, as today"
+msgstr "الرسائل في فقاعات زي ما هي"
+
+msgctxt "look step"
+msgid "Every message as a line with the photo and name"
+msgstr "كل رسالة في سطر بالصورة والاسم"
+
+msgctxt "look step"
+msgid "Lines with less room between them"
+msgstr "سطور بمسافات أقل بينها"
