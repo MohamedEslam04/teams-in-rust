@@ -173,12 +173,7 @@ pub(super) fn undo(app: &AppWindow) {
     app.global::<SettingsStore>()
         .set_message_style("bubbles".into());
     let layout = app.global::<Theme>().get_layout();
-    if layout.header_slim || layout.line_fg_subtle {
-        let g = app.global::<SettingsStore>();
-        g.invoke_command("look-reset".into(), "".into());
-        g.set_notice("".into());
-    }
-    if app.global::<Theme>().get_layout().composer_floating {
+    if layout.header_slim || layout.line_fg_subtle || layout.composer_floating {
         let g = app.global::<SettingsStore>();
         g.invoke_command("look-reset".into(), "".into());
         g.set_notice("".into());
