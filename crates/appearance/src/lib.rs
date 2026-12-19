@@ -10,10 +10,10 @@
 //! - The theme engine: [`themes`] (built-in and custom themes, derived tokens, contrast report,
 //!   `themes.json`), [`tokens`] (the token set), [`oklch`] (colour maths) and [`share`] (the theme
 //!   share line). [`resolve::resolve_look`] picks the theme.
-//! - The style model of the Look feature, not wired into the UI yet: [`styles`] (seeds, layout
-//!   choices, the Classic and Calm presets), [`roles`] (the size role catalogue),
-//!   [`style_resolve`] (a style to sizes, motion, shell and layout flags) and [`styles_file`]
-//!   (`styles.json`: the saved choice, the custom styles and the legacy derivation).
+//! - The style model of the Look feature: [`styles`] (seeds, layout choices, the Classic and Calm
+//!   presets), [`roles`] (the size role catalogue), [`style_resolve`] (a style to sizes, motion,
+//!   shell and layout flags) and [`styles_file`] (`styles.json`: the saved choice, the custom
+//!   styles and the legacy derivation). [`resolve::resolve_look`] picks the style too.
 
 pub mod accessibility;
 pub mod deferred;
@@ -52,8 +52,8 @@ pub use prefs::{
 pub use rail::{RailItem, RailPrefs};
 pub use renderer::Renderer;
 pub use resolve::{
-    Fallback, Resolved, ResolvedLook, ResolvedTheme, resolve, resolve_accent, resolve_font_scale,
-    resolve_look, resolve_theme,
+    Fallback, Resolved, ResolvedLook, ResolvedTheme, pick_style, resolve, resolve_accent,
+    resolve_font_scale, resolve_look, resolve_theme,
 };
 pub use shortcuts::{GlobalShortcutPrefs, ShortcutPrefs};
 pub use snippets::{Snippet, SnippetPrefs};

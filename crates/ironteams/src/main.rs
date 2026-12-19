@@ -683,6 +683,10 @@ fn report_problem(args: &[String]) -> anyhow::Result<()> {
                 "drift.txt",
                 backend::drift_store::bundle_text(&paths.data_dir),
             ),
+            (
+                "style.txt",
+                backend::settings::style_bundle_text(&paths.config_dir),
+            ),
         ],
     )?;
     println!("Wrote {}", out.display());
