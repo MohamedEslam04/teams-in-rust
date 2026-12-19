@@ -17,29 +17,29 @@ component PickColumn inherits Rectangle {
     width: root.col-width;
     background: Theme.panel;
     VerticalLayout {
-        Rectangle { height: 34px; Text { x: 14px; width: parent.width - 28px; text: root.title; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; font-weight: 700; vertical-alignment: bottom; } }
+        Rectangle { height: 34px; Text { x: 14px; width: parent.width - 28px; text: root.title; color: Theme.fg-subtle; font-size: Theme.text-notes-section; font-weight: Theme.weight-notes-section; vertical-alignment: bottom; } }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 width: parent.width - 12px;
-                padding: 8px;
-                spacing: 2px;
+                padding: Theme.pad-notes-list;
+                spacing: Theme.gap-notes-list;
                 alignment: start;
                 for r in root.rows: Rectangle {
                     height: r.subtitle != "" ? 46px : 34px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-notes-row;
                     background: r.selected ? Theme.selected : (t.has-hover ? Theme.surface-hover : transparent);
                     accessible-role: button;
                     accessible-label: r.title;
                     accessible-description: r.subtitle;
                     accessible-item-selected: r.selected;
-                    Rectangle { x: 0; y: 7px; width: 3px; height: parent.height - 14px; border-radius: 2px; background: r.selected ? Theme.accent : transparent; }
+                    Rectangle { x: 0; y: 7px; width: 3px; height: parent.height - 14px; border-radius: Theme.radius-notes-row-bar; background: r.selected ? Theme.accent : transparent; }
                     VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 8px;
+                        padding-left: Theme.pad-notes-row-start;
+                        padding-right: Theme.pad-notes-row-end;
                         alignment: center;
-                        Text { text: r.title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: r.selected ? 600 : 400; overflow: elide; }
-                        if r.subtitle != "": Text { text: r.subtitle; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+                        Text { text: r.title; color: Theme.fg; font-size: Theme.text-notes-row-title; font-weight: r.selected ? Theme.weight-notes-row-title-selected : Theme.weight-notes-row-title; overflow: elide; }
+                        if r.subtitle != "": Text { text: r.subtitle; color: Theme.fg-subtle; font-size: Theme.text-notes-row-subtitle; overflow: elide; }
                     }
                     t := TouchArea { mouse-cursor: pointer; clicked => { root.picked(r.id); } }
                 }
@@ -62,10 +62,10 @@ export component NotesView inherits Rectangle {
             Rectangle {
                 height: 56px;
                 HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    Text { text: NotesStore.page-title == "" ? "OneNote" : NotesStore.page-title; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    padding-left: Theme.pad-apps-bar-start;
+                    padding-right: Theme.pad-apps-bar-end;
+                    spacing: Theme.gap-apps-bar;
+                    Text { text: NotesStore.page-title == "" ? "OneNote" : NotesStore.page-title; color: Theme.fg; font-size: Theme.text-apps-bar-title; font-weight: Theme.weight-apps-bar-title; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     Button { variant: ButtonVariant.kit; y: 12px; label: @tr("New page"); primary: true; enabled: NotesStore.can-new-page; clicked => { NotesStore.command("page-new", ""); } }
                     Button { variant: ButtonVariant.kit; y: 12px; label: @tr("Open in OneNote on the web"); enabled: NotesStore.can-open-web; clicked => { NotesStore.command("notes-open-web", ""); } }
                 }
@@ -76,9 +76,9 @@ export component NotesView inherits Rectangle {
                 vertical-stretch: 1;
                 VerticalLayout {
                     width: parent.width - 12px;
-                    padding: 20px;
+                    padding: Theme.pad-notes-page;
                     alignment: start;
-                    Text { text: NotesStore.page-text; color: Theme.fg; font-size: 14px * Theme.font-scale; wrap: word-wrap; }
+                    Text { text: NotesStore.page-text; color: Theme.fg; font-size: Theme.text-notes-page; wrap: word-wrap; }
                 }
             }
             KitNote { text: @tr("New page adds a page with a title and a first line. Edit a page's content in OneNote."); text-size: 11px; }
@@ -101,10 +101,10 @@ export component ListsView inherits Rectangle {
             Rectangle {
                 height: 56px;
                 HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    Text { text: ListsStore.title == "" ? "Lists" : ListsStore.title; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    padding-left: Theme.pad-apps-bar-start;
+                    padding-right: Theme.pad-apps-bar-end;
+                    spacing: Theme.gap-apps-bar;
+                    Text { text: ListsStore.title == "" ? "Lists" : ListsStore.title; color: Theme.fg; font-size: Theme.text-apps-bar-title; font-weight: Theme.weight-apps-bar-title; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     Button { variant: ButtonVariant.kit; y: 12px; label: @tr("New item"); primary: true; enabled: ListsStore.can-edit; clicked => { ListsStore.command("item-new", ""); } }
                 }
             }
@@ -114,9 +114,9 @@ export component ListsView inherits Rectangle {
                 height: 32px;
                 background: Theme.panel;
                 HorizontalLayout {
-                    padding-left: 20px + root.edit-col;
-                    spacing: 8px;
-                    for c in ListsStore.columns: Text { text: c; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 700; width: root.cell; vertical-alignment: center; overflow: elide; }
+                    padding-left: Theme.pad-lists-header-start + root.edit-col;
+                    spacing: Theme.gap-lists-header;
+                    for c in ListsStore.columns: Text { text: c; color: Theme.fg-muted; font-size: Theme.text-lists-header; font-weight: Theme.weight-lists-header; width: root.cell; vertical-alignment: center; overflow: elide; }
                 }
             }
             ScrollView {
@@ -131,8 +131,8 @@ export component ListsView inherits Rectangle {
                         accessible-label: row.cells.length > 0 ? row.cells[0] : "";
                         hover := TouchArea { }
                         HorizontalLayout {
-                            padding-left: 20px;
-                            spacing: 8px;
+                            padding-left: Theme.pad-lists-row-start;
+                            spacing: Theme.gap-lists-row;
                             Rectangle {
                                 width: root.edit-col - 8px;
                                 if ListsStore.can-edit: IconButton {
@@ -143,7 +143,7 @@ export component ListsView inherits Rectangle {
                                     clicked => { ListsStore.command("item-edit", row.id); }
                                 }
                             }
-                            for cell in row.cells: Text { text: cell; color: Theme.fg; font-size: 13px * Theme.font-scale; width: root.cell; vertical-alignment: center; overflow: elide; }
+                            for cell in row.cells: Text { text: cell; color: Theme.fg; font-size: Theme.text-lists-cell; width: root.cell; vertical-alignment: center; overflow: elide; }
                         }
                     }
                 }
