@@ -142,8 +142,10 @@ so it follows the Text size setting; a role named `text-fixed-<role>` does not. 
 four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`Theme.font-body`,
 `font-small`, `font-title` and `font-heading` are aliases of them), and the roles the atoms read
 (`radius-*`, `text-*`, `weight-*`, `pad-*`, `gap-*` and `elev-*`, named for the element) and the
-roles the molecules read. `atoms/` and every molecule except the `call_*` files, `settings_kit`
-and `settings_widgets` are in `token-clean.txt`, so they have no counted literal. A radius of
+roles the molecules and the rail, top bar and chat list organisms read. `atoms/`, every molecule
+except the `call_*` files, `settings_kit` and `settings_widgets`, and the organisms `app_rail`,
+`apps_rail`, `app_top_bar`, `topbar`, `sidebar`, `lists`, `chat_list_extras`,
+`communities_section` and `web_parity` are in `token-clean.txt`, so they have no counted literal. A radius of
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
 pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
 style the user picked; Classic gives the defaults.

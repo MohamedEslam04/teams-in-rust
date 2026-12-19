@@ -19,7 +19,7 @@ export component AppRail inherits Rectangle {
     width: AppsStore.rail-width;
     background: root.c.rail;
     VerticalLayout {
-        padding-top: 8px;
+        padding-top: Theme.pad-app-rail-top;
         // The gap below an entry belongs to the entry (60px), so a hidden one leaves none.
         spacing: 0px;
         for item in AppsStore.rail-fixed: ri := Rectangle {
@@ -46,7 +46,7 @@ export component AppRail inherits Rectangle {
                 y: 2px;
                 width: parent.width - 12px;
                 height: 52px;
-                border-radius: 6px;
+                border-radius: Theme.radius-rail-item;
                 background: rt.has-hover && !ri.current ? root.c.surface-hover : transparent;
                 animate background { duration: Motion.quick; }
             }
@@ -56,7 +56,7 @@ export component AppRail inherits Rectangle {
                 width: 3px;
                 height: 32px;
                 y: 12px;
-                border-radius: 2px;
+                border-radius: Theme.radius-rail-mark;
                 background: ri.current ? root.c.accent : transparent;
                 transform-scale-y: ri.current || !Motion.running ? 1.0 : 0.3;
                 animate background { duration: Motion.fast; }
@@ -66,9 +66,9 @@ export component AppRail inherits Rectangle {
                 y: 0px;
                 height: 56px;
                 alignment: center;
-                spacing: 2px;
+                spacing: Theme.gap-rail-item;
                 Icon { c: root.c; source: RailItems.icon(item.key); tint: ri.current || rt.has-hover ? root.c.accent : root.c.fg-muted; animate tint { duration: Motion.quick; } width: 22px; height: 22px; x: (parent.width - 22px) / 2; }
-                if !AppsStore.icons-only: Text { accessible-role: none; text: RailItems.label(item.key); color: ri.current ? root.c.accent : root.c.fg-muted; animate color { duration: Motion.quick; } font-size: 11px * Theme.font-scale; horizontal-alignment: center; overflow: elide; }
+                if !AppsStore.icons-only: Text { accessible-role: none; text: RailItems.label(item.key); color: ri.current ? root.c.accent : root.c.fg-muted; animate color { duration: Motion.quick; } font-size: Theme.text-rail-label; horizontal-alignment: center; overflow: elide; }
             }
             if ri.badge-count > 0: PopIn {
                 from-scale: Theme.reduced-motion ? 1.0 : 0.3;
@@ -76,11 +76,11 @@ export component AppRail inherits Rectangle {
                 y: 4px;
                 height: 16px;
                 width: max(16px, badge-text.preferred-width + 8px);
-                border-radius: 8px;
+                border-radius: Theme.radius-rail-badge;
                 background: root.c.unread-badge;
                 accessible-role: text;
                 accessible-label: @tr("{} unread", ri.badge-count);
-                badge-text := Text { text: ri.badge-count > 99 ? "99+" : ri.badge-count; color: root.c.on-badge; font-size: 10px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                badge-text := Text { text: ri.badge-count > 99 ? "99+" : ri.badge-count; color: root.c.on-badge; font-size: Theme.text-rail-badge; font-weight: Theme.weight-rail-badge; horizontal-alignment: center; vertical-alignment: center; }
             }
             rt := TouchArea {
                 y: 0px;

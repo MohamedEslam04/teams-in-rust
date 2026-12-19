@@ -29,7 +29,7 @@ component FormField inherits VerticalLayout {
     in-out property <string> text;
     in property <bool> autofocus: false;
     callback accepted();
-    spacing: 4px;
+    spacing: Theme.gap-form-field;
     if root.kind != "boolean" && root.kind != "dateTime": Field {
         c: root.c;
         variant: FieldVariant.kit;
@@ -38,15 +38,15 @@ component FormField inherits VerticalLayout {
         autofocus: root.autofocus;
         accepted => { root.accepted(); }
     }
-    if root.kind == "boolean": Text { text: root.label; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+    if root.kind == "boolean": Text { text: root.label; color: root.c.fg-muted; font-size: Theme.text-form-field-label; horizontal-alignment: Theme.start-align; }
     if root.kind == "boolean": HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap-form-field-row;
         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
         Pill { c: root.c; variant: PillVariant.toggle; width: self.natural-width; label: @tr("Yes"); a11y-label: root.label + ": " + @tr("Yes"); active: root.text == "yes"; clicked => { root.text = "yes"; } }
         Pill { c: root.c; variant: PillVariant.toggle; width: self.natural-width; label: @tr("No"); a11y-label: root.label + ": " + @tr("No"); active: root.text == "no"; clicked => { root.text = "no"; } }
     }
     if root.kind == "dateTime": HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.gap-form-field-date;
         alignment: start;
         DateTimeField { c: root.c; label: root.label; show-time: false; date <=> root.text; }
         if root.text != "": VerticalLayout {
@@ -88,7 +88,7 @@ component RailEntry inherits Rectangle {
         y: 2px;
         width: parent.width - 12px;
         height: parent.height - 4px;
-        border-radius: 6px;
+        border-radius: Theme.radius-rail-item;
         background: ta.has-hover && !root.active && !root.dragging ? root.c.surface-hover : transparent;
         animate background { duration: Motion.quick; }
     }
@@ -97,7 +97,7 @@ component RailEntry inherits Rectangle {
         width: 3px;
         height: 32px;
         y: 12px;
-        border-radius: 2px;
+        border-radius: Theme.radius-rail-mark;
         background: root.active ? root.c.accent : transparent;
         // Grows in from its middle as the app opens (150 ms), as the fixed entries' bar.
         transform-scale-y: root.active || !Motion.running ? 1.0 : 0.3;
@@ -110,7 +110,7 @@ component RailEntry inherits Rectangle {
         opacity: root.dragging ? 0.6 : 1.0;
         VerticalLayout {
             alignment: center;
-            spacing: 2px;
+            spacing: Theme.gap-rail-item;
             if root.glyph.width > 0: Icon { c: root.c; source: root.glyph; tint: root.active || ta.has-hover ? root.c.accent : root.c.fg-muted; width: 22px; height: 22px; x: (parent.width - 22px) / 2; }
             // An app's own logo is a full-colour picture beside the bar's one-colour glyphs: it
             // rests quieter and takes its full colour when the pointer is on it or it is open.
@@ -125,7 +125,7 @@ component RailEntry inherits Rectangle {
                 accessible-role: none;
                 text: root.label;
                 color: root.active ? root.c.accent : root.c.fg-muted;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-rail-label;
                 horizontal-alignment: center;
                 wrap: word-wrap;
                 overflow: elide;
@@ -171,14 +171,14 @@ export component RailApps inherits Rectangle {
     in-out property <string> view;
     vertical-stretch: 1;
     VerticalLayout {
-        spacing: 4px;
+        spacing: Theme.gap-rail-apps;
         flick := Flickable {
             // A drag on an entry reorders it; the wheel still scrolls.
             interactive: false;
             vertical-stretch: 1;
             content-height: col.preferred-height;
             col := VerticalLayout {
-                spacing: 4px;
+                spacing: Theme.gap-rail-apps;
                 alignment: start;
                 for a[i] in AppsStore.rail: RailEntry {
                     c: root.c;
@@ -265,28 +265,28 @@ component FlyoutRow inherits Rectangle {
     callback clicked();
     callback pin();
     height: 48px;
-    border-radius: 4px;
+    border-radius: Theme.radius-flyout-row;
     background: touch.has-hover || pin-touch.has-hover ? root.c.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.name;
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 10px;
+        padding-left: Theme.pad-flyout-row;
+        padding-right: Theme.pad-flyout-row;
+        spacing: Theme.gap-flyout-row;
         AppTile { c: root.c; icon: root.icon; has-icon: root.has-icon; letter: root.letter; tone: root.tone; size: 32px; y: 8px; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
             min-width: 0px;
-            Text { text: root.name; color: root.c.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-            Text { text: root.detail; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text { text: root.name; color: root.c.fg; font-size: Theme.text-flyout-row-name; overflow: elide; }
+            Text { text: root.detail; color: root.c.fg-subtle; font-size: Theme.text-flyout-row-detail; overflow: elide; }
         }
         pin-btn := Rectangle {
             width: 28px;
             height: 28px;
             y: 10px;
-            border-radius: 4px;
+            border-radius: Theme.radius-flyout-pin;
             opacity: touch.has-hover || pin-touch.has-hover ? 1.0 : 0.45;
             background: pin-touch.has-hover ? root.c.selected : transparent;
             accessible-role: button;
@@ -392,19 +392,19 @@ export component AppsOverlays inherits Rectangle {
             width: 340px;
             height: min(parent.height - 64px, 560px);
             y: parent.height - self.height - 12px;
-            border-radius: 8px;
+            border-radius: Theme.radius-apps-flyout;
             background: root.c.surface;
             border-width: 1px;
             border-color: root.c.border;
-            drop-shadow-blur: 16px;
+            drop-shadow-blur: Theme.elev-apps-flyout;
             drop-shadow-color: Fixed.black-a0;
             TouchArea { }
             VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding: Theme.pad-apps-flyout;
+                spacing: Theme.gap-apps-flyout;
                 HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: @tr("Apps"); color: root.c.fg; font-size: 16px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                    spacing: Theme.gap-apps-flyout-head;
+                    Text { text: @tr("Apps"); color: root.c.fg; font-size: Theme.text-apps-flyout-title; font-weight: Theme.weight-apps-flyout-title; vertical-alignment: center; horizontal-stretch: 1; }
                     Button { c: root.c; variant: ButtonVariant.kit;
                         label: AppsStore.rail-collapsed ? @tr("Expand the bar") : @tr("Collapse the bar");
                         clicked => { AppsStore.command("rail-collapse", ""); }
@@ -418,11 +418,11 @@ export component AppsOverlays inherits Rectangle {
                     edited(q) => { AppsStore.command("flyout-query", q); }
                     init => { self.focus-input(); }
                 }
-                if AppsStore.flyout-loading: Text { text: @tr("Loading your apps…"); color: root.c.fg-subtle; font-size: 13px * Theme.font-scale; }
+                if AppsStore.flyout-loading: Text { text: @tr("Loading your apps…"); color: root.c.fg-subtle; font-size: Theme.text-apps-flyout-note; }
                 if !AppsStore.flyout-loading && AppsStore.flyout-apps.length == 0: Text {
                     text: AppsStore.flyout-query == "" ? @tr("No more apps. Everything you have is on the bar.") : @tr("No apps match.");
                     color: root.c.fg-subtle;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-apps-flyout-note;
                     wrap: word-wrap;
                 }
                 Flickable {
@@ -459,31 +459,31 @@ export component AppsOverlays inherits Rectangle {
             y: max(8px, (parent.height - self.height) / 2);
             width: min(520px, parent.width - 32px);
             height: dlg.preferred-height + 8px;
-            border-radius: 8px;
+            border-radius: Theme.radius-dialog;
             background: root.c.surface;
             border-width: 1px;
             border-color: root.c.border;
             accessible-role: groupbox;
             accessible-label: AppsStore.form-title;
             dlg := VerticalLayout {
-                padding: 20px;
-                spacing: 12px;
-                Text { text: AppsStore.form-title; color: root.c.fg; font-size: 16px * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
-                if AppsStore.form-body != "": Text { text: AppsStore.form-body; color: root.c.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+                padding: Theme.pad-apps-form;
+                spacing: Theme.gap-apps-form;
+                Text { text: AppsStore.form-title; color: root.c.fg; font-size: Theme.text-apps-form-title; font-weight: Theme.weight-apps-form-title; wrap: word-wrap; }
+                if AppsStore.form-body != "": Text { text: AppsStore.form-body; color: root.c.fg-muted; font-size: Theme.text-apps-form-body; wrap: word-wrap; }
                 if AppsStore.form-choices.length > 0: ScrollView {
                     height: min(216px, AppsStore.form-choices.length * 36px);
                     VerticalLayout {
                         width: parent.width - 12px;
-                        spacing: 2px;
+                        spacing: Theme.gap-apps-form-choices;
                         alignment: start;
                         for c in AppsStore.form-choices: Rectangle {
                             height: 34px;
-                            border-radius: 4px;
+                            border-radius: Theme.radius-apps-form-choice;
                             background: c.selected ? root.c.selected : (pick.has-hover ? root.c.surface-hover : transparent);
                             accessible-role: button;
                             accessible-label: c.title;
                             accessible-item-selected: c.selected;
-                            Text { x: 12px; width: parent.width - 24px; text: c.title; color: root.c.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                            Text { x: 12px; width: parent.width - 24px; text: c.title; color: root.c.fg; font-size: Theme.text-apps-form-choice; vertical-alignment: center; overflow: elide; }
                             pick := TouchArea { mouse-cursor: pointer; clicked => { AppsStore.command("form-choice", c.id); } }
                         }
                     }
@@ -491,9 +491,9 @@ export component AppsOverlays inherits Rectangle {
                 if AppsStore.form-label1 != "": FormField { c: root.c; kind: AppsStore.form-kind1; label: AppsStore.form-label1; text <=> AppsStore.form-text1; autofocus: true; accepted => { root.submit(); } }
                 if AppsStore.form-label2 != "": FormField { c: root.c; kind: AppsStore.form-kind2; label: AppsStore.form-label2; text <=> AppsStore.form-text2; accepted => { root.submit(); } }
                 if AppsStore.form-label3 != "": FormField { c: root.c; kind: AppsStore.form-kind3; label: AppsStore.form-label3; text <=> AppsStore.form-text3; accepted => { root.submit(); } }
-                if AppsStore.form-error != "": Text { text: AppsStore.form-error; color: root.c.danger; font-size: 12px * Theme.font-scale; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Problem: {}", AppsStore.form-error); }
+                if AppsStore.form-error != "": Text { text: AppsStore.form-error; color: root.c.danger; font-size: Theme.text-apps-form-error; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Problem: {}", AppsStore.form-error); }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-apps-form-buttons;
                     alignment: end;
                     if AppsStore.form-link-label != "": Button { c: root.c; variant: ButtonVariant.kit;
                         label: AppsStore.form-link-label;
