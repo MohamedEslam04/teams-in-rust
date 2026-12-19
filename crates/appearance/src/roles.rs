@@ -404,6 +404,22 @@ pub static ROLES: &[RoleSpec] = &[
     text("text-toast-body", 13),
     text("text-toast-reply-hint", 13),
     text("text-toast-menu", 13),
+    text("text-settings-quick-reaction", 18),
+    text("text-accounts-code", 24),
+    text("text-preview-rail-label", 10),
+    text("text-preview-rail-badge", 9),
+    text("text-preview-avatar-initials", 9),
+    text("text-preview-chat-name", 12),
+    text("text-preview-chat-badge", 10),
+    text("text-preview-search", 11),
+    text("text-preview-list-title", 14),
+    text("text-preview-chat-title", 13),
+    text("text-preview-day", 10),
+    text("text-preview-bubble", 12),
+    text("text-preview-code", 11),
+    text("text-preview-box-hint", 12),
+    text("text-preview-send", 11),
+    text("text-theme-editor-line", 11),
     // 26 px: the smallest button (`solid`).
     radius("radius-button", 4, 4, 13),
     // 50 px: the call button.
@@ -719,6 +735,82 @@ pub static ROLES: &[RoleSpec] = &[
     // 34 px.
     radius("radius-toast-menu", 6, 6, 17),
     // Follows its content.
+    radius("radius-settings-card", 8, 8, 0),
+    // 48 px: the smallest row, inside its ring inset.
+    radius("radius-settings-row-ring", 6, 6, 24),
+    // 28 px.
+    radius("radius-zoom-button", 4, 4, 14),
+    // 28 px.
+    radius("radius-choice-radio", 4, 4, 14),
+    // 28 px: the smallest host.
+    radius("radius-settings-widget-ring", 4, 4, 14),
+    // 36 px.
+    radius("radius-settings-nav-item", 4, 4, 18),
+    // 18 px.
+    radius("radius-settings-nav-mark", 2, 2, 9),
+    // 104 px.
+    radius("radius-theme-tile", 6, 6, 52),
+    // 12 px: a circle.
+    radius("radius-theme-tile-dot", 6, 6, 6),
+    // 18 px.
+    radius("radius-theme-tile-bar", 6, 6, 9),
+    // 110 px.
+    radius("radius-theme-tile-ring", 9, 8, 55),
+    // 30 px.
+    radius("radius-settings-select-button", 4, 4, 15),
+    // 30 px.
+    radius("radius-settings-select-option", 4, 4, 15),
+    // 22 px.
+    radius("radius-preview-rail-mark", 2, 2, 11),
+    // 15 px: a circle.
+    radius("radius-preview-rail-badge", 8, 8, 8),
+    // Follows its row.
+    radius("radius-preview-chat-row", 4, 4, 0),
+    // 22 px: a circle.
+    radius("radius-preview-avatar", 11, 11, 11),
+    // 9 px: a circle.
+    radius("radius-preview-presence", 5, 5, 5),
+    // 16 px: a circle.
+    radius("radius-preview-chat-badge", 8, 8, 8),
+    // Follows its content.
+    radius("radius-theme-preview", 6, 6, 0),
+    // Follows the preview.
+    radius("radius-preview-search", 4, 4, 0),
+    // Follows its text.
+    radius("radius-preview-bubble", 6, 6, 0),
+    // 18 px.
+    radius("radius-preview-code", 3, 4, 9),
+    // Follows the preview.
+    radius("radius-preview-box", 6, 6, 0),
+    // Follows the preview.
+    radius("radius-preview-send", 4, 4, 0),
+    // Follows its text.
+    radius("radius-dry-run-row", 4, 4, 0),
+    // 36 px.
+    radius("radius-settings-quick-reaction", 4, 4, 18),
+    // 32 px: a circle.
+    radius("radius-accent-swatch", 16, 16, 16),
+    // 8 px: a pill.
+    radius("radius-test-meter", 4, 4, 4),
+    // 8 px: a pill.
+    radius("radius-settings-progress", 4, 4, 4),
+    // Follows its text.
+    radius("radius-report-json", 4, 4, 0),
+    // 36 px.
+    radius("radius-settings-notice", 6, 6, 18),
+    // 32 px.
+    radius("radius-status-menu-row", 4, 4, 16),
+    // Follows its rows.
+    radius("radius-fly-panel", 8, 8, 0),
+    // 44 px.
+    radius("radius-account-entry", 4, 4, 22),
+    // 28 px.
+    radius("radius-account-entry-icon", 4, 4, 14),
+    // Follows its content.
+    radius("radius-profile-menu", 8, 8, 0),
+    // 48 px: a circle.
+    radius("radius-profile-menu-photo", 24, 24, 24),
+    // Follows its content.
     radius("radius-call-audio-menu", 6, 6, 0),
     // Follows its content.
     radius("radius-call-camera-menu", 6, 6, 0),
@@ -839,6 +931,40 @@ pub static ROLES: &[RoleSpec] = &[
     weight("weight-toast-button", 600),
     weight("weight-toast-app", 600),
     weight("weight-toast-title", 700),
+    weight("weight-settings-section-title", 600),
+    weight("weight-settings-nav-item-active", 600),
+    weight("weight-settings-nav-item", 400),
+    weight("weight-theme-tile-name-checked", 600),
+    weight("weight-theme-tile-name", 400),
+    weight("weight-theme-colour-row-name", 600),
+    weight("weight-preview-rail-badge", 700),
+    weight("weight-preview-avatar-initials", 700),
+    weight("weight-preview-chat-name-unread", 700),
+    weight("weight-preview-chat-name", 400),
+    weight("weight-preview-chat-badge", 700),
+    weight("weight-preview-list-title", 700),
+    weight("weight-preview-chat-title", 700),
+    weight("weight-preview-link", 600),
+    weight("weight-preview-mention", 700),
+    weight("weight-preview-send", 700),
+    weight("weight-theme-editor-heading", 600),
+    weight("weight-accounts-org", 700),
+    weight("weight-accounts-code", 700),
+    weight("weight-accounts-added", 600),
+    weight("weight-notify-type-group", 600),
+    weight("weight-accent-swatch-glyph", 700),
+    weight("weight-storage-row-bold", 600),
+    weight("weight-storage-row", 400),
+    weight("weight-speech-status", 600),
+    weight("weight-report-status", 700),
+    weight("weight-snippet-form-title", 600),
+    weight("weight-settings-nav-title", 700),
+    weight("weight-settings-page-title", 700),
+    weight("weight-profile-menu-org", 700),
+    weight("weight-profile-menu-name", 700),
+    weight("weight-profile-menu-accounts", 700),
+    weight("weight-account-entry-active", 700),
+    weight("weight-account-entry", 400),
     pad("pad-dialog", 16, 16),
     pad("pad-dialog-title-start", 18, 20),
     pad("pad-dialog-title-end", 10, 12),
@@ -980,6 +1106,39 @@ pub static ROLES: &[RoleSpec] = &[
     pad("pad-toast-reactions", 3, 4),
     pad("pad-toast-reply-start", 12, 12),
     pad("pad-toast-reply-end", 4, 4),
+    pad("pad-settings-page", 32, 24),
+    pad("pad-settings-page-narrow", 16, 16),
+    pad("pad-settings-row-x", 16, 16),
+    pad("pad-settings-row-y", 12, 12),
+    pad("pad-settings-nav", 12, 12),
+    pad("pad-settings-card", 1, 2),
+    pad("pad-settings-section-title", 2, 2),
+    pad("pad-zoom-row-label", 12, 12),
+    pad("pad-zoom-row-stepper", 6, 6),
+    pad("pad-settings-choice-pill", 12, 12),
+    pad("pad-page-note", 2, 2),
+    pad("pad-accounts-group", 8, 8),
+    pad("pad-settings-notice-x", 12, 12),
+    pad("pad-settings-notice-y", 12, 12),
+    pad("pad-settings-notice-edge", 16, 16),
+    pad("pad-fly-panel", 4, 4),
+    pad("pad-status-menu-row-start", 12, 12),
+    pad("pad-status-menu-row-end", 10, 12),
+    pad("pad-account-entry-start", 12, 12),
+    pad("pad-account-entry-end", 6, 6),
+    pad("pad-account-entry-y", 6, 6),
+    pad("pad-profile-menu-top", 10, 12),
+    pad("pad-profile-menu-bottom", 6, 6),
+    pad("pad-profile-menu-x", 12, 12),
+    pad("pad-profile-menu-card-top", 4, 4),
+    pad("pad-profile-menu-card-bottom", 8, 8),
+    pad("pad-profile-menu-editor-top", 4, 4),
+    pad("pad-dialog-actions-top", 4, 4),
+    pad("pad-preview-rail-top", 6, 6),
+    pad("pad-preview-chat-list", 6, 6),
+    pad("pad-preview-messages-compact", 4, 4),
+    pad("pad-preview-messages", 8, 8),
+    pad("pad-theme-editor-colours-end", 12, 12),
     gap("gap-colour-caption", 2, 2),
     gap("gap-colour-swatches", 12, 12),
     gap("gap-dialog-header", 10, 12),
@@ -1135,6 +1294,68 @@ pub static ROLES: &[RoleSpec] = &[
     gap("gap-toast-reply", 6, 6),
     gap("gap-toasts-square", 1, 2),
     gap("gap-toasts", 8, 8),
+    gap("gap-settings-section", 32, 24),
+    gap("gap-settings-heading", 8, 8),
+    gap("gap-settings-control", 24, 24),
+    gap("gap-settings-section-title", 2, 2),
+    gap("gap-settings-row-stack", 8, 8),
+    gap("gap-settings-row-text", 2, 2),
+    gap("gap-settings-row-control", 8, 8),
+    gap("gap-settings-block", 8, 8),
+    gap("gap-settings-page", 24, 24),
+    gap("gap-zoom-row", 6, 6),
+    gap("gap-settings-select", 4, 4),
+    gap("gap-settings-select-list", 2, 2),
+    gap("gap-settings-nav", 4, 4),
+    gap("gap-settings-nav-header", 6, 6),
+    gap("gap-quick-reactions", 4, 4),
+    gap("gap-accounts-group", 2, 2),
+    gap("gap-accounts-entry", 8, 8),
+    gap("gap-accounts-add", 8, 8),
+    gap("gap-accounts-added", 2, 2),
+    gap("gap-accounts-actions", 8, 8),
+    gap("gap-keyword-add", 8, 8),
+    gap("gap-zone-picker", 8, 8),
+    gap("gap-quiet-hours", 6, 6),
+    gap("gap-quiet-hours-fields", 12, 12),
+    gap("gap-sound-row", 8, 8),
+    gap("gap-theme-actions", 8, 8),
+    gap("gap-theme-buttons", 12, 12),
+    gap("gap-theme-schedule", 12, 12),
+    gap("gap-accent-swatches", 8, 8),
+    gap("gap-text-size", 8, 8),
+    gap("gap-test-meter", 12, 12),
+    gap("gap-call-target-row", 8, 8),
+    gap("gap-ringtone", 8, 8),
+    gap("gap-storage-actions", 8, 8),
+    gap("gap-speech-actions", 8, 8),
+    gap("gap-report-entry", 8, 8),
+    gap("gap-snippet-form", 6, 6),
+    gap("gap-snippet-form-actions", 8, 8),
+    gap("gap-status-menu-row", 10, 12),
+    gap("gap-account-entry", 10, 12),
+    gap("gap-profile-menu", 4, 4),
+    gap("gap-profile-menu-org", 8, 8),
+    gap("gap-profile-menu-card", 12, 12),
+    gap("gap-profile-menu-name", 1, 2),
+    gap("gap-profile-menu-link", 3, 4),
+    gap("gap-profile-menu-oof", 2, 2),
+    gap("gap-profile-menu-editor", 6, 6),
+    gap("gap-profile-menu-editor-row", 6, 6),
+    gap("gap-profile-menu-confirm", 6, 6),
+    gap("gap-profile-menu-confirm-actions", 8, 8),
+    gap("gap-profile-menu-custom", 4, 4),
+    gap("gap-confirm-dialog", 8, 8),
+    gap("gap-dialog-actions", 8, 8),
+    gap("gap-preview-chat-list", 2, 2),
+    gap("gap-preview-messages-compact", 4, 4),
+    gap("gap-preview-messages", 6, 6),
+    gap("gap-theme-colour-row", 4, 4),
+    gap("gap-theme-colour-row-swatches", 12, 12),
+    gap("gap-theme-editor-preview", 6, 6),
+    gap("gap-theme-editor-colours", 12, 12),
+    gap("gap-theme-editor-rows", 12, 12),
+    gap("gap-theme-editor-adjusted", 8, 8),
     elev("elev-dialog", 16, Some(Surface::Dialog)),
     elev("elev-link-pill", 8, None),
     elev("elev-link-pill-y", 2, None),
@@ -1151,6 +1372,8 @@ pub static ROLES: &[RoleSpec] = &[
     elev("elev-toast", 24, None),
     elev("elev-toast-reactions", 8, None),
     elev("elev-toast-menu", 12, Some(Surface::Menu)),
+    elev("elev-fly-panel", 8, Some(Surface::Menu)),
+    elev("elev-profile-menu", 8, Some(Surface::Menu)),
 ];
 
 #[cfg(test)]
@@ -1282,6 +1505,15 @@ mod tests {
                 "radius-filter-chip-clear",
                 "radius-toast-header-button",
                 "radius-toast-icon",
+                "radius-theme-tile-dot",
+                "radius-preview-rail-badge",
+                "radius-preview-avatar",
+                "radius-preview-presence",
+                "radius-preview-chat-badge",
+                "radius-accent-swatch",
+                "radius-test-meter",
+                "radius-settings-progress",
+                "radius-profile-menu-photo",
             ]
         );
     }
