@@ -89,6 +89,7 @@ mod palette;
 mod people;
 mod picture_menu;
 mod picture_window;
+mod popout;
 mod presence_dot;
 #[cfg(feature = "calls")]
 mod quit;

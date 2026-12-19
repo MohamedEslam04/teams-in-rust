@@ -6900,9 +6900,16 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     super::look::push_look(w, c);
 }
 
-/// The Settings page's readouts of the look in use.
+/// The Settings page's readouts of the look in use, and the message style it draws.
 fn show_look(w: &AppWindow, c: &Ctl, lk: &Look) {
     let g = w.global::<SettingsStore>();
+    // The style owns the message style (a trial too); its `appearance.json` spelling is the one
+    // the rows read, `compact` for Dense lines. The pop-out draws its rows the same way.
+    g.set_message_style(s(appearance::styles_file::to_legacy(
+        lk.style.layout.messages,
+    )
+    .slug()));
+    crate::ui::popout::mirror_message_prefs(w);
     g.set_theme_shown(s(if lk.content.dark { "dark" } else { "light" }));
     g.set_theme_active(s(&lk.theme_id));
     let active = appearance::themes::find(&c.local.themes, &lk.theme_id);
@@ -7151,10 +7158,10 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     let a = &l.appearance;
     g.set_accent(s(a.accent.map(Rgb::to_hex).unwrap_or_default()));
     g.set_font_scale(a.font_scale);
-    g.set_message_style(s(a.message_style.slug()));
     g.set_show_avatars(a.show_avatars);
     g.set_show_timestamps(a.show_timestamps);
     g.set_show_reactions(a.show_reactions);
+    crate::ui::popout::mirror_message_prefs(w);
     g.set_skin_tone(w.get_skin_tone());
     push_themes(w, c);
 
