@@ -8847,10 +8847,6 @@ msgid "Space"
 msgstr "المسافات"
 
 msgctxt "look"
-msgid "Layout"
-msgstr "الترتيب"
-
-msgctxt "look"
 msgid "More"
 msgstr "المزيد"
 
@@ -8865,6 +8861,14 @@ msgstr "الحواف"
 msgctxt "look"
 msgid "Spacing"
 msgstr "المسافات"
+
+msgctxt "look"
+msgid "Layout"
+msgstr "الترتيب"
+
+msgctxt "look"
+msgid "Message box"
+msgstr "خانة الرسالة"
 
 msgctxt "look"
 msgid "Chat list"
@@ -8988,6 +8992,14 @@ msgid "Slim"
 msgstr "رفيع"
 
 msgctxt "look step"
+msgid "Bar"
+msgstr "شريط"
+
+msgctxt "look step"
+msgid "Floating"
+msgstr "عايمة"
+
+msgctxt "look step"
 msgid "Calmer"
 msgstr "أهدى"
 
@@ -9074,6 +9086,14 @@ msgstr "رأس الشات زي ما هو"
 msgctxt "look step"
 msgid "A shorter chat header"
 msgstr "رأس شات أقصر"
+
+msgctxt "look step"
+msgid "The message box as today"
+msgstr "خانة الرسالة زي ما هي"
+
+msgctxt "look step"
+msgid "The message box as a card with a shadow"
+msgstr "خانة الرسالة ككارت عايم"
 
 msgctxt "look step"
 msgid "Chats in rows, as today"

@@ -223,6 +223,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "appearance",
+        "Message box",
+        "look style customize composer bar floating card shadow خانة الرسالة شريط عايمة",
+    ),
+    (
+        "appearance",
         "Chat list",
         "look style customize layout chat list rows lines cards قائمة الشات الترتيب سطور كروت",
     ),

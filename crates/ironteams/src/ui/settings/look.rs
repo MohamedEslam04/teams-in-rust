@@ -8,13 +8,12 @@
 //!
 //!
 //! The Customize sheet (PR U1b) shows the seeds as rows (`look-values`): Shape (corners, edges),
-//! Space (spacing, list width, header: PR L3), Layout (chat list: PR L4), Text (messages, PR L5)
-//! and More (motion, tidy sizes); the other layout rows come with their PRs. From L5 the look owns
-//! the message style: Keep writes it back to `appearance.json` (`Local::save_styles`) for older
-//! builds. Calm's tile
-//! offers its theme ("Use Moss too"), applied only when asked, through the normal theme pick. A
-//! look with changes can be saved as a custom look (unique name, at most 50); a custom look can be
-//! renamed and deleted.
+//! Space (spacing, list width, header: PR L3), Layout (message box, PR L2; chat list, PR L4), Text
+//! (messages, PR L5) and More (motion, tidy sizes); the other layout rows come with their PRs. From
+//! L5 the look owns the message style: Keep writes it back to `appearance.json`
+//! (`Local::save_styles`) for older builds. Calm's tile offers its theme ("Use Moss too"), applied
+//! only when asked, through the normal theme pick. A look with changes can be saved as a custom
+//! look (unique name, at most 50); a custom look can be renamed and deleted.
 //!
 //! Commands: look-pick (a style id; over unsaved changes, another look asks once first), look-set
 //! (`key=value`, the share-line keys), look-keep, look-revert, look-reset, look-save-as (a name),
@@ -159,6 +158,14 @@ const HEADER_STEPS: &[Step] = &[
     ("tall", "Tall", "The chat header as today"),
     ("slim", "Slim", "A shorter chat header"),
 ];
+const MESSAGE_BOX_STEPS: &[Step] = &[
+    ("bar", "Bar", "The message box as today"),
+    (
+        "float",
+        "Floating",
+        "The message box as a card with a shadow",
+    ),
+];
 /// "Row lines" is drawn "Lines": its own key, so Arabic can word it for rows ("سطور"), not as the
 /// Edges step ("خطوط").
 const LIST_ROWS_STEPS: &[Step] = &[
@@ -256,8 +263,16 @@ fn rows(def: &StyleDef, high_contrast: bool, reduced_motion: bool) -> Vec<LookRo
             "",
         ),
         row(
-            "lr",
+            "mb",
             "Layout",
+            "Message box",
+            def.choices.message_box.slug().to_string(),
+            MESSAGE_BOX_STEPS,
+            "",
+        ),
+        row(
+            "lr",
+            "",
             "Chat list",
             def.choices.list_rows.slug().to_string(),
             LIST_ROWS_STEPS,

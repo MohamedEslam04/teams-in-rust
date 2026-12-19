@@ -190,6 +190,8 @@ export global Theme {
     // Slint does not mirror layouts, so only text alignment follows it (`start-align`).
     in-out property <bool> rtl: @tr("text direction" => "ltr") == "rtl";
     // The style's layout choices that are on or off (`LayoutFlags`), Classic's values until Rust
+    // sets them. `line(c)` reads `line-fg-subtle`; the conversations' `Composer` reads
+    // `composer-floating`.
     // sets them. `line(c)` reads `line-fg-subtle`, the chat headers `header-slim`, the chat list
     // rows `list-cards`.
     in-out property <LayoutFlags> layout: {
@@ -2725,6 +2727,9 @@ export global Theme {
         size-header-pane: 60px,
         size-header-column: 60px,
         size-header-column-plain: 52px,
+        pad-composer-float: 12px,
+        radius-composer-float: 8px,
+        elev-composer-float: 12px,
         size-row: 40px,
         size-row-preview: 56px,
         size-row-compact: 32px,
@@ -5518,6 +5523,9 @@ export global Theme {
     out property <length> size-header-pane: sizes.size-header-pane;
     out property <length> size-header-column: sizes.size-header-column;
     out property <length> size-header-column-plain: sizes.size-header-column-plain;
+    out property <length> pad-composer-float: sizes.pad-composer-float;
+    out property <length> radius-composer-float: sizes.radius-composer-float;
+    out property <length> elev-composer-float: sizes.elev-composer-float;
     out property <length> size-row: sizes.size-row;
     out property <length> size-row-preview: sizes.size-row-preview;
     out property <length> size-row-compact: sizes.size-row-compact;

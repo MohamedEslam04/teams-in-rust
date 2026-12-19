@@ -233,7 +233,7 @@ fn customize_opens_the_sheet_over_the_window_with_settings_closed() {
     assert!(!store(app).get_open(), "Settings closes");
     assert!(store(app).get_look_sheet_open());
     // U1b's rows: Shape (corners, edges), Space (spacing, and L3's list width and header), Layout
-    // (L4's chat list), L5's Text (messages), More (motion, tidy sizes).
+    // (L2's message box, L4's chat list), L5's Text (messages), More (motion, tidy sizes).
     let keys: Vec<String> = store(app)
         .get_look_values()
         .iter()
@@ -247,13 +247,15 @@ fn customize_opens_the_sheet_over_the_window_with_settings_closed() {
             "sp Space",
             "lw ",
             "hd ",
-            "lr Layout",
+            "mb Layout",
+            "lr ",
             "ms Text",
             "mo More",
             "nz "
         ]
     );
     assert!(checked(app, "Corners: Classic"));
+    assert!(checked(app, "Message box: Bar"));
     assert!(checked(app, "Messages: Bubbles"));
     assert!(checked(app, "Edges: Classic"));
     assert!(checked(app, "Tidy sizes: Off"));
