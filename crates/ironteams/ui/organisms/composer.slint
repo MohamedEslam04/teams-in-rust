@@ -348,10 +348,10 @@ export component Composer inherits Rectangle {
         Rectangle {
             border-radius: Theme.radius-composer-box;
             background: Theme.surface;
-            border-width: 1px;
+            border-width: Theme.line-composer;
             // The focus is the box's own border: a bar along the bottom edge stuck out of its
             // rounded corners.
-            border-color: composer-input.focused ? Theme.accent : Theme.border;
+            border-color: composer-input.focused ? Theme.accent : Theme.line(Theme.content);
             VerticalLayout {
                 if root.reply-preview != "": ReplyBar {
                     author: root.reply-author;

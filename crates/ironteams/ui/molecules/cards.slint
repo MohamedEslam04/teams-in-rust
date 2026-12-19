@@ -20,8 +20,8 @@ export component FileCard inherits Rectangle {
     border-radius: Theme.radius-file-card;
     background: ta.has-hover ? root.c.surface-hover : root.c.panel;
     animate background { duration: Motion.quick; }
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
     // Right to left the card is mirrored: the tile at the right, "…" at the left.
     Rectangle {
         x: Theme.rtl ? parent.width - 10px - self.width : 10px;
@@ -75,8 +75,8 @@ export component FileCard inherits Rectangle {
         Rectangle {
             background: root.c.surface;
             border-radius: Theme.radius-file-card-menu;
-            border-width: 1px;
-            border-color: root.c.border;
+            border-width: Theme.line-menu;
+            border-color: Theme.line(root.c);
             drop-shadow-blur: Theme.elev-file-card-menu;
             drop-shadow-color: Fixed.black-80;
             file-items := VerticalLayout {
@@ -108,8 +108,8 @@ export component LoopCardView inherits Rectangle {
     callback open-browser(string);
     height: 56px;
     border-radius: Theme.radius-attach-card;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
     background: loop-touch.has-hover ? root.c.surface-hover : root.c.panel;
     accessible-role: button;
     accessible-label: @tr("Open {}", root.title);
@@ -176,8 +176,8 @@ export component MeetLinkCard inherits Rectangle {
     callback join(string);
     height: 56px;
     border-radius: Theme.radius-attach-card;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
     background: root.c.panel;
     HorizontalLayout {
         padding: Theme.pad-attach-card;
@@ -229,8 +229,8 @@ export component ThemeChipCard inherits Rectangle {
     callback preview();
     height: 48px;
     border-radius: Theme.radius-attach-card;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
     background: root.c.panel;
     HorizontalLayout {
         padding: Theme.pad-attach-card;

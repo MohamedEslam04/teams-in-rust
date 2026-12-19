@@ -265,11 +265,14 @@ jobs:
       # 5): the debug app.rs may be at most BUDGET_PERCENT larger than BASE_BYTES, its size on dev
       # at BASE_COMMIT. The growth of several pull requests adds up against this one number. A
       # change that needs more edits the three constants and says why in its description.
+      # BUDGET_PERCENT went from 5 to 10 for the Look release (approved 2026-12-19): Phase 0's
+      # sweep used about 79% of the 5% and the Track C sweeps (C1-C7, about 2,140 literals) project
+      # to 4-6 MB more (docs/designs/ui-presets-release2.md, Technical Plan, section 7).
       - name: Generated UI code size
         env:
           BASE_BYTES: 158905527
           BASE_COMMIT: 38ef4e18
-          BUDGET_PERCENT: 5
+          BUDGET_PERCENT: 10
         run: |
           # The app.rs of this build: the newest one (target/ is cached, older builds leave theirs).
           f=$(find target/debug/build -path '*ironteams*' -name app.rs -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2)

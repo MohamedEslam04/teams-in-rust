@@ -25,12 +25,16 @@
 #     folders in ui/token-clean.txt (one path under ui/ per line, `#` starts a comment) must have
 #     none at all. A line ending in `// px-ok: <reason>` is not counted (icon drawing geometry, for
 #     example); every px-ok is listed with its reason, and one with no reason fails.
+#     Two more kinds are counted only in their listed files (`line_files`, `size_files`;
+#     docs/designs/ui-presets-release2.md, Technical Plan, section 7): `border-width` (line) and
+#     `height`, `width`, `min-height` or `min-width` (size). For them rule 5 is a ratchet only:
+#     token-clean keeps meaning the five kinds above, and other files are not counted for them.
 #
 # Run from anywhere: bash scripts/check-ui-layers.sh [--base <rev>]. Exits 1 and names each offence.
 # Without a merge base (a shallow clone) rule 5 says so and, under CI, fails. The other options are
 # for scripts/test-check-ui-layers.sh: --literals-only (skip rules 1-4), --ui <dir>,
 # --base-ui <dir> (compare with a directory instead of a Git revision), --clean-list <file>,
-# --renamed <new>=<old> (repeatable) and --counts (print `<path> r t w p e` per file and stop).
+# --renamed <new>=<old> (repeatable) and --counts (print `<path> r t w p e l s` per file and stop).
 set -euo pipefail
 
 base_rev=""
@@ -169,7 +173,9 @@ rules_1_to_4() {
     for global in Theme:tokens/theme.slint Fixed:tokens/fixed.slint; do
         gname=${global%%:*}
         gfile=${global#*:}
-        mapfile -t declared < <(sed -nE 's/^\s*(in |out |in-out )?property\s*<[^>]+>\s*([a-z][a-z0-9-]*).*/\2/p' "$gfile" | sort -u)
+        # Properties and functions (`Theme.line(c)`).
+        mapfile -t declared < <(sed -nE -e 's/^\s*(in |out |in-out )?property\s*<[^>]+>\s*([a-z][a-z0-9-]*).*/\2/p' \
+            -e 's/^\s*(public\s+)?(pure\s+)?function\s+([a-z][a-z0-9-]*).*/\3/p' "$gfile" | sort -u)
         if [ "${#declared[@]}" -eq 0 ]; then
             echo "names: no properties found in $gfile"
             fail=1
@@ -195,11 +201,18 @@ rules_1_to_4() {
 [ "$literals_only" -eq 1 ] || rules_1_to_4
 
 # --- 5. literal ratchet ---
-kinds=(radius text weight pad elev)
+kinds=(radius text weight pad elev line size)
+# The five kinds token-clean covers come first; `line` and `size` are counted only in these files
+# (paths under ui/), the surfaces the edges seed covers and the files the layout choices size.
+line_files="atoms/menu.slint atoms/dialog_frame.slint molecules/cards.slint organisms/message_row.slint
+    organisms/composer.slint organisms/sidebar.slint"
+size_files="organisms/chat_pane_header.slint organisms/chat_column.slint organisms/sidebar.slint
+    organisms/app_rail.slint organisms/composer.slint"
 lit_hint="is a literal; read a size role of Theme (ui/tokens/theme.slint) or end the line with // px-ok: <reason>"
 
-# The awk program that counts the literals of the files it is given. Output, tab separated:
-# `C path r t w p e` (the counts of a file), `D path line kind text` (each counted literal),
+# The awk program that counts the literals of the files it is given (`line_files` and `size_files`
+# are space-separated lists, with a space at each end). Output, tab separated:
+# `C path r t w p e l s` (the counts of a file), `D path line kind text` (each counted literal),
 # `X path line reason` (each px-ok line) and `E path line` (a px-ok with no reason).
 count_awk='
 function trim(v) { gsub(/^[ \t]+|[ \t]+$/, "", v); return v }
@@ -237,7 +250,12 @@ function scan_kind(kind, re, is_weight,    rest, hit, after, cut, val, n, num, n
         rest = after
     }
 }
-FNR == 1 { order[++nf] = FILENAME; in_block = 0 }
+FNR == 1 {
+    order[++nf] = FILENAME
+    in_block = 0
+    do_line = index(line_files, " " FILENAME " ") > 0
+    do_size = index(size_files, " " FILENAME " ") > 0
+}
 {
     line = $0
     # Block comments, across lines too.
@@ -262,17 +280,19 @@ FNR == 1 { order[++nf] = FILENAME; in_block = 0 }
         next
     }
     sub(/\/\/.*$/, "", line)
-    if (line !~ /radius|font-|padding|spacing|drop-shadow/) next
+    if (line !~ /radius|font-|padding|spacing|drop-shadow/ && !((do_line || do_size) && line ~ /width|height/)) next
     scan_kind("radius", "(^|[^a-z0-9-])border-radius[ \t]*:", 0)
     scan_kind("text", "(^|[^a-z0-9-])font-size[ \t]*:", 0)
     scan_kind("weight", "(^|[^a-z0-9-])font-weight[ \t]*:", 1)
     scan_kind("pad", "(^|[^a-z0-9-])(padding(-[a-z]+)?|spacing)[ \t]*:", 0)
     scan_kind("elev", "(^|[^a-z0-9-])drop-shadow-(blur|offset-[xy])[ \t]*:", 0)
+    if (do_line) scan_kind("line", "(^|[^a-z0-9-])border-width[ \t]*:", 0)
+    if (do_size) scan_kind("size", "(^|[^a-z0-9-])(min-)?(width|height)[ \t]*:", 0)
 }
 END {
     for (i = 1; i <= nf; i++) {
         f = order[i]
-        printf "C\t%s\t%d\t%d\t%d\t%d\t%d\n", f, total[f, "radius"], total[f, "text"], total[f, "weight"], total[f, "pad"], total[f, "elev"]
+        printf "C\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", f, total[f, "radius"], total[f, "text"], total[f, "weight"], total[f, "pad"], total[f, "elev"], total[f, "line"], total[f, "size"]
     }
 }'
 
@@ -283,18 +303,19 @@ scan_tree() {
         cd "$1"
         mapfile -t sf < <(find . -name '*.slint' -not -path './fonts/*' -not -path './tokens/*' | sed 's#^\./##' | sort)
         [ "${#sf[@]}" -gt 0 ] || exit 0
-        LC_ALL=C awk "$count_awk" "${sf[@]}" | LC_ALL=C sort -t$'\t' -k1,1 -k2,2 -k3,3n
+        LC_ALL=C awk -v line_files=" $(echo $line_files) " -v size_files=" $(echo $size_files) " "$count_awk" "${sf[@]}" \
+            | LC_ALL=C sort -t$'\t' -k1,1 -k2,2 -k3,3n
     )
 }
 
-# Reads the `C` lines of scan file $1 into the associative array named $2: path -> "r t w p e",
-# only for files with at least one literal.
+# Reads the `C` lines of scan file $1 into the associative array named $2: path ->
+# "r t w p e l s", only for files with at least one literal.
 load_counts() {
     local -n into=$2
-    local tag path r t w p e
-    while IFS=$'\t' read -r tag path r t w p e; do
+    local tag path r t w p e l z
+    while IFS=$'\t' read -r tag path r t w p e l z; do
         [ "$tag" = C ] || continue
-        [ $((r + t + w + p + e)) -eq 0 ] || into[$path]="$r $t $w $p $e"
+        [ $((r + t + w + p + e + l + z)) -eq 0 ] || into[$path]="$r $t $w $p $e $l $z"
     done <"$1"
 }
 
@@ -366,8 +387,8 @@ if [ -n "$base_dir" ]; then
     for path in "${!cur[@]}"; do
         old=${renamed[$path]:-$path}
         read -r -a c <<<"${cur[$path]}"
-        read -r -a b <<<"${base[$old]:-0 0 0 0 0}"
-        for i in 0 1 2 3 4; do
+        read -r -a b <<<"${base[$old]:-0 0 0 0 0 0 0}"
+        for i in "${!kinds[@]}"; do
             if [ "${c[$i]}" -gt "${b[$i]}" ]; then
                 echo "literal: $path has ${c[$i]} ${kinds[$i]} literals, $base_what has ${b[$i]}:"
                 show_literals "$path" "${kinds[$i]}"
@@ -390,9 +411,13 @@ if [ -f "$clean_list" ]; then
         while IFS= read -r f; do
             [ "$f" = "$entry" ] || [[ "$f" == "$entry"/* ]] || continue
             matched=1
-            if [ -n "${cur[$f]:-}" ]; then
+            # Token-clean covers the five Phase 0 kinds only, not `line` and `size`.
+            read -r -a c <<<"${cur[$f]:-0 0 0 0 0 0 0}"
+            if [ $((c[0] + c[1] + c[2] + c[3] + c[4])) -gt 0 ]; then
                 echo "token-clean: $f is listed in $clean_list but has literals:"
-                show_literals "$f"
+                for i in 0 1 2 3 4; do
+                    [ "${c[$i]}" -eq 0 ] || show_literals "$f" "${kinds[$i]}"
+                done
                 fail=1
             fi
         done <<<"$lit_files"

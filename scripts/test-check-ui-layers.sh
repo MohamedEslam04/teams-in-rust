@@ -5,9 +5,10 @@
 #   base/        optional; the tree to compare with (the merge base), as `--base-ui`
 #   clean.txt    optional; the token-clean list
 #   renamed      optional; one `<new>=<old>` path pair per line
-#   expect       `count <path> <radius> <text> <weight> <pad> <elev>` per file with literals (all
-#                of them, nothing else), `exit <0|1>` (default 0) and `out <text>` (a line of the
-#                check's output must contain it), each on its own line
+#   expect       `count <path> <radius> <text> <weight> <pad> <elev> <line> <size>` per file with
+#                literals (all of them, nothing else; line and size only in the listed files),
+#                `exit <0|1>` (default 0) and `out <text>` (a line of the check's output must
+#                contain it), each on its own line
 # Run: bash scripts/test-check-ui-layers.sh. Exits 1 and names each case that differs.
 set -euo pipefail
 
