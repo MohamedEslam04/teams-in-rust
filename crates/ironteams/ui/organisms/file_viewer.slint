@@ -32,9 +32,9 @@ component SheetGrid inherits Rectangle {
             height: 34px;
             background: Theme.panel;
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 2px;
+                padding-left: Theme.pad-viewer-sheet-tabs;
+                padding-right: Theme.pad-viewer-sheet-tabs;
+                spacing: Theme.gap-viewer-sheet-tabs;
                 alignment: start;
                 for name[i] in ViewerStore.sheet-names: Rectangle {
                     width: min(220px, tab-text.preferred-width + 24px);
@@ -44,8 +44,8 @@ component SheetGrid inherits Rectangle {
                     tab-text := Text {
                         text: name;
                         color: i == ViewerStore.sheet ? Theme.accent : Theme.fg-muted;
-                        font-size: 13px * Theme.font-scale;
-                        font-weight: i == ViewerStore.sheet ? 600 : 400;
+                        font-size: Theme.text-viewer-sheet-tab;
+                        font-weight: i == ViewerStore.sheet ? Theme.weight-viewer-sheet-tab-active : Theme.weight-viewer-sheet-tab;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         overflow: elide;
@@ -65,7 +65,7 @@ component SheetGrid inherits Rectangle {
         if ViewerStore.truncated: Text {
             text: @tr("Showing the first 5,000 rows and 200 columns.");
             color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-viewer-sheet-note;
             horizontal-alignment: Theme.start-align;
             wrap: word-wrap;
             accessible-role: text;
@@ -87,7 +87,7 @@ component SheetGrid inherits Rectangle {
                         Text {
                             text: col;
                             color: Theme.fg-muted;
-                            font-size: 12px * Theme.font-scale;
+                            font-size: Theme.text-viewer-sheet-column;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             accessible-role: text;
@@ -116,7 +116,7 @@ component SheetGrid inherits Rectangle {
                         Text {
                             text: r.num;
                             color: Theme.fg-subtle;
-                            font-size: 11px * Theme.font-scale;
+                            font-size: Theme.text-viewer-sheet-row-number;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -128,7 +128,7 @@ component SheetGrid inherits Rectangle {
                             width: parent.width - 12px;
                             text: c.text;
                             color: Theme.fg;
-                            font-size: 13px * Theme.font-scale;
+                            font-size: Theme.text-viewer-sheet-cell;
                             vertical-alignment: center;
                             horizontal-alignment: c.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                             overflow: elide;
@@ -295,7 +295,7 @@ export component FileViewer inherits Rectangle {
             y: 24px;
             width: root.width - 48px;
             height: root.height - 48px;
-            border-radius: 8px;
+            border-radius: Theme.radius-viewer-panel;
             background: Theme.main;
             clip: true;
 
@@ -304,16 +304,16 @@ export component FileViewer inherits Rectangle {
                 height: 52px;
                 background: Theme.panel;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 8px;
-                    padding-top: 10px;
-                    padding-bottom: 10px;
-                    spacing: 4px;
+                    padding-left: Theme.pad-viewer-header-start;
+                    padding-right: Theme.pad-viewer-header-end;
+                    padding-top: Theme.pad-viewer-header-vertical;
+                    padding-bottom: Theme.pad-viewer-header-vertical;
+                    spacing: Theme.gap-viewer-header;
                     Text {
                         text: ViewerStore.title;
                         color: Theme.fg;
-                        font-size: 14px * Theme.font-scale;
-                        font-weight: 600;
+                        font-size: Theme.text-viewer-title;
+                        font-weight: Theme.weight-viewer-title;
                         vertical-alignment: center;
                         horizontal-alignment: Theme.start-align;
                         overflow: elide;
@@ -324,7 +324,7 @@ export component FileViewer inherits Rectangle {
                     if root.pages: Text {
                         text: @tr("Page {} of {}", ViewerStore.current-page, ViewerStore.pages.length);
                         color: Theme.fg-muted;
-                        font-size: 13px * Theme.font-scale;
+                        font-size: Theme.text-viewer-page;
                         vertical-alignment: center;
                         accessible-role: text;
                         accessible-label: self.text;
@@ -338,7 +338,7 @@ export component FileViewer inherits Rectangle {
                         text: round(root.shown-zoom * 100) + "%";
                         min-width: 44px;
                         color: Theme.fg-muted;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-viewer-zoom;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-role: text;
@@ -450,7 +450,7 @@ export component FileViewer inherits Rectangle {
                     height: self.preferred-height;
                     text: root.plain ? ViewerStore.text : "";
                     color: Theme.fg;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-viewer-plain;
                     font-family: Theme.font-code;
                     wrap: word-wrap;
                     horizontal-alignment: ViewerStore.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
@@ -486,8 +486,8 @@ export component FileViewer inherits Rectangle {
                 y: header.height + 1px;
                 height: parent.height - self.y;
                 alignment: center;
-                spacing: 14px;
-                padding: 24px;
+                spacing: Theme.gap-viewer-loading;
+                padding: Theme.pad-viewer-state;
                 HorizontalLayout {
                     alignment: center;
                     Spinner { size: 28px; }
@@ -495,7 +495,7 @@ export component FileViewer inherits Rectangle {
                 Text {
                     text: ViewerStore.title != "" ? @tr("Opening {}…", ViewerStore.title) : @tr("Opening the file…");
                     color: Theme.fg-muted;
-                    font-size: 14px * Theme.font-scale;
+                    font-size: Theme.text-viewer-loading;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                     accessible-role: text;
@@ -507,12 +507,12 @@ export component FileViewer inherits Rectangle {
                 y: header.height + 1px;
                 height: parent.height - self.y;
                 alignment: center;
-                spacing: 16px;
-                padding: 24px;
+                spacing: Theme.gap-viewer-error;
+                padding: Theme.pad-viewer-state;
                 Text {
                     text: ViewerStore.message;
                     color: Theme.fg;
-                    font-size: 14px * Theme.font-scale;
+                    font-size: Theme.text-viewer-error;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                     accessible-role: text;
@@ -537,12 +537,12 @@ export component FileViewer inherits Rectangle {
                 y: parent.height - self.height - 16px;
                 width: min(parent.width - 32px, status-text.preferred-width + 28px);
                 height: 32px;
-                border-radius: 16px;
+                border-radius: Theme.radius-viewer-status;
                 background: Fixed.black-c0;
                 status-text := Text {
                     text: ViewerStore.status;
                     color: Fixed.white;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-viewer-status;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     overflow: elide;

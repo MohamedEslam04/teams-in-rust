@@ -178,9 +178,11 @@ except the `call_*` files, the message box files of `organisms/` (`composer*`, `
 literal. So are the Teams page
 and Storyline (`pages/teams_page`, `pages/storyline`) and the side-pane organisms
 `channel_tabs`, `participants`, `new_chat`, `details_pane`, `chat_note`, `reader`, `shared_view`
-and `media` (C2), and the Apps pages (`pages/apps_flows`, `pages/apps_host`, `pages/apps_notes`,
-`pages/apps_recaps`, `pages/apps_store_view`, `pages/apps_tasks`, C3). A width that sits in a
-padding expression is a `size-*` role
+and `media` (C2), the Apps pages (`pages/apps_flows`, `pages/apps_host`, `pages/apps_notes`,
+`pages/apps_recaps`, `pages/apps_store_view`, `pages/apps_tasks`, C3) and the Files files
+(`pages/onedrive`, `organisms/drive_file_picker`, `drive_items`, `drive_nav`,
+`drive_share_dialog` and `file_viewer`, C4). A width that sits in a padding expression is a
+`size-*` role
 (`size-reader-column`). A radius of
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
 pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
