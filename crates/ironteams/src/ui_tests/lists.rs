@@ -851,13 +851,15 @@ fn list_option(h: &Harness, name: &str, on: bool) {
 }
 
 /// An element's `(x, y, width, height)` in the window.
-fn rect(e: &ElementHandle) -> (f32, f32, f32, f32) {
+type Rect = (f32, f32, f32, f32);
+
+fn rect(e: &ElementHandle) -> Rect {
     let (p, s) = (e.absolute_position(), e.size());
     (p.x, p.y, s.width, s.height)
 }
 
 /// Every chat row with the fill drawn inside it (the card under Cards).
-fn rows_and_cards(app: &AppWindow) -> Vec<((f32, f32, f32, f32), (f32, f32, f32, f32))> {
+fn rows_and_cards(app: &AppWindow) -> Vec<(Rect, Rect)> {
     let rows: Vec<_> = ElementHandle::find_by_element_type_name(app, "ChatItem")
         .map(|e| rect(&e))
         .collect();
