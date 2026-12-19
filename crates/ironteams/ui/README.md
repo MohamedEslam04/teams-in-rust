@@ -200,8 +200,10 @@ The surfaces the edges seed covers read a `line-*` role for `border-width` and `
 `molecules/cards.slint`), `line-bubble` (the message bubbles, 0 px in Classic), `line-menu`
 (`MenuFrame`, `MenuColumn`, the file card's menu), `line-dialog` (`DialogFrame`, `ModalDialog`)
 and `line-composer` (the message box). `Theme.line(c)` is `c.border`, as today, unless the
-style's edges are `Lines` (`Theme.layout.line-fg-subtle`), when it is `c.fg-subtle`. Other
-borders keep `border`.
+style's edges are `Lines` (`Theme.layout.line-fg-subtle`), when it is `c.fg-subtle`. The Forward
+dialog and the "Settings and more" menu keep their literal 1 px line but take its colour from
+`Theme.line` (PR U3). Other borders keep `border`. `ui_tests/look_a11y.rs` checks the colour on
+the drawn window under Calm.
 
 A role is added in the pull request that first reads it, in five edits:
 
