@@ -25,11 +25,11 @@ export component AddTabDialog inherits Rectangle {
     init => { FindStore.tab-add-kind = "website"; }
     width: 360px;
     height: col.preferred-height;
-    border-radius: 8px;
+    border-radius: Theme.radius-dialog;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-blur: 16px;
+    drop-shadow-blur: Theme.elev-dialog;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
     accessible-label: @tr("Add a tab");
@@ -51,12 +51,12 @@ export component AddTabDialog inherits Rectangle {
             reject
         }
     col := VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
-        Text { text: FindStore.tab-add-kind == "app" ? @tr("Add an app tab") : @tr("Add a website tab"); color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 600; }
-        Text { text: FindStore.tab-for-chat ? @tr("Everyone in the chat sees the tab. Adding tabs to chats is not tried yet in IronTeams, so Teams may refuse it.") : @tr("Everyone in the channel sees the tab, and Teams posts that you added it."); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
+        padding: Theme.pad-dialog;
+        spacing: Theme.gap-tab-dialog;
+        Text { text: FindStore.tab-add-kind == "app" ? @tr("Add an app tab") : @tr("Add a website tab"); color: Theme.fg; font-size: Theme.text-tab-dialog-title; font-weight: Theme.weight-tab-dialog-title; }
+        Text { text: FindStore.tab-for-chat ? @tr("Everyone in the chat sees the tab. Adding tabs to chats is not tried yet in IronTeams, so Teams may refuse it.") : @tr("Everyone in the channel sees the tab, and Teams posts that you added it."); color: Theme.fg-muted; font-size: Theme.text-tab-dialog-note; wrap: word-wrap; }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-tab-add-kind;
             alignment: start;
             height: 28px;
             Pill { label: @tr("Website"); active: FindStore.tab-add-kind == "website"; clicked => { FindStore.tab-add-kind = "website"; } }
@@ -64,7 +64,7 @@ export component AddTabDialog inherits Rectangle {
         }
         if FindStore.tab-add-kind == "app": Rectangle {
             height: 150px;
-            border-radius: 4px;
+            border-radius: Theme.radius-tab-app-list;
             border-width: 1px;
             border-color: Theme.border;
             background: Theme.main;
@@ -78,27 +78,27 @@ export component AddTabDialog inherits Rectangle {
                     accessible-checkable: true;
                     accessible-checked: root.app-id == a.id;
                     accessible-action-default => { root.app-id = a.id; if root.tab-name == "" { root.tab-name = a.name; } }
-                    Text { x: 10px; width: parent.width - 20px; text: a.name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; accessible-role: none; }
+                    Text { x: 10px; width: parent.width - 20px; text: a.name; color: Theme.fg; font-size: Theme.text-tab-app-name; vertical-alignment: center; overflow: elide; accessible-role: none; }
                     app-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.app-id = a.id; if root.tab-name == "" { root.tab-name = a.name; } }
                     }
                 }
             }
-            if FindStore.tab-apps.length == 0: Text { text: @tr("No installed app has a channel tab."); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+            if FindStore.tab-apps.length == 0: Text { text: @tr("No installed app has a channel tab."); color: Theme.fg-muted; font-size: Theme.text-tab-apps-empty; horizontal-alignment: center; vertical-alignment: center; }
         }
         // The box's visible label; a click on it goes to the box.
         Text {
             text: @tr("Tab name");
             color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-tab-field-label;
             horizontal-alignment: Theme.start-align;
             accessible-role: none;
             TouchArea { clicked => { name-input.focus(); } }
         }
         Rectangle {
             height: 34px;
-            border-radius: 4px;
+            border-radius: Theme.radius-tab-field;
             border-width: 1px;
             border-color: Theme.border;
             background: Theme.main;
@@ -108,19 +108,19 @@ export component AddTabDialog inherits Rectangle {
                 height: parent.height;
                 text <=> root.tab-name;
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-tab-field-input;
                 single-line: true;
                 vertical-alignment: center;
                 accessible-role: text-input;
                 accessible-label: @tr("Tab name");
                 accepted => { root.submit(); }
             }
-            if root.tab-name == "": Text { x: 10px; text: @tr("Docs"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; height: parent.height; }
+            if root.tab-name == "": Text { x: 10px; text: @tr("Docs"); color: Theme.fg-subtle; font-size: Theme.text-tab-field-input; vertical-alignment: center; height: parent.height; }
         }
-        if FindStore.tab-add-kind == "website": Text { text: @tr("Website address"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; accessible-role: none; }
+        if FindStore.tab-add-kind == "website": Text { text: @tr("Website address"); color: Theme.fg-muted; font-size: Theme.text-tab-field-label; horizontal-alignment: Theme.start-align; accessible-role: none; }
         if FindStore.tab-add-kind == "website": Rectangle {
             height: 34px;
-            border-radius: 4px;
+            border-radius: Theme.radius-tab-field;
             border-width: 1px;
             border-color: root.url-bad ? Theme.danger : Theme.border;
             background: Theme.main;
@@ -130,7 +130,7 @@ export component AddTabDialog inherits Rectangle {
                 height: parent.height;
                 text <=> root.tab-url;
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-tab-field-input;
                 single-line: true;
                 vertical-alignment: center;
                 accessible-role: text-input;
@@ -143,12 +143,12 @@ export component AddTabDialog inherits Rectangle {
         if FindStore.tab-add-kind == "website" && root.url-bad: url-error := Text {
             text: @tr("Use a secure address that starts with https://");
             color: Theme.danger-text;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-tab-field-error;
             wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap-tab-dialog-buttons;
             alignment: end;
             Button { variant: ButtonVariant.dialog; label: @tr("Cancel"); clicked => { FindStore.tab-add-open = false; } }
             Button { variant: ButtonVariant.dialog; label: @tr("Add"); primary: true; enabled: root.ready; clicked => { root.submit(); } }
@@ -174,11 +174,11 @@ export component ChannelTabButton inherits Rectangle {
     VerticalLayout {
         alignment: center;
         HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.gap-tab-chip;
             ct-label := Text {
                 text: root.tab.name;
                 color: ct-open.has-hover ? Theme.fg : Theme.fg-muted;
-                font-size: 14px * Theme.font-scale;
+                font-size: Theme.text-tab-chip;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -237,7 +237,7 @@ export component ChannelTabOverlays inherits Rectangle {
             accessible-label: @tr("Tab actions");
             TouchArea { }
             tab-menu-col := VerticalLayout {
-                padding: 6px;
+                padding: Theme.pad-tab-menu;
                 MenuItem { variant: MenuItemVariant.file; label: @tr("Rename tab"); clicked => { FindStore.tab-dialog = "rename"; } }
                 MenuItem { variant: MenuItemVariant.file; label: @tr("Remove tab"); danger: true; clicked => { FindStore.tab-dialog = "remove"; } }
             }
@@ -253,11 +253,11 @@ export component ChannelTabOverlays inherits Rectangle {
             y: max(8px, (root.height - self.height) / 3);
             width: 360px;
             height: tab-dialog-col.preferred-height;
-            border-radius: 8px;
+            border-radius: Theme.radius-dialog;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            drop-shadow-blur: 16px;
+            drop-shadow-blur: Theme.elev-dialog;
             drop-shadow-color: Fixed.black-a0;
             accessible-role: groupbox;
             accessible-label: FindStore.tab-dialog == "rename" ? @tr("Rename tab") : @tr("Remove tab");
@@ -270,18 +270,18 @@ export component ChannelTabOverlays inherits Rectangle {
                     reject
                 }
             tab-dialog-col := VerticalLayout {
-                padding: 16px;
-                spacing: 10px;
-                Text { text: FindStore.tab-dialog == "rename" ? @tr("Rename tab") : @tr("Remove tab?"); color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 600; }
+                padding: Theme.pad-dialog;
+                spacing: Theme.gap-tab-dialog;
+                Text { text: FindStore.tab-dialog == "rename" ? @tr("Rename tab") : @tr("Remove tab?"); color: Theme.fg; font-size: Theme.text-tab-dialog-title; font-weight: Theme.weight-tab-dialog-title; }
                 if FindStore.tab-dialog == "remove": Text {
                     text: @tr("{} is removed for everyone in the channel. Its content stays where it is.", FindStore.tab-menu-name);
                     color: Theme.fg-muted;
-                    font-size: 12px * Theme.font-scale;
+                    font-size: Theme.text-tab-dialog-note;
                     wrap: word-wrap;
                 }
                 if FindStore.tab-dialog == "rename": Rectangle {
                     height: 34px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-tab-field;
                     border-width: 1px;
                     border-color: Theme.border;
                     background: Theme.main;
@@ -291,7 +291,7 @@ export component ChannelTabOverlays inherits Rectangle {
                         height: parent.height;
                         text <=> root.new-name;
                         color: Theme.fg;
-                        font-size: 13px * Theme.font-scale;
+                        font-size: Theme.text-tab-field-input;
                         single-line: true;
                         vertical-alignment: center;
                         accessible-role: text-input;
@@ -304,7 +304,7 @@ export component ChannelTabOverlays inherits Rectangle {
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-tab-dialog-buttons;
                     alignment: end;
                     Button { variant: ButtonVariant.dialog; label: @tr("Cancel"); clicked => { root.close(); } }
                     Button {

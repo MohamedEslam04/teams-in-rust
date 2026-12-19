@@ -25,7 +25,7 @@ export component LinkCardView inherits Rectangle {
     in property <LinkCard> c;
     callback open(string);
     height: row.preferred-height;
-    border-radius: 6px;
+    border-radius: Theme.radius-media-link-card;
     border-width: 1px;
     border-color: Theme.border;
     background: touch.has-hover ? Theme.surface : Theme.panel;
@@ -48,14 +48,14 @@ export component LinkCardView inherits Rectangle {
             }
         }
         VerticalLayout {
-            padding: 10px;
-            spacing: 2px;
-            Text { text: touch.has-hover ? root.c.url : root.c.domain; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
+            padding: Theme.pad-media-link-card;
+            spacing: Theme.gap-media-link-card;
+            Text { text: touch.has-hover ? root.c.url : root.c.domain; color: Theme.fg-subtle; font-size: Theme.text-media-link-url; overflow: elide; horizontal-alignment: Theme.start-align; }
             if root.c.title != "": Text {
                 text: root.c.title;
                 color: Theme.fg;
-                font-size: 13px * Theme.font-scale;
-                font-weight: 600;
+                font-size: Theme.text-media-link-title;
+                font-weight: Theme.weight-media-link-title;
                 wrap: word-wrap;
                 overflow: elide;
                 max-height: 36px;
@@ -63,7 +63,7 @@ export component LinkCardView inherits Rectangle {
             if root.c.description != "": Text {
                 text: root.c.description;
                 color: Theme.fg-muted;
-                font-size: 12px * Theme.font-scale;
+                font-size: Theme.text-media-link-description;
                 wrap: word-wrap;
                 overflow: elide;
                 max-height: 48px;
@@ -144,14 +144,14 @@ export component ImageViewer inherits Rectangle {
     if !MediaStore.viewer-loaded && !MediaStore.viewer-failed: Text {
         text: @tr("Loading image…");
         color: Theme.fg-muted;
-        font-size: 14px * Theme.font-scale;
+        font-size: Theme.text-media-viewer-message;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     if MediaStore.viewer-failed: Text {
         text: @tr("This image could not be loaded.");
         color: Theme.fg-muted;
-        font-size: 14px * Theme.font-scale;
+        font-size: Theme.text-media-viewer-message;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -181,14 +181,14 @@ export component ImageViewer inherits Rectangle {
         height: 52px;
         background: Fixed.black-b0;
         HorizontalLayout {
-            padding-left: 20px;
-            padding-right: 12px;
-            spacing: 6px;
+            padding-left: Theme.pad-media-viewer-bar-start;
+            padding-right: Theme.pad-media-viewer-bar-end;
+            spacing: Theme.gap-media-viewer-bar;
             Text {
                 text: MediaStore.viewer-title;
                 color: Theme.fg;
-                font-size: 14px * Theme.font-scale;
-                font-weight: 600;
+                font-size: Theme.text-media-viewer-title;
+                font-weight: Theme.weight-media-viewer-title;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
@@ -196,13 +196,13 @@ export component ImageViewer inherits Rectangle {
             Text {
                 text: MediaStore.viewer-count > 1 ? (MediaStore.viewer-index + 1) + " / " + MediaStore.viewer-count : "";
                 color: Theme.fg-muted;
-                font-size: 13px * Theme.font-scale;
+                font-size: Theme.text-media-viewer-count;
                 vertical-alignment: center;
                 accessible-role: text;
                 accessible-label: @tr("Picture {} of {}", MediaStore.viewer-index + 1, MediaStore.viewer-count);
             }
             IconButton { icon: @image-url("../icons/plus.svg"); tooltip: @tr("Zoom in"); clicked => { root.zoom-by(1.25); } }
-            Text { text: round(root.fit * root.zoom * 100) + "%"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; min-width: 40px; horizontal-alignment: center; }
+            Text { text: round(root.fit * root.zoom * 100) + "%"; color: Theme.fg-muted; font-size: Theme.text-media-viewer-zoom; vertical-alignment: center; min-width: 40px; horizontal-alignment: center; }
             IconButton { icon: @image-url("../icons/minus.svg"); tooltip: @tr("Zoom out"); clicked => { root.zoom-by(0.8); } }
             IconButton { icon: @image-url("../icons/download.svg"); tooltip: @tr("Save image"); clicked => { MediaStore.command("image-save", ""); } }
             IconButton { icon: @image-url("../icons/copy.svg"); tooltip: @tr("Copy image"); clicked => { MediaStore.command("image-copy", ""); } }
@@ -215,7 +215,7 @@ export component ImageViewer inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 48px;
         height: 48px;
-        border-radius: 24px;
+        border-radius: Theme.radius-media-viewer-arrow;
         background: prev-touch.has-hover ? Fixed.media-hover : Fixed.black-90;
         accessible-role: button;
         accessible-label: @tr("Previous image");
@@ -228,7 +228,7 @@ export component ImageViewer inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: 48px;
         height: 48px;
-        border-radius: 24px;
+        border-radius: Theme.radius-media-viewer-arrow;
         background: next-touch.has-hover ? Fixed.media-hover : Fixed.black-90;
         accessible-role: button;
         accessible-label: @tr("Next image");
@@ -242,8 +242,8 @@ export component ImageViewer inherits Rectangle {
         x: (parent.width - self.width) / 2;
         width: status-text.preferred-width + 28px;
         height: 32px;
-        border-radius: 16px;
+        border-radius: Theme.radius-media-viewer-status;
         background: Fixed.black-c0;
-        status-text := Text { text: MediaStore.viewer-status; color: Theme.fg; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+        status-text := Text { text: MediaStore.viewer-status; color: Theme.fg; font-size: Theme.text-media-viewer-status; horizontal-alignment: center; vertical-alignment: center; }
     }
 }
