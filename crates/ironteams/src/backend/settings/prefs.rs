@@ -175,9 +175,8 @@ fn load_styles(dir: &Path) -> appearance::StylesFile {
     styles
 }
 
-/// "Reset look" on the files in `dir`, before any window opens: Classic with no changes in
-/// `styles.json`. Custom styles stay.
-#[cfg_attr(not(test), allow(dead_code))]
+/// "Reset look" on the files in `dir`, before any window opens (`--reset-look`): Classic with no
+/// changes in `styles.json`. Custom styles stay.
 pub fn reset_look_files(dir: &Path) -> anyhow::Result<()> {
     let mut local = Local::load(dir);
     local.styles.reset();
@@ -240,7 +239,6 @@ impl Local {
 
     /// Saves `styles.json`. Only that file: until L5, `appearance.json` keeps the message style
     /// and the Settings control writes it there. The trial is never written.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn save_styles(&mut self) -> anyhow::Result<()> {
         Ok(self
             .styles

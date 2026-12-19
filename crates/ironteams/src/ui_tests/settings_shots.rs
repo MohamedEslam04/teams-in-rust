@@ -9,7 +9,8 @@
 //! switch row, a pill, a button and a radio row (`focus-<control>-dark-900-<page>.png`), Find in
 //! Settings: its results in English and Arabic and the page a result opens (`find-*.png`), Reports
 //! sent with a crash report of each kind (`dark-900-reports-sent.png`), the "Saved." toast
-//! (`toast-*-general.png`) and the crash reports notice over the conversation
+//! (`toast-*-general.png`), the Keep/Revert bar of a look being tried
+//! (`look-trial-*-appearance.png`) and the crash reports notice over the conversation
 //! (`notice-*-crash.png`).
 
 use super::settings::{Home, env, server};
@@ -196,6 +197,22 @@ fn settings_pages_to_png() {
             &dir.join(format!("toast-{tag}-{width}-general.png")),
         );
         g.set_notice("".into());
+    }
+    lang("en");
+
+    // The Keep/Revert bar of a look being tried, over the Appearance page: wide and in Arabic.
+    g.invoke_show("appearance".into());
+    for (tag, width) in [("en", 1920), ("ar", 900)] {
+        lang(tag);
+        g.set_look_trial_seconds(15);
+        shoot(
+            &window,
+            width,
+            1080,
+            false,
+            &dir.join(format!("look-trial-{tag}-{width}-appearance.png")),
+        );
+        g.set_look_trial_seconds(0);
     }
     lang("en");
 

@@ -21,12 +21,15 @@ use std::path::Path;
 /// The version of the update the last start handed to the updater, in the data dir.
 const TRIED_FILE: &str = "update-tried-at-start";
 
-/// A plain start: only flags that keep the whole app (`--hidden`, `--reset-theme`, `--account`),
-/// and links.
+/// A plain start: only flags that keep the whole app (`--hidden`, `--reset-theme`, `--reset-look`,
+/// `--account`), and links.
 fn plain_start(args: &[String]) -> bool {
     args.iter().all(|a| {
         !a.starts_with("--")
-            || matches!(a.as_str(), "--hidden" | "--reset-theme" | "--account")
+            || matches!(
+                a.as_str(),
+                "--hidden" | "--reset-theme" | "--reset-look" | "--account"
+            )
             || a.starts_with("--account=")
     })
 }
@@ -156,6 +159,7 @@ mod tests {
         assert!(plain_start(&a(&[])));
         assert!(plain_start(&a(&["--hidden"])));
         assert!(plain_start(&a(&["--hidden", "--account", "work@t1"])));
+        assert!(plain_start(&a(&["--reset-theme", "--reset-look"])));
         assert!(plain_start(&a(&["--account=work", "msteams:/l/chat/0/0"])));
         assert!(!plain_start(&a(&["--account", "work", "--window"])));
         assert!(!plain_start(&a(&["--self-check"])));

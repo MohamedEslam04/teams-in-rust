@@ -75,7 +75,7 @@ Files:
 - `[look.rs:style_bundle_text]` pub fn(config_dir: &Path) -> String; the `style.txt` section of the problem report: Local::load, appearance::pick_style of the saved choice (no trial), resolve_style with the saved accessibility settings and no portal; lines `style:` (id), `saved:` (yes, or no when derived from appearance.json), `changed:`, `clamps:` (count), and `missing:` for a style id that is gone; ids only, never a name
 - `[prefs.rs:Local.style_trial]` pub Option<appearance::StyleChoice>, the style being tried; always `None` after `Local::load` and never written by any save
 - `[prefs.rs:Local::save_styles]` pub fn(&mut self) -> anyhow::Result<()>; writes `styles.json` only (the `appearance.json` `message_style` write-back comes in L5)
-- `[prefs.rs:reset_look_files]` pub fn(dir: &Path) -> anyhow::Result<()>; Local::load, StylesFile::reset (Classic, no changes, custom styles kept), save_styles; for a `--reset-look` start (not wired yet)
+- `[prefs.rs:reset_look_files]` pub fn(dir: &Path) -> anyhow::Result<()>; Local::load, StylesFile::reset (Classic, no changes, custom styles kept), save_styles; called by `main` for `--reset-look` (skipped in demo mode)
 - `[look.rs:step_font_scale/FONT_STEP]` pub fn(f32,i32)->f32 and 0.05 step; plus pub slug fns switch_slug/switch_from_slug/date_slug/date_from_slug/time_slug/time_from_slug
 - `[notifications.rs:remember_notification_settings/remember_priority_people/is_priority_person]` pub store/query of global settings; plus pub(in super::super) remembered_notification_settings
 

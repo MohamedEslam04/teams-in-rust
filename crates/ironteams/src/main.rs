@@ -875,6 +875,17 @@ fn main() -> anyhow::Result<()> {
             Err(e) => tracing::warn!(error = %e, "could not reset the theme"),
         }
     }
+    // `--reset-look`: Classic with no changes in `styles.json`, before any window reads it (custom
+    // styles stay), for a look that made the window unusable.
+    if args.iter().any(|a| a == "--reset-look")
+        && compat::var_os("IRONTEAMS_DEMO").is_none()
+        && let Ok(paths) = session::Paths::new()
+    {
+        match backend::settings::reset_look_files(&paths.config_dir) {
+            Ok(()) => tracing::info!("look reset (--reset-look)"),
+            Err(e) => tracing::warn!(error = %e, "could not reset the look"),
+        }
+    }
     // Before anything talks to the desktop portal: it registers the app id only for an installed
     // desktop file, and nothing installs one for a cargo run or the AppImage.
     #[cfg(target_os = "linux")]

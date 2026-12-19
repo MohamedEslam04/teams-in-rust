@@ -25,6 +25,9 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
     log_action(name, arg);
+    if super::look::command(shared, w, name, arg) {
+        return;
+    }
     // A new action makes an old refusal under a box stale.
     if !matches!(name, "query" | "speaker-volume-live" | "mic-level") {
         field_error(w, "", "");
@@ -57,6 +60,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             }
             if arg == "appearance" {
                 push_font_families(w);
+                super::look::push_look(w, &shared.borrow());
             }
         }
         "close" => {
@@ -230,6 +234,8 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             let r = c.local.save_appearance();
             look_changed(w, &mut c);
             push_local(w, &c);
+            // Before a look is saved, the message style is a change on top of Classic.
+            super::look::push_look(w, &c);
             saved(w, r);
         }
         "skin-tone" => {
