@@ -28,7 +28,7 @@ export component RecapTab inherits Rectangle {
     in-out property <string> tab;
     property <bool> active: root.tab == "recap";
     property <bool> focus-visible: false;
-    width: min(tab-label.preferred-width, 200px) + 16px;
+    width: min(tab-label.preferred-width, 200px) + 2 * Theme.pad-header-tab;
     accessible-role: AccessibleRole.tab;
     accessible-label: @tr("Recap");
     accessible-checked: root.active;
@@ -278,8 +278,9 @@ export component ChatPaneHeader inherits Rectangle {
             property <string> key: tab.k == "files" ? "shared" : (tab.k == "posts" ? "chat" : tab.k);
             property <bool> active: FindStore.chat-tab == self.key || (self.key == "chat" && FindStore.chat-tab != "shared" && FindStore.chat-tab != "storyline" && FindStore.chat-tab != "recap");
             property <bool> focus-visible: false;
-            // 8px of room on each side of the name: the whole tab is the click target.
-            width: min(tab-label.preferred-width, 200px) + 16px;
+            // The tab's padding on each side of the name (8px in Classic, more under a roomier
+            // spacing): the whole tab is the click target.
+            width: min(tab-label.preferred-width, 200px) + 2 * Theme.pad-header-tab;
             accessible-role: AccessibleRole.tab;
             accessible-label: tab.l;
             accessible-checked: self.active;
@@ -289,20 +290,20 @@ export component ChatPaneHeader inherits Rectangle {
                 FindStore.command("tab", FindStore.chat-tab);
             }
             init => {
-                if self.active { root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px); }
+                if self.active { root.place-tab(tab.k, self.x + Theme.pad-header-tab, self.y + tab-line.y, self.width - 2 * Theme.pad-header-tab); }
             }
             changed active => {
                 if self.active {
-                    root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px);
+                    root.place-tab(tab.k, self.x + Theme.pad-header-tab, self.y + tab-line.y, self.width - 2 * Theme.pad-header-tab);
                 } else if root.tab-owner == tab.k {
                     root.tab-owner = "";
                 }
             }
             changed x => {
-                if self.active { root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px); }
+                if self.active { root.place-tab(tab.k, self.x + Theme.pad-header-tab, self.y + tab-line.y, self.width - 2 * Theme.pad-header-tab); }
             }
             changed width => {
-                if self.active { root.place-tab(tab.k, self.x + 8px, self.y + tab-line.y, self.width - 16px); }
+                if self.active { root.place-tab(tab.k, self.x + Theme.pad-header-tab, self.y + tab-line.y, self.width - 2 * Theme.pad-header-tab); }
             }
             // The whole padded tab answers the pointer: a fill on hover, a ring for the keyboard.
             Rectangle {

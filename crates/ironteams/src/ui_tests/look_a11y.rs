@@ -12,6 +12,8 @@
 //!     menu, a dialog, Settings, the call) lies inside the window, beside the app bar and from
 //!     `Shell.menu-top` down.
 //! *   Under Calm the menus and dialogs draw their line in the theme's `fg-subtle`.
+//! *   Under Calm the conversation header's tab names are as wide as Classic draws them: the
+//!     look changes no text size, so a narrower name is cut ("C…" for Chat).
 //!
 //! One screen failing does not stop the others: the test fails at the end and names each problem.
 
@@ -174,6 +176,28 @@ fn controls(app: &AppWindow) -> BTreeMap<String, (f32, f32)> {
         );
         let size = v.entry(key).or_insert((r[2], r[3]));
         *size = (size.0.min(r[2]), size.1.min(r[3]));
+    }
+    v
+}
+
+/// The conversation header's tabs, by name, with the drawn width of the name in each.
+fn tab_names(app: &AppWindow) -> BTreeMap<String, f32> {
+    let mut v = BTreeMap::new();
+    let tabs = ElementQuery::from_root(app)
+        .match_descendants()
+        .match_accessible_role(AccessibleRole::Tab)
+        .find_all();
+    for tab in tabs {
+        if !drawn(rect(&tab)) || tab.computed_opacity() < 0.01 {
+            continue;
+        }
+        let name = tab
+            .query_descendants()
+            .match_predicate(|e| e.id().is_some_and(|id| id.ends_with("::tab-label")))
+            .find_first();
+        if let Some(name) = name {
+            v.insert(label(&tab), name.size().width);
+        }
     }
     v
 }
@@ -418,12 +442,15 @@ fn classic_and_calm_pass_the_accessibility_checks_on_the_style_screens() {
     // not go under. One floor for all the screens: Calm draws some of Classic's own controls on
     // other screens (its flat messages name me, as Classic's `messages-flat` does).
     let mut classic: BTreeMap<&str, BTreeMap<String, (f32, f32)>> = BTreeMap::new();
+    // Classic's header tab names, by screen, language and tab: Calm draws them as wide.
+    let mut classic_tabs: BTreeMap<String, f32> = BTreeMap::new();
     for preset in [None, Some(CALM_ID)] {
         let look = if preset.is_some() { "Calm" } else { "Classic" };
         for language in ["en", "ar"] {
             lang(language);
             let ar = language == "ar";
             let mut measured = 0;
+            let mut tabs_measured = 0;
             for (name, sc) in &scenes {
                 let at = format!("{look}, {name}, {language}");
                 let mut found = Vec::new();
@@ -434,10 +461,14 @@ fn classic_and_calm_pass_the_accessibility_checks_on_the_style_screens() {
                     check_overlap(&app, &mut found);
                     let seen = controls(&app);
                     let screen = format!("{name} {language}");
+                    let tabs = tab_names(&app);
                     match preset {
                         None => {
                             for (k, size) in seen.iter().filter(|(_, sz)| small(**sz)) {
                                 eprintln!("Classic draws under 24 px on {screen}: {k} {size:?}");
+                            }
+                            for (tab, w) in &tabs {
+                                classic_tabs.insert(format!("{screen} {tab}"), *w);
                             }
                             let floor = classic.entry(language).or_default();
                             for (k, (w, h)) in seen {
@@ -453,6 +484,17 @@ fn classic_and_calm_pass_the_accessibility_checks_on_the_style_screens() {
                                     was => found.push(format!(
                                         "{k} is {w}x{h} px, under 24 px (Classic {was:?})"
                                     )),
+                                }
+                            }
+                            for (tab, w) in &tabs {
+                                let Some(&cw) = classic_tabs.get(&format!("{screen} {tab}")) else {
+                                    continue;
+                                };
+                                tabs_measured += 1;
+                                if *w < cw - 0.5 {
+                                    found.push(format!(
+                                        "the header tab {tab:?} shows its name in {w} px, Classic in {cw} px: it is cut"
+                                    ));
                                 }
                             }
                             let buf = frame(&window);
@@ -474,6 +516,11 @@ fn classic_and_calm_pass_the_accessibility_checks_on_the_style_screens() {
             if preset.is_some() && measured < 2 {
                 problems.push(format!(
                     "{look}, {language}: only {measured} surfaces had a line on a whole pixel"
+                ));
+            }
+            if preset.is_some() && tabs_measured < 3 {
+                problems.push(format!(
+                    "{look}, {language}: only {tabs_measured} header tabs were measured"
                 ));
             }
 
