@@ -48,8 +48,10 @@ component CalBox inherits Rectangle {
     // Free, working-elsewhere and tentative events are drawn light or see-through: their text
     // follows the theme (white on them was unreadable in the light themes).
     property <bool> light: root.kind == "free" || root.kind == "elsewhere" || root.kind == "tentative";
+    // A short block (or an all-day bar) has less room above its text.
+    property <bool> short: root.compact || root.height < 24px;
     accessible-action-default => { root.clicked(); }
-    border-radius: 4px;
+    border-radius: Theme.radius-cal-event;
     clip: true;
     background: root.kind == "free" ? transparent : (root.kind == "elsewhere" ? root.tone.with-alpha(0.35) : (root.kind == "tentative" ? root.tone.with-alpha(0.55) : root.tone));
     border-width: root.kind == "busy" || root.kind == "oof" ? 0px : 1px;
@@ -66,10 +68,10 @@ component CalBox inherits Rectangle {
         background: root.kind == "free" ? root.tone : root.tone.darker(0.35);
     }
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 4px;
-        padding-top: root.compact || root.height < 24px ? 1px : 4px;
-        spacing: 4px;
+        padding-left: Theme.pad-cal-event-start;
+        padding-right: Theme.pad-cal-event-end;
+        padding-top: root.short ? Theme.pad-cal-event-top-compact : Theme.pad-cal-event-top;
+        spacing: Theme.gap-cal-event;
         VerticalLayout {
             horizontal-stretch: 1;
             Rectangle {
@@ -78,8 +80,8 @@ component CalBox inherits Rectangle {
                     width: parent.width;
                     text: root.title;
                     color: root.light ? Theme.fg : Fixed.white;
-                    font-size: 12px * Theme.font-scale;
-                    font-weight: 600;
+                    font-size: Theme.text-cal-event-title;
+                    font-weight: Theme.weight-cal-event-title;
                     overflow: elide;
                     vertical-alignment: center;
                 }
@@ -94,20 +96,20 @@ component CalBox inherits Rectangle {
             if !root.compact && root.height >= 32px: Text {
                 text: root.organizer;
                 color: root.light ? Theme.fg-muted : Fixed.white-cc;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-cal-event-detail;
                 overflow: elide;
             }
             if !root.compact && root.height >= 46px: Text {
                 text: root.time;
                 color: root.light ? Theme.fg-muted : Fixed.white-cc;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-cal-event-detail;
                 overflow: elide;
             }
         }
         HorizontalLayout {
             horizontal-stretch: 0;
-            spacing: 2px;
-            padding-top: root.compact || root.height < 24px ? 2px : 4px;
+            spacing: Theme.gap-cal-event-icons;
+            padding-top: root.short ? Theme.pad-cal-event-icons-top-compact : Theme.pad-cal-event-icons-top;
             alignment: end;
             if root.private: Icon { source: @image-url("../icons/lock.svg"); tint: root.light ? Theme.fg-muted : Fixed.white-dd; width: 12px; height: 12px; }
             if root.online: Icon { source: @image-url("../icons/video.svg"); tint: root.light ? Theme.fg-muted : Fixed.white-dd; width: 12px; height: 12px; }
@@ -216,8 +218,8 @@ component TimeGrid inherits Rectangle {
         y: 0px;
         width: parent.width;
         height: root.head-h;
-        if CalStore.second-title != "": Text { x: 0px; y: root.head-h - 16px; width: root.gutter - 6px; text: CalStore.second-title; color: Theme.fg-subtle; font-size: 9px * Theme.font-scale; horizontal-alignment: right; }
-        if CalStore.week-label != "": Text { x: root.gutters - root.gutter; y: root.head-h - 16px; width: root.gutter - 6px; text: CalStore.week-label; color: Theme.fg-subtle; font-size: 9px * Theme.font-scale; horizontal-alignment: right; }
+        if CalStore.second-title != "": Text { x: 0px; y: root.head-h - 16px; width: root.gutter - 6px; text: CalStore.second-title; color: Theme.fg-subtle; font-size: Theme.text-cal-grid-zone-title; horizontal-alignment: right; }
+        if CalStore.week-label != "": Text { x: root.gutters - root.gutter; y: root.head-h - 16px; width: root.gutter - 6px; text: CalStore.week-label; color: Theme.fg-subtle; font-size: Theme.text-cal-grid-zone-title; horizontal-alignment: right; }
         for d[i] in CalStore.days: Rectangle {
             property <bool> in-view: i >= root.first && i < root.first + root.shown;
             x: root.gutters + max(0, i - root.first) * root.col-w;
@@ -227,16 +229,16 @@ component TimeGrid inherits Rectangle {
             background: d.today ? Theme.accent-faint : transparent;
             VerticalLayout {
                 alignment: center;
-                spacing: 2px;
-                Text { text: d.pin == "" ? d.label : d.label + " · " + (d.pin == "office" ? @tr("Office") : @tr("Remote")); color: d.today ? Theme.accent : Theme.fg-muted; font-size: 11px * Theme.font-scale; horizontal-alignment: center; overflow: elide; }
+                spacing: Theme.gap-cal-day-head;
+                Text { text: d.pin == "" ? d.label : d.label + " · " + (d.pin == "office" ? @tr("Office") : @tr("Remote")); color: d.today ? Theme.accent : Theme.fg-muted; font-size: Theme.text-cal-day-head-name; horizontal-alignment: center; overflow: elide; }
                 num-row := Rectangle {
                     height: 24px;
                     today-marker := Rectangle {
                         width: 24px;
                         x: (parent.width - 24px) / 2;
-                        border-radius: 12px;
+                        border-radius: Theme.radius-cal-today-marker;
                         background: d.today ? Theme.accent-strong : transparent;
-                        Text { text: d.number; color: d.today ? Theme.on-accent : Theme.fg; font-size: 13px * Theme.font-scale; font-weight: d.today ? 700 : 400; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: d.number; color: d.today ? Theme.on-accent : Theme.fg; font-size: Theme.text-cal-day-head-number; font-weight: d.today ? Theme.weight-cal-day-head-today : Theme.weight-cal-day-head-number; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
             }
@@ -349,7 +351,7 @@ component TimeGrid inherits Rectangle {
             width: root.gutter - 8px;
             text: h == 0 ? "" : CalFmt.hour-label(h);
             color: Theme.fg-subtle;
-            font-size: 11px * Theme.font-scale;
+            font-size: Theme.text-cal-hour-label;
             horizontal-alignment: right;
         }
         for l[h] in CalStore.second-labels: Text {
@@ -358,7 +360,7 @@ component TimeGrid inherits Rectangle {
             width: root.gutter - 8px;
             text: h == 0 ? "" : l;
             color: Theme.fg-subtle;
-            font-size: 11px * Theme.font-scale;
+            font-size: Theme.text-cal-hour-label;
             horizontal-alignment: right;
         }
         // Events
@@ -412,13 +414,13 @@ component TimeGrid inherits Rectangle {
             y: root.tgt-start * root.pph / 60;
             width: root.col-w - 4px;
             height: max(root.tgt-dur * root.pph / 60, 16px);
-            border-radius: 4px;
+            border-radius: Theme.radius-cal-ghost;
             border-width: 2px;
             border-color: Theme.accent;
             background: Theme.accent-tint;
             accessible-role: text;
             accessible-label: @tr("Move to {}", CalFmt.hhmm(root.tgt-start) + " – " + CalFmt.hhmm(root.tgt-start + root.tgt-dur));
-            Text { x: 6px; y: 2px; text: CalFmt.hhmm(root.tgt-start) + " – " + CalFmt.hhmm(root.tgt-start + root.tgt-dur); color: Theme.fg; font-size: 11px * Theme.font-scale; font-weight: 600; }
+            Text { x: 6px; y: 2px; text: CalFmt.hhmm(root.tgt-start) + " – " + CalFmt.hhmm(root.tgt-start + root.tgt-dur); color: Theme.fg; font-size: Theme.text-cal-ghost-time; font-weight: Theme.weight-cal-ghost-time; }
         }
         // Current time
         if CalStore.now-min >= 0: Rectangle {
@@ -434,7 +436,7 @@ component TimeGrid inherits Rectangle {
             width: root.col-w;
             height: 2px;
             background: Fixed.now-line;
-            Rectangle { x: -4px; y: -3px; width: 8px; height: 8px; border-radius: 4px; background: Fixed.now-line; }
+            Rectangle { x: -4px; y: -3px; width: 8px; height: 8px; border-radius: Theme.radius-cal-now-dot; background: Fixed.now-line; }
         }
     }
     // Nothing in the shown days: say so, and offer the way to add something.
@@ -444,7 +446,7 @@ component TimeGrid inherits Rectangle {
         height: empty.height + 20px;
         x: root.gutters + (root.width - root.gutters - self.width) / 2;
         y: root.head-h + root.allday-h + 24px;
-        border-radius: 8px;
+        border-radius: Theme.radius-cal-empty;
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
@@ -475,7 +477,7 @@ component MonthGrid inherits Rectangle {
         height: root.head-h;
         text: d.label;
         color: Theme.fg-muted;
-        font-size: 11px * Theme.font-scale;
+        font-size: Theme.text-cal-month-head-day;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -486,7 +488,7 @@ component MonthGrid inherits Rectangle {
         height: 22px;
         text: root.wn-w > 0px ? "" + w : "";
         color: Theme.fg-subtle;
-        font-size: 10px * Theme.font-scale;
+        font-size: Theme.text-cal-month-week-number;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -514,16 +516,16 @@ component MonthGrid inherits Rectangle {
             height: 12px;
         }
         VerticalLayout {
-            padding: 3px;
-            spacing: 1px;
+            padding: Theme.pad-cal-month-cell;
+            spacing: Theme.gap-cal-month-cell;
             Rectangle {
                 height: 22px;
                 Rectangle {
                     x: 2px;
                     width: 22px;
-                    border-radius: 11px;
+                    border-radius: Theme.radius-cal-month-today;
                     background: c.today ? Theme.accent-strong : transparent;
-                    Text { text: c.number; color: c.today ? Theme.on-accent : (c.in-month ? Theme.fg : Theme.fg-subtle); font-size: 12px * Theme.font-scale; font-weight: c.today ? 700 : 400; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: c.number; color: c.today ? Theme.on-accent : (c.in-month ? Theme.fg : Theme.fg-subtle); font-size: Theme.text-cal-month-day-number; font-weight: c.today ? Theme.weight-cal-month-today : Theme.weight-cal-month-day; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
             for it in c.items: Rectangle {
@@ -531,13 +533,13 @@ component MonthGrid inherits Rectangle {
                 accessible-role: button;
                 accessible-label: it.title;
                 accessible-action-default => { root.peek(it.id, self.absolute-position.x + self.width, self.absolute-position.y); }
-                Rectangle { x: 2px; y: 5px; width: 6px; height: 6px; border-radius: 3px; background: it.tone; }
+                Rectangle { x: 2px; y: 5px; width: 6px; height: 6px; border-radius: Theme.radius-cal-month-dot; background: it.tone; }
                 month-title := Text {
                     x: 12px;
                     width: parent.width - 14px;
                     text: it.time == "" ? it.title : it.time + " " + it.title;
                     color: it.declined ? Theme.fg-subtle : Theme.fg;
-                    font-size: 11px * Theme.font-scale;
+                    font-size: Theme.text-cal-month-item;
                     overflow: elide;
                     vertical-alignment: center;
                 }
@@ -550,7 +552,7 @@ component MonthGrid inherits Rectangle {
                 accessible-role: button;
                 accessible-label: @tr("+{} more", c.more);
                 accessible-action-default => { CalStore.command("goto", c.iso); CalStore.command("view", "day"); }
-                Text { width: parent.width; text: @tr("+{} more", c.more); color: more-touch.has-hover ? Theme.accent : Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+                Text { width: parent.width; text: @tr("+{} more", c.more); color: more-touch.has-hover ? Theme.accent : Theme.fg-muted; font-size: Theme.text-cal-month-more; font-weight: Theme.weight-cal-month-more; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
                 more-touch := TouchArea { mouse-cursor: pointer; clicked => { CalStore.command("goto", c.iso); CalStore.command("view", "day"); } }
             }
         }
@@ -562,11 +564,11 @@ component MiniMonth inherits Rectangle {
     property <length> wn-w: CalStore.week-numbers ? 20px : 0px;
     height: 36px + 20px + Math.round(CalStore.mini.length / 7) * root.cell + 8px;
     VerticalLayout {
-        padding: 8px;
+        padding: Theme.pad-cal-mini;
         HorizontalLayout {
             height: 32px;
-            spacing: 2px;
-            Text { text: CalStore.mini-title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+            spacing: Theme.gap-cal-mini-head;
+            Text { text: CalStore.mini-title; color: Theme.fg; font-size: Theme.text-cal-mini-title; font-weight: Theme.weight-cal-mini-title; vertical-alignment: center; horizontal-stretch: 1; }
             IconButton { icon: @image-url("../icons/chevron-left.svg"); size: 26px; y: 3px; clicked => { CalStore.command("mini", "-1"); } }
             IconButton { icon: @image-url("../icons/chevron-right.svg"); size: 26px; y: 3px; clicked => { CalStore.command("mini", "1"); } }
         }
@@ -579,7 +581,7 @@ component MiniMonth inherits Rectangle {
                 height: 20px;
                 text: l;
                 color: Theme.fg-subtle;
-                font-size: 11px * Theme.font-scale;
+                font-size: Theme.text-cal-mini-weekday;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -590,7 +592,7 @@ component MiniMonth inherits Rectangle {
                 height: root.cell;
                 text: root.wn-w > 0px ? "" + w : "";
                 color: Theme.fg-subtle;
-                font-size: 10px * Theme.font-scale;
+                font-size: Theme.text-cal-mini-week-number;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -605,9 +607,9 @@ component MiniMonth inherits Rectangle {
                     height: 24px;
                     x: (parent.width - 24px) / 2;
                     y: (parent.height - 24px) / 2;
-                    border-radius: 12px;
+                    border-radius: Theme.radius-cal-mini-day;
                     background: c.today ? Theme.accent-strong : (mini-touch.has-hover ? Theme.surface-hover : transparent);
-                    Text { text: c.number; color: c.today ? Theme.on-accent : (c.in-month ? Theme.fg : Theme.fg-subtle); font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: c.number; color: c.today ? Theme.on-accent : (c.in-month ? Theme.fg : Theme.fg-subtle); font-size: Theme.text-cal-mini-day; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 mini-touch := TouchArea {
                     mouse-cursor: pointer;
@@ -623,18 +625,18 @@ component MiniMonth inherits Rectangle {
 
 // The calendars list: my calendars, other and group calendars, each with a checkbox and color.
 component CalendarsList inherits VerticalLayout {
-    padding-left: 12px;
-    padding-right: 12px;
-    spacing: 2px;
+    padding-left: Theme.pad-cal-pane-side;
+    padding-right: Theme.pad-cal-pane-side;
+    spacing: Theme.gap-cal-list;
     HorizontalLayout {
         height: 28px;
-        spacing: 8px;
-        Text { text: @tr("Calendars"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; }
+        spacing: Theme.gap-cal-list-head;
+        Text { text: @tr("Calendars"); color: Theme.fg-muted; font-size: Theme.text-cal-list-head; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; }
         FlexButton { variant: ButtonVariant.toolbar; label: @tr("Show all"); max-width: self.natural-width; clicked => { CalStore.command("calendar-all", "1"); } }
     }
     for c in CalStore.calendars: Rectangle {
         height: c.header ? 22px : 26px;
-        if c.header: Text { x: 0px; width: parent.width; text: c.name; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: bottom; horizontal-alignment: Theme.start-align; overflow: elide; }
+        if c.header: Text { x: 0px; width: parent.width; text: c.name; color: Theme.fg-subtle; font-size: Theme.text-cal-list-group; vertical-alignment: bottom; horizontal-alignment: Theme.start-align; overflow: elide; }
         if !c.header: Check { variant: CheckVariant.toolbar;
             label: c.name;
             checked: c.checked;
@@ -696,15 +698,15 @@ export component CalendarView inherits Rectangle {
                 content-width: self.width;
                 VerticalLayout {
                     alignment: start;
-                    padding-top: 8px;
-                    spacing: 6px;
+                    padding-top: Theme.pad-cal-pane-top;
+                    spacing: Theme.gap-cal-pane;
                     if !CalStore.read-only: VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 6px;
+                        padding-left: Theme.pad-cal-pane-side;
+                        padding-right: Theme.pad-cal-pane-side;
+                        spacing: Theme.gap-cal-pane;
                         FlexButton { variant: ButtonVariant.toolbar; label: @tr("New event ▾"); primary: true; height: 32px; active: CalStore.popup == "new"; clicked => { CalStore.popup = CalStore.popup == "new" ? "" : "new"; } }
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-cal-pane-row;
                             FlexButton { variant: ButtonVariant.toolbar; label: @tr("Meet now"); horizontal-stretch: 1; clicked => { CalStore.ask("meet-now", @tr("Meet now"), @tr("Starts a Teams meeting right away and gives you the link."), @tr("Meeting title (optional)"), "", "", @tr("Start meeting")); } }
                             FlexButton { variant: ButtonVariant.toolbar; label: @tr("Join with an ID"); horizontal-stretch: 1; clicked => { CalStore.ask("join-id", @tr("Join with a meeting ID"), @tr("Type the meeting ID and the passcode from the invitation, or paste a meeting link."), @tr("Meeting ID or link"), @tr("Passcode"), "", @tr("Join")); } }
                         }
@@ -712,12 +714,12 @@ export component CalendarView inherits Rectangle {
                     MiniMonth { }
                     if !CalStore.read-only: CalendarsList { }
                     VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 6px;
-                        Text { text: @tr("Time scale"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; }
+                        padding-left: Theme.pad-cal-pane-side;
+                        padding-right: Theme.pad-cal-pane-side;
+                        spacing: Theme.gap-cal-pane;
+                        Text { text: @tr("Time scale"); color: Theme.fg-muted; font-size: Theme.text-cal-pane-label; }
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-cal-pane-row;
                             alignment: start;
                             for s in [15, 30, 60]: Pill {
                                 label: @tr("{} min", s);
@@ -726,11 +728,11 @@ export component CalendarView inherits Rectangle {
                             }
                         }
                         if CalStore.view-kind == "day": HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.gap-cal-pane-days;
                             alignment: start;
-                            Text { text: @tr("Days"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                            Text { text: @tr("Days"); color: Theme.fg-muted; font-size: Theme.text-cal-pane-label; vertical-alignment: center; }
                             IconButton { icon: @image-url("../icons/chevron-left.svg"); size: 26px; clicked => { CalStore.command("days", "-1"); } }
-                            Text { text: CalStore.day-count; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                            Text { text: CalStore.day-count; color: Theme.fg; font-size: Theme.text-cal-pane-days-count; vertical-alignment: center; }
                             IconButton { icon: @image-url("../icons/chevron-right.svg"); size: 26px; clicked => { CalStore.command("days", "1"); } }
                         }
                     }
@@ -747,9 +749,9 @@ export component CalendarView inherits Rectangle {
                 height: 48px;
                 background: Theme.panel;
                 HorizontalLayout {
-                    padding-left: toolbar.tight ? 12px : 16px;
-                    padding-right: toolbar.tight ? 12px : 16px;
-                    spacing: toolbar.tight ? 4px : 8px;
+                    padding-left: toolbar.tight ? Theme.pad-cal-toolbar-side-tight : Theme.pad-cal-toolbar-side;
+                    padding-right: toolbar.tight ? Theme.pad-cal-toolbar-side-tight : Theme.pad-cal-toolbar-side;
+                    spacing: toolbar.tight ? Theme.gap-cal-toolbar-tight : Theme.gap-cal-toolbar;
                     if root.wide: IconButton { icon: @image-url("../icons/columns.svg"); y: 8px; tooltip: root.pane-hidden ? @tr("Show the calendar pane") : @tr("Hide the calendar pane"); active: root.pane-hidden; clicked => { root.pane-hidden = !root.pane-hidden; } }
                     if (root.narrow || root.pane-off) && !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: @tr("New ▾"); primary: true; y: 10px; max-width: self.natural-width; accessible-label: @tr("New event"); active: CalStore.popup == "new"; clicked => { CalStore.popup = CalStore.popup == "new" ? "" : "new"; } }
                     Pill { label: @tr("Today"); y: 11px; clicked => { CalStore.command("today", ""); } }
@@ -764,17 +766,17 @@ export component CalendarView inherits Rectangle {
                         accessible-description: CalStore.title;
                         accessible-action-default => { root.anchor(title-box.absolute-position.x, title-box.width); CalStore.popup = CalStore.popup == "range" ? "" : "range"; }
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap-cal-title;
                             alignment: start;
-                            title-text := Text { text: CalStore.title + (CalStore.week-label != "" ? "  ·  " + CalStore.week-label : ""); color: Theme.fg; font-size: (toolbar.tight ? 15px : 16px) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
-                            Text { text: "▾"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                            title-text := Text { text: CalStore.title + (CalStore.week-label != "" ? "  ·  " + CalStore.week-label : ""); color: Theme.fg; font-size: (toolbar.tight ? Theme.text-cal-title-tight : Theme.text-cal-title); font-weight: Theme.weight-cal-title; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
+                            Text { text: "▾"; color: Theme.fg-muted; font-size: Theme.text-cal-title-chevron; vertical-alignment: center; }
                         }
                         TouchArea { mouse-cursor: pointer; clicked => { CalStore.range-start = ""; root.anchor(title-box.absolute-position.x, title-box.width); CalStore.popup = CalStore.popup == "range" ? "" : "range"; } }
                     }
-                    if CalStore.status != "": Text { text: CalStore.status; color: Theme.warning; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                    if CalStore.status != "": Text { text: CalStore.status; color: Theme.warning; font-size: Theme.text-cal-status; vertical-alignment: center; overflow: elide; }
                     if root.filter-fit: FlexButton { variant: ButtonVariant.toolbar; label: CalStore.filtered ? @tr("Filter ●") : @tr("Filter"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "filters" || CalStore.filtered; clicked => { root.anchor(self.absolute-position.x, self.width); CalStore.popup = CalStore.popup == "filters" ? "" : "filters"; } }
                     if !toolbar.fold: HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.gap-cal-toolbar-views;
                         for v in root.views: Pill {
                             y: 11px;
                             label: v.label;
@@ -831,7 +833,7 @@ export component CalendarView inherits Rectangle {
         width: 220px;
         height: 2 * 30px + 8px;
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-cal-menu;
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("Meet now"); clicked => { CalStore.popup = ""; CalStore.ask("meet-now", @tr("Meet now"), @tr("Starts a Teams meeting right away and gives you the link."), @tr("Meeting title (optional)"), "", "", @tr("Start meeting")); } }
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("Join with a meeting ID"); clicked => { CalStore.popup = ""; CalStore.ask("join-id", @tr("Join with a meeting ID"), @tr("Type the meeting ID and the passcode from the invitation, or paste a meeting link."), @tr("Meeting ID or link"), @tr("Passcode"), "", @tr("Join")); } }
         }
@@ -848,7 +850,7 @@ export component CalendarView inherits Rectangle {
         width: 200px;
         height: (root.views.length + 1) * 30px + 8px;
         VerticalLayout {
-            padding: 4px;
+            padding: Theme.pad-cal-menu;
             for v in root.views: MenuItem { variant: MenuItemVariant.calendar;
                 label: v.label;
                 checked: CalStore.view-kind == v.key;
@@ -901,18 +903,18 @@ export component JoinBanner inherits Rectangle {
     height: 40px;
     background: Theme.dark ? Fixed.meet-bg-dark : Fixed.meet-bg-light;
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 12px;
-        spacing: 10px;
+        padding-left: Theme.pad-cal-banner-start;
+        padding-right: Theme.pad-cal-banner-end;
+        spacing: Theme.gap-cal-banner;
         Icon { source: @image-url("../icons/video.svg"); tint: Theme.dark ? Fixed.meet-icon-dark : Fixed.meet-icon-light; y: 10px; }
-        Text { text: CalStore.join-text; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Text { text: CalStore.join-text; color: Theme.fg; font-size: Theme.text-cal-banner; font-weight: Theme.weight-cal-banner; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
         join-button := Rectangle {
             width: 64px;
             height: 26px;
             y: 7px;
-            border-radius: 4px;
+            border-radius: Theme.radius-cal-banner-join;
             background: join-touch.has-hover ? Theme.accent : Theme.accent-strong;
-            Text { text: @tr("Join"); color: Theme.on-accent; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: @tr("Join"); color: Theme.on-accent; font-size: Theme.text-cal-banner-join; font-weight: Theme.weight-cal-banner-join; horizontal-alignment: center; vertical-alignment: center; }
             join-touch := TouchArea { mouse-cursor: pointer; clicked => { CalStore.command("join", CalStore.join-url); } }
         }
         IconButton { icon: @image-url("../icons/close.svg"); size: 26px; y: 7px; tooltip: @tr("Dismiss"); clicked => { CalStore.command("dismiss-banner", ""); } }

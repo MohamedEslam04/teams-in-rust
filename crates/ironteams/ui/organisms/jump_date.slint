@@ -32,8 +32,8 @@ export component JumpDateDialog inherits ModalDialog {
         }
     }
     VerticalLayout {
-        padding: 18px;
-        spacing: 12px;
+        padding: Theme.pad-jump-date;
+        spacing: Theme.gap-jump-date;
         day := Field {
             variant: FieldVariant.dialog;
             label: @tr("Date");
@@ -49,12 +49,12 @@ export component JumpDateDialog inherits ModalDialog {
         if root.show-error: Text {
             text: @tr("Type the date as year-month-day, for example 2026-03-12.");
             color: Theme.danger;
-            font-size: 12px * Theme.font-scale;
+            font-size: Theme.text-jump-date-error;
             wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap-jump-date-shortcuts;
             alignment: start;
             Button { variant: ButtonVariant.subtle; label: @tr("Yesterday"); clicked => { root.go("days:1"); } }
             Button { variant: ButtonVariant.subtle; label: @tr("A week ago"); clicked => { root.go("days:7"); } }
@@ -64,7 +64,7 @@ export component JumpDateDialog inherits ModalDialog {
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
+            spacing: Theme.gap-jump-date-buttons;
             Button { variant: ButtonVariant.dialog; label: @tr("Cancel"); clicked => { PeopleStore.jump-date-open = false; } }
             Button { variant: ButtonVariant.dialog;
                 label: @tr("Jump");

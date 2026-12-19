@@ -35,10 +35,10 @@ export component RecordingMenu inherits Rectangle {
         close-policy: close-on-click-outside;
         Rectangle {
             background: Theme.surface;
-            border-radius: 4px;
+            border-radius: Theme.radius-recording-menu;
             border-width: 1px;
             border-color: Theme.border;
-            drop-shadow-blur: 6px;
+            drop-shadow-blur: Theme.elev-recording-menu;
             drop-shadow-color: Fixed.black-80;
             Rectangle {
                 y: 1px;
@@ -51,7 +51,7 @@ export component RecordingMenu inherits Rectangle {
                     x: 12px;
                     text: @tr("Open in browser");
                     color: Theme.fg;
-                    font-size: 13px * Theme.font-scale;
+                    font-size: Theme.text-recording-menu-item;
                     vertical-alignment: center;
                     accessible-role: none;
                 }
@@ -85,21 +85,21 @@ export component MeetingCardView inherits Rectangle {
         Rectangle {
             max-width: root.slim ? 360px : 460px;
             horizontal-stretch: 1000;
-            border-radius: 6px;
+            border-radius: Theme.radius-meeting-card;
             border-width: 1px;
             border-color: Theme.border;
             background: Theme.panel;
             VerticalLayout {
-                padding: root.slim ? 6px : 10px;
-                spacing: 8px;
+                padding: root.slim ? Theme.pad-meeting-card-slim : Theme.pad-meeting-card;
+                spacing: Theme.gap-meeting-card;
                 HorizontalLayout {
-                    spacing: 10px;
+                    spacing: Theme.gap-meeting-card-head;
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
                             width: root.slim ? 24px : 40px;
                             height: self.width;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-meeting-card-icon;
                             background: root.recording && root.card.state == "ready" ? Theme.accent-strong : Theme.surface-hover;
                             Icon {
                                 source: root.recording ? @image-url("../icons/play.svg") : root.card.kind == "call" ? @image-url("../icons/video.svg") : @image-url("../icons/file.svg");
@@ -111,19 +111,19 @@ export component MeetingCardView inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        spacing: 2px;
+                        spacing: Theme.gap-meeting-card-text;
                         horizontal-stretch: 1;
                         Text {
                             text: root.card.title;
                             color: Theme.fg;
-                            font-size: (root.slim ? 12px : 13px) * Theme.font-scale;
-                            font-weight: 600;
+                            font-size: (root.slim ? Theme.text-meeting-card-title-slim : Theme.text-meeting-card-title);
+                            font-weight: Theme.weight-meeting-card-title;
                             overflow: elide;
                         }
                         if root.card.detail != "": Text {
                             text: root.card.detail;
                             color: root.card.state == "failed" ? Theme.danger : Theme.fg-muted;
-                            font-size: 12px * Theme.font-scale;
+                            font-size: Theme.text-meeting-card-detail;
                             overflow: elide;
                         }
                     }
@@ -162,7 +162,7 @@ export component MeetingCardView inherits Rectangle {
                     }
                 }
                 if root.card.people.length > 0: HorizontalLayout {
-                    spacing: 4px;
+                    spacing: Theme.gap-meeting-card-people;
                     alignment: start;
                     for p in root.card.people: Avatar {
                         initials: p.initials;
@@ -172,7 +172,7 @@ export component MeetingCardView inherits Rectangle {
                     if root.card.more > 0: Text {
                         text: "+" + root.card.more;
                         color: Theme.fg-muted;
-                        font-size: 12px * Theme.font-scale;
+                        font-size: Theme.text-meeting-card-more;
                         vertical-alignment: center;
                     }
                 }
