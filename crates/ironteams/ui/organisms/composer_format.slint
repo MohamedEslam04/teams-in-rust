@@ -69,7 +69,7 @@ component FmtButton inherits Rectangle {
     callback clicked();
     width: 30px;
     height: 28px;
-    border-radius: 4px;
+    border-radius: Theme.radius-format-button;
     background: touch.has-hover || root.active ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.hint;
@@ -84,8 +84,8 @@ component FmtButton inherits Rectangle {
     if !root.glyph: Text {
         text: root.label;
         color: touch.has-hover || root.active ? Theme.accent : Theme.fg-muted;
-        font-size: 14px * Theme.font-scale;
-        font-weight: root.bold ? 800 : 400;
+        font-size: Theme.text-format-button;
+        font-weight: root.bold ? Theme.weight-format-button-bold : Theme.weight-format-button;
         font-italic: root.italic;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -106,7 +106,7 @@ component Swatch inherits Rectangle {
     callback clicked();
     width: 26px;
     height: 26px;
-    border-radius: 4px;
+    border-radius: Theme.radius-format-swatch;
     background: root.tone;
     border-width: touch.has-hover ? 2px : 1px;
     border-color: touch.has-hover ? Theme.accent : Theme.border;
@@ -125,21 +125,21 @@ component Stepper inherits Rectangle {
     in property <int> hi: 10;
     height: 30px;
     HorizontalLayout {
-        spacing: 6px;
-        Text { text: root.label; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; width: 60px; }
+        spacing: Theme.gap-stepper;
+        Text { text: root.label; color: Theme.fg-muted; font-size: Theme.text-stepper-label; vertical-alignment: center; width: 60px; }
         Rectangle {
             width: 28px;
-            border-radius: 4px;
+            border-radius: Theme.radius-stepper-button;
             background: minus.has-hover ? Theme.surface-hover : Theme.surface;
             accessible-role: button;
             accessible-label: @tr("Fewer {}", root.label);
             Text { text: "−"; color: Theme.fg; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
             minus := TouchArea { mouse-cursor: pointer; clicked => { root.value = max(root.lo, root.value - 1); } }
         }
-        Text { text: root.value; color: Theme.fg; font-size: 14px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center; width: 28px; }
+        Text { text: root.value; color: Theme.fg; font-size: Theme.text-stepper-value; vertical-alignment: center; horizontal-alignment: center; width: 28px; }
         Rectangle {
             width: 28px;
-            border-radius: 4px;
+            border-radius: Theme.radius-stepper-button;
             background: plus.has-hover ? Theme.surface-hover : Theme.surface;
             accessible-role: button;
             accessible-label: @tr("More {}", root.label);
@@ -155,13 +155,13 @@ export component FormatToggle inherits Rectangle {
     callback clicked();
     width: 32px;
     height: 32px;
-    border-radius: 4px;
+    border-radius: Theme.radius-format-toggle;
     background: touch.has-hover || root.on ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: @tr("Show formatting options");
     accessible-checkable: true;
     accessible-checked: root.on;
-    Text { text: "Aa"; color: touch.has-hover || root.on ? Theme.accent : Theme.fg-muted; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    Text { text: "Aa"; color: touch.has-hover || root.on ? Theme.accent : Theme.fg-muted; font-size: Theme.text-format-toggle; font-weight: Theme.weight-format-toggle; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -177,19 +177,19 @@ export component FormatPreview inherits Rectangle {
     property <length> max-body: 160px;
     height: frame.preferred-height;
     background: Theme.panel;
-    border-radius: 4px;
+    border-radius: Theme.radius-format-preview;
     clip: true;
     accessible-role: groupbox;
     accessible-label: @tr("Message preview");
     accessible-description: FormatApi.preview-plain(root.source);
     frame := VerticalLayout {
-        padding: 8px;
-        spacing: 4px;
+        padding: Theme.pad-format-preview;
+        spacing: Theme.gap-format-preview;
         Text {
             text: @tr("Preview: how people will see it");
             color: Theme.fg-subtle;
-            font-size: 11px * Theme.font-scale;
-            font-weight: 600;
+            font-size: Theme.text-format-preview-title;
+            font-weight: Theme.weight-format-preview-title;
             accessible-role: none;
         }
         Rectangle {
@@ -202,7 +202,7 @@ export component FormatPreview inherits Rectangle {
                     x: 0px;
                     y: 0px;
                     width: scroller.width;
-                    spacing: 6px;
+                    spacing: Theme.gap-format-preview-parts;
                     for p in root.parts: VerticalLayout {
                         if !p.is-code && !p.is-table: StyledText {
                             text: p.body;
@@ -299,10 +299,10 @@ export component FormatBar inherits Rectangle {
             triggered => { fmt-row.shown = true; }
         }
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            padding-top: 4px;
-            spacing: 2px;
+            padding-left: Theme.pad-format-bar-side;
+            padding-right: Theme.pad-format-bar-side;
+            padding-top: Theme.pad-format-bar-top;
+            spacing: Theme.gap-format-bar;
             alignment: start;
             FmtButton { label: "B"; hint: @tr("Bold"); bold: true; clicked => { root.fire("bold"); } }
             FmtButton { label: "I"; hint: @tr("Italic"); italic: true; clicked => { root.fire("italic"); } }
@@ -330,15 +330,15 @@ export component FormatBar inherits Rectangle {
         height: 100px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-format-popup;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 8px;
-                spacing: 6px;
-                Text { text: @tr("Font color"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                padding: Theme.pad-format-colours;
+                spacing: Theme.gap-format-colours;
+                Text { text: @tr("Font color"); color: Theme.fg-muted; font-size: Theme.text-format-popup-label; font-weight: Theme.weight-format-popup-label; }
                 GridLayout {
-                    spacing: 4px;
+                    spacing: Theme.gap-format-swatches;
                     Row {
                         for c[i] in Fixed.font-colours-1: Swatch {
                             tone: c;
@@ -366,16 +366,16 @@ export component FormatBar inherits Rectangle {
         height: 100px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-format-popup;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 8px;
-                spacing: 6px;
-                Text { text: @tr("Text highlight color"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                padding: Theme.pad-format-colours;
+                spacing: Theme.gap-format-colours;
+                Text { text: @tr("Text highlight color"); color: Theme.fg-muted; font-size: Theme.text-format-popup-label; font-weight: Theme.weight-format-popup-label; }
                 // Teams' own palette, so the sent message keeps its highlight names.
                 GridLayout {
-                    spacing: 4px;
+                    spacing: Theme.gap-format-swatches;
                     Row {
                         for c[i] in Fixed.highlight-colours-1: Swatch {
                             tone: c;
@@ -403,12 +403,12 @@ export component FormatBar inherits Rectangle {
         height: 118px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-format-popup;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
+                padding: Theme.pad-format-menu;
+                spacing: Theme.gap-format-menu;
                 MenuItem { variant: MenuItemVariant.format; label: @tr("Large"); hint: @tr("Large text"); clicked => { root.fire-kept("size:large"); size-popup.close(); } }
                 MenuItem { variant: MenuItemVariant.format; label: @tr("Small"); hint: @tr("Small text"); clicked => { root.fire-kept("size:small"); size-popup.close(); } }
                 MenuItem { variant: MenuItemVariant.format; label: @tr("Normal"); hint: @tr("Normal size"); clicked => { root.fire-kept("size:none"); size-popup.close(); } }
@@ -423,16 +423,16 @@ export component FormatBar inherits Rectangle {
         height: 262px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-format-popup;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
-                Text { text: @tr("Code block language"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                padding: Theme.pad-format-menu;
+                spacing: Theme.gap-format-menu;
+                Text { text: @tr("Code block language"); color: Theme.fg-muted; font-size: Theme.text-format-popup-label; font-weight: Theme.weight-format-popup-label; }
                 ScrollView {
                     VerticalLayout {
-                        spacing: 1px;
+                        spacing: Theme.gap-format-list;
                         for lang in ["plaintext", "bash", "c", "cpp", "csharp", "css", "go", "html", "java", "javascript", "json", "python", "rust", "sql"]: MenuItem { variant: MenuItemVariant.format;
                             label: lang;
                             hint: @tr("Code block {}", lang);
@@ -451,12 +451,12 @@ export component FormatBar inherits Rectangle {
         height: 372px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-format-popup;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 6px;
-                spacing: 1px;
+                padding: Theme.pad-format-menu;
+                spacing: Theme.gap-format-list;
                 MenuItem { variant: MenuItemVariant.format; label: @tr("Paragraph"); clicked => { root.fire-kept("para"); more-popup.close(); } }
                 MenuItem { variant: MenuItemVariant.format; label: @tr("Heading 1"); clicked => { root.fire-kept("h1"); more-popup.close(); } }
                 MenuItem { variant: MenuItemVariant.format; label: @tr("Heading 2"); clicked => { root.fire-kept("h2"); more-popup.close(); } }
@@ -485,22 +485,22 @@ export component FormatBar inherits Rectangle {
         height: 142px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-format-popup;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 10px;
-                spacing: 6px;
-                Text { text: @tr("Insert table"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                padding: Theme.pad-format-form;
+                spacing: Theme.gap-format-form;
+                Text { text: @tr("Insert table"); color: Theme.fg-muted; font-size: Theme.text-format-popup-label; font-weight: Theme.weight-format-popup-label; }
                 Stepper { label: @tr("Rows"); value <=> root.table-rows; lo: 1; hi: 12; }
                 Stepper { label: @tr("Columns"); value <=> root.table-cols; lo: 1; hi: 8; }
                 Rectangle {
                     height: 30px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-format-insert;
                     background: table-ok.has-hover ? Theme.accent : Theme.accent-strong;
                     accessible-role: button;
                     accessible-label: @tr("Insert table");
-                    Text { text: @tr("Insert"); color: Theme.on-accent; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                    Text { text: @tr("Insert"); color: Theme.on-accent; font-size: Theme.text-format-insert; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                     table-ok := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
@@ -520,18 +520,18 @@ export component FormatBar inherits Rectangle {
         height: 86px;
         Rectangle {
             background: Theme.surface;
-            border-radius: 6px;
+            border-radius: Theme.radius-format-popup;
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                padding: 10px;
-                spacing: 6px;
-                Text { text: @tr("Insert link"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                padding: Theme.pad-format-form;
+                spacing: Theme.gap-format-form;
+                Text { text: @tr("Insert link"); color: Theme.fg-muted; font-size: Theme.text-format-popup-label; font-weight: Theme.weight-format-popup-label; }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap-format-form-row;
                     Rectangle {
                         height: 30px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-format-link-input;
                         background: Theme.panel;
                         border-width: 1px;
                         border-color: link-input.has-focus ? Theme.accent : Theme.border;
@@ -540,7 +540,7 @@ export component FormatBar inherits Rectangle {
                             width: parent.width - 16px;
                             text <=> root.link-url;
                             color: Theme.fg;
-                            font-size: 13px * Theme.font-scale;
+                            font-size: Theme.text-format-link-input;
                             single-line: true;
                             vertical-alignment: center;
                             accessible-role: text-input;
@@ -548,16 +548,16 @@ export component FormatBar inherits Rectangle {
                             accepted => { root.insert-link(); }
                             init => { self.focus(); }
                         }
-                        if root.link-url == "": Text { x: 8px; text: @tr("Address, for example example.com"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                        if root.link-url == "": Text { x: 8px; text: @tr("Address, for example example.com"); color: Theme.fg-subtle; font-size: Theme.text-format-link-hint; vertical-alignment: center; }
                     }
                     Rectangle {
                         width: 64px;
                         height: 30px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius-format-insert;
                         background: link-ok.has-hover ? Theme.accent : Theme.accent-strong;
                         accessible-role: button;
                         accessible-label: @tr("Insert link address");
-                        Text { text: @tr("Insert"); color: Theme.on-accent; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        Text { text: @tr("Insert"); color: Theme.on-accent; font-size: Theme.text-format-insert; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                         link-ok := TouchArea { mouse-cursor: pointer; clicked => { root.insert-link(); } }
                     }
                 }

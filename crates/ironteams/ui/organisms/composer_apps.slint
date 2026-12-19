@@ -83,27 +83,27 @@ component CaRow inherits Rectangle {
     in property <bool> tile: false;
     callback clicked();
     height: root.tile ? 52px : 46px;
-    border-radius: 4px;
+    border-radius: Theme.radius-apps-row;
     background: touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.title;
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-top: root.tile ? 6px : 0px;
-        padding-bottom: root.tile ? 6px : 0px;
-        spacing: 10px;
+        padding-left: Theme.pad-apps-row-side;
+        padding-right: Theme.pad-apps-row-side;
+        padding-top: root.tile ? Theme.pad-apps-row-tile : 0px;
+        padding-bottom: root.tile ? Theme.pad-apps-row-tile : 0px;
+        spacing: Theme.gap-apps-row;
         if root.tile: Rectangle {
             width: 40px;
             height: 40px;
-            border-radius: 4px;
+            border-radius: Theme.radius-apps-row-tile;
             clip: true;
             background: root.has-thumb ? Fixed.white-10 : Theme.accent-strong;
             if !root.has-thumb: Text {
                 text: root.letter;
                 color: root.has-thumb ? Fixed.white : Theme.on-accent;
-                font-size: 16px * Theme.font-scale;
-                font-weight: 700;
+                font-size: Theme.text-apps-row-letter;
+                font-weight: Theme.weight-apps-row-letter;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -117,10 +117,10 @@ component CaRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.title; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; }
-            Text { text: root.detail; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text { text: root.title; color: Theme.fg; font-size: Theme.text-apps-row-title; overflow: elide; }
+            Text { text: root.detail; color: Theme.fg-muted; font-size: Theme.text-apps-row-detail; overflow: elide; }
         }
-        if root.hint != "": Text { text: root.hint; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: center; }
+        if root.hint != "": Text { text: root.hint; color: Theme.fg-subtle; font-size: Theme.text-apps-row-hint; vertical-alignment: center; }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -150,19 +150,19 @@ export component ComposerAppsOverlay inherits Rectangle {
             height: min(parent.height - 160px, 520px);
             x: parent.width - self.width - 24px;
             y: parent.height - self.height - 120px;
-            border-radius: 8px;
+            border-radius: Theme.radius-apps-panel;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            drop-shadow-blur: 16px;
+            drop-shadow-blur: Theme.elev-apps-panel;
             drop-shadow-color: Fixed.black-a0;
             TouchArea { }
             VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding: Theme.pad-apps-panel;
+                spacing: Theme.gap-apps-panel;
                 HorizontalLayout {
                     height: 32px;
-                    spacing: 8px;
+                    spacing: Theme.gap-apps-head;
                     if ComposerApps.command-key != "": Button { variant: ButtonVariant.kit;
                         label: @tr("Back");
                         clicked => { ComposerApps.command("back", ""); }
@@ -170,8 +170,8 @@ export component ComposerAppsOverlay inherits Rectangle {
                     Text {
                         text: ComposerApps.command-key == "" ? @tr("Apps for this chat") : ComposerApps.app-name + " · " + ComposerApps.command-title;
                         color: Theme.fg;
-                        font-size: 15px * Theme.font-scale;
-                        font-weight: 700;
+                        font-size: Theme.text-apps-title;
+                        font-weight: Theme.weight-apps-title;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
@@ -189,10 +189,10 @@ export component ComposerAppsOverlay inherits Rectangle {
 
                 // The command list.
                 if ComposerApps.command-key == "" && ComposerApps.form-title == "" && ComposerApps.preview-title == "": VerticalLayout {
-                    spacing: 4px;
+                    spacing: Theme.gap-apps-commands;
                     vertical-stretch: 1;
-                    if ComposerApps.loading: Text { text: @tr("Looking for the apps in this chat…"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
-                    if !ComposerApps.loading && ComposerApps.status != "": Text { text: ComposerApps.status; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+                    if ComposerApps.loading: Text { text: @tr("Looking for the apps in this chat…"); color: Theme.fg-subtle; font-size: Theme.text-apps-status; }
+                    if !ComposerApps.loading && ComposerApps.status != "": Text { text: ComposerApps.status; color: Theme.fg-subtle; font-size: Theme.text-apps-status; wrap: word-wrap; }
                     Flickable {
                         vertical-stretch: 1;
                         content-height: cmds.preferred-height;
@@ -201,8 +201,8 @@ export component ComposerAppsOverlay inherits Rectangle {
                             if root.meetings: Text {
                                 text: @tr("Meetings");
                                 color: Theme.fg-muted;
-                                font-size: 11px * Theme.font-scale;
-                                font-weight: 600;
+                                font-size: Theme.text-apps-label;
+                                font-weight: Theme.weight-apps-label;
                                 height: 28px;
                                 vertical-alignment: bottom;
                             }
@@ -228,8 +228,8 @@ export component ComposerAppsOverlay inherits Rectangle {
                                 if c.header: Text {
                                     text: c.app;
                                     color: Theme.fg-muted;
-                                    font-size: 11px * Theme.font-scale;
-                                    font-weight: 600;
+                                    font-size: Theme.text-apps-label;
+                                    font-weight: Theme.weight-apps-label;
                                     height: 28px;
                                     vertical-alignment: bottom;
                                 }
@@ -249,9 +249,9 @@ export component ComposerAppsOverlay inherits Rectangle {
 
                 // The card form of an action command: its inputs and submit button are the card's.
                 if ComposerApps.form-title != "": VerticalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-apps-section;
                     vertical-stretch: 1;
-                    Text { text: ComposerApps.form-title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+                    Text { text: ComposerApps.form-title; color: Theme.fg; font-size: Theme.text-apps-heading; font-weight: Theme.weight-apps-heading; wrap: word-wrap; }
                     Flickable {
                         vertical-stretch: 1;
                         content-height: formcard.preferred-height;
@@ -268,12 +268,12 @@ export component ComposerAppsOverlay inherits Rectangle {
 
                 // A message the app previewed: Send posts it through the app, Edit asks for the form again.
                 if ComposerApps.preview-title != "" && ComposerApps.form-title == "": VerticalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-apps-section;
                     vertical-stretch: 1;
-                    Text { text: @tr("Preview of your message"); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
-                    Text { text: ComposerApps.preview-title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+                    Text { text: @tr("Preview of your message"); color: Theme.fg-muted; font-size: Theme.text-apps-label; font-weight: Theme.weight-apps-label; }
+                    Text { text: ComposerApps.preview-title; color: Theme.fg; font-size: Theme.text-apps-heading; font-weight: Theme.weight-apps-heading; wrap: word-wrap; }
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.gap-apps-actions;
                         alignment: start;
                         Button { variant: ButtonVariant.kit;
                             label: @tr("Send preview");
@@ -293,7 +293,7 @@ export component ComposerAppsOverlay inherits Rectangle {
 
                 // A search command: the query box and its results.
                 if ComposerApps.command-key != "" && ComposerApps.form-title == "" && ComposerApps.preview-title == "": VerticalLayout {
-                    spacing: 8px;
+                    spacing: Theme.gap-apps-section;
                     vertical-stretch: 1;
                     SearchBox {
                         placeholder: ComposerApps.placeholder;
@@ -302,8 +302,8 @@ export component ComposerAppsOverlay inherits Rectangle {
                         edited(q) => { ComposerApps.command("query", q); }
                         init => { self.focus-input(); }
                     }
-                    if ComposerApps.searching: Text { text: @tr("Searching…"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
-                    if !ComposerApps.searching && ComposerApps.status != "": Text { text: ComposerApps.status; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+                    if ComposerApps.searching: Text { text: @tr("Searching…"); color: Theme.fg-subtle; font-size: Theme.text-apps-status; }
+                    if !ComposerApps.searching && ComposerApps.status != "": Text { text: ComposerApps.status; color: Theme.fg-subtle; font-size: Theme.text-apps-status; wrap: word-wrap; }
                     Flickable {
                         vertical-stretch: 1;
                         content-height: found.preferred-height;
@@ -322,18 +322,18 @@ export component ComposerAppsOverlay inherits Rectangle {
                     }
                 }
 
-                if ComposerApps.note != "": Text { text: ComposerApps.note; color: Theme.accent; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
+                if ComposerApps.note != "": Text { text: ComposerApps.note; color: Theme.accent; font-size: Theme.text-apps-note; wrap: word-wrap; }
 
                 // The cards already in the message.
                 if ComposerApps.cards.length > 0: VerticalLayout {
-                    spacing: 2px;
+                    spacing: Theme.gap-apps-cards;
                     vertical-stretch: 0;
                     Rectangle { height: 1px; background: Theme.border; }
-                    Text { text: @tr("In your message: {}", ComposerApps.cards.length); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                    Text { text: @tr("In your message: {}", ComposerApps.cards.length); color: Theme.fg-muted; font-size: Theme.text-apps-label; font-weight: Theme.weight-apps-label; }
                     for card[i] in ComposerApps.cards: HorizontalLayout {
                         height: 30px;
-                        spacing: 8px;
-                        Text { text: card.title; color: Theme.fg; font-size: 12px * Theme.font-scale; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                        spacing: Theme.gap-apps-card-row;
+                        Text { text: card.title; color: Theme.fg; font-size: Theme.text-apps-card-name; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
                         IconButton {
                             icon: @image-url("../icons/close.svg");
                             size: 24px;
