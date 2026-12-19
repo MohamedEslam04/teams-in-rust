@@ -1090,11 +1090,10 @@ export component AppearancePage inherits SettingsSections {
     // tries its look with the Keep/Revert bar; "Back to default" tries Classic the same way.
     // "Customize" closes Settings and opens the Customize sheet over the window
     // (organisms/look_sheet.slint). "Copy look" puts the look's share line on the clipboard;
-    // "Import" opens the Import dialog for a look line (it takes a theme line too).
+    // "Import" opens the Import dialog for a look line (it takes a theme line too); both sit on a
+    // line under Customize.
     function look-action(cmd: string) {
-        if cmd == "customize" {
-            root.customize();
-        } else if cmd == "copy" {
+        if cmd == "copy" {
             SettingsStore.command("look-copy", "");
         } else {
             SettingsStore.editor-error = "";
@@ -1114,28 +1113,40 @@ export component AppearancePage inherits SettingsSections {
             VerticalLayout {
                 spacing: Theme.gap-look-sheet;
                 LookActions { }
-                look-row := HorizontalLayout {
-                    property <[{cmd: string, label: string}]> actions: [
-                        { cmd: "customize", label: @tr("look" => "Customize") },
-                        { cmd: "copy", label: @tr("look" => "Copy look") },
-                        { cmd: "import", label: @tr("look" => "Import") }
+                HorizontalLayout {
+                    spacing: Theme.gap-look-status;
+                    alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                    if !Theme.rtl: Button {
+                        variant: ButtonVariant.settings;
+                        label: @tr("look" => "Customize");
+                        clicked => { root.customize(); }
+                    }
+                    LookLink {
+                        text: @tr("look" => "Back to default");
+                        clicked => { SettingsStore.command("look-pick", "builtin:classic"); }
+                    }
+                    if Theme.rtl: Button {
+                        variant: ButtonVariant.settings;
+                        label: @tr("look" => "Customize");
+                        clicked => { root.customize(); }
+                    }
+                }
+                // Sharing, on a line of its own so both lines fit a narrow window: Copy look and
+                // Import from the logical start. Import is named "Import look" for a screen reader,
+                // apart from the Theme section's Import.
+                share-row := HorizontalLayout {
+                    property <[{cmd: string, label: string, a11y: string}]> actions: [
+                        { cmd: "copy", label: @tr("look" => "Copy look"), a11y: @tr("look" => "Copy look") },
+                        { cmd: "import", label: @tr("look" => "Import"), a11y: @tr("look" => "Import look") }
                     ];
                     spacing: Theme.gap-look-status;
                     alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                    if Theme.rtl: LookLink {
-                        text: @tr("look" => "Back to default");
-                        clicked => { SettingsStore.command("look-pick", "builtin:classic"); }
-                    }
-                    // From the logical start: Customize, Copy look, Import.
-                    for i in look-row.actions.length: Button {
-                        property <int> k: Theme.rtl ? look-row.actions.length - 1 - i : i;
+                    for i in share-row.actions.length: Button {
+                        property <int> k: Theme.rtl ? share-row.actions.length - 1 - i : i;
                         variant: ButtonVariant.settings;
-                        label: look-row.actions[self.k].label;
-                        clicked => { root.look-action(look-row.actions[self.k].cmd); }
-                    }
-                    if !Theme.rtl: LookLink {
-                        text: @tr("look" => "Back to default");
-                        clicked => { SettingsStore.command("look-pick", "builtin:classic"); }
+                        label: share-row.actions[self.k].label;
+                        accessible-label: share-row.actions[self.k].a11y;
+                        clicked => { root.look-action(share-row.actions[self.k].cmd); }
                     }
                 }
             }
