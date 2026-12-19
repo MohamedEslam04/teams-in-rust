@@ -41,6 +41,18 @@ molecules/snippet_picker.slint
 molecules/spelling.slint
 molecules/teams_widgets.slint
 molecules/voice_player.slint
+# organisms/: the message box (PR 8)
+organisms/composer.slint
+organisms/composer_apps.slint
+organisms/composer_attachments.slint
+organisms/composer_format.slint
+organisms/composer_importance.slint
+organisms/composer_popups.slint
+organisms/composer_send.slint
+organisms/composer_toolbar.slint
+organisms/dictation.slint
+organisms/voice_recorder.slint
+# organisms/: the chat header and messages (PR 7)
 organisms/chat_header.slint
 organisms/chat_pane_header.slint
 organisms/chat_find_bar.slint
