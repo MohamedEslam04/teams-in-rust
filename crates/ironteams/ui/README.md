@@ -145,9 +145,10 @@ four text roles `text-body`, `text-small`, `text-title` and `text-heading` (`The
 roles the molecules read. `atoms/` and every molecule except the `call_*` files, `settings_kit`
 and `settings_widgets` are in `token-clean.txt`, so they have no counted literal. A radius of
 half a thin bar's width stays an expression (`self.width / 2`), because a role holds whole
-pixels. No Rust code sets `sizes` yet.
+pixels. Rust sets `sizes` in every window (`apply_look` in `src/ui/settings/push.rs`) from the
+style the user picked; Classic gives the defaults.
 
-A role is added in the pull request that first reads it, in three edits:
+A role is added in the pull request that first reads it, in five edits:
 
 1. the field and its comment in `tokens/types.slint`;
 2. the default and the alias in `tokens/theme.slint`;
@@ -156,11 +157,16 @@ A role is added in the pull request that first reads it, in three edits:
    (a radius role: half its element's height, as `Cap::Px` or `Cap::Role`, or none when the
    height follows the content), its hit text role (a pad role of a control whose height is its
    text and this pad) and its surface (a line or shadow role of a surface the edges seed covers).
-   The rules are in docs/designs/ui-presets-release2.md, Technical Plan, section 1.
+   The rules are in docs/designs/ui-presets-release2.md, Technical Plan, section 1;
+4. the line in `size_tokens` in `src/ui/settings/push.rs`, the conversion from the resolved
+   `Sizes` to `SizeTokens` (`radius_card: px(s, "radius-card")`; a `weight-*` role uses `num`);
+5. the line in `size_tokens_read` beside it (`("radius-card", t.radius_card as i32)`).
 
-The style resolver gives every role a value from this table, so a missing row is a role no style
-changes. From PR A5 on (the style reaching every window) the rule becomes five edits, with the
-Rust conversion to `SizeTokens` and its read-back.
+A missing row (3) or line (5) fails the catalogue test (`src/ui_tests/style_roles.rs`, which also
+checks each default against the row's Classic value). `size_tokens` is a struct literal without
+`..`, so a missing line (4) fails to compile. The sentinel test in the same file sets each role
+alone through `apply_look` and reads it back, so a line (4) or (5) that names the wrong field
+fails.
 
 ## Atom catalog
 

@@ -66,6 +66,8 @@ pub(super) use push::*;
 // The UI tests play desktop portal changes.
 #[cfg(test)]
 pub(crate) use push::portal_changed;
+#[cfg(test)]
+pub(crate) use push::{apply_look, size_tokens_read};
 mod issue;
 mod misc;
 use misc::*;
@@ -140,8 +142,10 @@ struct Ctl {
     /// The active account's label (`session::Config.account`): its own theme wins over the app
     /// choice. Known at start; switching accounts restarts IronTeams.
     account: Option<String>,
-    /// The theme fallbacks already logged, so each is logged once.
+    /// The theme and style fallbacks already logged, so each is logged once.
     logged_fallbacks: HashSet<appearance::Fallback>,
+    /// The style clamps already logged (role, from, to), so each is logged once.
+    logged_clamps: HashSet<(&'static str, i32, i32)>,
     /// Runs `look_changed` once a minute while a schedule picks the theme.
     schedule_timer: Option<slint::Timer>,
     /// The custom theme being edited or previewed (`themes.rs`).
