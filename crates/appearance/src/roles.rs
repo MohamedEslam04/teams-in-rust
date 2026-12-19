@@ -2898,15 +2898,15 @@ mod tests {
                 "radius-media-viewer-status",
                 "radius-drive-share-chip",
                 "radius-viewer-status",
+                "radius-activity-badge",
+                "radius-activity-unread-dot",
+                "radius-find-chip",
                 "radius-cal-today-marker",
                 "radius-cal-now-dot",
                 "radius-cal-month-today",
                 "radius-cal-month-dot",
                 "radius-cal-mini-day",
                 "radius-cal-response-dot",
-                "radius-activity-badge",
-                "radius-activity-unread-dot",
-                "radius-find-chip",
             ]
         );
     }
