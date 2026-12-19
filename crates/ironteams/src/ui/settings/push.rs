@@ -6897,6 +6897,16 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     }
     apply_look(&w.global::<Theme>(), &lk);
     apply_shell(w, &lk.style.shell);
+    // The App bar's Icons is the engine's icons-only state, which the bar's own Collapse button
+    // flips for the session: it is set on the first look and when Icons itself changes, so a
+    // Collapse press stays through any other change (Keep included) and a Revert of an Icons
+    // trial puts the saved bar back.
+    let icons = lk.style.shell.bar_icons;
+    if c.last_look.as_ref().map(|l| l.style.shell.bar_icons) != Some(icons)
+        && let Some(tx) = &c.tx
+    {
+        let _ = tx.send(Cmd::Apps(crate::backend::AppsCmd::RailCollapsed(icons)));
+    }
     crate::ui::popout::popout_apply_look(&lk);
     crate::ui::share_window::apply_look(&lk);
     crate::ui::desktop_call::apply_look(&lk);
