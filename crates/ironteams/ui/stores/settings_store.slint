@@ -192,7 +192,10 @@ export global SettingsStore {
         root.editor-typing = -1;
     }
     // The Import dialog, the Rename dialog (the theme and the name it starts with) and the limit.
+    // The Import dialog takes a theme line or a look line; `import-look` is set when it was opened
+    // from the Look section (its title and hint speak of a look).
     in-out property <bool> import-open: false;
+    in-out property <bool> import-look: false;
     in-out property <string> rename-id;
     in-out property <string> rename-name;
     // The "..." menu of a custom theme's tile (ThemeTileMenuLayer): the theme, where its button is
@@ -225,6 +228,11 @@ export global SettingsStore {
     in-out property <string> look-ask;
     in-out property <string> look-ask-name;
     in-out property <string> look-ask-error;
+    // A look line being tried (Import, or Preview on a chat chip): its name ("" for any other
+    // trial), and the keys this version left out, joined with ", " ("" for none): unknown keys,
+    // a theme that is not built in, and values that took Classic's (`key=value`).
+    in-out property <string> look-trial-name;
+    in-out property <string> look-ignored-keys;
     // The theme of the call screen and its menus: a theme id, or "" for the app's.
     in-out property <string> call-theme;
     in-out property <bool> accent-enabled: true;
@@ -697,6 +705,11 @@ export global SettingsStore {
             : code == "name-hidden" ? @tr("The name contains hidden or control characters.")
             : code == "colours" ? @tr("The line must hold exactly 8 colours written as #rrggbb.")
             : code == "limit" ? @tr("You have 50 custom themes, the most IronTeams keeps. Delete one first.")
+            : code == "not-a-style" ? @tr("look" => "This is not an IronTeams look line.")
+            : code == "bad-keys" ? @tr("look" => "This look line is damaged; its values cannot be read.")
+            : code == "look-too-long" ? @tr("look" => "The line is longer than 300 characters.")
+            : code == "look-version" ? @tr("look" => "This look line comes from a newer IronTeams.")
+            : code == "look-name-empty" ? @tr("look" => "The look has no name.")
             : "";
     }
     pure public function j2(a: string, b: string) -> string { return a + "\u{1f}" + b; }

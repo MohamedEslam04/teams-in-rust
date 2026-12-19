@@ -232,6 +232,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "Back to default",
         "look style classic reset look default رجوع للافتراضي إعادة ضبط الشكل",
     ),
+    (
+        "appearance",
+        "Copy look",
+        "look style share line send clipboard انسخ الشكل مشاركة",
+    ),
+    (
+        "appearance",
+        "Import look",
+        "look style share line paste chip preview استيراد شكل",
+    ),
     ("appearance", "Theme", "dark light mode system colour color"),
     ("appearance", "Accent colour", "color"),
     ("appearance", "Show avatars", "photo picture profile hide"),

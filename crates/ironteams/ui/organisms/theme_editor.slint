@@ -784,7 +784,9 @@ export component ThemeEditorLayer inherits Rectangle {
     }
 }
 
-// Import: a line someone sent, pasted here. Preview opens the editor in `import` mode with it.
+// Import: a line someone sent, pasted here. Preview opens the editor in `import` mode with a theme
+// line, or tries a look line on the window with the Keep/Revert bar; a look line that cannot be
+// read leaves the dialog open with one sentence under the box.
 export component ImportThemeLayer inherits Rectangle {
     in property <Tokens> c: Theme.content;
     background: root.c.scrim;
@@ -796,25 +798,34 @@ export component ImportThemeLayer inherits Rectangle {
         }
         DialogFrame {
             c: root.c;
-            title: @tr("Import theme");
+            title: SettingsStore.import-look ? @tr("look" => "Import look") : @tr("Import theme");
             dialog-width: min(480px, root.width - 32px);
             height: 250px;
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             close => { SettingsStore.import-open = false; }
-            Text { text: @tr("Paste the theme line you were sent."); color: root.c.fg-muted; font-size: Theme.font-small; wrap: word-wrap; }
+            Text { text: SettingsStore.import-look ? @tr("look" => "Paste the look line you were sent.") : @tr("Paste the theme line you were sent."); color: root.c.fg-muted; font-size: Theme.font-small; wrap: word-wrap; }
             line := Field {
                 c: root.c;
                 variant: FieldVariant.bare;
                 multiline: true;
-                placeholder: @tr("Theme line");
+                placeholder: SettingsStore.import-look ? @tr("look" => "Look line") : @tr("Theme line");
                 autofocus: true;
+            }
+            if SettingsStore.editor-error != "": Text {
+                text: SettingsStore.share-error(SettingsStore.editor-error);
+                color: root.c.danger-text;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: @tr("Problem");
+                accessible-value: self.text;
             }
             HorizontalLayout {
                 spacing: Theme.gap-dialog-actions;
                 alignment: end;
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.import-open = false; } }
-                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); primary: true; clicked => { SettingsStore.command("theme-import", line.text); } }
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); primary: true; clicked => { SettingsStore.command(SettingsStore.import-look ? "look-import" : "theme-import", line.text); } }
             }
         }
     }

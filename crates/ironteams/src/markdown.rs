@@ -1313,8 +1313,9 @@ pub struct ThemeChip {
 /// line. `None` for anything else, with no error: a longer text is not parsed at all, and a line
 /// inside a sentence is just text.
 pub fn theme_chip(plain: &str) -> Option<ThemeChip> {
+    use appearance::share::{MAX_BYTES, MAX_LEN};
     let line = plain.trim();
-    if line.len() > 800 || line.chars().count() > 200 {
+    if line.len() > MAX_BYTES || line.chars().count() > MAX_LEN {
         return None;
     }
     let (name, base) = appearance::share::parse(line).ok()?;
@@ -1323,6 +1324,29 @@ pub fn theme_chip(plain: &str) -> Option<ThemeChip> {
         nav: base.0[0],
         content: base.0[3],
         accent: base.0[5],
+        line: line.to_string(),
+    })
+}
+
+/// A look sent as a share line (`ironteams-style:1:<name>:<key=value;…>`), drawn as a chip under
+/// the message: the name, and the line for "Preview".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleChip {
+    pub name: String,
+    pub line: String,
+}
+
+/// The chip for a message whose whole text (formatting removed, trimmed) is a well-formed look
+/// line, with the same rules as [`theme_chip`].
+pub fn style_chip(plain: &str) -> Option<StyleChip> {
+    use appearance::share::{STYLE_MAX_BYTES, STYLE_MAX_LEN};
+    let line = plain.trim();
+    if line.len() > STYLE_MAX_BYTES || line.chars().count() > STYLE_MAX_LEN {
+        return None;
+    }
+    let parsed = appearance::share::parse_style(line).ok()?;
+    Some(StyleChip {
+        name: parsed.name,
         line: line.to_string(),
     })
 }
@@ -1352,6 +1376,33 @@ mod tests {
             None
         );
         assert_eq!(theme_chip("hello"), None);
+    }
+
+    const STYLE_LINE: &str =
+        "ironteams-style:1:My calm:sh=3;sp=2;ed=lines;mo=0;nz=1;hd=slim;ms=flat;th=moss";
+
+    #[test]
+    fn a_look_line_gives_a_look_chip_and_no_theme_chip() {
+        let chip = style_chip(&format!("  {STYLE_LINE}\n")).expect("a chip");
+        assert_eq!(chip.name, "My calm");
+        assert_eq!(chip.line, STYLE_LINE);
+        assert_eq!(theme_chip(STYLE_LINE), None);
+        assert_eq!(style_chip(THEME_LINE), None);
+        // Unknown keys still give a chip: the preview lists them.
+        assert!(style_chip("ironteams-style:1:Later:sh=1;zz=9").is_some());
+    }
+
+    #[test]
+    fn a_look_line_inside_a_sentence_a_damaged_line_and_a_long_message_give_no_chip() {
+        assert_eq!(style_chip(&format!("try this: {STYLE_LINE}")), None);
+        assert_eq!(style_chip("ironteams-style:1:My calm:sh"), None);
+        assert_eq!(style_chip("ironteams-style:2:My calm:sh=1"), None);
+        assert_eq!(
+            style_chip(&format!("{STYLE_LINE};{}", "x=1;".repeat(100))),
+            None,
+            "over the cap"
+        );
+        assert_eq!(style_chip("hello"), None);
     }
 
     fn r(html: &str) -> Rendered {

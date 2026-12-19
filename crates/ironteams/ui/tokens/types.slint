@@ -224,6 +224,8 @@ export struct Msg {
     theme-content: color,
     theme-accent: color,
     theme-line: string,    // the line itself, for the chip's Preview
+    style-name: string,    // the message is a look share line: its name ("" draws no chip)
+    style-line: string,    // the line itself, for the look chip's Preview
 }
 
 // A person (or, for the @mention picker, a team, channel or "Everyone" entry) in a people list.

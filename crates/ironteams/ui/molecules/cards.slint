@@ -1,4 +1,5 @@
-// Cards a message shows for a file, a Loop component and a Teams meeting link.
+// Cards a message shows for a file, a Loop component, a Teams meeting link and a theme or look
+// share line.
 import { Fixed } from "../tokens/fixed.slint";
 import { Theme } from "../tokens/theme.slint";
 import { FileItem, Tokens } from "../tokens/types.slint";
@@ -253,6 +254,66 @@ export component ThemeChipCard inherits Rectangle {
             horizontal-stretch: 1;
             Text { text: root.name; color: root.c.fg; font-size: Theme.text-attach-title; font-weight: Theme.weight-attach-title; overflow: elide; }
             Text { text: @tr("IronTeams theme"); color: root.c.fg-muted; font-size: Theme.text-attach-note; overflow: elide; }
+        }
+        Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); clicked => { root.preview(); } }
+    }
+}
+
+// A look someone sent as a share line: a small drawing of a window, its name, and Preview, which
+// tries the look on this window with the Keep/Revert bar (nothing is saved until Keep).
+export component LookChipCard inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> name;
+    callback preview();
+    height: 48px;
+    border-radius: Theme.radius-attach-card;
+    border-width: Theme.line-card;
+    border-color: Theme.line(root.c);
+    background: root.c.panel;
+    HorizontalLayout {
+        padding: Theme.pad-attach-card;
+        spacing: Theme.gap-attach-card;
+        // The drawing: a window with an app bar at the side, a chat row and a message.
+        Rectangle {
+            width: 40px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 28px;
+                border-radius: Theme.radius-theme-swatch;
+                border-width: Theme.line-card;
+                border-color: root.c.border;
+                background: root.c.surface;
+                Rectangle {
+                    x: Theme.rtl ? parent.width - 4px - self.width : 4px;
+                    y: 4px;
+                    width: 6px;
+                    height: parent.height - 8px;
+                    border-radius: Theme.radius-theme-swatch;
+                    background: root.c.rail;
+                }
+                Rectangle {
+                    x: Theme.rtl ? 4px : 14px;
+                    y: 5px;
+                    width: parent.width - 18px;
+                    height: 5px;
+                    border-radius: Theme.radius-theme-swatch;
+                    background: root.c.surface-hover;
+                }
+                Rectangle {
+                    x: Theme.rtl ? parent.width - 14px - self.width : 14px;
+                    y: 15px;
+                    width: (parent.width - 18px) * 0.7;
+                    height: 5px;
+                    border-radius: Theme.radius-theme-swatch;
+                    background: root.c.accent-strong;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.name; color: root.c.fg; font-size: Theme.text-attach-title; font-weight: Theme.weight-attach-title; overflow: elide; }
+            Text { text: @tr("look" => "IronTeams look"); color: root.c.fg-muted; font-size: Theme.text-attach-note; overflow: elide; }
         }
         Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); clicked => { root.preview(); } }
     }
