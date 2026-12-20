@@ -16,9 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: base, cfg: "" }
-          - { name: cgu16, cfg: "--config profile.release.package.ironteams.codegen-units=16" }
-          - { name: cgu4, cfg: "--config profile.release.package.ironteams.codegen-units=4" }
+          - { name: cgu16-lto-off, cfg: "--config profile.release.package.ironteams.codegen-units=16 --config profile.release.lto=false" }
+          - { name: cgu16-opt2, cfg: "--config profile.release.package.ironteams.codegen-units=16 --config profile.release.package.ironteams.opt-level=2" }
+          - { name: cgu16-opt1, cfg: "--config profile.release.package.ironteams.codegen-units=16 --config profile.release.package.ironteams.opt-level=1" }
+          - { name: cgu32, cfg: "--config profile.release.package.ironteams.codegen-units=32" }
     steps:
       - name: More swap
         run: |
@@ -42,4 +43,5 @@ jobs:
           cargo rustc --release --locked ${{ matrix.cfg }} -p ironteams --bin ironteams -- -Ztime-passes > build.log 2>&1 || { tail -30 build.log; exit 1; }
           secs=$(( $(date +%s) - start ))
           echo "variant ${{ matrix.name }}: $secs s"
+          ls -l target/release/ironteams | awk '{print "binary bytes:", $5}' | tee -a "$GITHUB_STEP_SUMMARY"
           { echo "## ${{ matrix.name }}: $secs s"; echo '```'; grep -E "^time: +[0-9.]+;" build.log | sort -k2 -rn | head -25; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
