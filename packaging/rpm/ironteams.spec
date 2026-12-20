@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.4.0
+Version:        0.4.1
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Sun Dec 20 2026 IronTeams contributors - 0.4.1-1
+- 0.4.1: the 0.4.0 release, complete for Linux (0.4.0 went out without its Linux build). No change to the app.
+
 * Sat Dec 19 2026 IronTeams contributors - 0.4.0-1
 - 0.4.0: Look, a new section in Settings > Appearance: Classic (today's look) or Calm (more space, softer corners, thin lines, flat messages, a slim header), or your own look from Customize: shape, edges, spacing, motion, and the layout (app bar at the side, on top or as icons; message box as a bar or a floating card; chat list width; tall or slim header; chat list rows as lines or cards; message style). Every change is tried on the window for 15 seconds with Keep and Revert; save looks, share one as a single line or Import it, and Reset look or --reset-look brings Classic back. In Arabic the whole window is mirrored: the app bar on the right, the list next to it, menus and Settings in their mirrored places. Every page now takes its sizes from the look. IronTeams reports the current Teams web build to the servers. Known problem: a screen share still does not show in a 1:1 call that the other person placed from the Teams desktop app; it shows when you place the call
 
