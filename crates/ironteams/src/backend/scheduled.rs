@@ -432,7 +432,11 @@ mod tests {
         assert!(!scheduled_read_due(1_000, 9_000_000, i64::MAX));
         // Read a while ago: a chat opened now reads it again (a message scheduled from the
         // phone or the AI helper since).
-        assert!(scheduled_read_due(1_000, 1_000 + 15_001, SCHEDULED_REREAD_MS));
+        assert!(scheduled_read_due(
+            1_000,
+            1_000 + 15_001,
+            SCHEDULED_REREAD_MS
+        ));
     }
 
     #[test]
