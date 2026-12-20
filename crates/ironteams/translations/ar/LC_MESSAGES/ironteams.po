@@ -5017,6 +5017,24 @@ msgstr "الباذنجان"
 msgid "Aubergine Night"
 msgstr "ليل الباذنجان"
 
+msgid "Claude"
+msgstr "Claude"
+
+msgid "Claude Night"
+msgstr "Claude Night"
+
+msgid "Linear"
+msgstr "Linear"
+
+msgid "GitHub Dark"
+msgstr "GitHub Dark"
+
+msgid "Notion"
+msgstr "Notion"
+
+msgid "Discord"
+msgstr "Discord"
+
 msgid "Theme: {}"
 msgstr "السمة: {}"
 

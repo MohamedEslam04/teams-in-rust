@@ -492,8 +492,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     (a summary; the full SDP with addresses and keys hidden at debug level), the ICE route and
     timings, media stats every 10 seconds and a summary with the call's worst moment at the end.
     Not yet confirmed live.
-- **Settings:** theme: a gallery of twelve built-in themes (IronTeams Dark and Light, Dusk, Harbor,
-  Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night), shown as one theme, a light and a dark theme
+- **Settings:** theme: a gallery of eighteen built-in themes (IronTeams Dark and Light, Dusk, Harbor,
+  Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night, and the palettes of
+  Claude, Claude Night, Linear, GitHub Dark, Notion and Discord), shown as one theme, a light and a dark theme
   that follow the system, or a light and a dark theme on a schedule (switched within a minute of
   each time); your own themes (New custom theme: eight colours, each picked in OKLCH or typed as hex,
   with a live preview of the whole app (pointing at a colour, or focusing its hex box, shows what

@@ -25,7 +25,9 @@ fn settle() {
 
 /// A window tall enough to show the whole Appearance page.
 fn tall(app: &AppWindow, width: f32) {
-    app.window().set_size(LogicalSize::new(width, 4000.));
+    // Tall enough for the whole Appearance page: the search only finds what the window shows, and
+    // 18 theme tiles push "Auto collapse app bar" past 4000 px at 700 px wide.
+    app.window().set_size(LogicalSize::new(width, 6000.));
     settle();
 }
 
