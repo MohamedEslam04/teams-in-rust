@@ -141,7 +141,7 @@ impl Engine {
     /// how it answered: the number of messages, or the error. Nothing is stored or shown. It is
     /// the evidence for deciding whether the Saved view can follow the account's list, which is
     /// not offered to every tenant (the app keeps its own list until then).
-    async fn probe_saved_list(self: &Arc<Self>) {
+    pub(super) async fn probe_saved_list(self: &Arc<Self>) {
         if self.client.is_personal() || self.offline_now_for_probe() {
             return;
         }
