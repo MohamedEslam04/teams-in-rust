@@ -834,11 +834,11 @@ mod tests {
     }
 
     /// The lines `Lines` draws, in `fg-subtle`, are at least 3:1 on every background they sit
-    /// on, for the 12 built-in themes and the two high-contrast palettes (which every region
+    /// on, for the 18 built-in themes and the two high-contrast palettes (which every region
     /// uses).
     #[test]
     fn lines_are_visible_on_every_built_in_theme() {
-        assert_eq!(themes::builtins().len(), 12);
+        assert_eq!(themes::builtins().len(), 18);
         for def in themes::builtins() {
             let (set, _) = theme_tokens(def, None);
             assert_lines_visible(&set.content, &set.nav, &def.id);

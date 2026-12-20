@@ -170,10 +170,63 @@ static BUILTINS: LazyLock<Vec<ThemeDef>> = LazyLock::new(|| {
             ],
             None,
         ),
+        // The palettes of well-known apps. Each passes every contrast check, so none shows the
+        // "Low contrast" badge: the accents are the brand colours moved only as far as that
+        // needed (Claude's clay darker, Discord's blurple and GitHub's blue lighter, Notion's
+        // blue darker).
+        def(
+            "builtin:claude",
+            "Claude",
+            [
+                0xf0eee6, 0x3d3929, 0xe3dacc, 0xfaf9f5, 0x141413, 0xb95a3b, 0xb7583a, 0xc6613f,
+            ],
+            None,
+        ),
+        def(
+            "builtin:claude-night",
+            "Claude Night",
+            [
+                0x1f1e1d, 0xe8e6dc, 0x33312e, 0x262624, 0xf0eee6, 0xd97757, 0xe8a184, 0xc6613f,
+            ],
+            None,
+        ),
+        def(
+            "builtin:linear",
+            "Linear",
+            [
+                0x151619, 0xd0d6e0, 0x2a2c33, 0x0e0f11, 0xf7f8f8, 0x5e6ad2, 0x8a8ff0, 0xe5484d,
+            ],
+            None,
+        ),
+        // Not `github-dark`: the test of the literal themes reads an id ending in `dark` as one.
+        def(
+            "builtin:github",
+            "GitHub Dark",
+            [
+                0x010409, 0xe6edf3, 0x21262d, 0x0d1117, 0xe6edf3, 0x3c8bff, 0x79c0ff, 0xda3633,
+            ],
+            None,
+        ),
+        def(
+            "builtin:notion",
+            "Notion",
+            [
+                0xf7f6f3, 0x37352f, 0xe9e5e3, 0xffffff, 0x37352f, 0x0e76d4, 0x0b6e99, 0xeb5757,
+            ],
+            None,
+        ),
+        def(
+            "builtin:discord",
+            "Discord",
+            [
+                0x1e1f22, 0xdbdee1, 0x404249, 0x313338, 0xdbdee1, 0x6f81ff, 0x949cf7, 0xf23f42,
+            ],
+            None,
+        ),
     ]
 });
 
-/// The twelve built-in themes, IronTeams Dark and Light first.
+/// The eighteen built-in themes, IronTeams Dark and Light first.
 pub fn builtins() -> &'static [ThemeDef] {
     &BUILTINS
 }
@@ -928,7 +981,7 @@ mod tests {
     // -- built-ins ----------------------------------------------------------------------------
 
     #[test]
-    fn the_twelve_builtins_have_the_listed_ids_names_and_kinds() {
+    fn the_eighteen_builtins_have_the_listed_ids_names_and_kinds() {
         use ResolvedTheme::{Dark, Light};
         let want = [
             ("builtin:dark", "IronTeams Dark", Dark, Dark),
@@ -943,6 +996,12 @@ mod tests {
             ("builtin:orchard", "Orchard", Light, Dark),
             ("builtin:aubergine", "Aubergine", Light, Dark),
             ("builtin:aubergine-night", "Aubergine Night", Dark, Dark),
+            ("builtin:claude", "Claude", Light, Light),
+            ("builtin:claude-night", "Claude Night", Dark, Dark),
+            ("builtin:linear", "Linear", Dark, Dark),
+            ("builtin:github", "GitHub Dark", Dark, Dark),
+            ("builtin:notion", "Notion", Light, Light),
+            ("builtin:discord", "Discord", Dark, Dark),
         ];
         assert_eq!(builtins().len(), want.len());
         for (d, (id, name, content, nav)) in builtins().iter().zip(want) {
