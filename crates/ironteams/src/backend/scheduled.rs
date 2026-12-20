@@ -19,6 +19,14 @@ use std::sync::atomic::Ordering;
 use teams_proto::scheduled::ScheduledMessage;
 use teams_proto::time::now_ms;
 
+/// A chat opened again re-reads the account's scheduled list when the last read is this old.
+const SCHEDULED_REREAD_MS: i64 = 15_000;
+
+/// Whether the list read at `read_ms` (0 = never) is due for a new read at `now`.
+fn scheduled_read_due(read_ms: i64, now: i64, max_age_ms: i64) -> bool {
+    read_ms == 0 || now.saturating_sub(read_ms) > max_age_ms
+}
+
 /// Commands of the send options (`SendStore.command(name, argument)`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScheduledCmd {
@@ -127,19 +135,33 @@ impl Engine {
     /// A chat was opened: its waiting messages show; the account's list is read once. A chat
     /// opened before the engine is online (a cache-first start, a dropped connection) leaves the
     /// read to [`Engine::chat_online_reads`]: the client may not know its service host yet.
+    ///
+    /// Messages scheduled elsewhere (the phone, the AI helper's own process) are only in the
+    /// account's list, so a chat opened again later reads it again (at most once per
+    /// [`SCHEDULED_REREAD_MS`]); until then the list of the first read stayed for the whole session.
     pub(super) fn scheduled_chat_opened(self: &Arc<Self>) {
         self.ui.schedule_choice(None);
         self.push_scheduled();
         if self.connected.load(Ordering::Relaxed) {
-            self.load_scheduled_once();
+            self.load_scheduled(SCHEDULED_REREAD_MS);
         }
     }
 
     /// Reads the account's list, the first time this is called in the session (not in demo mode).
     pub(super) fn load_scheduled_once(self: &Arc<Self>) {
+        self.load_scheduled(i64::MAX);
+    }
+
+    /// Reads the account's list when it was not read yet or its last read is older than `max_age_ms`.
+    fn load_scheduled(self: &Arc<Self>, max_age_ms: i64) {
         let load = {
             let mut v = self.view.lock().unwrap();
-            !std::mem::replace(&mut v.scheduled_loaded, true)
+            let now = now_ms();
+            let due = scheduled_read_due(v.scheduled_read_ms, now, max_age_ms);
+            if due {
+                v.scheduled_read_ms = now;
+            }
+            due
         };
         if load && !self.offline_now() {
             let e = self.clone();
@@ -399,6 +421,22 @@ mod tests {
         assert!(!quiet(Error::status("draft_list", 500, "")));
         assert!(!quiet(Error::status("draft_list", 403, "")));
         assert!(quiet_list_failure(&anyhow::anyhow!("no route")).is_none());
+    }
+
+    #[test]
+    fn a_list_read_a_while_ago_is_read_again_when_a_chat_opens() {
+        // Never read: due for any age limit, including the once-per-session one.
+        assert!(scheduled_read_due(0, 1_000, i64::MAX));
+        // Just read: not again; once per session never again.
+        assert!(!scheduled_read_due(1_000, 2_000, SCHEDULED_REREAD_MS));
+        assert!(!scheduled_read_due(1_000, 9_000_000, i64::MAX));
+        // Read a while ago: a chat opened now reads it again (a message scheduled from the
+        // phone or the AI helper since).
+        assert!(scheduled_read_due(
+            1_000,
+            1_000 + 15_001,
+            SCHEDULED_REREAD_MS
+        ));
     }
 
     #[test]
