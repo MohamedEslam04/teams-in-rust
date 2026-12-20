@@ -54,6 +54,35 @@ impl Engine {
         self.mark(|d| d.messages = true);
     }
 
+    /// The open chat's pins again, when another client (the phone, the AI helper) pinned or
+    /// unpinned something since they were read: one cheap request, and the full read (which can
+    /// load history to name each pin) only when the set changed.
+    pub(in super::super) async fn poll_pins(self: &Arc<Self>, conv: &str) {
+        if !self.conv_kind(conv).is_some_and(is_chat)
+            || self.offline.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let Ok(pins) = self.client.pinned(conv).await else {
+            return;
+        };
+        let mut now: Vec<&str> = pins.iter().map(|p| p.message_id.as_str()).collect();
+        now.sort_unstable();
+        let changed = {
+            let p = self.people.lock().unwrap();
+            let mut known: Vec<&str> = p
+                .pins
+                .get(conv)
+                .map(|v| v.iter().map(|x| x.id.as_str()).collect())
+                .unwrap_or_default();
+            known.sort_unstable();
+            known != now
+        };
+        if changed {
+            self.refresh_pins(conv).await;
+        }
+    }
+
     /// Whether a message is pinned for everyone in its chat (as last read).
     pub(in super::super) fn is_pinned(&self, conv: &str, id: &str) -> bool {
         self.people

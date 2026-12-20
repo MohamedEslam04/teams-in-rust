@@ -214,6 +214,7 @@ impl Engine {
                 let cur = e.view.lock().unwrap().current.clone();
                 if let Some(c) = cur {
                     e.refresh_horizons(&c).await;
+                    e.poll_pins(&c).await;
                 }
             }
         });
