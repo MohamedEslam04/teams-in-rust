@@ -31,6 +31,14 @@ pub(super) fn calendar_wait(visible: bool, since_last: Duration) -> Duration {
     calendar_interval(visible).saturating_sub(since_last)
 }
 
+/// Showing the window syncs the chat list when the last sync is older than this.
+pub(super) const SYNC_ON_SHOW_AFTER: Duration = Duration::from_secs(120);
+
+/// Whether showing the window should sync: the last sync (0 = none yet) is old enough.
+pub(super) fn sync_due_on_show(last_sync_ms: i64, now_ms: i64) -> bool {
+    last_sync_ms != 0 && now_ms.saturating_sub(last_sync_ms) > SYNC_ON_SHOW_AFTER.as_millis() as i64
+}
+
 /// Whether the render loop holds back. A popped-out chat window is on screen with the main
 /// window hidden, so it keeps the render going.
 pub(super) fn render_paused(visible: bool, popout_open: bool) -> bool {
@@ -70,7 +78,23 @@ impl Engine {
         if visible {
             self.wake_render();
             self.push_calendar();
+            self.sync_if_stale_on_show();
         }
+    }
+
+    /// A chat read or marked unread on the phone (or by the AI helper) reaches the chat list
+    /// only through a sync, which otherwise runs every 20 minutes: showing the window syncs when
+    /// the last one is older than [`SYNC_ON_SHOW_AFTER`].
+    fn sync_if_stale_on_show(self: &Arc<Self>) {
+        let last = self.view.lock().unwrap().last_sync_ms;
+        if !self.connected.load(std::sync::atomic::Ordering::Relaxed)
+            || !sync_due_on_show(last, teams_proto::time::now_ms())
+            || tokio::runtime::Handle::try_current().is_err()
+        {
+            return;
+        }
+        let e = self.clone();
+        tokio::spawn(async move { e.sync_pushed(None).await });
     }
 
     /// Waits for the next calendar sync after the one that ran at `last`: the visible or the
@@ -144,6 +168,16 @@ mod tests {
     fn the_calendar_syncs_every_two_minutes_in_sight_and_every_ten_out_of_it() {
         assert_eq!(calendar_interval(true), Duration::from_secs(120));
         assert_eq!(calendar_interval(false), Duration::from_secs(600));
+    }
+
+    #[test]
+    fn showing_the_window_syncs_only_when_the_last_sync_is_older_than_two_minutes() {
+        assert!(
+            !sync_due_on_show(0, 10_000_000),
+            "the start sync is still to come"
+        );
+        assert!(!sync_due_on_show(1_000_000, 1_060_000));
+        assert!(sync_due_on_show(1_000_000, 1_121_000));
     }
 
     #[test]
