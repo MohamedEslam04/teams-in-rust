@@ -402,8 +402,8 @@ struct View {
     importance: teams_proto::delivery::Importance,
     /// The scheduled messages of the account, as last read (or made here).
     scheduled: Vec<teams_proto::scheduled::ScheduledMessage>,
-    /// `scheduled` was read from the account once.
-    scheduled_loaded: bool,
+    /// When `scheduled` was last read from the account (ms since 1970); 0 = not yet this session.
+    scheduled_read_ms: i64,
     /// The open chat was opened before the engine was online, so its reads from the service (its
     /// members, receipts and channel tabs) did not happen: `chat_online_reads` runs them.
     reads_deferred: bool,
