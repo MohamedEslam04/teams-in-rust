@@ -397,6 +397,8 @@ struct View {
     posts_newest_top: Option<bool>,
     /// New messages that arrived while scrolled up; shown on the jump button.
     new_count: usize,
+    /// When the chat list was last synced from the service (ms since 1970); 0 = not yet.
+    last_sync_ms: i64,
     /// The delivery option of the next message: "Mark as important" or "Set delivery options"
     /// (set by the composer just before a send).
     importance: teams_proto::delivery::Importance,

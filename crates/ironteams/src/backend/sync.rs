@@ -195,6 +195,7 @@ impl Engine {
     }
 
     async fn sync_with(self: &Arc<Self>, wanted: &[String], reads: Reads) -> anyhow::Result<()> {
+        self.view.lock().unwrap().last_sync_ms = now_ms();
         let personal = self.client.is_personal();
         // The reads kept back by an earlier run, and the forgetting since the last sync, saved.
         self.load_held_reads();
