@@ -97,7 +97,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.warm == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: More swap
         # As release.yml: the ironteams crate needs more than the runner's ~16 GB.
