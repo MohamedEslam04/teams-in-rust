@@ -19,6 +19,14 @@ i-slint-core = { path = "third_party/i-slint-core-1.19.0-patched" }
 i-slint-compiler = { path = "third_party/i-slint-compiler-1.19.0-patched" }
 
 [profile.release]
-lto = "thin"
+# No LTO and 16 codegen units for the app crate: the Slint code of `ironteams` (about 160 MB of
+# generated Rust) made rustc spend 55% of the build in thin LTO at 15 GB of memory, so a Linux
+# release took 90+ minutes. Measured on the release runner (run 50615909446): the crate took
+# 82 min with `lto = "thin"` and one unit, 48 min with 16 units, 20 min with 16 units and no
+# LTO. The dependencies keep one unit each (they are cached).
+lto = false
 codegen-units = 1
 strip = true
+
+[profile.release.package.ironteams]
+codegen-units = 16
