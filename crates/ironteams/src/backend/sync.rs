@@ -137,6 +137,24 @@ impl Engine {
         self.sync_with(&[], Reads::AtStart).await
     }
 
+    /// Reads the account's own saved-messages list (`48:saved`) once at the start and logs only
+    /// how it answered: the number of messages, or the error. Nothing is stored or shown. It is
+    /// the evidence for deciding whether the Saved view can follow the account's list, which is
+    /// not offered to every tenant (the app keeps its own list until then).
+    async fn probe_saved_list(self: &Arc<Self>) {
+        if self.client.is_personal() || self.offline_now_for_probe() {
+            return;
+        }
+        match self.client.saved_messages().await {
+            Ok(list) => tracing::info!(count = list.len(), "saved list probe: the account lists"),
+            Err(err) => tracing::info!(%err, "saved list probe: the account refused"),
+        }
+    }
+
+    fn offline_now_for_probe(&self) -> bool {
+        self.offline.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// A sync a push asks for: `conv` is the conversation it is about (none after a reconnect).
     /// One runs at a time and pushes that come meanwhile share one more run; the team list read
     /// within [`SNAPSHOT_REUSE`] is reused unless it lacks the conversation; a conversation that
