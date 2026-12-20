@@ -1,0 +1,45 @@
+# Experiment (not for dev): where does the Linux release build spend its time, and does more
+# codegen units help? Runs on a push to exp/release-timing. Each variant builds the same
+# release binary from the release-linux cache and prints rustc's -Ztime-passes (front end vs LLVM).
+name: exp-release-timing
+on:
+  push:
+    branches: [exp/release-timing]
+concurrency:
+  group: exp-release-timing
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: base, cfg: "" }
+          - { name: cgu16, cfg: "--config profile.release.package.ironteams.codegen-units=16" }
+          - { name: cgu4, cfg: "--config profile.release.package.ironteams.codegen-units=4" }
+    steps:
+      - name: More swap
+        run: |
+          sudo swapoff -a
+          sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
+          nproc; free -h
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libdbus-1-dev libasound2-dev cmake pkg-config squashfs-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-linux
+          save-if: false
+      - name: Build the app crate with -Ztime-passes (${{ matrix.name }})
+        env:
+          RUSTC_BOOTSTRAP: "1"
+        run: |
+          start=$(date +%s)
+          cargo rustc --release --locked ${{ matrix.cfg }} -p ironteams --bin ironteams -- -Ztime-passes > build.log 2>&1 || { tail -30 build.log; exit 1; }
+          secs=$(( $(date +%s) - start ))
+          echo "variant ${{ matrix.name }}: $secs s"
+          { echo "## ${{ matrix.name }}: $secs s"; echo '```'; grep -E "^time: +[0-9.]+;" build.log | sort -k2 -rn | head -25; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
