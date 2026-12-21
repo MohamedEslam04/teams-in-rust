@@ -14,3 +14,9 @@ failure-output = "immediate-final"
 [[profile.ci.overrides]]
 filter = 'package(teams-proto) & test(observe_timing)'
 success-output = "immediate"
+
+# The Look accessibility check draws every style screen in Classic and Calm and audits each: it
+# took 86-157 s on the runners in December 2026 and hit the 180 s limit once. Give it 5 periods.
+[[profile.ci.overrides]]
+filter = 'test(classic_and_calm_pass_the_accessibility_checks_on_the_style_screens)'
+slow-timeout = { period = "60s", terminate-after = 5 }
