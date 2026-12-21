@@ -68,7 +68,7 @@ use teams_proto::presence::Presence;
 use teams_proto::recaps::{ChatRecording, Cue, parse_recording_message};
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
 use teams_proto::status_back::{
-    Action as StatusAction, Decision as StatusDecision, HandSet, decide,
+    Action as StatusAction, Decision as StatusDecision, HandSet, decide as decide_status,
 };
 use teams_proto::time::now_ms;
 
@@ -2855,7 +2855,7 @@ impl Gateway {
             }
         };
         let me = found.into_iter().find(|p| p.mri == self.self_mri)?;
-        let decision = decide(&me.availability, &me.activity, StatusAction::McpSend);
+        let decision = decide_status(&me.availability, &me.activity, StatusAction::McpSend);
         match decision {
             StatusDecision::Leave(why) => {
                 tracing::info!(reason = why.name(), "mcp: status left as it is");
