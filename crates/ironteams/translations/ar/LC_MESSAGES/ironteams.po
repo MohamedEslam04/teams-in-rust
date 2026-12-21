@@ -9226,3 +9226,67 @@ msgstr "كل رسالة في سطر بالصورة والاسم"
 msgctxt "look step"
 msgid "Lines with less room between them"
 msgstr "سطور بمسافات أقل بينها"
+
+# Settings › General › Prayer times.
+msgid "Prayer times"
+msgstr "مواعيد الصلاة"
+
+msgid "Be right back while you pray, and Available again when the time is up."
+msgstr "الـ status بيبقى سأعود حالاً وانت بتصلي، وبيرجع متاح لما الوقت يخلص."
+
+msgid "Change my status at prayer times"
+msgstr "غيّر الـ status بتاعي في مواعيد الصلاة"
+
+msgid "Times are worked out on this computer for your city."
+msgstr "المواعيد بتتحسب على الجهاز ده حسب مدينتك."
+
+msgid "City"
+msgstr "المدينة"
+
+msgid "Starts"
+msgstr "بيبدأ"
+
+msgid "When Be right back begins, counted from the adhan."
+msgstr "إمتى سأعود حالاً يبدأ، من وقت الأذان."
+
+msgid "At the adhan"
+msgstr "مع الأذان"
+
+msgid "5 min after"
+msgstr "بعد 5 دقايق"
+
+msgid "10 min after"
+msgstr "بعد 10 دقايق"
+
+msgid "15 min after"
+msgstr "بعد 15 دقيقة"
+
+msgid "Lasts"
+msgstr "مدته"
+
+msgid "15 minutes"
+msgstr "15 دقيقة"
+
+msgid "20 minutes"
+msgstr "20 دقيقة"
+
+msgid "Fajr"
+msgstr "الفجر"
+
+msgid "Dhuhr"
+msgstr "الضهر"
+
+msgid "Asr"
+msgstr "العصر"
+
+msgid "Maghrib"
+msgstr "المغرب"
+
+msgid "Isha"
+msgstr "العشا"
+
+msgid "Be right back {} to {}"
+msgstr "سأعود حالاً من {} لـ {}"
+
+msgid "Only when you are Available and not in a call or meeting. Busy, Do not disturb, Appear away and Appear offline are never changed, and neither is a status you change yourself while it lasts."
+msgstr "بس لما تكون متاح ومش في call أو meeting. مشغول وعدم الإزعاج والظهور بعيداً والظهور غير متصل عمرها ما بتتغير، وأي status تغيره بنفسك وهو شغال بيفضل زي ما هو."

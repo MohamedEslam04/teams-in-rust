@@ -951,6 +951,8 @@ export component FontSelect inherits VerticalLayout {
     in property <string> value;
     // The entry for value "" (the font default; "Add a language…" for the translation picker).
     in property <string> none-label: @tr("Default");
+    // False when the list is a plain choice of its entries (the city picker): no "" entry.
+    in property <bool> allow-none: true;
     callback picked(string);
     property <bool> open: false;
     // A Tab put the focus on the button: the ring shows (a click does not show it).
@@ -1028,12 +1030,12 @@ export component FontSelect inherits VerticalLayout {
         }
     }
     if root.open: Flickable {
-        height: min(10, root.families.length + 1) * (root.item-height + 2px);
+        height: min(10, root.families.length + (root.allow-none ? 1 : 0)) * (root.item-height + 2px);
         content-height: list.preferred-height;
         list := VerticalLayout {
             width: root.width;
             spacing: Theme.gap-settings-select-list;
-            ThemeOption {
+            if root.allow-none: ThemeOption {
                 c: root.c;
                 group: root.group;
                 label: root.none-label;

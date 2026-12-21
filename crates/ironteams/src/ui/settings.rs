@@ -21,7 +21,7 @@
 //! refresh-license, restart, sign-out, view-account, report-problem, check-now,
 //! release-notes, status, work-location, status-note, notification-style, banner-photo, banner-actions, notify-sound,
 //! meeting-chat, check-spelling, spell-language-add, spell-language-remove, enter-shows,
-//! confirm-leave, desktop-call-window, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
+//! confirm-leave, prayer-on, prayer-city, prayer-start, prayer-lasts, desktop-call-window, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
 //! focus-duration, keyword-add, keyword-remove, open-chat-at, jump-in-list, link-previews, photo-change,
 //! photo-remove, check-updates-menu, beta-updates, crash-reports, restart-update,
 //! media-cache-limit, clear-media-cache, clear-all-cache, delete-update-backups, call-rule
@@ -32,6 +32,7 @@ use crate::backend::Cmd;
 use crate::backend::call_feedback::Ask;
 use crate::backend::expiry;
 use crate::backend::people_presence;
+use crate::backend::prayer::{self, PrayerPrefs, cities};
 use crate::backend::ringtone::RingtoneChoice;
 use crate::backend::settings::{
     self as st, DeviceLists, Local, Look, Oof, OofForm, OpenFilesIn, ServerData, SettingsCmd,
@@ -42,7 +43,7 @@ use crate::update_check::{self, Release};
 use crate::updater::{self, Event, Phase};
 use crate::{
     AppWindow, AppsStore, RailFixed, ReportSentRow, SAccount, SAdjusted, SAppPerm, SBaseRow,
-    SDevice, SEntry, SFind, SNotify, SOption, SOrg, SPairRow, SPerson, STheme, SToggle,
+    SDevice, SEntry, SFind, SNotify, SOption, SOrg, SPairRow, SPerson, SPrayer, STheme, SToggle,
     SettingsStore, Theme,
 };
 use app_store::DevicePermission;

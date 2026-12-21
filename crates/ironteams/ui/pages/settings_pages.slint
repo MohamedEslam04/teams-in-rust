@@ -5,7 +5,7 @@
 // Every page is built from the Settings kit (molecules/settings_kit.slint): sections with a
 // heading over a card, one setting per row, the control on the end side of its row.
 import { Theme } from "../tokens/theme.slint";
-import { SettingsStore, SOption, SNotify } from "../stores/settings_store.slint";
+import { SettingsStore, SOption, SNotify, SPrayer } from "../stores/settings_store.slint";
 import { AccountStore } from "../stores/account_store.slint";
 import { EmojiItem } from "../tokens/types.slint";
 import { PeopleStore } from "../molecules/people.slint";
@@ -101,6 +101,26 @@ component ZonePicker inherits SettingsBlock {
             root.query = "";
             zone-box.text = "";
         }
+    }
+}
+
+// One prayer of today's list: its name and Be right back window, the adhan time at the end. The
+// next one is tinted and bold.
+component PrayerRow inherits SettingsRow {
+    in property <SPrayer> p;
+    pure function name(key: string) -> string {
+        return key == "fajr" ? @tr("Fajr") : key == "dhuhr" ? @tr("Dhuhr") : key == "asr" ? @tr("Asr") : key == "maghrib" ? @tr("Maghrib") : @tr("Isha");
+    }
+    label: root.name(root.p.key);
+    description: (root.p.next ? @tr("Next") + ". " : "") + @tr("Be right back {} to {}", root.p.from, root.p.to);
+    highlight: root.p.next;
+    Text {
+        text: root.p.adhan;
+        color: Theme.fg;
+        font-size: Theme.font-body;
+        font-weight: root.p.next ? Theme.weight-settings-section-title : Theme.weight-settings-nav-item;
+        vertical-alignment: center;
+        accessible-role: none;
     }
 }
 
@@ -254,6 +274,41 @@ export component GeneralPage inherits SettingsSections {
             description: @tr("Automatic replies with a start, an end and a message are an Outlook mailbox setting. The editor opens in your profile menu.");
             button-label: @tr("Schedule");
             clicked => { SettingsStore.open-out-of-office(); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Prayer times");
+        description: @tr("Be right back while you pray, and Available again when the time is up.");
+        SettingsSwitchRow {
+            label: @tr("Change my status at prayer times");
+            description: @tr("Times are worked out on this computer for your city.");
+            checked: SettingsStore.prayer-on;
+            toggled(on) => { SettingsStore.prayer-on = on; SettingsStore.command("prayer-on", on ? "1" : "0"); }
+        }
+        if SettingsStore.prayer-on: FontChoiceRow {
+            label: @tr("City");
+            allow-none: false;
+            families: SettingsStore.prayer-cities;
+            value: SettingsStore.prayer-city;
+            picked(v) => { if (v != "") { SettingsStore.command("prayer-city", v); } }
+        }
+        if SettingsStore.prayer-on: SettingsChoiceRow {
+            label: @tr("Starts");
+            description: @tr("When Be right back begins, counted from the adhan.");
+            options: [{v: "0", l: @tr("At the adhan")}, {v: "5", l: @tr("5 min after")}, {v: "10", l: @tr("10 min after")}, {v: "15", l: @tr("15 min after")}];
+            value: SettingsStore.prayer-start;
+            picked(v) => { SettingsStore.prayer-start = v; SettingsStore.command("prayer-start", v); }
+        }
+        if SettingsStore.prayer-on: SettingsChoiceRow {
+            label: @tr("Lasts");
+            options: [{v: "15", l: @tr("15 minutes")}, {v: "20", l: @tr("20 minutes")}, {v: "30", l: @tr("30 minutes")}];
+            value: SettingsStore.prayer-lasts;
+            picked(v) => { SettingsStore.prayer-lasts = v; SettingsStore.command("prayer-lasts", v); }
+        }
+        // Empty while the switch is off.
+        for row in SettingsStore.prayer-rows: PrayerRow { p: row; }
+        if SettingsStore.prayer-on: SettingsBlock {
+            SettingsNote { text: @tr("Only when you are Available and not in a call or meeting. Busy, Do not disturb, Appear away and Appear offline are never changed, and neither is a status you change yourself while it lasts."); }
         }
     }
     SettingsSection {

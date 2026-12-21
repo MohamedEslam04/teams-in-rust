@@ -86,6 +86,7 @@ pub(crate) mod people_presence;
 mod photo;
 mod picture_window;
 pub(crate) mod pinned_download;
+pub(crate) mod prayer;
 mod quit;
 mod remind;
 mod render;
@@ -938,6 +939,8 @@ impl Engine {
         }
         if on(S::MyPresence) {
             self.start_my_presence();
+            // It sets my status, so it runs where my presence does.
+            self.start_prayer_status();
         }
         if on(S::PeoplePresence) {
             self.start_people_presence();

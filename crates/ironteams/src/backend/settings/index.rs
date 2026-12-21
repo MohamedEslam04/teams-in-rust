@@ -133,6 +133,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "general",
+        "Prayer times",
+        "prayer salah salat adhan azan athan fajr dhuhr asr maghrib isha pray be right back status city cairo الصلاة صلاة اذان أذان الفجر الظهر العصر المغرب العشاء",
+    ),
+    (
+        "general",
         "Use Enter or Spacebar to show content",
         "keyboard arrow keys enter space select open chat list activity",
     ),
