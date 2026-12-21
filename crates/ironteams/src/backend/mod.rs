@@ -101,6 +101,7 @@ pub(crate) mod sounds;
 mod speech;
 mod speech_install;
 mod speech_key;
+mod status_back;
 mod stickers;
 pub(crate) mod storyline;
 mod sync;
@@ -944,6 +945,7 @@ impl Engine {
         }
         if on(S::PeoplePresence) {
             self.start_people_presence();
+            self.start_status_back();
         }
         if on(S::Reminders) {
             self.start_reminders();

@@ -1539,7 +1539,20 @@ impl Server {
             if result.is_ok() { "sent" } else { "failed" },
         );
         match result {
-            Ok(()) => Ok(self.with_update_note(format!("Done.\n{}", draft.preview))),
+            Ok(()) => {
+                let mut answer = format!("Done.\n{}", draft.preview);
+                // A message sent for the user brings them back from a hand-set Be right back or
+                // Appear away: their status goes back to automatic, and the model may say so.
+                if matches!(draft.action, Action::Message { .. })
+                    && let Some(was) = self.gw.reset_status_after_message().await
+                {
+                    answer.push_str(&format!(
+                        "\n\nThe user's status was reset from {} to automatic because a message was sent for them.",
+                        was.label()
+                    ));
+                }
+                Ok(self.with_update_note(answer))
+            }
             Err(e) => Err(format!(
                 "{e} The draft is used up; check the chat before you draft it again."
             )),

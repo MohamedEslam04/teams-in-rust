@@ -26,6 +26,12 @@ pub(super) enum Undo {
     Delete { conv: String, row: Box<MessageRow> },
     /// A chat hidden from the list.
     Hide { conv: String },
+    /// My hand-set status reset by an action of mine (`status_back`): `was` goes back, with its
+    /// end (ms) when it had one.
+    Status {
+        was: teams_proto::status_back::HandSet,
+        until_ms: Option<i64>,
+    },
 }
 
 /// The undo on offer, by the number its notice carries.
@@ -152,6 +158,7 @@ impl Engine {
                 self.show_chat_again(&conv).await;
                 tracing::info!("undo: chat shown again");
             }
+            Undo::Status { was, until_ms } => self.undo_status(was, until_ms).await,
         }
         Ok(())
     }
@@ -278,6 +285,19 @@ mod tests {
             Some(hide("c2")),
             "and the new one still works"
         );
+    }
+
+    #[test]
+    fn a_status_reset_is_undone_with_its_end() {
+        let t0 = Instant::now();
+        let mut s = State::default();
+        let status = Undo::Status {
+            was: teams_proto::status_back::HandSet::BeRightBack,
+            until_ms: Some(42),
+        };
+        let n = s.offer(status.clone(), t0);
+        assert_eq!(s.take(n, t0), Some(status));
+        assert_eq!(s.take(n, t0), None, "taken: a second click does nothing");
     }
 
     #[test]

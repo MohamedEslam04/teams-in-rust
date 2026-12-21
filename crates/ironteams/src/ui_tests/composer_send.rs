@@ -772,3 +772,43 @@ fn the_picker_fits_a_760_by_600_window_and_its_text_stays_inside() {
     super::overflow::assert_texts_inside(&p, "the calendar");
     inside_window(&button(&app, "Back"), "Back");
 }
+
+// --- the status hint: sending puts a hand-set Be right back or Appear away back to automatic ---
+
+#[test]
+fn the_box_warns_while_typing_when_my_status_is_a_hand_set_away() {
+    let h = Harness::new();
+    h.select(BACKEND);
+    let hint = |s: &str| format!("You show as {s}. Sending puts your status back to automatic.");
+    let status = |availability: &str, activity: &str| {
+        UiHandle::new(h.app.as_weak()).me_presence(availability.into(), activity.into());
+        for _ in 0..3 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        }
+    };
+
+    // Be right back, but nothing typed: no line.
+    status("BeRightBack", "");
+    assert!(find_label(&h.app, &hint("Be right back")).is_empty());
+    h.type_in_composer("on my way");
+    assert!(!find_label(&h.app, &hint("Be right back")).is_empty());
+
+    status("Away", "Away");
+    assert!(!find_label(&h.app, &hint("Appear away")).is_empty());
+    assert!(find_label(&h.app, &hint("Be right back")).is_empty());
+
+    // An Away that the idle timer made, Busy, Do not disturb and Available: no line.
+    for (availability, activity) in [
+        ("Away", "Inactive"),
+        ("Busy", ""),
+        ("DoNotDisturb", ""),
+        ("Available", ""),
+    ] {
+        status(availability, activity);
+        assert!(
+            find_label(&h.app, &hint("Appear away")).is_empty()
+                && find_label(&h.app, &hint("Be right back")).is_empty(),
+            "{availability}/{activity}"
+        );
+    }
+}

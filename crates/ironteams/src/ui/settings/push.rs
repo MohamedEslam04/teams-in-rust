@@ -7536,6 +7536,13 @@ pub(in super::super) fn show_my_status(g: &SettingsStore<'_>, presence: &str, ac
     g.set_me_status_label(s(people_presence::status_label(presence, activity)));
     g.set_me_activity(s(activity));
     g.set_me_presence(s(presence));
+    g.set_me_hand_set(s(
+        match teams_proto::status_back::hand_set(presence, activity) {
+            Some(teams_proto::status_back::HandSet::BeRightBack) => "be-right-back",
+            Some(teams_proto::status_back::HandSet::AppearAway) => "appear-away",
+            None => "",
+        },
+    ));
 }
 
 pub(super) fn push_profile(w: &AppWindow, c: &Ctl) {

@@ -636,3 +636,29 @@ export component ScheduledList inherits VerticalLayout {
         }
     }
 }
+
+// Above the box while a message is being typed and my status is a Be right back or Appear away I set
+// by hand: sending puts it back to automatic (backend/status_back.rs).
+export component StatusHint inherits Rectangle {
+    in property <string> status; // "be-right-back" | "appear-away"
+    property <string> label: root.status == "be-right-back" ? @tr("Be right back") : @tr("Appear away");
+    height: 30px;
+    accessible-role: groupbox;
+    accessible-label: @tr("You show as {}. Sending puts your status back to automatic.", root.label);
+    HorizontalLayout {
+        padding-left: Theme.pad-schedule-banner-side;
+        padding-right: Theme.pad-schedule-banner-side;
+        padding-top: Theme.pad-schedule-banner-top;
+        spacing: Theme.gap-schedule-banner;
+        Icon { source: @image-url("../icons/history.svg"); width: 14px; height: 14px; y: 5px; tint: Theme.accent; }
+        Text {
+            text: @tr("You show as {}. Sending puts your status back to automatic.", root.label);
+            color: Theme.fg-muted;
+            font-size: Theme.text-schedule-banner;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            accessible-role: none;
+        }
+    }
+}

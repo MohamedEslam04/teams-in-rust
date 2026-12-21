@@ -28,7 +28,9 @@ mod testing;
 #[cfg(feature = "server")]
 mod transcriber;
 
-pub use access_log::{AUDIT_FILE, hash_id, last_reads};
+pub use access_log::{
+    AUDIT_FILE, STATUS_RESET_FILE, hash_id, last_reads, take_status_reset, write_status_reset,
+};
 pub use connect::{
     CommandChoice, command_for_install, command_for_this_install, setup_text, setup_text_for,
 };

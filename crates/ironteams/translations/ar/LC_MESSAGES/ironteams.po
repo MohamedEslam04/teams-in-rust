@@ -9227,6 +9227,19 @@ msgctxt "look step"
 msgid "Lines with less room between them"
 msgstr "سطور بمسافات أقل بينها"
 
+msgid "You show as {}. Sending puts your status back to automatic."
+msgstr "إنت باين {}. لما تبعت، الـ status هترجع أوتوماتيك."
+
+msgid "Your status is back to automatic (it was Be right back)."
+msgstr "الـ status رجعت أوتوماتيك (كانت سأعود حالاً)."
+
+msgid "Your status is back to automatic (it was Appear away)."
+msgstr "الـ status رجعت أوتوماتيك (كانت الظهور بعيداً)."
+
+msgid "That status had already ended, so it was not put back."
+msgstr "الـ status دي كانت خلصت أصلاً، فمرجعتهاش."
+
+
 # Settings › General › Prayer times.
 msgid "Prayer times"
 msgstr "مواعيد الصلاة"

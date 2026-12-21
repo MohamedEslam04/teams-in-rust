@@ -40,6 +40,7 @@ use stt::db::Status;
 mod meeting_transcripts;
 mod message_actions;
 mod my_day;
+mod status_back;
 mod waiting;
 
 const ALL_TOOLS: [&str; 34] = [

@@ -30,6 +30,33 @@ const READ_TOOLS: [&str; 10] = [
     "my_day",
 ];
 
+/// The note the MCP server leaves when sending a message reset the user's hand-set status
+/// (`<data dir>/status-reset.json`), for the desktop app to show its Undo notice.
+pub const STATUS_RESET_FILE: &str = "status-reset.json";
+
+/// How long a note is still news: the app sees the status change within a minute or so.
+const STATUS_RESET_MAX_AGE_MS: i64 = 3 * 60 * 1000;
+
+/// Leaves the note that the status `availability` (`BeRightBack`, `Away`) was reset at `at_ms`.
+pub fn write_status_reset(data_dir: &Path, availability: &str, at_ms: i64) -> std::io::Result<()> {
+    let note = serde_json::json!({ "availability": availability, "at_ms": at_ms });
+    std::fs::write(data_dir.join(STATUS_RESET_FILE), note.to_string())
+}
+
+/// Takes the note, once: the availability of the status that was reset, when the note is newer
+/// than a few minutes. An old, missing or unreadable note gives `None` (an old one is removed).
+pub fn take_status_reset(data_dir: &Path, now_ms: i64) -> Option<String> {
+    let path = data_dir.join(STATUS_RESET_FILE);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let at = v["at_ms"].as_i64()?;
+    if now_ms.saturating_sub(at) > STATUS_RESET_MAX_AGE_MS {
+        return None;
+    }
+    v["availability"].as_str().map(str::to_string)
+}
+
 /// The truncated SHA-256 of a conversation key, as lowercase hex.
 pub fn hash_id(id: &str) -> String {
     let digest = Sha256::digest(id.as_bytes());
@@ -111,6 +138,29 @@ mod tests {
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
         );
         assert_ne!(hash_id("a"), hash_id("b"));
+    }
+
+    #[test]
+    fn a_status_reset_note_is_taken_once() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(take_status_reset(dir.path(), 1_000), None);
+        write_status_reset(dir.path(), "BeRightBack", 1_000).unwrap();
+        assert_eq!(
+            take_status_reset(dir.path(), 5_000).as_deref(),
+            Some("BeRightBack")
+        );
+        assert_eq!(take_status_reset(dir.path(), 5_000), None);
+    }
+
+    #[test]
+    fn an_old_status_reset_note_is_not_news() {
+        let dir = tempfile::tempdir().unwrap();
+        write_status_reset(dir.path(), "Away", 1_000).unwrap();
+        assert_eq!(
+            take_status_reset(dir.path(), 1_000 + STATUS_RESET_MAX_AGE_MS + 1),
+            None
+        );
+        assert!(!dir.path().join(STATUS_RESET_FILE).exists());
     }
 
     #[test]

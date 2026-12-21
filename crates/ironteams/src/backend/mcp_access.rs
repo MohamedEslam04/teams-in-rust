@@ -572,6 +572,13 @@ impl Engine {
         }
     }
 
+    /// The status the MCP server reset after sending a message for the user: the availability it
+    /// was (`BeRightBack`, `Away`), from the note the server left a moment ago, once.
+    pub(super) fn take_mcp_status_reset(&self) -> Option<String> {
+        let files = self.mcp_view_files()?;
+        mcp::take_status_reset(&files.paths.data_dir, teams_proto::time::now_ms())
+    }
+
     /// Builds the whole view and hands it to the UI.
     pub(super) fn push_ai_access(&self) {
         let (target, meeting, bulk, can_undo_bulk, apps, setup_busy, setup_result) = {

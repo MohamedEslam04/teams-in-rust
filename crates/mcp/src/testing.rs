@@ -408,6 +408,9 @@ pub struct Fake {
     pub meeting_transcript: Mutex<Option<BResult<Option<Vec<Cue>>>>>,
     /// Run once, inside the next meeting transcript request, before it answers.
     pub during_meeting_transcript: Mutex<Option<Hook>>,
+    /// The user's own presence as the service shows it: `(availability, activity)`. None: the
+    /// service knows nothing of the user.
+    pub my_presence: Mutex<Option<(String, String)>>,
 }
 
 impl Fake {
@@ -825,7 +828,20 @@ impl Backend for Fake {
 
     async fn presence(&self, mris: &[String]) -> BResult<Vec<Presence>> {
         self.note(format!("presence {}", mris.join(",")));
-        Ok(vec![])
+        let mine = self.my_presence.lock().unwrap().clone();
+        Ok(mine
+            .filter(|_| mris.iter().any(|m| m == ME))
+            .map(|(availability, activity)| Presence {
+                mri: ME.to_string(),
+                availability,
+                activity,
+                ooo: false,
+                ooo_note: None,
+                note: None,
+                work_location: None,
+            })
+            .into_iter()
+            .collect())
     }
 
     async fn display_names(&self, mris: &[String]) -> BResult<Vec<(String, String)>> {
