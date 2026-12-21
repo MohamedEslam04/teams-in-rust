@@ -31,6 +31,7 @@
 //!   (`read_attachment` with `transcribe`), on the sound alone (an ADTS AAC stream copied from the
 //!   video), keyed by the file's address.
 
+use crate::access_log::write_status_reset;
 use crate::audit::Audit;
 use crate::policy::{
     Decision, Gate, Need, Policy, REFUSAL, REFUSAL_MEETING, Resource, ResourceKind, ScopeId,
@@ -66,6 +67,9 @@ use teams_proto::people::Person;
 use teams_proto::presence::Presence;
 use teams_proto::recaps::{ChatRecording, Cue, parse_recording_message};
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
+use teams_proto::status_back::{
+    Action as StatusAction, Decision as StatusDecision, HandSet, decide,
+};
 use teams_proto::time::now_ms;
 
 /// How many conversations one list call asks Teams for. A list this long may be cut short.
@@ -2833,6 +2837,48 @@ impl Gateway {
             .execute(action, &self.display_name)
             .await
             .map_err(|e| e.text().to_string())
+    }
+
+    /// After a message of the user's was sent (not a reaction, pin or status draft): when the
+    /// user's own status is a hand-set Be right back or Appear away, goes back to the automatic
+    /// status, as the status menu's "Reset status" does, and returns the status that was reset.
+    /// Reads and writes only the user's own status, and tells the model nothing but the name of
+    /// that status. A failure is logged and never fails the send. A note is left for the desktop
+    /// app's Undo notice (`status-reset.json` next to the access log).
+    pub async fn reset_status_after_message(&self) -> Option<HandSet> {
+        let mine = [self.self_mri.clone()];
+        let found = match self.backend.presence(&mine).await {
+            Ok(found) => found,
+            Err(e) => {
+                tracing::warn!(err = e.text(), "mcp: could not read the user's status");
+                return None;
+            }
+        };
+        let me = found.into_iter().find(|p| p.mri == self.self_mri)?;
+        let decision = decide(&me.availability, &me.activity, StatusAction::McpSend);
+        match decision {
+            StatusDecision::Leave(why) => {
+                tracing::info!(reason = why.name(), "mcp: status left as it is");
+                None
+            }
+            StatusDecision::Reset(status) => {
+                tracing::info!(status = status.label(), "mcp: resetting the status");
+                let reset = Action::Presence {
+                    availability: None,
+                    until_iso: None,
+                };
+                if let Err(e) = self.backend.execute(&reset, &self.display_name).await {
+                    tracing::warn!(err = e.text(), "mcp: could not reset the status");
+                    return None;
+                }
+                if let Some(dir) = self.audit.path().parent()
+                    && let Err(e) = write_status_reset(dir, status.availability(), now_ms())
+                {
+                    tracing::warn!(%e, "mcp: could not leave the status note");
+                }
+                Some(status)
+            }
+        }
     }
 
     // ---- many conversations ----

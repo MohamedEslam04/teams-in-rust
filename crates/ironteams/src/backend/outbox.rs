@@ -440,6 +440,9 @@ impl Engine {
     /// or on the next reconnect).
     pub(super) fn enqueue(&self, item: OutboxItem) -> anyhow::Result<()> {
         self.store.lock().unwrap().enqueue(&item)?;
+        // Sending is me being here: a hand-set Be right back or Appear away goes back to
+        // automatic, alongside the send.
+        super::status_back::note(teams_proto::status_back::Action::SendMessage);
         {
             // Our own message always scrolls into view; a window anchored on an older message of
             // its chat goes back to the newest rows for it.

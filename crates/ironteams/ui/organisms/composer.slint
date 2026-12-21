@@ -10,7 +10,7 @@ import { SnippetApi, SnippetItem, SnippetPicker, SnippetStore } from "../molecul
 import { FormatApi, FormatBar, FormatEdit, FormatPreview, FormatToggle } from "composer_format.slint";
 import { ComposerAppsButton } from "composer_apps.slint";
 import { GifPicker, GifStore } from "../molecules/gif_picker.slint";
-import { SendStore, SendButton, SendMenu, SchedulePicker, ScheduleBanner } from "composer_send.slint";
+import { SendStore, SendButton, SendMenu, SchedulePicker, ScheduleBanner, StatusHint } from "composer_send.slint";
 import { SpellApi, SpellOverlay, SpellWord } from "../molecules/spelling.slint";
 import { LineApi, LineEditor } from "../molecules/line_editor.slint";
 import { InlineImageStore } from "../stores/inline_image_store.slint";
@@ -376,6 +376,7 @@ export component Composer inherits Rectangle {
                     remove-attachment(a0) => { root.remove-attachment(a0); }
                 }
                 if SendStore.schedule-at != "" && root.can-schedule && root.in-use: ScheduleBanner { }
+                if root.in-use && !root.inline-edit && root.editing-id == "" && SettingsStore.me-hand-set != "" && composer-input.text != "": StatusHint { status: SettingsStore.me-hand-set; }
                 if root.important || root.urgent: ImportanceTag {
                     important <=> root.important;
                     urgent <=> root.urgent;

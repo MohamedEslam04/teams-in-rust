@@ -49,6 +49,9 @@ export component NoticeBanner inherits Rectangle {
         : root.banner == "This needs a connection to OneDrive or SharePoint" ? @tr("This needs a connection to OneDrive or SharePoint")
         : root.banner == "Your microphone stopped. What was recorded so far is kept." ? @tr("Your microphone stopped. What was recorded so far is kept.")
         : root.banner == "Couldn't convert this file. Save the original instead." ? @tr("Couldn't convert this file. Save the original instead.")
+        : root.banner == "Your status is back to automatic (it was Be right back)." ? @tr("Your status is back to automatic (it was Be right back).")
+        : root.banner == "Your status is back to automatic (it was Appear away)." ? @tr("Your status is back to automatic (it was Appear away).")
+        : root.banner == "That status had already ended, so it was not put back." ? @tr("That status had already ended, so it was not put back.")
         : root.banner;
     property <length> folder-width: max(100px, folder-measure.preferred-width + 16px);
     property <length> browser-width: max(100px, browser-measure.preferred-width + 16px);

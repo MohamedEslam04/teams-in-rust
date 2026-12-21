@@ -281,7 +281,17 @@ impl Engine {
                     Ok(())
                 }));
             }
-            other => self.calls.command(other),
+            other => {
+                if matches!(
+                    other,
+                    CallCmd::JoinNow | CallCmd::JoinDevice | CallCmd::Rejoin
+                ) {
+                    crate::backend::status_back::note(
+                        teams_proto::status_back::Action::JoinMeeting,
+                    );
+                }
+                self.calls.command(other)
+            }
         }
         Ok(None)
     }

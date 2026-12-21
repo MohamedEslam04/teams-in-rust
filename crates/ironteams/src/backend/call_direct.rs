@@ -1219,6 +1219,7 @@ impl Engine {
             (i.id, i.inv.clone(), i.name.clone(), i.mri.clone())
         };
         self.incoming_event(id, IncomingEvent::Accept);
+        super::status_back::note(teams_proto::status_back::Action::AnswerCall);
         let Some(inv) = inv else {
             // Fake invitation (demo and tests).
             self.direct().log.push(format!(
@@ -1704,6 +1705,7 @@ impl Engine {
         });
         drop(c);
         self.push_outgoing(id);
+        super::status_back::note(teams_proto::status_back::Action::PlaceCall);
         // With the camera switched off a Video call still goes through, with audio.
         let asked = with;
         let with = with.or_audio(call::camera::wanted());

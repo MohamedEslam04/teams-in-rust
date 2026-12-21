@@ -101,7 +101,7 @@ impl Engine {
     /// Reads the Teams-side settings and shows them, unless a newer read started meanwhile (an
     /// older read can see the bag from before the latest write). `remember` keeps the
     /// notification settings for the banners.
-    pub(super) async fn settings_reload(self: &Arc<Self>, remember: bool) {
+    pub(in super::super) async fn settings_reload(self: &Arc<Self>, remember: bool) {
         let ticket = self.settings_reads.fetch_add(1, Ordering::SeqCst) + 1;
         let data = self.settings_read().await;
         if self.settings_reads.load(Ordering::SeqCst) != ticket {
@@ -152,11 +152,15 @@ impl Engine {
         }
         let c = &self.client;
         match cmd {
-            SettingsCmd::SetStatus(s, _) if s.is_empty() => c.reset_presence().await?,
+            SettingsCmd::SetStatus(s, _) if s.is_empty() => {
+                c.reset_presence().await?;
+                crate::backend::status_back::remember_set("", None);
+            }
             SettingsCmd::SetStatus(s, until) => {
                 let a = teams_proto::presence::Availability::from_wire(s)
                     .ok_or_else(|| anyhow::anyhow!("unknown status {s}"))?;
                 c.set_presence(a, until.as_deref()).await?;
+                crate::backend::status_back::remember_set(s, until.as_deref());
             }
             SettingsCmd::SetStatusNote(text, until, show) => {
                 c.set_status_note(text.trim(), until.as_deref(), *show)

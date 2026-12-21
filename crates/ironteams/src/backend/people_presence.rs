@@ -319,6 +319,7 @@ impl Engine {
             if !super::away_reads::holds_reads(availability) {
                 self.send_held_reads();
             }
+            self.mcp_reset_seen(previous.as_deref());
         }
         self.mark(|d| {
             d.chats = true;

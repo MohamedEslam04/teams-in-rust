@@ -96,6 +96,10 @@ export global SettingsStore {
     // ("In a call", else the availability's). Both are set together with me-presence (Rust).
     in-out property <string> me-activity;
     in-out property <string> me-status-label;
+    // "be-right-back" | "appear-away" while my status is a Be right back or Appear away I set by hand,
+    // else "". Set with me-presence (Rust, `teams_proto::status_back::hand_set`): the message box warns
+    // that sending puts the status back to automatic.
+    in-out property <string> me-hand-set;
     // "Until 3:45 PM" when the status picked here ends at a set time, else "".
     in-out property <string> me-presence-until;
     in-out property <string> me-work-location; // office | remote | ""
