@@ -4,6 +4,8 @@ IronTeams — an unofficial native Microsoft Teams client written in Rust.
 
 **Website:** [mohamedeslam04.github.io/teams-in-rust](https://mohamedeslam04.github.io/teams-in-rust/) has the downloads for every system and the install guides.
 
+**What is new:** [CHANGELOG.md](CHANGELOG.md) lists what each version added, with the standout features at the top. The notes of each GitHub release are its section of that file.
+
 A lightweight native desktop client for Microsoft Teams on Linux, written in Rust with [Slint](https://slint.dev).
 Formerly called kelma; the repository was `MohamedEslam04/kelma` before it became `teams-in-rust`.
 
@@ -735,6 +737,10 @@ Copies installed from `Setup.exe`, the `.pkg` or the AppImage update themselves
 Copies from the tarball, RPM, Flatpak, AUR or `cargo` never replace themselves. The first
 Velopack release has to be installed by hand once (also by users of an older MSI or `.dmg`);
 every release after it arrives on its own.
+
+Before tagging, add the version's section to `CHANGELOG.md` (`## X.Y.Z - date`, one plain line on what the
+release is about, then bullets of what a user notices): the release notes are taken from it
+(`scripts/release-notes.sh`), and a tag without a section gets only the install note.
 
 To ship a release: `git tag vX.Y.Z && git push --tags`. The release workflow runs fmt, clippy and
 every test on Linux, builds the Linux packages, starts the packaged AppImage with
