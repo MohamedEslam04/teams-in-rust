@@ -134,6 +134,8 @@ pub struct Local {
     pub devices: DevicePrefs,
     pub files: FilesPrefs,
     pub calls: CallsPrefs,
+    /// `prayer.json`: Settings › General › Prayer times.
+    pub prayer: super::super::prayer::PrayerPrefs,
     pub sounds: super::super::sounds::SoundPrefs,
     pub grants: Grants,
     /// `themes.json`: the theme choice, the account and call themes, the fonts and the custom
@@ -210,6 +212,7 @@ impl Local {
             devices: read_json(&dir.join(DEVICES_FILE)),
             files: read_json(&dir.join(FILES_FILE)),
             calls: read_json(&dir.join(CALLS_FILE)),
+            prayer: read_json(&dir.join(super::super::prayer::FILE)),
             sounds: read_json(&dir.join(super::super::sounds::SOUNDS_FILE)),
             grants: Grants::from_json(&perms),
             themes: load_themes(dir),
@@ -309,6 +312,13 @@ impl Local {
         Ok(write_json(
             &self.dir.join(CALLS_FILE),
             &serde_json::to_value(&self.calls)?,
+        )?)
+    }
+
+    pub fn save_prayer(&self) -> anyhow::Result<()> {
+        Ok(write_json(
+            &self.dir.join(super::super::prayer::FILE),
+            &serde_json::to_value(&self.prayer)?,
         )?)
     }
 

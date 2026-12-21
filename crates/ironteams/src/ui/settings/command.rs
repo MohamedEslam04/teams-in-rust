@@ -570,6 +570,41 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_local(w, &c);
             saved(w, r);
         }
+        // General > Prayer times: the switch, the city (as the picker shows it), and the Starts and
+        // Lasts choices.
+        "prayer-on" | "prayer-city" | "prayer-start" | "prayer-lasts" => {
+            let mut c = shared.borrow_mut();
+            let p = &mut c.local.prayer;
+            let minutes = |choices: &[u32]| arg.parse::<u32>().ok().filter(|m| choices.contains(m));
+            match name {
+                "prayer-on" => p.enabled = bit(arg),
+                "prayer-city" => {
+                    if let Some(city) = cities::by_shown(arg) {
+                        p.city = city.name.into();
+                    }
+                }
+                "prayer-start" => {
+                    if let Some(m) = minutes(&prayer::STARTS) {
+                        p.start_after_min = m;
+                    }
+                }
+                _ => {
+                    if let Some(m) = minutes(&prayer::LASTS) {
+                        p.lasts_min = m;
+                    }
+                }
+            }
+            tracing::info!(
+                on = p.enabled,
+                city = %p.city,
+                starts_after_min = p.start_after_min,
+                lasts_min = p.lasts_min,
+                "prayer times setting"
+            );
+            let r = c.local.save_prayer();
+            push_local(w, &c);
+            saved(w, r);
+        }
         // Calls > Call window: the desktop call window while the main window is out of sight.
         "desktop-call-window" => {
             let on = bit(arg);
