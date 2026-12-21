@@ -465,7 +465,10 @@ mod tests {
             c.begin("e", Reason::CardOpened, true, t).is_none(),
             "four are running"
         );
+        // Three run: a drawn person may not take the fourth place, a card may.
         c.finish("a", Outcome::NotModified(v("1")), t);
+        assert!(c.begin("e", Reason::Drawn, true, t).is_none());
+        c.finish("b", Outcome::NotModified(v("1")), t);
         assert!(
             c.begin("e", Reason::Drawn, true, t).is_some(),
             "a place came free"
