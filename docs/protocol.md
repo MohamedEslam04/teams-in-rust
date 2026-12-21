@@ -167,6 +167,12 @@ expires has an `expiry` starting with `9999`. `PUT`s to the same service (`me/fo
   keeps it in memory only and sends it as `Cookie` with the bearer and skypetoken. A 401 asks
   for a new cookie and tries once more; still a 401, and no other picture is asked for in that
   run. UNVERIFIED live: the headers-only form (without the cookie) answered 401.
+- Avatar revalidation (`backend/avatar_refresh.rs`): no trouter event announces a changed picture, so a drawn
+  picture is read again when its last check is over 30 minutes old (once per run, 20 s after start) and at once
+  when its profile card opens. Work accounts send `If-None-Match` / `If-Modified-Since` from the last answer's
+  `ETag` / `Last-Modified` (`mt::avatar_checked`; a 304 has no body). **UNVERIFIED**: whether `profilepicturev2`
+  sends or honours those validators; when it does not, the picture comes back as a 200 and is compared with the
+  stored bytes. Personal (Teams free) accounts always read the picture and compare.
 - Team pictures (channel rows of the chat list, `mt::team_picture`):
   `GET <middleTier>/beta/users/{selfGuid}/profilepicturev2/teams/{groupId}?displayName=<team name>&size=HR196x196`
   (the `size` is an assumption carried over from the user form: if the read fails it is repeated without it),

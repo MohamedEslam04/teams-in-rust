@@ -34,6 +34,7 @@ impl Engine {
             if e.offline.load(Ordering::Relaxed) {
                 return;
             }
+            e.start_avatar_summary();
             match e.client.avatar(&e.me, &e.me, &e.my_name).await {
                 Ok(bytes) => e.keep_my_avatar(Some(bytes)),
                 Err(err) => tracing::debug!(%err, "my photo not read"),
@@ -42,7 +43,7 @@ impl Engine {
     }
 
     /// Keeps `bytes` (a picture, or `None` for no photo) as my avatar and shows it.
-    fn keep_my_avatar(self: &Arc<Self>, bytes: Option<Vec<u8>>) {
+    pub(super) fn keep_my_avatar(self: &Arc<Self>, bytes: Option<Vec<u8>>) {
         let small = bytes.as_deref().and_then(thumbnail_png);
         let px: Option<Pixels> = small.as_deref().and_then(|b| decode_image(b, SIZE, SIZE));
         {
