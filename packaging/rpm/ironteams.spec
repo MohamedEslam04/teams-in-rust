@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.4.2
+Version:        0.4.3
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Mon Dec 21 2026 IronTeams contributors - 0.4.3-1
+- 0.4.3: a long scheduled message no longer fills the whole chat: it shows its first lines (Edit shows all of it), so the messages above it can be scrolled again.
+
 * Mon Dec 21 2026 IronTeams contributors - 0.4.2-1
 - 0.4.2: six new built-in themes in Settings > Appearance (Claude, Claude Night, Linear, GitHub Dark, Notion, Discord). A message scheduled from Claude (MCP) now shows in the chat when you open it again, and edits, undeletes and pins done from another client show up too. Showing the window after a while refreshes the chat list, so read marks from your phone arrive. Faster release builds.
 
