@@ -393,6 +393,18 @@ fn activity_cv() -> String {
 /// is what turns the user Away. One value for the process: the keyboard belongs to the machine.
 static USER_ACTIVE: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(true));
 
+/// The `surl` of the open trouter connection (`None` while there is none): the address the
+/// services that push (presence) are told to deliver to. A new connection has a new one.
+static SURL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn current_surl() -> Option<String> {
+    SURL.lock().unwrap().clone()
+}
+
+fn set_surl(surl: Option<String>) {
+    *SURL.lock().unwrap() = surl;
+}
+
 /// Records whether the user is at the keyboard; a change goes out on every trouter connection at
 /// once, and the current value on every (re)connect. The same value again sends nothing.
 pub fn set_user_active(active: bool) {
@@ -426,6 +438,7 @@ pub async fn run(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>) {
             Ok(()) => "closed".to_string(),
             Err(e) => e.to_string(),
         };
+        set_surl(None);
         if tx.send(TrouterEvent::Disconnected(reason.clone())).is_err() {
             return;
         }
@@ -524,6 +537,7 @@ async fn connect_once(
     client.ensure_fresh().await?;
     let alloc = allocate(client).await?;
     link.step("allocate");
+    set_surl(Some(alloc.surl.clone()));
     let query = connect_query(&alloc, client.epid());
     let base = if alloc.socketio.ends_with('/') {
         alloc.socketio.clone()

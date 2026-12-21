@@ -20,6 +20,10 @@ use serde_json::{Value, json};
 
 /// Presence lookups per request. Teams web uses 200; the service accepts more.
 const LOOKUP_CHUNK: usize = 200;
+/// People per subscribe request (rusty-teams, live-verified).
+const SUBSCRIBE_CHUNK: usize = 200;
+/// The trouter path presence pushes are delivered to, appended to the connection's `surl`.
+const PRESENCE_PUSH_PATH: &str = "unifiedPresenceService";
 /// Expiry Teams sends for a status note that never expires.
 pub const NEVER_EXPIRES: &str = "9999-12-31T23:59:59.999Z";
 /// Suffix on a status note's message that means "show when people message me".
@@ -129,6 +133,35 @@ fn escape(s: &str) -> String {
 /// Body for `getpresence`.
 pub fn lookup_body(mris: &[String]) -> Value {
     Value::Array(mris.iter().map(|m| json!({ "mri": m })).collect())
+}
+
+/// The address the presence service pushes to: the trouter connection's `surl` plus the
+/// presence path (the chat registration on `surl` delivers it).
+pub fn presence_trouter_uri(surl: &str) -> String {
+    format!("{}/{PRESENCE_PUSH_PATH}", surl.trim_end_matches('/'))
+}
+
+/// Body for `pubsub/subscriptions/<endpoint id>`: start pushing these people (`purge` first
+/// drops every earlier subscription of this endpoint).
+pub fn subscribe_body(trouter_uri: &str, mris: &[String], purge: bool) -> Value {
+    json!({
+        "trouterUri": trouter_uri,
+        "shouldPurgePreviousSubscriptions": purge,
+        "subscriptionsToAdd": mris.iter().map(|m| json!({ "mri": m, "source": "ups" })).collect::<Vec<_>>(),
+        "subscriptionsToRemove": [],
+    })
+}
+
+/// The requests a subscription takes: at most [`SUBSCRIBE_CHUNK`] people each, the purge on the
+/// first only. A purge of nobody is still one request.
+pub fn subscribe_chunks(mris: &[String], purge: bool) -> Vec<(&[String], bool)> {
+    if mris.is_empty() {
+        return if purge { vec![(mris, true)] } else { vec![] };
+    }
+    mris.chunks(SUBSCRIBE_CHUNK)
+        .enumerate()
+        .map(|(i, c)| (c, purge && i == 0))
+        .collect()
 }
 
 /// Parses the `getpresence` answer.
@@ -282,6 +315,25 @@ impl Client {
         Ok(out)
     }
 
+    /// Asks the presence service to push these people's changes to the trouter connection `surl`
+    /// belongs to (`purge` drops this endpoint's earlier subscriptions first). UNVERIFIED live
+    /// at the regional service: the path is from Teams web (`ups/<geo>/v1/pubsub/...`) and the
+    /// body from rusty-teams, which subscribes on the global host.
+    pub async fn subscribe_presence(&self, surl: &str, mris: &[String], purge: bool) -> Result<()> {
+        let uri = presence_trouter_uri(surl);
+        let path = format!("pubsub/subscriptions/{}", self.epid());
+        for (chunk, purge) in subscribe_chunks(mris, purge) {
+            self.presence_json(
+                "presence subscribe",
+                Method::POST,
+                &path,
+                Some(&subscribe_body(&uri, chunk, purge)),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Forces our status (visible to everyone). `expiry_iso` ends it automatically.
     pub async fn set_presence(&self, a: Availability, expiry_iso: Option<&str>) -> Result<()> {
         let body = force_availability_body(a, expiry_iso);
@@ -354,6 +406,51 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscribe_body_lists_the_people_and_the_purge_flag() {
+        let ids = vec!["8:orgid:a".to_string(), "8:orgid:b".to_string()];
+        assert_eq!(
+            subscribe_body("https://t/v4/f/x/unifiedPresenceService", &ids, true),
+            json!({
+                "trouterUri": "https://t/v4/f/x/unifiedPresenceService",
+                "shouldPurgePreviousSubscriptions": true,
+                "subscriptionsToAdd": [
+                    {"mri": "8:orgid:a", "source": "ups"},
+                    {"mri": "8:orgid:b", "source": "ups"},
+                ],
+                "subscriptionsToRemove": [],
+            })
+        );
+    }
+
+    #[test]
+    fn the_push_address_is_the_surl_with_the_presence_path_whether_or_not_it_ends_in_a_slash() {
+        assert_eq!(
+            presence_trouter_uri("https://t/v4/f/x/"),
+            "https://t/v4/f/x/unifiedPresenceService"
+        );
+        assert_eq!(
+            presence_trouter_uri("https://t/v4/f/x"),
+            "https://t/v4/f/x/unifiedPresenceService"
+        );
+    }
+
+    #[test]
+    fn a_subscription_goes_out_in_chunks_of_200_and_purges_once() {
+        let ids: Vec<String> = (0..450).map(|i| format!("8:orgid:{i}")).collect();
+        let chunks = subscribe_chunks(&ids, true);
+        let sizes: Vec<usize> = chunks.iter().map(|(c, _)| c.len()).collect();
+        assert_eq!(sizes, [200, 200, 50]);
+        assert_eq!(
+            chunks.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        assert!(subscribe_chunks(&ids, false).iter().all(|(_, p)| !p));
+        // Nobody to add: nothing to send, unless the purge itself is the point.
+        assert!(subscribe_chunks(&[], false).is_empty());
+        assert_eq!(subscribe_chunks(&[], true).len(), 1);
+    }
 
     #[test]
     fn availability_round_trips() {
