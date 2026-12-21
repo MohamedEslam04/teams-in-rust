@@ -205,6 +205,12 @@ impl CallManager {
         self.hub.subscribe_unmatched()
     }
 
+    /// Sends a callback on to where it belongs: the live call of its session, else the
+    /// subscribers of [`Self::subscribe_unmatched`].
+    pub fn route(&self, p: calling::ngc_trouter::CallPush) {
+        self.hub.route(p);
+    }
+
     /// The calling trouter's surl (callback links are built on it), while connected.
     pub fn surl(&self) -> Option<String> {
         self.hub.surl()
