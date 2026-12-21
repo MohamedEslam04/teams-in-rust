@@ -7,6 +7,10 @@ import { EmojiItem, Tokens } from "../tokens/types.slint";
 
 export struct SOption { v: string, l: string }
 // A switch row. `enabled: false` greys it out; `hint` is the second line.
+// One prayer of today's list (Settings › General › Prayer times): `key` is fajr, dhuhr, asr,
+// maghrib or isha; the times are written in the chosen clock format; `next` is the prayer whose
+// Be right back window is on or comes next.
+export struct SPrayer { key: string, adhan: string, from: string, to: string, next: bool }
 export struct SToggle { key: string, label: string, hint: string, on: bool, enabled: bool }
 // A notification type: `value` is banner | feed | off, or "" when Teams has no value yet.
 export struct SNotify { key: string, label: string, group: string, value: string }
@@ -109,6 +113,15 @@ export global SettingsStore {
     // "Reset status after" (never | 30m | 1h | 2h | today | week | custom) and the custom time.
     in-out property <string> status-duration: "never";
     in-out property <string> status-custom;
+    // Settings › General › Prayer times: the switch, the city as shown (in the app's language) and
+    // the cities to pick from, how long after the adhan Be right back starts (0 | 5 | 10 | 15) and how
+    // long it lasts (15 | 20 | 30) in minutes, and today's prayers.
+    in-out property <bool> prayer-on: false;
+    in-out property <string> prayer-city;
+    in-out property <[string]> prayer-cities;
+    in-out property <string> prayer-start: "10";
+    in-out property <string> prayer-lasts: "20";
+    in-out property <[SPrayer]> prayer-rows;
     // The status message's "Clear after" (never | 30m | 1h | 4h | today | week) and "Show when people
     // message me".
     in-out property <string> note-clear-after: "never";

@@ -1582,6 +1582,49 @@ fn the_general_page_confirms_leaving_and_chooses_how_the_arrow_keys_open() {
     assert_eq!(value_of(app, "Settings page"), "Keyboard shortcuts");
 }
 
+/// Settings › General › Prayer times: off until switched on, the city picker and today's five
+/// prayers only while it is on, the choice kept in `prayer.json`.
+#[test]
+fn the_prayer_times_switch_is_off_until_switched_on_and_kept() {
+    let ui = window(Home::new("prayer-times"));
+    let app = &ui.app;
+    let config = ui.home.config_dir();
+    open_page(app, "general");
+    tall_window(app);
+
+    const SWITCH: &str = "Change my status at prayer times";
+    assert!(!checked(app, SWITCH), "off by default");
+    assert!(!text_shown(app, "City"), "no choices while it is off");
+    assert_eq!(store(app).get_prayer_rows().row_count(), 0);
+
+    press(app, SWITCH);
+    assert!(checked(app, SWITCH));
+    assert!(text_shown(app, "City"));
+    let g = store(app);
+    assert!(g.get_prayer_on());
+    assert_eq!(g.get_prayer_city().as_str(), "Cairo");
+    assert_eq!(
+        (g.get_prayer_start().as_str(), g.get_prayer_lasts().as_str()),
+        ("10", "20")
+    );
+    assert_eq!(g.get_prayer_rows().row_count(), 5);
+
+    let saved = Local::load(&config).prayer;
+    assert!(saved.enabled);
+    assert_eq!((saved.start_after_min, saved.lasts_min), (10, 20));
+
+    // The picker hands the city back as shown; a choice that is not on offer is ignored.
+    g.invoke_command("prayer-city".into(), "Luxor".into());
+    g.invoke_command("prayer-lasts".into(), "45".into());
+    g.invoke_command("prayer-start".into(), "5".into());
+    let saved = Local::load(&config).prayer;
+    assert_eq!(
+        (saved.city.as_str(), saved.start_after_min, saved.lasts_min),
+        ("Luxor", 5, 20)
+    );
+    assert_eq!(g.get_prayer_city().as_str(), "Luxor");
+}
+
 /// Spell check languages: the installed dictionaries by name, up to three, the last one kept;
 /// English and Arabic until the user chooses.
 #[test]

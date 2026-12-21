@@ -7190,6 +7190,38 @@ fn sent_time(iso: &str) -> String {
     }
 }
 
+/// Settings › General › Prayer times: the choices, and today's prayers while the switch is on (the
+/// city names are in the app's language; the page's commands take them back as shown).
+fn push_prayer(g: &SettingsStore<'_>, p: &PrayerPrefs) {
+    let arabic = appearance::language::current().tag.starts_with("ar");
+    g.set_prayer_on(p.enabled);
+    g.set_prayer_city(s(cities::shown(cities::by_name(&p.city), arabic)));
+    g.set_prayer_cities(model(
+        cities::CITIES
+            .iter()
+            .map(|c| s(cities::shown(c, arabic)))
+            .collect(),
+    ));
+    g.set_prayer_start(s(p.start_after_min.to_string()));
+    g.set_prayer_lasts(s(p.lasts_min.to_string()));
+    let rows = if p.enabled {
+        prayer::day_rows(p, teams_proto::time::now_ms() / 1000)
+    } else {
+        Vec::new()
+    };
+    g.set_prayer_rows(model(
+        rows.into_iter()
+            .map(|r| SPrayer {
+                key: s(r.key),
+                adhan: s(r.adhan),
+                from: s(r.from),
+                to: s(r.to),
+                next: r.next,
+            })
+            .collect(),
+    ));
+}
+
 /// Pushes every local preference into `SettingsStore`.
 pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     push_rail(w, &c.local.rail);
@@ -7295,6 +7327,7 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_push_to_talk(l.calls.push_to_talk);
     g.set_confirm_leave(l.calls.confirm_leave);
     g.set_desktop_call_window(l.calls.desktop_window);
+    push_prayer(&g, &l.prayer);
     g.set_desktop_call_unavailable(crate::ui::desktop_call::unavailable().into());
     crate::ui::desktop_call::set_enabled(l.calls.desktop_window);
     g.set_ringtone(s(l.calls.ringtone.slug()));
