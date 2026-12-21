@@ -794,6 +794,23 @@ fn a_message_arriving_while_the_window_is_anchored_is_counted_and_moves_nothing(
     assert_eq!(listed(&h.app).last().map(String::as_str), Some("live-2"));
 }
 
+#[test]
+fn an_edit_of_the_newest_message_from_another_client_changes_the_chat_list_preview() {
+    let (h, _) = harness(&old_notes(5));
+    let now = teams_proto::time::now_ms();
+    let mut m = live_note("live-1", "8:orgid:sara", now + 1000);
+    h.rt.block_on(async { h.engine.test_live_message(m.clone()) });
+    let first = h.engine.test_preview(NOTES).unwrap();
+    assert!(first.contains("just now"), "{first}");
+
+    // The phone (or the AI helper) edits it: the same message, new text, edit time.
+    m.content = "<p>fixed typo</p>".into();
+    m.edited_ms = Some(now + 5000);
+    h.rt.block_on(async { h.engine.test_live_message(m) });
+    let after = h.engine.test_preview(NOTES).unwrap();
+    assert!(after.contains("fixed typo"), "{after}");
+}
+
 // ---- the button bar ------------------------------------------------------------------
 
 /// The buttons sit in a bar under the list, in the layout flow: the list ends above the bar and

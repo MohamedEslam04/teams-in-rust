@@ -103,6 +103,13 @@ impl Engine {
         }
     }
 
+    /// Tests: the chat-list preview the store holds for `conv`.
+    #[cfg(test)]
+    pub(crate) fn test_preview(&self, conv: &str) -> Option<String> {
+        let st = self.store.lock().unwrap();
+        st.conversation(conv).ok().flatten().map(|c| c.last_preview)
+    }
+
     /// Tests: a message pushed live, as the live connection delivers it.
     #[cfg(test)]
     pub(crate) fn test_live_message(self: &Arc<Self>, m: Message) {
@@ -221,9 +228,10 @@ impl Engine {
                     &preview_of(&m, &self.me),
                     unread,
                 );
-            } else if existed && m.deleted && m.is_chat_content() {
-                // A delete arrives as an update of a message we already have. When it was the
-                // newest one the chat list must read "deleted" too (older ones change nothing).
+            } else if existed && m.is_chat_content() {
+                // A delete, an edit or an undelete arrives as an update of a message we already
+                // have. When it was the newest one the chat list must read it too (older ones
+                // change nothing: the store only rewrites the row stamped with this time).
                 let _ =
                     st.refresh_preview(&m.conversation_id, m.compose_ms, &preview_of(&m, &self.me));
             }
