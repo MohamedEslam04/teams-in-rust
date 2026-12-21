@@ -1009,6 +1009,7 @@ impl Engine {
                     // Once per account: the Linear links already in the cache teach the ticket
                     // ids their workspace.
                     e.tickets_backfill().await;
+                    e.probe_saved_list().await;
                 }
                 Err(err) => {
                     tracing::error!(%err, "initial sync failed");
