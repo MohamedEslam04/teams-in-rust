@@ -1671,6 +1671,23 @@ fn video_source_request_fb(parsed: &Parsed) -> bool {
     })
 }
 
+/// Whether `sdp` has a live (port not 0) `m=x-data` line.
+pub fn has_live_data_line(sdp: &str) -> bool {
+    Parsed::new(sdp)
+        .sections
+        .iter()
+        .any(|s| MediaLine::parse(&s[0]).is_some_and(|m| m.kind == DATA_KIND && m.port != "0"))
+}
+
+/// Whether `offer` is a native Teams client's 1:1 offer (a video line takes RTCP source
+/// requests, `a=rtcp-fb:* x-message app … src`) with a live data line (`data_2`, SCTP). Every share a native caller started in a peer-to-peer call
+/// failed (2026-12-09 to 2026-12-21): its sender never sent (`SR packets=0`), and each time it
+/// offered this line ~1.5 s after the share's re-offer and we declined it. A media server's or a
+/// browser's offer is never one.
+pub fn native_data_offer(offer: &str) -> bool {
+    video_source_request_fb(&Parsed::new(offer)) && has_live_data_line(offer)
+}
+
 /// A line of the other side's 1:1 offer whose video we ask for with an RTCP video source request
 /// ([`super::source_request`]): see [`source_request_lines`].
 #[derive(Debug, Clone, PartialEq, Eq)]

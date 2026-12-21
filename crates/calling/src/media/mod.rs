@@ -112,6 +112,11 @@ pub struct MediaOptions {
     /// it) and answer the `x-data` line with it, for a meeting's live captions. Off (the default)
     /// the `x-data` line is declined.
     pub data_channel: bool,
+    /// Answer a native Teams client's 1:1 data line (`data_2`, [`sdp::native_data_offer`]) with
+    /// SCTP instead of declining it, and log every data channel it opens and every message on
+    /// it (nothing is handed on). An experiment: a native caller's share never sent in a
+    /// peer-to-peer call, and it asks for this line each time. Off (the default) it is declined.
+    pub native_data: bool,
     /// Receive-only `main-video` lines after the video lines: a meeting's gallery, one
     /// participant's camera each once subscribed (`applyChannelParameters`). 0 (the default):
     /// none. Only for our own offer (a meeting join); UNVERIFIED live.
@@ -139,6 +144,7 @@ impl Default for MediaOptions {
             relay_only: false,
             video: Vec::new(),
             data_channel: false,
+            native_data: false,
             receive_slots: 0,
             layout: VideoLayout::default(),
         }
@@ -216,6 +222,8 @@ pub struct MediaSession {
     state: Arc<StateTx>,
     /// Whether the session has the data channel (and answers the `x-data` line with it).
     data: bool,
+    /// [`MediaOptions::native_data`].
+    native_data: bool,
     /// The data channel, for sending (remote control input, UNVERIFIED).
     data_channel: Option<Arc<dyn DataChannel>>,
     /// The Teams SDP that last settled the session (our answer, or the answer to our offer):
@@ -440,6 +448,7 @@ impl MediaSession {
             gathered: gathered_tx,
             speakers: Arc::new(speakers_tx),
             data: options.data_channel.then(|| data_tx.clone()),
+            native_data: options.native_data,
             formats: Arc::clone(&formats),
             not_audio: Arc::clone(&not_audio),
             dtmf_format: Arc::clone(&dtmf_format),
@@ -554,6 +563,7 @@ impl MediaSession {
                 gathered,
                 state,
                 data: options.data_channel,
+                native_data: options.native_data,
                 data_channel,
                 negotiated: Mutex::new(None),
                 answered: Mutex::new(None),
@@ -754,10 +764,16 @@ impl MediaSession {
     /// Takes the other side's answer to [`Self::create_offer`].
     pub async fn set_answer(&self, answer: &str) -> Result<()> {
         let roles = self.kept_roles();
-        let desc = RTCSessionDescription::answer(sdp::from_teams_with_data(
-            answer, &roles, false, self.data,
-        )?)
-        .map_err(media_err("parse answer"))?;
+        // A native peer's data line we took ([`Self::accept_offer`]) is in our re-offer, and its
+        // answer must keep it.
+        let data = self.data
+            || (self.native_data
+                && lock(&self.offered)
+                    .as_deref()
+                    .is_some_and(sdp::has_live_data_line));
+        let desc =
+            RTCSessionDescription::answer(sdp::from_teams_with_data(answer, &roles, false, data)?)
+                .map_err(media_err("parse answer"))?;
         self.pc
             .set_remote_description(desc)
             .await
@@ -799,10 +815,14 @@ impl MediaSession {
             ));
         }
         let roles = self.kept_roles();
-        let desc = RTCSessionDescription::offer(sdp::from_teams_with_data(
-            offer, &roles, true, self.data,
-        )?)
-        .map_err(media_err("parse offer"))?;
+        let native_data = !self.data && self.native_data && sdp::native_data_offer(offer);
+        if native_data {
+            tracing::info!("native peer's data line answered with SCTP (IRONTEAMS_P2P_DATA)");
+        }
+        let data = self.data || native_data;
+        let desc =
+            RTCSessionDescription::offer(sdp::from_teams_with_data(offer, &roles, true, data)?)
+                .map_err(media_err("parse offer"))?;
         // webrtc-rs gives an offered line to a receive-only line of ours first: the gallery slots
         // would take the first `main-video` lines and the camera the last. The web client and
         // rusty-teams (libwebrtc) send the camera on the first, so while the offer places the
@@ -827,7 +847,7 @@ impl MediaSession {
             .await
             .map_err(media_err("create answer"))?;
         let local = self.set_local(answer).await?;
-        let answer = sdp::to_teams_answer_with_data(&local, offer, &roles, self.data);
+        let answer = sdp::to_teams_answer_with_data(&local, offer, &roles, data);
         self.set_negotiated(&answer);
         self.set_formats(&answer).await;
         // As webrtc-rs answered: a 1:1 call's lines are rewritten after (`sdp::direct_answer`).
@@ -1522,6 +1542,67 @@ async fn read_data_channel(channel: Arc<dyn DataChannel>, to: mpsc::Sender<Vec<u
     tracing::debug!(%label, "data channel closed");
 }
 
+/// How much of a native peer's data channel message [`log_data_channel`] writes.
+const DATA_LOG_BYTES: usize = 200;
+/// [`log_data_channel`] writes every message up to this many, then one in [`DATA_LOG_EVERY`].
+const DATA_LOG_ALL: u64 = 1000;
+const DATA_LOG_EVERY: u64 = 100;
+
+/// Logs a channel a native peer opened on its 1:1 data line ([`MediaOptions::native_data`]):
+/// what it is, when it opens and closes, and each message (size and its first
+/// [`DATA_LOG_BYTES`], as text, and in hex unless it is UTF-8). Nothing is answered or handed
+/// on: what Teams sends there is unknown (it may be how a native sender is asked for its share).
+async fn log_data_channel(channel: Arc<dyn DataChannel>) {
+    let label = channel.label().await.unwrap_or_default();
+    let protocol = channel.protocol().await.unwrap_or_default();
+    let ordered = channel.ordered().await.unwrap_or_default();
+    let negotiated = channel.negotiated().await.unwrap_or_default();
+    tracing::info!(
+        %label,
+        %protocol,
+        ordered,
+        negotiated,
+        "native peer data channel: opened by them"
+    );
+    let mut count = 0u64;
+    while let Some(event) = channel.poll().await {
+        match event {
+            DataChannelEvent::OnOpen => {
+                tracing::info!(%label, %protocol, "native peer data channel: open");
+            }
+            DataChannelEvent::OnMessage(m) => {
+                count += 1;
+                if count > DATA_LOG_ALL && !count.is_multiple_of(DATA_LOG_EVERY) {
+                    continue;
+                }
+                let head = &m.data[..m.data.len().min(DATA_LOG_BYTES)];
+                // Text when the whole message is UTF-8, else its first bytes in hex (and as text,
+                // undecodable bytes replaced, for any JSON inside Teams' framing).
+                let hex = if std::str::from_utf8(&m.data).is_ok() {
+                    String::new()
+                } else {
+                    wire_log::hex(head)
+                };
+                tracing::info!(
+                    %label,
+                    n = count,
+                    size = m.data.len(),
+                    is_string = m.is_string,
+                    text = ?String::from_utf8_lossy(head),
+                    %hex,
+                    "native peer data channel: message"
+                );
+            }
+            DataChannelEvent::OnError => {
+                tracing::info!(%label, "native peer data channel: error");
+            }
+            DataChannelEvent::OnClose => break,
+            _ => {}
+        }
+    }
+    tracing::info!(%label, messages = count, "native peer data channel: closed");
+}
+
 struct Handler {
     /// The peer connection, once built: a remote track's line (its mid) is looked up there.
     pc: Arc<OnceLock<Weak<dyn PeerConnection>>>,
@@ -1532,6 +1613,8 @@ struct Handler {
     speakers: Arc<watch::Sender<Vec<u32>>>,
     /// Where data-channel messages go, when the session has the data channel.
     data: Option<mpsc::Sender<Vec<u8>>>,
+    /// [`MediaOptions::native_data`]: a channel a native peer opens is logged.
+    native_data: bool,
     /// What the incoming audio is, by payload type.
     formats: Formats,
     /// Payload types that are no audio, dropped on the audio track.
@@ -1593,6 +1676,8 @@ impl PeerConnectionEventHandler for Handler {
     async fn on_data_channel(&self, channel: Arc<dyn DataChannel>) {
         if let Some(to) = self.data.clone() {
             tokio::spawn(read_data_channel(channel, to));
+        } else if self.native_data {
+            tokio::spawn(log_data_channel(channel));
         }
     }
 

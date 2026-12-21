@@ -43,6 +43,12 @@ fn wanted_by(v: Option<&std::ffi::OsStr>) -> bool {
     v.is_none_or(|v| v != "0")
 }
 
+/// Whether a native Teams caller's 1:1 data line is answered (`MediaOptions::native_data`, an
+/// experiment for its share that never sends peer to peer). On unless `IRONTEAMS_P2P_DATA=0`.
+pub fn p2p_data_wanted() -> bool {
+    wanted_by(compat::var_os("IRONTEAMS_P2P_DATA").as_deref())
+}
+
 /// Whether a capture error is the missing `gst-launch-1.0` (GStreamer is not installed).
 pub(super) fn gstreamer_missing(e: &str) -> bool {
     e.contains("(GStreamer) not started")
@@ -77,7 +83,8 @@ pub fn capture_error_text(e: &str) -> String {
 }
 
 /// The media options of a call's session: audio, plus the camera's main-video line when
-/// [`super::camera::wanted`] and the sharing line when [`wanted`].
+/// [`super::camera::wanted`] and the sharing line when [`wanted`]; a native caller's data line is
+/// answered when [`p2p_data_wanted`] (only a native client's 1:1 offer has one it takes).
 pub fn media_options() -> MediaOptions {
     let mut video = Vec::new();
     if super::camera::wanted() {
@@ -88,6 +95,7 @@ pub fn media_options() -> MediaOptions {
     }
     MediaOptions {
         video,
+        native_data: p2p_data_wanted(),
         ..MediaOptions::default()
     }
 }
