@@ -286,6 +286,18 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     about a minute. For a 1:1 call a Teams desktop user places to you, IronTeams now answers the
     caller's data line instead of declining it, as an experiment to get their share to arrive;
     start IronTeams with `IRONTEAMS_P2P_DATA=0` to go back to declining it. Not yet confirmed live.
+  - prayer times (0.4.6), in Settings > General: pick your city and, at each prayer, your status
+    becomes Be right back (10 minutes after the adhan, for 20 minutes; both can be changed), then
+    goes back to Available by itself. Only while you are Available; skipped in a call or meeting.
+    Off until you switch it on. Not yet confirmed live.
+  - your status follows what you do (0.4.6): with Be right back or Appear away set by hand, sending
+    a message (also from an AI app through MCP), answering or placing a call or joining a meeting
+    puts your status back to automatic, so people see Available, In a call or In a meeting. A line
+    above the message box says so while you type, and the notice after it has Undo. Busy, Do not
+    disturb and Appear offline stay as they are. Not yet confirmed live.
+  - live presence and pictures (0.4.6): the dots on people's photos change within seconds of their
+    status changing (IronTeams now asks Teams to push them), and a changed profile picture shows
+    within about half an hour, or at once when you open that person's card. Not yet confirmed live.
   - links (0.2.18) are sent as real links, so they can be clicked in Teams and every other client,
     and the composer's preview shows the message the way Teams will show it; since 0.2.19 they go
     out exactly as Teams web sends them, so a click in Teams web opens a new tab
@@ -986,4 +998,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit c2042fc0 ("Merge pull request #420: release 0.4.4", 2026-12-21)
+Docs synced to commit 82dc8165 ("Merge pull request #427: time format test survives a parallel switch to Arabic", 2026-12-21)
