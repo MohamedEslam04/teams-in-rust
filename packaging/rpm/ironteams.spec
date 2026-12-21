@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.4.1
+Version:        0.4.2
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Mon Dec 21 2026 IronTeams contributors - 0.4.2-1
+- 0.4.2: six new built-in themes in Settings > Appearance (Claude, Claude Night, Linear, GitHub Dark, Notion, Discord). A message scheduled from Claude (MCP) now shows in the chat when you open it again, and edits, undeletes and pins done from another client show up too. Showing the window after a while refreshes the chat list, so read marks from your phone arrive. Faster release builds.
+
 * Sun Dec 20 2026 IronTeams contributors - 0.4.1-1
 - 0.4.1: the 0.4.0 release, complete for Linux (0.4.0 went out without its Linux build). No change to the app.
 
