@@ -70,6 +70,7 @@ impl Engine {
             match ev {
                 TrouterEvent::Connected => {
                     self.connected.store(true, Ordering::Relaxed);
+                    super::people_presence::trouter_up();
                     self.ui.connected(true);
                     // Anything sent while offline goes out now, in order.
                     let e = self.clone();
@@ -94,6 +95,7 @@ impl Engine {
                     });
                 }
                 TrouterEvent::Disconnected(_) => {
+                    super::people_presence::trouter_down();
                     was_disconnected = true;
                     self.connected.store(false, Ordering::Relaxed);
                     self.ui.connected(false);

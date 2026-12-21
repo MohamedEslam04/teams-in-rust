@@ -3,12 +3,14 @@
 //! The chat list, the message list (each author's photo), the chat header and the people lists
 //! ask for the people they draw ([`want`]). Someone asked for the first time is looked up soon
 //! after (one batch for everyone new, so opening a chat costs one request); everyone is looked up
-//! again once a minute in batches, and the presence pushes from trouter apply at once. A change
-//! redraws the chat list, the messages and the header. Our own availability goes to the photo at
-//! the top right.
+//! again in batches (every minute, every five once subscribed), and the presence pushes from
+//! trouter apply at once. The service pushes only to people it was asked to ([`subscription_plan`]):
+//! everyone wanted is subscribed on each trouter connection. A change redraws the chat list, the
+//! messages and the header. Our own availability goes to the photo at the top right.
 
 use super::Engine;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,15 +27,48 @@ struct Cache {
     fresh: HashSet<String>,
     /// Our own MRI (`""` before the lookup loop starts), for [`refresh_mine`].
     mine: String,
+    /// When each wanted person was last asked for (a counter value), to keep the most recent
+    /// ones when more are wanted than the subscription holds.
+    recent: HashMap<String, u64>,
+    clock: u64,
+    /// Who the service pushes for on the current trouter connection.
+    subscribed: HashSet<String>,
+    /// A subscribe went through on the current trouter connection (the next one adds only).
+    synced: bool,
+    /// Counts trouter connections: a subscribe that finishes after a new one began is stale.
+    connection: u64,
 }
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
 /// Wakes the lookup loop when someone new is wanted.
 static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
-/// Everyone wanted is looked up again this often.
+/// Wakes the subscription loop: someone new is wanted, or trouter connected.
+static SUBSCRIBE_WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// The service pushes for everyone wanted: the full round can be rare.
+static PUSHING: AtomicBool = AtomicBool::new(false);
+/// A failed subscribe is logged at WARN once, until one goes through.
+static SUBSCRIBE_WARNED: AtomicBool = AtomicBool::new(false);
+/// Presence pushes applied since the last summary line.
+static PUSHES: AtomicU64 = AtomicU64::new(0);
+/// Everyone wanted is looked up again this often until the service pushes for them.
 const REFRESH: Duration = Duration::from_secs(60);
+/// The same once subscribed: the safety net for a push that never came.
+const REFRESH_PUSHED: Duration = Duration::from_secs(300);
+/// The most people a subscription holds (Teams web subscribes a few hundred).
+const SUBSCRIBE_CAP: usize = 600;
+/// How often the number of pushes is logged.
+const SUMMARY_EVERY: Duration = Duration::from_secs(600);
 /// After a wake, how long the loop waits for the rest of the people a screen asks for.
 const GATHER: Duration = Duration::from_millis(300);
+
+/// How often everyone is looked up again.
+fn refresh() -> Duration {
+    if PUSHING.load(Ordering::Relaxed) {
+        REFRESH_PUSHED
+    } else {
+        REFRESH
+    }
+}
 
 fn with<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
     let mut g = CACHE.lock().unwrap();
@@ -43,6 +78,14 @@ fn with<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
 /// The person's availability as last seen (`""` when unknown), and asks for it from now on.
 pub fn want(mri: &str) -> String {
     let (known, new) = with(|c| {
+        c.clock += 1;
+        let now = c.clock;
+        match c.recent.get_mut(mri) {
+            Some(at) => *at = now,
+            None => {
+                c.recent.insert(mri.to_string(), now);
+            }
+        }
         let new = c.wanted.insert(mri.to_string());
         if new {
             c.fresh.insert(mri.to_string());
@@ -51,6 +94,7 @@ pub fn want(mri: &str) -> String {
     });
     if new {
         WAKE.notify_one();
+        SUBSCRIBE_WAKE.notify_one();
     }
     known
 }
@@ -180,6 +224,66 @@ pub fn work_location_label(pin: Option<&str>) -> &'static str {
     }
 }
 
+/// What one subscribe request does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Plan {
+    /// Drops every earlier subscription of this endpoint first.
+    purge: bool,
+    add: Vec<String>,
+}
+
+/// Whom to subscribe next. `wanted` holds each person with when they were last wanted (higher is
+/// later). Only the `cap` most recent are subscribed. A connection that has not subscribed yet
+/// (the first, or after a reconnect: the service keeps nothing for a new trouter address) purges
+/// and takes everyone; so does a subscription that would outgrow the cap, which drops the least
+/// recently wanted. Otherwise only the people not subscribed yet are added.
+fn subscription_plan(
+    mut wanted: Vec<(String, u64)>,
+    subscribed: &HashSet<String>,
+    synced: bool,
+    cap: usize,
+) -> Plan {
+    wanted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    wanted.truncate(cap);
+    let all: Vec<String> = wanted.into_iter().map(|(m, _)| m).collect();
+    let missing: Vec<String> = all
+        .iter()
+        .filter(|m| !subscribed.contains(*m))
+        .cloned()
+        .collect();
+    if !synced || subscribed.len() + missing.len() > cap {
+        Plan {
+            purge: true,
+            add: all,
+        }
+    } else {
+        Plan {
+            purge: false,
+            add: missing,
+        }
+    }
+}
+
+/// The trouter connection is up (a new address): the next subscribe starts from scratch, and
+/// everyone is looked up once, since the pushes of the time between were lost.
+pub fn trouter_up() {
+    PUSHING.store(false, Ordering::Relaxed);
+    with(|c| {
+        c.connection += 1;
+        c.subscribed.clear();
+        c.synced = false;
+        let wanted = c.wanted.clone();
+        c.fresh.extend(wanted);
+    });
+    SUBSCRIBE_WAKE.notify_one();
+    WAKE.notify_one();
+}
+
+/// The trouter connection is down: nothing is pushed until it is back and subscribed again.
+pub fn trouter_down() {
+    PUSHING.store(false, Ordering::Relaxed);
+}
+
 /// What woke the lookup loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Round {
@@ -244,6 +348,7 @@ impl Engine {
         for mri in e.watched_people() {
             want(&mri);
         }
+        tokio::spawn(e.clone().subscription_loop());
         tokio::spawn(async move {
             loop {
                 let round = tokio::select! {
@@ -252,9 +357,13 @@ impl Engine {
                         Round::Fresh
                     }
                     // Out of sight the round waits for the window to be shown, then runs at once.
-                    _ = e.visible_tick(REFRESH) => Round::All,
-                    _ = e.hidden_tick(REFRESH) => Round::Hidden,
+                    _ = e.visible_tick(refresh()) => Round::All,
+                    _ = e.hidden_tick(refresh()) => Round::Hidden,
                 };
+                // A subscribe that failed is tried again with each round.
+                if !PUSHING.load(Ordering::Relaxed) {
+                    SUBSCRIBE_WAKE.notify_one();
+                }
                 let people = match who(round, e.is_visible()) {
                     Who::Nobody => continue,
                     Who::New => take(false),
@@ -289,8 +398,95 @@ impl Engine {
         });
     }
 
+    /// Asks the service to push the wanted people's presence to the open trouter connection,
+    /// whoever is newly wanted and everyone after a reconnect (see [`subscription_plan`]). Pushes
+    /// are applied whether the window is in sight or not; the render loop holds the redraw.
+    async fn subscription_loop(self: Arc<Self>) {
+        let mut summary = tokio::time::interval(SUMMARY_EVERY);
+        summary.tick().await;
+        loop {
+            tokio::select! {
+                _ = SUBSCRIBE_WAKE.notified() => {
+                    // The rest of the people a screen asks for come with it.
+                    tokio::time::sleep(GATHER).await;
+                }
+                _ = summary.tick() => {
+                    let n = PUSHES.swap(0, Ordering::Relaxed);
+                    let subscribed = with(|c| c.subscribed.len());
+                    tracing::info!("presence pushes n={n} subscribed={subscribed}");
+                    continue;
+                }
+            }
+            // Nothing is pushed while disconnected; `trouter_up` wakes this loop again.
+            if !self.connected.load(Ordering::Relaxed) {
+                continue;
+            }
+            let Some(surl) = teams_proto::trouter::current_surl() else {
+                continue;
+            };
+            let (connection, plan) = with(|c| {
+                let wanted = c.recent.iter().map(|(m, t)| (m.clone(), *t)).collect();
+                (
+                    c.connection,
+                    subscription_plan(wanted, &c.subscribed, c.synced, SUBSCRIBE_CAP),
+                )
+            });
+            if plan.add.is_empty() {
+                continue;
+            }
+            match self
+                .client
+                .subscribe_presence(&surl, &plan.add, plan.purge)
+                .await
+            {
+                Ok(()) => {
+                    let applied = with(|c| {
+                        // A new connection began meanwhile: its own subscribe follows.
+                        if c.connection != connection {
+                            return false;
+                        }
+                        if plan.purge {
+                            c.subscribed.clear();
+                        }
+                        c.subscribed.extend(plan.add.iter().cloned());
+                        c.synced = true;
+                        // One lookup of them after subscribing: the pushes carry changes only,
+                        // and any made before the subscription went through were missed.
+                        c.fresh.extend(plan.add.iter().cloned());
+                        true
+                    });
+                    tracing::info!(
+                        count = plan.add.len(),
+                        purge = plan.purge,
+                        status = "ok",
+                        "presence: subscribed"
+                    );
+                    if applied {
+                        SUBSCRIBE_WARNED.store(false, Ordering::Relaxed);
+                        PUSHING.store(true, Ordering::Relaxed);
+                        WAKE.notify_one();
+                    }
+                }
+                Err(err) => {
+                    PUSHING.store(false, Ordering::Relaxed);
+                    if SUBSCRIBE_WARNED.swap(true, Ordering::Relaxed) {
+                        tracing::debug!(%err, "presence: subscribe failed again");
+                    } else {
+                        tracing::warn!(
+                            %err,
+                            count = plan.add.len(),
+                            purge = plan.purge,
+                            "presence: subscribe failed, looking up every minute instead"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// A presence push from trouter.
     pub(super) fn on_presence(self: &Arc<Self>, mri: &str, availability: &str, activity: &str) {
+        PUSHES.fetch_add(1, Ordering::Relaxed);
         self.apply_presence(mri, availability, activity);
     }
 
@@ -474,6 +670,86 @@ mod tests {
         assert_eq!(who(Round::All, false), Who::Mine);
         // The window came back while the hidden minute ended.
         assert_eq!(who(Round::Hidden, true), Who::Nobody);
+    }
+
+    fn people(ids: &[(&str, u64)]) -> Vec<(String, u64)> {
+        ids.iter().map(|(m, t)| (m.to_string(), *t)).collect()
+    }
+
+    fn set_of(ids: &[&str]) -> HashSet<String> {
+        ids.iter().map(|m| m.to_string()).collect()
+    }
+
+    #[test]
+    fn the_first_subscribe_on_a_connection_purges_and_takes_everyone() {
+        let plan = subscription_plan(people(&[("a", 1), ("b", 2)]), &set_of(&[]), false, 600);
+        assert!(plan.purge);
+        assert_eq!(plan.add, ["b", "a"], "the most recently wanted first");
+    }
+
+    #[test]
+    fn after_a_reconnect_everyone_is_subscribed_again_even_if_they_were_before() {
+        // `trouter_up` empties the subscribed set and clears `synced`.
+        let plan = subscription_plan(people(&[("a", 1), ("b", 2)]), &set_of(&[]), false, 600);
+        assert!(plan.purge);
+        assert_eq!(plan.add.len(), 2);
+        // Even a stale set does not matter while not synced.
+        let plan = subscription_plan(people(&[("a", 1)]), &set_of(&["a"]), false, 600);
+        assert!(plan.purge);
+        assert_eq!(plan.add, ["a"]);
+    }
+
+    #[test]
+    fn once_synced_only_the_newly_wanted_are_added_without_a_purge() {
+        let plan = subscription_plan(
+            people(&[("a", 1), ("b", 2), ("c", 3)]),
+            &set_of(&["a", "b"]),
+            true,
+            600,
+        );
+        assert_eq!(
+            plan,
+            Plan {
+                purge: false,
+                add: vec!["c".into()]
+            }
+        );
+        // Nobody new: nothing to send.
+        let plan = subscription_plan(people(&[("a", 1)]), &set_of(&["a"]), true, 600);
+        assert!(!plan.purge);
+        assert!(plan.add.is_empty());
+    }
+
+    #[test]
+    fn past_the_cap_the_least_recently_wanted_are_dropped_by_a_purge() {
+        // Cap 3, three subscribed (a, b, c), d and e wanted since: purge, keep the 3 latest.
+        let plan = subscription_plan(
+            people(&[("a", 1), ("b", 2), ("c", 3), ("d", 4), ("e", 5)]),
+            &set_of(&["a", "b", "c"]),
+            true,
+            3,
+        );
+        assert!(plan.purge);
+        assert_eq!(plan.add, ["e", "d", "c"]);
+        // Within the cap nothing is purged.
+        let plan = subscription_plan(
+            people(&[("a", 1), ("b", 2), ("c", 3)]),
+            &set_of(&["a", "b"]),
+            true,
+            3,
+        );
+        assert!(!plan.purge);
+        assert_eq!(plan.add, ["c"]);
+    }
+
+    #[test]
+    fn the_full_round_is_rare_only_while_the_service_pushes() {
+        PUSHING.store(false, Ordering::Relaxed);
+        assert_eq!(refresh(), Duration::from_secs(60));
+        PUSHING.store(true, Ordering::Relaxed);
+        assert_eq!(refresh(), Duration::from_secs(300));
+        trouter_down();
+        assert_eq!(refresh(), Duration::from_secs(60));
     }
 
     #[test]
