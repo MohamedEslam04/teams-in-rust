@@ -1,6 +1,6 @@
 //! Middle tier: user profiles and avatars.
 
-use crate::client::Client;
+use crate::client::{Client, Download};
 use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
@@ -103,6 +103,47 @@ impl Client {
         self.avatar_sized(self_mri, mri, name, AVATAR_SIZE).await
     }
 
+    /// A user's avatar at [`AVATAR_SIZE`], asked as a conditional request when `known` has the
+    /// validators an earlier answer carried: an unchanged picture is then a 304 with no body.
+    /// The answer's own validators come back for the next check. A service that ignores the
+    /// conditional headers just sends the picture again, which the caller compares itself. A
+    /// personal (Teams free) account's request is never conditional (its picture comes from the
+    /// picture service with a cookie; nothing is known about its validators).
+    pub async fn avatar_checked(
+        &self,
+        self_mri: &str,
+        mri: &str,
+        name: &str,
+        known: &PictureValidators,
+    ) -> Result<AvatarAnswer> {
+        if self.is_personal() {
+            let bytes = self.avatar(self_mri, mri, name).await?;
+            return Ok(AvatarAnswer::Body {
+                bytes,
+                validators: PictureValidators::default(),
+            });
+        }
+        let url = avatar_url(&self.middle_tier().await, self_mri, mri, AVATAR_SIZE);
+        let extra = known.request_headers();
+        match self
+            .download_ending_at(&url, &extra, AVATAR_MAX_BYTES, |_| true)
+            .await?
+        {
+            Download::NotModified => Ok(AvatarAnswer::NotModified),
+            Download::Body {
+                data,
+                etag,
+                last_modified,
+            } => Ok(AvatarAnswer::Body {
+                bytes: data,
+                validators: PictureValidators {
+                    etag,
+                    last_modified,
+                },
+            }),
+        }
+    }
+
     /// A user's avatar at one of the sizes the service offers (`HR96x96`, `HR196x196`,
     /// `HR432x432`, `HR648x648`); [`AVATAR_PREVIEW_SIZE`] is what the photo preview asks for.
     ///
@@ -181,6 +222,38 @@ impl Client {
             }
         }
     }
+}
+
+/// What a picture answer said about its version, to ask "still the same?" next time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PictureValidators {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+impl PictureValidators {
+    /// The conditional headers for a request: none when nothing is known.
+    pub fn request_headers(&self) -> Vec<(&'static str, String)> {
+        let mut h = Vec::new();
+        if let Some(e) = &self.etag {
+            h.push(("If-None-Match", e.clone()));
+        }
+        if let Some(m) = &self.last_modified {
+            h.push(("If-Modified-Since", m.clone()));
+        }
+        h
+    }
+}
+
+/// The answer to [`Client::avatar_checked`].
+#[derive(Debug)]
+pub enum AvatarAnswer {
+    /// 304: the picture the validators describe is still current.
+    NotModified,
+    Body {
+        bytes: Vec<u8>,
+        validators: PictureValidators,
+    },
 }
 
 /// The largest avatar download taken.
@@ -377,6 +450,25 @@ mod tests {
         assert_eq!(
             (p[1].user_type.as_deref(), p[1].tenant_id.as_deref()),
             (None, None)
+        );
+    }
+
+    #[test]
+    fn a_picture_is_asked_again_with_the_validators_the_last_answer_carried() {
+        assert!(PictureValidators::default().request_headers().is_empty());
+        let v = PictureValidators {
+            etag: Some("\"abc\"".into()),
+            last_modified: Some("Mon, 21 Dec 2026 10:00:00 GMT".into()),
+        };
+        assert_eq!(
+            v.request_headers(),
+            [
+                ("If-None-Match", "\"abc\"".to_owned()),
+                (
+                    "If-Modified-Since",
+                    "Mon, 21 Dec 2026 10:00:00 GMT".to_owned()
+                )
+            ]
         );
     }
 }

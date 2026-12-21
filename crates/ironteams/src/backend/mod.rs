@@ -23,6 +23,7 @@ mod ai_app_setup;
 pub(crate) mod appstore;
 mod attach;
 mod avatar_placeholder;
+mod avatar_refresh;
 mod away_reads;
 mod banner;
 #[cfg(target_os = "linux")]
@@ -581,6 +582,8 @@ pub struct Engine {
     avatars: Mutex<ByteLru<String, Option<Pixels>>>,
     /// The pictures the service sends for people without a photo (shown as initials).
     avatar_placeholders: Mutex<avatar_placeholder::Placeholders>,
+    /// When each person's picture was last checked for a change (`avatar_refresh`).
+    avatar_checks: Mutex<avatar_refresh::Checks>,
     /// Decoded inline message pictures by URL, kept under a byte budget.
     images: Mutex<ByteLru<String, Option<Pixels>>>,
     /// The window's scale factor in percent: inline pictures are decoded for it
@@ -740,6 +743,7 @@ impl Engine {
             upkeep,
             avatars: Mutex::new(ByteLru::new(AVATAR_BUDGET)),
             avatar_placeholders: Mutex::new(avatar_placeholders),
+            avatar_checks: Mutex::new(avatar_refresh::Checks::new(std::time::Instant::now())),
             images: Mutex::new(ByteLru::new(IMAGE_BUDGET)),
             display_scale: std::sync::atomic::AtomicU16::new(util::DEFAULT_SCALE_PCT),
             image_dims: Mutex::new(HashMap::new()),

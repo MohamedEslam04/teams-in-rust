@@ -304,6 +304,8 @@ impl Engine {
             self.ui.card_details(card);
             return Ok(());
         }
+        // Their picture may have changed since it was read: ask at once, in the background.
+        self.revalidate_avatar(&mri, super::super::avatar_refresh::Reason::CardOpened, true);
         // Details an earlier card read recently are not read again; the presence always is.
         let stale = cached.is_none_or(|(_, at)| at.elapsed() > CARD_FRESH);
         let details = async {

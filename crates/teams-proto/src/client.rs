@@ -1463,6 +1463,24 @@ impl Client {
         max_bytes: usize,
         ends_at: fn(&str) -> bool,
     ) -> Result<Vec<u8>> {
+        match self
+            .download_ending_at(url, extra, max_bytes, ends_at)
+            .await?
+        {
+            Download::Body { data, .. } => Ok(data),
+            Download::NotModified => Err(Error::status("download", 304, "")),
+        }
+    }
+
+    /// [`Client::bytes_ending_at`] that also reads the answer's validators and takes a 304 as an
+    /// answer, for a caller that sends `If-None-Match` or `If-Modified-Since` in `extra`.
+    pub(crate) async fn download_ending_at(
+        &self,
+        url: &str,
+        extra: &[(&str, String)],
+        max_bytes: usize,
+        ends_at: fn(&str) -> bool,
+    ) -> Result<Download> {
         let parsed = match Url::parse(url) {
             Ok(parsed) => parsed,
             Err(e) => return Err(self.bad_url(&e, None).await),
@@ -1487,9 +1505,19 @@ impl Client {
             ));
         }
         let status = resp.status().as_u16();
+        if status == 304 {
+            return Ok(Download::NotModified);
+        }
         if !(200..300).contains(&status) {
             return Err(Error::status("download", status, ""));
         }
+        let header = |name: &str| {
+            resp.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        let (etag, last_modified) = (header("etag"), header("last-modified"));
         let too_large = || Error::Protocol(format!("{DOWNLOAD_TOO_LARGE} {max_bytes} bytes"));
         if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
             return Err(too_large());
@@ -1498,8 +1526,23 @@ impl Client {
         if data.len() > max_bytes {
             return Err(too_large());
         }
-        Ok(data)
+        Ok(Download::Body {
+            data,
+            etag,
+            last_modified,
+        })
     }
+}
+
+/// What [`Client::download_ending_at`] got.
+pub(crate) enum Download {
+    /// 304: the copy the caller's validators describe is still the current one.
+    NotModified,
+    Body {
+        data: Vec<u8>,
+        etag: Option<String>,
+        last_modified: Option<String>,
+    },
 }
 
 /// The start of the [`Error::Protocol`] text `Client::bytes` gives for a download over its cap.

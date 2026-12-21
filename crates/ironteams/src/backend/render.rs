@@ -2,6 +2,7 @@
 
 use super::Engine;
 use super::avatar_placeholder::{self, Verdict};
+use super::avatar_refresh::Reason;
 use super::msg_memo;
 use super::outbox::{PENDING_PREFIX, row_from_outbox, without_sent_copies};
 use super::outsider::{Outsider, classify, is_guest_upn, tagged};
@@ -17,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::{ConvFilter, ConvKind, MessageRow, OutboxState, UserRow};
+use teams_proto::mt::{AvatarAnswer, PictureValidators};
 
 /// The biggest inline image that is downloaded.
 const INLINE_MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -246,7 +248,11 @@ impl Engine {
         let key = avatar_key(mri, px);
         let mut cache = self.avatars.lock().unwrap();
         if let Some(p) = cache.get(&*key) {
-            return p.clone();
+            let hit = p.clone();
+            drop(cache);
+            // A picture that is drawn is asked about again now and then (`avatar_refresh`).
+            self.revalidate_avatar(mri, Reason::Drawn, hit.is_some());
+            return hit;
         }
         // Loading needs the runtime. A caller outside it (a test, or a UI callback) only reads
         // the cache, the photo at the other size included.
@@ -335,7 +341,30 @@ impl Engine {
             .flatten()
             .map(|u| u.display_name)
             .unwrap_or_default();
-        let fetched = self.client.avatar(&self.me, &mri, &name).await;
+        let fetched = self
+            .client
+            .avatar_checked(&self.me, &mri, &name, &PictureValidators::default())
+            .await
+            .map(|a| match a {
+                AvatarAnswer::Body { bytes, validators } => (bytes, validators),
+                // Nothing was asked conditionally, so nothing is "not modified".
+                AvatarAnswer::NotModified => (Vec::new(), PictureValidators::default()),
+            });
+        // A picture read just now counts as checked, and its validators go with the next check.
+        match &fetched {
+            Ok((_, validators)) => self.avatar_checks.lock().unwrap().read_now(
+                &mri,
+                validators.clone(),
+                std::time::Instant::now(),
+            ),
+            Err(err) if !err.is_transient() => self.avatar_checks.lock().unwrap().read_now(
+                &mri,
+                PictureValidators::default(),
+                std::time::Instant::now(),
+            ),
+            Err(_) => {}
+        }
+        let fetched = fetched.map(|(bytes, _)| bytes);
         // Not ready (before the first refresh of a cache-first start), a timeout, a dropped
         // connection: the empty entry of the lookup goes, so the next draw asks again instead of
         // the person showing initials for the whole run. A refusal (no photo: 404) keeps it.
@@ -1010,6 +1039,8 @@ impl Engine {
     }
 
     pub(super) fn render_header(self: &Arc<Self>) {
+        // My own photo is not drawn through the avatar cache, so it is checked from here.
+        self.revalidate_avatar(&self.me.clone(), Reason::Drawn, true);
         let (cur, thread, title_override) = {
             let v = self.view.lock().unwrap();
             (

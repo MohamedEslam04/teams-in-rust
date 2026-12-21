@@ -173,6 +173,19 @@ impl UiHandle {
         });
     }
 
+    /// A new photo for `mri`, when their card is the open one.
+    pub fn card_photo(&self, mri: String, photo: Option<crate::data::Pixels>) {
+        self.store(move |s| {
+            if (s.get_card_open() || s.get_profile_open()) && s.get_card().id == mri.as_str() {
+                let (avatar, has_avatar) = img(&photo);
+                let mut card = s.get_card();
+                card.avatar = avatar;
+                card.has_avatar = has_avatar;
+                s.set_card(card);
+            }
+        });
+    }
+
     /// Our own MRI: the photo at the top right opens our own card.
     pub fn me_id(&self, mri: String) {
         self.store(move |s| {
