@@ -2,7 +2,9 @@
 //! is ever dialled).
 
 use calling::media::codec::{AudioCodec, AudioFormat};
-use calling::media::sdp::{direct_answer, source_request_lines, with_role_direction};
+use calling::media::sdp::{
+    direct_answer, has_live_data_line, source_request_lines, with_role_direction,
+};
 use calling::media::{MediaOptions, MediaSession};
 use calling::video::VideoRole;
 
@@ -12,6 +14,10 @@ const WEB_OFFER: &str = include_str!("fixtures/media/teams_web_offer.sdp");
 const MEETING_ANSWER: &str = include_str!("fixtures/media/teams_meeting_answer.sdp");
 const MEETING_REOFFER: &str = include_str!("fixtures/media/teams_meeting_reoffer.sdp");
 const FULL_REOFFER: &str = include_str!("fixtures/media/teams_meeting_full_reoffer.sdp");
+/// A native caller's first 1:1 offer, and its re-offer that adds the data line `data_2`
+/// (`tests/fixtures/sdp/README.md`; same ICE credentials, so one session takes both).
+const NATIVE_FIRST_OFFER: &str = include_str!("fixtures/sdp/native_ngc05_offer_audio_video.sdp");
+const NATIVE_DATA_REOFFER: &str = include_str!("fixtures/sdp/native_data_reoffer.sdp");
 
 fn local() -> MediaOptions {
     MediaOptions {
@@ -261,6 +267,72 @@ async fn answers_a_native_share_reoffer(bundle: &str) {
     assert!(!camera[0].starts_with("m=video 0 "), "{wire}");
     assert!(wire.contains("m=x-data 0 "), "{wire}");
     session.close().await.unwrap();
+}
+
+/// Our answer (as it goes on the wire) to the native caller's re-offer that adds `data_2`, on a
+/// session answered its first offer, with [`MediaOptions::native_data`] on or off.
+async fn answer_to_native_data_reoffer(native_data: bool) -> (String, Option<String>) {
+    let options = MediaOptions {
+        video: vec![VideoRole::MainVideo, VideoRole::ApplicationSharing],
+        native_data,
+        ..local()
+    };
+    let (session, _events) = MediaSession::with_options(vec![], options).await.unwrap();
+    session.accept_offer(NATIVE_FIRST_OFFER).await.unwrap();
+    let answer = session.accept_offer(NATIVE_DATA_REOFFER).await.unwrap();
+    let wire = direct_answer(&answer, NATIVE_DATA_REOFFER, false, false);
+    // With the data line taken, our next re-offer (a share, a hold) carries it too.
+    let reoffer = if native_data {
+        Some(session.create_offer().await.unwrap())
+    } else {
+        None
+    };
+    session.close().await.unwrap();
+    (wire, reoffer)
+}
+
+fn bundle_of(sdp: &str) -> Vec<&str> {
+    section_lines(sdp)
+        .into_iter()
+        .find_map(|l| l.strip_prefix("a=group:BUNDLE "))
+        .unwrap_or_default()
+        .split(' ')
+        .collect()
+}
+
+/// Live 2026-12-21 (and every failing share since 12-09): a native caller re-offers `data_2`
+/// (`m=x-data`, SCTP) and we declined it; its share's sender never sent. With
+/// `IRONTEAMS_P2P_DATA` on, the line is answered live, as Teams' `x-data` SCTP line, in the
+/// BUNDLE.
+#[tokio::test]
+async fn answers_a_native_caller_s_data_line_with_sctp_when_switched_on() {
+    let (wire, reoffer) = answer_to_native_data_reoffer(true).await;
+    let data = section_of(&wire, "data_2");
+    assert!(!data.is_empty(), "{wire}");
+    assert!(data[0].starts_with("m=x-data "), "{wire}");
+    assert!(!data[0].starts_with("m=x-data 0 "), "declined: {wire}");
+    assert!(data.contains(&"a=x-data-protocol:sctp"), "{wire}");
+    assert!(bundle_of(&wire).contains(&"data_2"), "{wire}");
+    assert!(has_live_data_line(&wire), "{wire}");
+    // The other lines are answered as before.
+    let audio = section_of(&wire, "audio_0");
+    assert!(!audio[0].starts_with("m=audio 0 "), "{wire}");
+    let camera = section_of(&wire, "video_1");
+    assert!(!camera[0].starts_with("m=video 0 "), "{wire}");
+    let reoffer = reoffer.unwrap();
+    assert!(has_live_data_line(&reoffer), "{reoffer}");
+    assert!(bundle_of(&reoffer).contains(&"data_2"), "{reoffer}");
+}
+
+/// `IRONTEAMS_P2P_DATA=0`: the data line is declined as before (a port-0 stub, out of the
+/// BUNDLE).
+#[tokio::test]
+async fn declines_a_native_caller_s_data_line_when_switched_off() {
+    let (wire, _) = answer_to_native_data_reoffer(false).await;
+    let data = section_of(&wire, "data_2");
+    assert!(data[0].starts_with("m=x-data 0 "), "{wire}");
+    assert!(!bundle_of(&wire).contains(&"data_2"), "{wire}");
+    assert!(!has_live_data_line(&wire), "{wire}");
 }
 
 #[tokio::test]

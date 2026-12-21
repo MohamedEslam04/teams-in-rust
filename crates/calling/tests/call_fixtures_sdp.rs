@@ -9,8 +9,8 @@ use calling::media::codec::{AudioCodec, AudioFormat};
 use calling::media::sdp::{
     RequestedLine, answer_direction, audio_format, audio_formats, codecs, direct_answer,
     directions, from_teams_with, from_teams_with_data, live_mid_of_role, live_role_direction,
-    mid_of_role, non_audio_payload_types, redacted, send_capable_video_mids, source_request_lines,
-    to_teams_answer_with, transport_summary, video_mids,
+    mid_of_role, native_data_offer, non_audio_payload_types, redacted, send_capable_video_mids,
+    source_request_lines, to_teams_answer_with, transport_summary, video_mids,
 };
 use calling::video::VideoRole;
 use std::net::Ipv4Addr;
@@ -312,6 +312,19 @@ fn the_data_line_is_an_sctp_line_for_webrtc_only_when_the_session_has_data() {
     let without = lines(&without);
     assert!(!without.iter().any(|l| l.starts_with("m=application")));
     assert!(without.contains(&"a=group:BUNDLE audio_0 video_1"));
+}
+
+/// Only a native client's offer with a live data line has its data line answered (the
+/// `IRONTEAMS_P2P_DATA` experiment): not its re-offers with the line declined, nor a media
+/// server's offers or answers, which carry one too.
+#[test]
+fn only_a_native_offer_with_a_live_data_line_is_a_native_data_offer() {
+    assert!(native_data_offer(DATA_REOFFER));
+    assert!(!native_data_offer(NATIVE_OFFER));
+    assert!(!native_data_offer(SHARE_REOFFER));
+    assert!(!native_data_offer(CLOSE_VIDEO_REOFFER));
+    assert!(!native_data_offer(GROUP_RING_OFFER));
+    assert!(!native_data_offer(OUTGOING_ANSWER));
 }
 
 // --- their re-offer that closes video ---
