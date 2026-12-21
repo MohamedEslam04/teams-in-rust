@@ -3287,6 +3287,10 @@ fn switching_the_time_format_changes_the_time_on_a_message() {
             .iter()
             .map(|m| m.time.to_string())
             .find(|t| !t.is_empty())
+            // Other tests switch the process-wide language to Arabic while this one runs
+            // ("9:50 ص", seen on the Windows and macOS runners): read the Arabic day halves as
+            // AM/PM, since this test is about the hour format, not the language.
+            .map(|t| t.replace(" ص", " AM").replace(" م", " PM"))
             .expect("a message with a time")
     };
     // 12-hour is the default: "4:14 PM".
