@@ -706,11 +706,20 @@ struct OutgoingCall {
     cancel: Option<oneshot::Sender<()>>,
 }
 
+/// A placed call that connected and whose adopted call has not taken its session yet: its
+/// callbacks in that gap (the media server's first re-offer came 106 ms after, live 2026-12-21) are
+/// held here and handed to the adopted call ([`Engine::release_handoff`]).
+struct Handoff {
+    session: String,
+    held: Vec<CallPush>,
+}
+
 #[derive(Default)]
 struct Inner {
     next_id: u64,
     incoming: Option<IncomingCall>,
     outgoing: Option<OutgoingCall>,
+    handoff: Option<Handoff>,
     ringtone: Option<Ringtone>,
     /// The soft tone pair our own call plays while it rings.
     ringback: Option<super::sounds::Loop>,
@@ -1439,19 +1448,27 @@ impl Engine {
     /// cancelling a ringing invitation.
     pub(crate) fn on_unmatched(self: &Arc<Self>, push: &CallPush) {
         if let NgcPush::Call { session_id, event } = classify(&push.url, &push.body) {
-            let c = self.direct();
+            let mut c = self.direct();
             let ours = |s: &Option<String>| s.as_deref() == Some(session_id.as_str());
             let answering = c.incoming.as_ref().is_some_and(|i| ours(&i.session));
             let placing = c.outgoing.as_ref().is_some_and(|o| ours(&o.session));
+            let handing = c.handoff.as_ref().is_some_and(|h| h.session == session_id);
             // A placed call's callbacks are logged by its loop; the rest here, so a callback that
             // reaches no call shows too.
             if !placing {
                 let to = if answering {
                     "the call being answered"
+                } else if handing {
+                    "held for the call being adopted"
                 } else {
                     "no call"
                 };
                 tracing::info!(event = %event.summary(), to, "calling callback");
+            }
+            // The placed call connected and its adopted call has not taken the session yet.
+            if handing && let Some(h) = c.handoff.as_mut() {
+                h.held.push(push.clone());
+                return;
             }
             // The call we are answering: it waits for the caller's media answer. An end still
             // falls through to the cancel check below.
@@ -1933,6 +1950,7 @@ impl Engine {
                                 if let Err(err) = ngc.add_echo_bot(&s, &links, &conv.controller, t).await {
                                     tracing::warn!(%err, "test call: adding the echo bot failed");
                                     self.ui.banner(TEST_CALL_FAILED.into());
+                                    self.release_handoff();
                                     hang_up_placed(&ngc, &s, &links, &conv.controller).await;
                                     let _ = media.close().await;
                                     return Ok(());
@@ -1949,6 +1967,13 @@ impl Engine {
                             // nobody (the media is closed by `adopt` then).
                             let placed = (s.clone(), links.clone());
                             let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, early, calling::media::sdp::CONTENT_TYPE_NGC.into());
+                            // The call has its session now: what came in between goes to it.
+                            let held = self.release_handoff();
+                            if adopted.is_ok() {
+                                for p in held {
+                                    m.route(p);
+                                }
+                            }
                             if let Err(err) = adopted {
                                 if video {
                                     call::camera::take_accept_with_video();
@@ -1971,6 +1996,16 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Ends the hand-over of a connected placed call and returns the callbacks held meanwhile,
+    /// oldest first.
+    fn release_handoff(&self) -> Vec<CallPush> {
+        self.direct()
+            .handoff
+            .take()
+            .map(|h| h.held)
+            .unwrap_or_default()
     }
 
     fn outgoing_live(&self, id: u64) -> bool {
@@ -2015,12 +2050,20 @@ impl Engine {
         // at once, the other ends after `OVER_SCREEN`).
         tracing::info!(?ev, from = %before.label(), to = %state.label(), "1:1 outgoing call state");
         if matches!(state, OutgoingState::Connected | OutgoingState::Cancelled) {
+            let session = o
+                .session
+                .clone()
+                .filter(|_| state == OutgoingState::Connected);
             if let Some(cancel) = o.cancel.take()
                 && state == OutgoingState::Cancelled
             {
                 let _ = cancel.send(());
             }
             c.outgoing = None;
+            c.handoff = session.map(|session| Handoff {
+                session,
+                held: Vec::new(),
+            });
             c.ringback = None;
             drop(c);
             self.ui.call_outgoing(CallView::default());
@@ -3031,6 +3074,50 @@ mod tests {
             OutgoingState::Connected,
             "nothing after it connected"
         );
+    }
+
+    /// Live 2026-12-21: the media server's first re-offer (the share line's stream id) of a placed
+    /// call came after the outgoing call was Connected and before the adopted call took its
+    /// session, was logged `to="no call"` and dropped; the share showed a minute later. Callbacks
+    /// of that session in between are held for the adopted call, in order; other sessions' are not.
+    #[test]
+    fn a_callback_between_connected_and_adopted_is_held_for_the_adopted_call() {
+        let (e, _window) = offline();
+        e.dial(PEER.into(), "Sara Example".into(), DialWith::Audio)
+            .unwrap();
+        e.direct().outgoing.as_mut().unwrap().session = Some("sess-1".into());
+        let push = |session: &str, event: &str, body: Value| CallPush {
+            id: 0,
+            url: format!("https://surl/callAgent/{session}/abcd1234/call/{event}/"),
+            headers: Default::default(),
+            body,
+        };
+        let reoffer = json!({"mediaNegotiation": {
+            "mediaContent": {"contentType": "application/sdp-ngc-1.0", "blob": "v=0\r\n"},
+            "links": {"mediaAnswer": "https://cc.example.skype.com/ma"},
+        }});
+        let progress = json!({"callProgress": {"status": "ringing"}});
+        assert_eq!(
+            e.fake_outgoing(OutgoingEvent::Accepted),
+            Some(OutgoingState::Connected)
+        );
+        assert_eq!(e.outgoing_call_state(), None, "the outgoing entry is gone");
+        e.on_unmatched(&push("sess-1", "mediaRenegotiation", reoffer));
+        e.on_unmatched(&push("sess-2", "mediaRenegotiation", json!({})));
+        e.on_unmatched(&push("sess-1", "progress", progress));
+        let held = e.release_handoff();
+        let events: Vec<_> = held
+            .iter()
+            .map(|p| match classify(&p.url, &p.body) {
+                NgcPush::Call { session_id, event } => (session_id, event.summary()),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(events.len(), 2, "only this call's callbacks: {events:?}");
+        assert_eq!(events[0].0, "sess-1");
+        assert!(events[0].1.starts_with("mediaRenegotiation"), "{events:?}");
+        assert!(events[1].1.starts_with("progress"), "in order: {events:?}");
+        assert!(e.release_handoff().is_empty(), "handed over once");
     }
 
     /// One-to-one #7: a ring answered on another of our devices closes without "Missed call".
