@@ -616,7 +616,22 @@ export component ScheduledList inherits VerticalLayout {
                     IconButton { icon: @image-url("../icons/edit.svg"); size: 26px; tooltip: @tr("Edit"); clicked => { SendStore.command("edit", s.id); } }
                     IconButton { icon: @image-url("../icons/trash.svg"); size: 26px; tooltip: @tr("Delete"); clicked => { SendStore.command("delete", s.id); } }
                 }
-                bubble-text := Text { text: s.text; color: Theme.fg; font-size: Theme.text-scheduled-text; wrap: word-wrap; accessible-role: none; }
+                // A long text shows its first lines only (Edit has all of it): the bubble sits below
+                // the message list in the same column, so an uncapped one squeezed the list to
+                // nothing and the chat could not be scrolled.
+                text-box := Rectangle {
+                    clip: true;
+                    height: min(bubble-text.preferred-height, Theme.text-scheduled-text * 8);
+                    bubble-text := Text { y: 0; width: parent.width; text: s.text; color: Theme.fg; font-size: Theme.text-scheduled-text; wrap: word-wrap; accessible-role: none; }
+                    if bubble-text.preferred-height > text-box.height: Text {
+                        x: parent.width - self.width;
+                        y: parent.height - self.height;
+                        text: "…";
+                        color: Theme.fg-subtle;
+                        font-size: Theme.text-scheduled-text;
+                        accessible-role: none;
+                    }
+                }
             }
         }
     }

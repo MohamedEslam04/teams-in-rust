@@ -363,6 +363,27 @@ fn a_listed_scheduled_message_shows_its_text_in_the_bubble() {
 }
 
 #[test]
+fn a_very_long_scheduled_message_stays_a_short_bubble_so_the_chat_can_scroll() {
+    let h = Harness::new();
+    h.select(BACKEND);
+    let at = teams_proto::time::now_ms() + 86_400_000;
+    let long = (0..60)
+        .map(|i| format!("line {i} of a long scheduled message"))
+        .collect::<Vec<_>>()
+        .join("<br>");
+    h.engine
+        .test_set_scheduled(listed(BACKEND, "c1", &format!("<p>{long}</p>"), at));
+    let label = crate::send_options::sending_label(at);
+    let bubble = find_label(&h.app, &label);
+    assert_eq!(bubble.len(), 1, "one bubble");
+    let height = bubble[0].size().height;
+    assert!(
+        height > 0. && height < 220.,
+        "the bubble is capped, not as tall as the text: {height}"
+    );
+}
+
+#[test]
 fn delete_on_a_listed_bubble_removes_it() {
     let h = Harness::new();
     let _log = wire(&h);
