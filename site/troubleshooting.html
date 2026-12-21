@@ -59,6 +59,7 @@
               <tr><th scope="row"><code>IRONTEAMS_SIGN_IN=browser</code></th><td>Sign in with the browser instead of a device code whenever IronTeams has to sign in from scratch. Without it the device code comes first, and the browser is offered on the code screen and when a policy refuses the code.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_BROWSER=&lt;path&gt;</code></th><td>An override only: the Chromium-family browser Teams apps open in. You never need it. IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself, and when none is found it asks you in the app to choose one (kept for next time) or to get Chrome. Order: this variable, the browser you chose, then detection.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_VIDEO_SUBSCRIBE=static</code></th><td>In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role.</td></tr>
+              <tr><th scope="row"><code>IRONTEAMS_P2P_DATA=0</code></th><td>Decline the data line of a 1:1 call that a Teams desktop user places to you, as before 0.4.4. By default IronTeams answers it, an experiment to get that caller&rsquo;s screen share to arrive.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_GST_LAUNCH</code></th><td>Use another <code>gst-launch-1.0</code> for camera and screen sharing.</td></tr>
             </tbody>
           </table></div>

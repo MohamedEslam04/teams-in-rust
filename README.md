@@ -274,6 +274,18 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     virtual networks; the small call window opens when you minimize IronTeams. Not yet confirmed live.
     Known problem: a screen share still does not show in a 1:1 call that the other person placed from
     the Teams desktop app; it shows when you place the call.
+  - in step with other clients (0.4.2): a message scheduled from an AI app (MCP) shows in the chat
+    when you open it again, and your scheduled list is read again each time a chat opens instead of
+    once per session; an edit or undelete of the newest message updates the chat list's preview;
+    pins set or removed on your phone or by the AI helper show in the open chat within 20 seconds;
+    showing the window after more than two minutes refreshes the chat list, so a chat you read on
+    your phone loses its unread badge. Not yet confirmed live.
+  - a long scheduled message (0.4.3) shows its first lines in the chat (Edit shows all of it), so the
+    messages above it can be scrolled again. Not yet confirmed live.
+  - screen share in a call you place (0.4.4): the other side's share shows in seconds instead of
+    about a minute. For a 1:1 call a Teams desktop user places to you, IronTeams now answers the
+    caller's data line instead of declining it, as an experiment to get their share to arrive;
+    start IronTeams with `IRONTEAMS_P2P_DATA=0` to go back to declining it. Not yet confirmed live.
   - links (0.2.18) are sent as real links, so they can be clicked in Teams and every other client,
     and the composer's preview shows the message the way Teams will show it; since 0.2.19 they go
     out exactly as Teams web sends them, so a click in Teams web opens a new tab
@@ -714,7 +726,8 @@ every release after it arrives on its own.
 
 To ship a release: `git tag vX.Y.Z && git push --tags`. The release workflow runs fmt, clippy and
 every test on Linux, builds the Linux packages, starts the packaged AppImage with
-`--self-check --packaged`, and only then publishes the release. To add Windows or macOS to it:
+`--self-check --packaged`, and only then publishes the release: the Linux build (120 minutes
+allowed) and the packages must both succeed, so a build that times out stops the release. To add Windows or macOS to it:
 `gh workflow run release-add.yml -f tag=vX.Y.Z -f platform=windows` (or `platform=macos`). That
 runs every test on that system, builds and smoke-tests its packages from the tag's commit, and
 only then uploads that system's files to the existing release; it never creates a release or
@@ -787,6 +800,7 @@ GStreamer is only tried when nothing else can read a screen.
 | `IRONTEAMS_SIGN_IN=browser` | Sign in with the browser instead of a device code whenever IronTeams has to sign in from scratch (first sign-in, a new account, a session your organization ended). Without it the device code comes first and the browser is offered on the code screen and when a policy refuses the code |
 | `IRONTEAMS_BROWSER=<path>` | An override only: the Chromium-family browser Teams apps open in. You never need it: IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself (also Flatpak, snap and `/opt` installs), and when none is found it asks you in the app to choose one (kept for next time) or get Chrome. Order: this variable, the browser you chose, then detection |
 | `IRONTEAMS_VIDEO_SUBSCRIBE=static` | In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role |
+| `IRONTEAMS_P2P_DATA=0` | Decline the data line of a 1:1 call that a Teams desktop user places to you, as before 0.4.4. By default IronTeams answers it (an experiment to get that caller's screen share to arrive) |
 | `IRONTEAMS_FFMPEG=<path>` | Run this ffmpeg for voice messages and video clips instead of looking for one. Only an override: on Linux the app offers to download ffmpeg when none is found |
 
 The old `KELMA_*` names still work when the `IRONTEAMS_*` one is not set. On the first start after the
@@ -972,4 +986,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit c17da48f ("Merge pull request #332: CLIENT_VERSION raised to the current Teams web build", 2026-12-19)
+Docs synced to commit c2042fc0 ("Merge pull request #420: release 0.4.4", 2026-12-21)
