@@ -365,7 +365,16 @@ jobs:
           # 10 GB, and cache-warm.yml's macOS release caches are what the macOS add-on restores.
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/dev' && matrix.os == 'windows-latest' }}
-      - run: cargo test --workspace --no-fail-fast
+      # nextest runs each test in its own process, as the Linux job does. `cargo test` runs them as
+      # threads of one process, where a test that switches the app language to Arabic (a setting
+      # for the whole process) changes the text another test reads: "9:50 ص" and "القاهرة" broke
+      # the v0.4.4 and v0.4.6 add-ons.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace --profile platforms
+      # nextest does not run doctests.
+      - run: cargo test --workspace --doc
       # The MCP server (docs/designs/mcp-access-control.md): its tests, which the workspace run
       # above does not build (the `server` feature is off there), and the app with the feature on.
       # Clippy for it runs once, on Linux.
