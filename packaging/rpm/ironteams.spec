@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.4.3
+Version:        0.4.4
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Mon Dec 21 2026 IronTeams contributors - 0.4.4-1
+- 0.4.4: in a call you place, the other side's screen share shows in seconds instead of about a minute. Experiment for 1:1 calls a Teams desktop user places to you: we now accept their data line, so their screen share may finally arrive (start with IRONTEAMS_P2P_DATA=0 to turn it off).
+
 * Mon Dec 21 2026 IronTeams contributors - 0.4.3-1
 - 0.4.3: a long scheduled message no longer fills the whole chat: it shows its first lines (Edit shows all of it), so the messages above it can be scrolled again.
 
