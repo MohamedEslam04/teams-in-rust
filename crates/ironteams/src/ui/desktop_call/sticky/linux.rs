@@ -1,4 +1,6 @@
-//! Every workspace on Linux. The window runs on X11 (XWayland on a Wayland session), but not every
+//! Every workspace, and above the other apps, on Linux. The window is made always-on-top, but that
+//! is asked before the window manager knows the window, so it is asked again here (KWin dropped
+//! it, seen live). The window runs on X11 (XWayland on a Wayland session), but not every
 //! desktop reads the X11 hint for it:
 //!
 //! - KDE ignores it (KWin 6.8, probed): a KWin script, loaded over D-Bus, sets `onAllDesktops`.
@@ -67,7 +69,8 @@ fn choose(s: &Session) -> Way {
     }
 }
 
-/// Puts our X11 window `id`, titled `caption`, on every workspace. Returns at once.
+/// Puts our X11 window `id`, titled `caption`, on every workspace and above the other apps (Sway's
+/// sticky and Hyprland's pinned windows float above already). Returns at once.
 pub(super) fn stick(id: u32, caption: String) {
     let spawned = std::thread::Builder::new()
         .name("call-window-sticky".into())
@@ -135,7 +138,7 @@ fn js_string(text: &str) -> String {
     out
 }
 
-/// The KWin script: our window on all desktops, whether KWin has it already or gets it while the
+/// The KWin script: our window on all desktops and kept above, whether KWin has it already or gets it while the
 /// script is loaded. KWin may add to a caption (" <2>"), so its start is compared. `clientList` and
 /// `clientAdded` are Plasma 5's names.
 fn kwin_script(pid: u32, caption: &str) -> String {
@@ -145,6 +148,7 @@ fn kwin_script(pid: u32, caption: &str) -> String {
     function stick(w) {{
         if (w && w.pid === {pid} && String(w.caption).indexOf({title}) === 0) {{
             w.onAllDesktops = true;
+            w.keepAbove = true;
         }}
     }}
     (workspace.windowAdded || workspace.clientAdded).connect(stick);
@@ -371,9 +375,10 @@ fn x11(id: u32) -> Outcome {
         Ok(conn.intern_atom(false, name.as_bytes())?.reply()?.atom)
     };
     let sticky = atom("_NET_WM_STATE_STICKY")?;
+    let above = atom("_NET_WM_STATE_ABOVE")?;
     for (kind, data) in [
         ("_NET_WM_DESKTOP", [ALL, APPLICATION, 0, 0, 0]),
-        ("_NET_WM_STATE", [ADD, sticky, 0, APPLICATION, 0]),
+        ("_NET_WM_STATE", [ADD, sticky, above, APPLICATION, 0]),
     ] {
         conn.send_event(
             false,
@@ -458,6 +463,7 @@ mod tests {
         assert!(js.contains("w.pid === 4242"), "{js}");
         assert!(js.contains(r#"indexOf("IronTeams call") === 0"#), "{js}");
         assert!(js.contains("w.onAllDesktops = true;"), "{js}");
+        assert!(js.contains("w.keepAbove = true;"), "{js}");
         // The braces of `format!` came out single.
         assert_eq!(js.matches('{').count(), js.matches('}').count());
         assert!(!js.contains("{{") && !js.contains("}}"), "{js}");
@@ -536,7 +542,7 @@ mod tests {
     }
 
     /// The real thing on X11: a window that is mapped but not taken in yet ends up on all of the
-    /// window manager's desktops.
+    /// window manager's desktops and kept above.
     #[test]
     #[ignore = "needs an X server and a window manager (ci.yml runs it with Xvfb and openbox)"]
     fn an_x11_window_manager_shows_the_window_on_every_desktop() {
@@ -572,6 +578,8 @@ mod tests {
         };
         x11(id).unwrap();
         until(|| Ok(read(id, desktop) == [u32::MAX])).unwrap();
+        let (state, above) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_ABOVE"));
+        until(|| Ok(read(id, state).contains(&above))).unwrap();
         assert!(read(screen.root, client_list).contains(&id));
     }
 }
