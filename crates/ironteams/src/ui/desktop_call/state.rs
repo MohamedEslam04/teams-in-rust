@@ -1,9 +1,10 @@
 //! The desktop call window's rules, pure and free of Slint: when it shows (`float_state`), what
 //! it shows (`choose`, with the speaker `Dwell`), whether the system can have it (`capable`),
-//! the off switch (`desktop_call_switch`) and where it opens (`top_right`). Components 1 and 2
+//! the off switch (`desktop_call_switch`) and where it opens (`place`, `top_right`). Components 1 and 2
 //! of docs/designs/desktop-call-window.md.
 
-use crate::desktop_cards::geometry::Rect;
+use crate::backend::settings::CallWindowPlace;
+use crate::desktop_cards::geometry::{MARGIN, Rect, work_area};
 use crate::desktop_cards::select::Os;
 use crate::window_watch::Mode;
 use std::ffi::OsStr;
@@ -188,10 +189,164 @@ pub fn top_right(area: Rect, size: (u32, u32), margin: u32) -> (i32, i32) {
     )
 }
 
+/// A monitor: its name, its rectangle in physical pixels of the whole desktop, and its scale.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Screen {
+    pub name: String,
+    pub area: Rect,
+    pub scale: f64,
+}
+
+/// Where a window of `size` (logical) opens, physical pixels: where the user left it (`saved`),
+/// moved in so that all of it lies on that monitor; without a saved place, or with its monitor
+/// gone, the top right of `home`. `None`, with no monitor known: the window manager decides.
+pub fn place(
+    saved: Option<&CallWindowPlace>,
+    screens: &[Screen],
+    home: Option<&Screen>,
+    size: (u32, u32),
+    os: Os,
+) -> Option<(i32, i32)> {
+    let px = |l: u32, s: &Screen| (f64::from(l) * s.scale).round() as u32;
+    if let Some(p) = saved
+        && let Some(s) = screens.iter().find(|s| s.name == p.monitor)
+    {
+        let within = |at: i32, start: i32, room: u32, len: u32| {
+            at.min(start + room as i32 - len as i32).max(start)
+        };
+        return Some((
+            within(p.x, s.area.x, s.area.w, px(size.0, s)),
+            within(p.y, s.area.y, s.area.h, px(size.1, s)),
+        ));
+    }
+    let s = home?;
+    Some(top_right(
+        work_area(s.area, s.scale, os),
+        (px(size.0, s), px(size.1, s)),
+        px(MARGIN, s),
+    ))
+}
+
+/// The place to save for a window that lies at `window`: its corner, on the monitor that holds
+/// most of it. `None` when it is on none.
+pub fn place_of(window: Rect, screens: &[Screen]) -> Option<CallWindowPlace> {
+    let shared = |a: i32, a_len: u32, b: i32, b_len: u32| {
+        i64::from((a + a_len as i32).min(b + b_len as i32) - a.max(b)).max(0)
+    };
+    screens
+        .iter()
+        .map(|s| {
+            let w = shared(window.x, window.w, s.area.x, s.area.w);
+            let h = shared(window.y, window.h, s.area.y, s.area.h);
+            (w * h, s)
+        })
+        .filter(|(on, _)| *on > 0)
+        .max_by_key(|(on, _)| *on)
+        .map(|(_, s)| CallWindowPlace {
+            monitor: s.name.clone(),
+            x: window.x,
+            y: window.y,
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop_cards::geometry::{MARGIN, work_area};
+
+    const SIZE: (u32, u32) = (360, 280);
+
+    /// A laptop, and a monitor to its left at twice the scale.
+    fn two_screens() -> [Screen; 2] {
+        let area = |x, w, h| Rect { x, y: 0, w, h };
+        [
+            Screen {
+                name: "eDP-1".into(),
+                area: area(0, 1920, 1080),
+                scale: 1.0,
+            },
+            Screen {
+                name: "DP 1".into(),
+                area: area(-3840, 3840, 2160),
+                scale: 2.0,
+            },
+        ]
+    }
+
+    fn spot(monitor: &str, x: i32, y: i32) -> CallWindowPlace {
+        CallWindowPlace {
+            monitor: monitor.into(),
+            x,
+            y,
+        }
+    }
+
+    fn placed(saved: Option<&CallWindowPlace>) -> Option<(i32, i32)> {
+        let s = two_screens();
+        place(saved, &s, Some(&s[0]), SIZE, Os::Linux)
+    }
+
+    // ---- place -------------------------------------------------------------------------
+
+    #[test]
+    fn it_opens_where_it_was_left_on_any_monitor() {
+        assert_eq!(placed(Some(&spot("eDP-1", 40, 500))), Some((40, 500)));
+        assert_eq!(placed(Some(&spot("DP 1", -3000, 700))), Some((-3000, 700)));
+    }
+
+    #[test]
+    fn a_place_partly_off_its_monitor_is_moved_in() {
+        assert_eq!(placed(Some(&spot("eDP-1", 1900, 1070))), Some((1560, 800)));
+        assert_eq!(placed(Some(&spot("eDP-1", -200, -30))), Some((0, 0)));
+        // At twice the scale the window is 720 x 560.
+        assert_eq!(placed(Some(&spot("DP 1", -100, 2100))), Some((-720, 1600)));
+    }
+
+    #[test]
+    fn without_a_place_or_with_its_monitor_gone_it_opens_top_right_of_home() {
+        assert_eq!(placed(None), Some((1544, 16)));
+        assert_eq!(placed(Some(&spot("HDMI-1", 40, 500))), Some((1544, 16)));
+        let s = two_screens();
+        assert_eq!(
+            place(None, &s, Some(&s[1]), SIZE, Os::Linux),
+            Some((-752, 32)),
+            "at twice the scale"
+        );
+        assert_eq!(place(None, &[], None, SIZE, Os::Linux), None);
+    }
+
+    #[test]
+    fn a_window_larger_than_its_monitor_keeps_its_corner_on_it() {
+        let s = [Screen {
+            name: "small".into(),
+            area: Rect {
+                x: 100,
+                y: 0,
+                w: 320,
+                h: 200,
+            },
+            scale: 1.0,
+        }];
+        let p = place(Some(&spot("small", 300, 90)), &s, None, SIZE, Os::Linux);
+        assert_eq!(p, Some((100, 0)));
+    }
+
+    #[test]
+    fn the_saved_monitor_is_the_one_that_holds_most_of_the_window() {
+        let s = two_screens();
+        let window = |x, y| Rect {
+            x,
+            y,
+            w: 360,
+            h: 280,
+        };
+        assert_eq!(place_of(window(10, 20), &s), Some(spot("eDP-1", 10, 20)));
+        assert_eq!(
+            place_of(window(-100, 20), &s),
+            Some(spot("eDP-1", -100, 20))
+        );
+        assert_eq!(place_of(window(-300, 20), &s), Some(spot("DP 1", -300, 20)));
+        assert_eq!(place_of(window(5000, 20), &s), None, "on no monitor");
+    }
 
     /// A window that shows: minimized, connected, everything allowed, nobody shares.
     fn base() -> FloatInputs<'static> {

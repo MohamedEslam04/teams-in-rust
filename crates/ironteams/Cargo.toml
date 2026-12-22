@@ -86,14 +86,32 @@ zbus = { version = "5.19.0", default-features = false, features = ["async-io"] }
 # overlay surface, wl_shm buffers and the seat's pointer and keyboard (xkbcommon). The version
 # winit's clipboard already brings in.
 smithay-client-toolkit = "0.20.0"
+# The desktop call window on every workspace (`ui/desktop_call/sticky/linux.rs`): the client
+# messages X11 window managers read. The version winit and `hotkeys` already build.
+x11rb = { version = "0.13.2", default-features = false }
 
 # Free disk space before a pinned download (`backend/pinned_download.rs`). Same versions as the
 # webhost's libc and the tray's windows-sys.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 
+# And the desktop call window's styles on Windows (`ui/desktop_call/sticky.rs`).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The desktop call window in every Space (`ui/desktop_call/sticky.rs`). The version Slint's winit
+# backend already builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSResponder",
+    "NSView",
+    "NSWindow",
+] }
 
 [features]
 default = ["calls"]

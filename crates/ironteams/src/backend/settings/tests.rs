@@ -1161,6 +1161,38 @@ fn the_desktop_call_window_switched_off_stays_off() {
 }
 
 #[test]
+fn the_place_of_the_desktop_call_window_is_kept() {
+    let old: CallsPrefs = serde_json::from_str(r#"{"desktop_window":true}"#).unwrap();
+    assert_eq!(old.desktop_window_place, None, "an old file has none");
+    let place = CallWindowPlace {
+        monitor: "DP-1".into(),
+        x: -1900,
+        y: 40,
+    };
+    let dir = tempfile_dir("desktop-window-place");
+    let mut l = Local::load(&dir);
+    l.calls.desktop_window_place = Some(place.clone());
+    l.save_calls().unwrap();
+    assert_eq!(Local::load(&dir).calls.desktop_window_place, Some(place));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_place_travels_as_a_command_argument() {
+    for monitor in ["DP-1", "Monitor #1 left", ""] {
+        let place = CallWindowPlace {
+            monitor: monitor.into(),
+            x: -1900,
+            y: 40,
+        };
+        assert_eq!(CallWindowPlace::from_arg(&place.to_arg()), Some(place));
+    }
+    for bad in ["", "12", "12 40", "a 40 DP-1", "12 b DP-1"] {
+        assert_eq!(CallWindowPlace::from_arg(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
 fn push_to_talk_is_off_until_switched_on() {
     assert!(!CallsPrefs::default().push_to_talk);
     let p: CallsPrefs = serde_json::from_str(r#"{"ask_feedback":"never"}"#).unwrap();

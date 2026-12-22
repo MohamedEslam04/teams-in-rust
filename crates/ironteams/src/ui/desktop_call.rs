@@ -4,17 +4,18 @@
 //! not draw its own meanwhile (`CallStore.on-desktop`), so one floating call shows at a time.
 //!
 //! The pure rules are in `state.rs` (when it shows, what it shows, the speaker dwell); the window
-//! itself in `window.rs`. These re-evaluate the rules: the main window's mode and focus
-//! ([`mode_changed`] and [`focus_changed`], from `window_watch`), every call update
-//! ([`call_changed`], from `ui/call.rs`), the setting ([`setting_changed`]) and the delay after the
-//! focus went (`Local::follow_focus`). The call never depends on the window: a window that cannot
-//! be made leaves the call as it is and stays closed until the call ends.
+//! itself in `window.rs`; `sticky.rs` puts it on every workspace. These re-evaluate the rules: the
+//! main window's mode and focus ([`mode_changed`] and [`focus_changed`], from `window_watch`),
+//! every call update ([`call_changed`], from `ui/call.rs`), the setting ([`setting_changed`]) and
+//! the delay after the focus went (`Local::follow_focus`). The call never depends on the window: a
+//! window that cannot be made leaves the call as it is and stays closed until the call ends.
 
 mod state;
+mod sticky;
 mod window;
 
 use crate::backend::call::view_plan::TileRole;
-use crate::backend::settings::Look;
+use crate::backend::settings::{CallWindowPlace, Look};
 use crate::desktop_cards::select::Os;
 use crate::window_watch::{Mode, current_mode, main_focused};
 use crate::{AppWindow, CallPerson, CallStore};
@@ -99,6 +100,8 @@ thread_local! {
     static NEXT_WINDOW: Cell<bool> = const { Cell::new(false) };
     /// The look Settings applied last, for a window opened later (each window has its own `Theme`).
     static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
+    /// Where the user dragged the window to, as the local preferences say.
+    static PLACE: RefCell<Option<CallWindowPlace>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
@@ -120,6 +123,11 @@ pub(crate) fn read_switch(v: Option<&OsStr>) {
 /// The setting as the local preferences say (pushed with them).
 pub(crate) fn set_enabled(on: bool) {
     SETTING_ON.with(|s| s.set(on));
+}
+
+/// Where the window opens, as the local preferences say (pushed with them, and when it moved).
+pub(crate) fn set_place(place: Option<CallWindowPlace>) {
+    PLACE.with(|p| *p.borrow_mut() = place);
 }
 
 /// The setting was switched in Settings: the window follows at once.
@@ -505,6 +513,12 @@ pub(crate) fn set_test_capable(on: bool) {
 #[cfg(test)]
 pub(crate) fn test_window() -> Option<crate::DesktopCallWindow> {
     window::test_window()
+}
+
+/// Tests: how many times the window was asked to follow the pointer.
+#[cfg(test)]
+pub(crate) fn test_drags() -> u32 {
+    window::test_drags()
 }
 
 /// Tests: [`window_attributes`] as it acts while the call window is being made.

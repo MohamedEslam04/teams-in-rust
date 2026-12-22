@@ -3786,6 +3786,7 @@ dependencies = [
  "lzma-rust2",
  "mcp",
  "notify-rust",
+ "objc2-app-kit 0.3.2",
  "onedrive",
  "open",
  "preview",
@@ -3817,6 +3818,7 @@ dependencies = [
  "webhost",
  "windows-sys 0.61.2",
  "winresource",
+ "x11rb",
  "zbus 5.19.0",
 ]
 
