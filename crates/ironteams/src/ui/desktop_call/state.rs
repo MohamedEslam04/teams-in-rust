@@ -272,7 +272,7 @@ mod tests {
         ]
     }
 
-    fn at(monitor: &str, x: i32, y: i32) -> CallWindowPlace {
+    fn spot(monitor: &str, x: i32, y: i32) -> CallWindowPlace {
         CallWindowPlace {
             monitor: monitor.into(),
             x,
@@ -289,22 +289,22 @@ mod tests {
 
     #[test]
     fn it_opens_where_it_was_left_on_any_monitor() {
-        assert_eq!(placed(Some(&at("eDP-1", 40, 500))), Some((40, 500)));
-        assert_eq!(placed(Some(&at("DP 1", -3000, 700))), Some((-3000, 700)));
+        assert_eq!(placed(Some(&spot("eDP-1", 40, 500))), Some((40, 500)));
+        assert_eq!(placed(Some(&spot("DP 1", -3000, 700))), Some((-3000, 700)));
     }
 
     #[test]
     fn a_place_partly_off_its_monitor_is_moved_in() {
-        assert_eq!(placed(Some(&at("eDP-1", 1900, 1070))), Some((1560, 800)));
-        assert_eq!(placed(Some(&at("eDP-1", -200, -30))), Some((0, 0)));
+        assert_eq!(placed(Some(&spot("eDP-1", 1900, 1070))), Some((1560, 800)));
+        assert_eq!(placed(Some(&spot("eDP-1", -200, -30))), Some((0, 0)));
         // At twice the scale the window is 720 x 560.
-        assert_eq!(placed(Some(&at("DP 1", -100, 2100))), Some((-720, 1600)));
+        assert_eq!(placed(Some(&spot("DP 1", -100, 2100))), Some((-720, 1600)));
     }
 
     #[test]
     fn without_a_place_or_with_its_monitor_gone_it_opens_top_right_of_home() {
         assert_eq!(placed(None), Some((1544, 16)));
-        assert_eq!(placed(Some(&at("HDMI-1", 40, 500))), Some((1544, 16)));
+        assert_eq!(placed(Some(&spot("HDMI-1", 40, 500))), Some((1544, 16)));
         let s = two_screens();
         assert_eq!(
             place(None, &s, Some(&s[1]), SIZE, Os::Linux),
@@ -326,7 +326,7 @@ mod tests {
             },
             scale: 1.0,
         }];
-        let p = place(Some(&at("small", 300, 90)), &s, None, SIZE, Os::Linux);
+        let p = place(Some(&spot("small", 300, 90)), &s, None, SIZE, Os::Linux);
         assert_eq!(p, Some((100, 0)));
     }
 
@@ -339,9 +339,12 @@ mod tests {
             w: 360,
             h: 280,
         };
-        assert_eq!(place_of(window(10, 20), &s), Some(at("eDP-1", 10, 20)));
-        assert_eq!(place_of(window(-100, 20), &s), Some(at("eDP-1", -100, 20)));
-        assert_eq!(place_of(window(-300, 20), &s), Some(at("DP 1", -300, 20)));
+        assert_eq!(place_of(window(10, 20), &s), Some(spot("eDP-1", 10, 20)));
+        assert_eq!(
+            place_of(window(-100, 20), &s),
+            Some(spot("eDP-1", -100, 20))
+        );
+        assert_eq!(place_of(window(-300, 20), &s), Some(spot("DP 1", -300, 20)));
         assert_eq!(place_of(window(5000, 20), &s), None, "on no monitor");
     }
 
