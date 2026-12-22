@@ -1,22 +1,37 @@
 //! The desktop call window itself: made on every open (so the attributes hook applies each time)
 //! and dropped on close. It shows the floating call (`CallMini`); its globals are its own, so what
 //! `CallMini` reads is copied from the main window's `CallStore` into the window's (`fill`), and
-//! its buttons go back to the main window's `CallStore.command`.
+//! its buttons go back to the main window's `CallStore.command`. It is dragged by any free spot
+//! (`drag`) and opens again where the user left it (`place`).
 
-use super::state::{Shown, top_right};
-use super::{LOOK, Lines};
+use super::state::{self, Screen, Shown};
+use super::{LOCAL, LOOK, Lines, PLACE, sticky};
 use crate::backend::settings::Look;
-use crate::desktop_cards::geometry::{self, MARGIN};
+use crate::desktop_cards::geometry::Rect;
 use crate::desktop_cards::select::Os;
 use crate::ui::{model_sync, settings};
+use crate::window_state::SAVE_INTERVAL;
+use crate::window_watch::{Mode, current_mode};
 use crate::{
     AppWindow, CallPerson, CallStore, DesktopCallStore, DesktopCallWindow, SettingsStore, Theme,
 };
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 thread_local! {
     static WINDOW: RefCell<Option<DesktopCallWindow>> = const { RefCell::new(None) };
+    /// The user dragged the open window: from then on its place is saved. Until then its moves
+    /// are the system putting it on screen.
+    static DRAGGED: Cell<bool> = const { Cell::new(false) };
+    /// Counts [`SAVE_INTERVAL`] from the last move, then the place is saved.
+    static SETTLE: slint::Timer = slint::Timer::default();
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_DRAGS: Cell<u32> = const { Cell::new(0) };
 }
 
 /// The window's size, logical pixels: `CallMini`'s (the bar is as wide).
@@ -45,7 +60,7 @@ pub(super) fn apply_look(lk: &Look) {
     });
 }
 
-/// Makes the window, fills it and shows it at the top right of the primary monitor. The body
+/// Makes the window, fills it and shows it where it was left (`place`). The body
 /// starts as the bar and is filled before it shows, so nothing personal shows before the first
 /// fill.
 pub(super) fn open(app: &AppWindow, f: Fill) -> Result<(), String> {
@@ -55,10 +70,12 @@ pub(super) fn open(app: &AppWindow, f: Fill) -> Result<(), String> {
             settings::apply_look(&win.global::<Theme>(), lk);
         }
     });
+    DRAGGED.with(|d| d.set(false));
     wire(&win, app);
     fill_window(&win, app, f);
     place(&win, app);
     super::as_call_window(|| win.show()).map_err(|e| e.to_string())?;
+    sticky::stick(&win);
     WINDOW.with(|w| *w.borrow_mut() = Some(win));
     Ok(())
 }
@@ -69,6 +86,14 @@ pub(super) fn close() -> bool {
     let Some(win) = WINDOW.with(|w| w.try_borrow_mut().ok().and_then(|mut w| w.take())) else {
         return false;
     };
+    // Moved a moment ago: its place is not saved yet.
+    if SETTLE.with(|t| {
+        let waiting = t.running();
+        t.stop();
+        waiting
+    }) {
+        save_place(&win);
+    }
     let _ = win.hide();
     slint::Timer::single_shot(std::time::Duration::ZERO, move || drop(win));
     true
@@ -81,6 +106,7 @@ pub(super) fn fill(app: &AppWindow, f: Fill) {
             && let Some(win) = w.as_ref()
         {
             fill_window(win, app, f);
+            sticky::keep(win);
         }
     });
 }
@@ -208,40 +234,139 @@ fn wire(win: &DesktopCallWindow, app: &AppWindow) {
         }
     });
     d.on_hide(super::hide);
+    let weak = win.as_weak();
+    d.on_drag_start(move || {
+        if let Some(win) = weak.upgrade() {
+            drag(&win);
+        }
+    });
+    win.window().on_winit_window_event(|_, event| {
+        if matches!(event, winit::event::WindowEvent::Moved(_)) && DRAGGED.with(Cell::get) {
+            SETTLE.with(|t| t.start(slint::TimerMode::SingleShot, SAVE_INTERVAL, settled));
+        }
+        EventResult::Propagate
+    });
     win.window().on_close_requested(|| {
         super::hide();
         slint::CloseRequestResponse::HideWindow
     });
 }
 
-/// The top right of the primary monitor's work area, read through the main window (the call
-/// window has no native window before it shows). Without one the window manager places it.
-fn place(win: &DesktopCallWindow, app: &AppWindow) {
-    use slint::winit_030::WinitWindowAccessor;
-    let monitor = app
+/// The window follows the pointer until the button is let go: the system moves it, so it goes to
+/// any monitor. It may take the focus with that; only the main window's focus closes it.
+fn drag(win: &DesktopCallWindow) {
+    #[cfg(test)]
+    TEST_DRAGS.with(|d| d.set(d.get() + 1));
+    DRAGGED.with(|d| d.set(true));
+    if let Some(Err(e)) = win.window().with_winit_window(|w| w.drag_window()) {
+        tracing::warn!(error = %e, "desktop call window could not be dragged");
+    }
+    // The system takes the pointer over, and on X11 the button's release never comes here. The
+    // window would hold on to the press and the next click on a button would do nothing, so it is
+    // let go now (after this event: the caller is inside its handling).
+    let weak = win.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(win) = weak.upgrade() {
+            win.window().dispatch_event(WindowEvent::PointerReleased {
+                position: slint::LogicalPosition::default(),
+                button: PointerEventButton::Left,
+            });
+        }
+    });
+}
+
+/// The window has not moved for [`SAVE_INTERVAL`] after a drag.
+fn settled() {
+    WINDOW.with(|w| {
+        if let Ok(w) = w.try_borrow()
+            && let Some(win) = w.as_ref()
+        {
+            save_place(win);
+            // Another monitor may have another scale, and winit then writes the window's flags.
+            sticky::keep(win);
+        }
+    });
+}
+
+/// Saves where the window is, with the name of its monitor.
+fn save_place(win: &DesktopCallWindow) {
+    let found = win
         .window()
-        .with_winit_window(|ww| {
-            let m = ww
-                .primary_monitor()
-                .or_else(|| ww.current_monitor())
-                .or_else(|| ww.available_monitors().next())?;
-            Some((m.position(), m.size(), m.scale_factor()))
+        .with_winit_window(|w| {
+            let at = w.outer_position().ok()?;
+            let size = w.outer_size();
+            let window = Rect {
+                x: at.x,
+                y: at.y,
+                w: size.width,
+                h: size.height,
+            };
+            state::place_of(window, &screens(w))
         })
         .flatten();
-    let Some((pos, size, scale)) = monitor else {
-        return;
-    };
-    let screen = geometry::Rect {
-        x: pos.x,
-        y: pos.y,
-        w: size.width,
-        h: size.height,
-    };
-    let area = geometry::work_area(screen, scale, Os::current());
-    let px = |l: u32| (f64::from(l) * scale).round() as u32;
-    let (x, y) = top_right(area, (px(SIZE.0), px(SIZE.1)), px(MARGIN));
-    win.window()
-        .set_position(slint::PhysicalPosition::new(x, y));
+    let app = LOCAL.with(|l| l.borrow().app.clone());
+    if let Some(place) = found
+        && let Some(app) = app.and_then(|a| a.upgrade())
+    {
+        tracing::info!(monitor = %place.monitor, x = place.x, y = place.y, "desktop call window moved");
+        app.global::<SettingsStore>()
+            .invoke_command("desktop-call-place".into(), place.to_arg().into());
+    }
+}
+
+fn screen(m: &winit::monitor::MonitorHandle) -> Screen {
+    let (at, size) = (m.position(), m.size());
+    Screen {
+        name: m.name().unwrap_or_default(),
+        area: Rect {
+            x: at.x,
+            y: at.y,
+            w: size.width,
+            h: size.height,
+        },
+        scale: m.scale_factor(),
+    }
+}
+
+fn screens(w: &winit::window::Window) -> Vec<Screen> {
+    w.available_monitors().map(|m| screen(&m)).collect()
+}
+
+/// Puts the window where the user left it, else top right of the main window's monitor (the
+/// primary one while the main window is in the tray). Read through the main window: the call
+/// window has no native window before it shows. Without one the window manager places it.
+fn place(win: &DesktopCallWindow, app: &AppWindow) {
+    let at = app
+        .window()
+        .with_winit_window(|w| {
+            let in_tray = current_mode() == Some(Mode::Hidden);
+            let home = (!in_tray)
+                .then(|| w.current_monitor())
+                .flatten()
+                .or_else(|| w.primary_monitor())
+                .or_else(|| w.available_monitors().next())
+                .map(|m| screen(&m));
+            PLACE.with(|p| {
+                state::place(
+                    p.borrow().as_ref(),
+                    &screens(w),
+                    home.as_ref(),
+                    SIZE,
+                    Os::current(),
+                )
+            })
+        })
+        .flatten();
+    if let Some((x, y)) = at {
+        win.window()
+            .set_position(slint::PhysicalPosition::new(x, y));
+    }
+}
+
+/// Tests: how many drags were asked of the system.
+#[cfg(test)]
+pub(super) fn test_drags() -> u32 {
+    TEST_DRAGS.with(Cell::get)
 }
 
 /// Tests: the open window.

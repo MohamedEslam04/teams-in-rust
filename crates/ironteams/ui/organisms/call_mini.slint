@@ -84,8 +84,8 @@ component MiniButton inherits Rectangle {
 // of the person we talk to.
 //
 // The desktop call window (desktop_call_window.slint) shows this same component, `hosted`: it adds
-// Hide, says when the user picks a layout or goes back, and puts what is not a person (the shared
-// screen, the lobby, "Call ended") in the tiles' place as the component's children.
+// Hide, says when the user picks a layout, goes back or drags it, and puts what is not a person (the
+// shared screen, the lobby, "Call ended") in the tiles' place as the component's children.
 export component CallMini inherits Rectangle {
     in property <Tokens> c: Theme.call;
     // Outside the main window: that window's `CallStore` is a copy, so what is written here is
@@ -98,6 +98,9 @@ export component CallMini inherits Rectangle {
     callback back();
     callback hide();
     callback layout-picked(string);
+    // The pointer drags the window by a free spot (hosted). Once per press.
+    callback drag-start();
+    property <bool> dragging;
     // The call's own buttons: not while we wait in the lobby or once the call ended.
     property <bool> live: root.shown != "lobby" && root.shown != "ended";
     width: 360px;
@@ -108,12 +111,21 @@ export component CallMini inherits Rectangle {
     background: root.c.surface;
     drop-shadow-blur: 16px;
     drop-shadow-color: Fixed.black-80;
-    // Drag it anywhere in the window by any free spot.
+    // Drag it by any free spot: anywhere in the window, or hosted, the window itself (the system
+    // moves it; a click that shakes a little is not a drag).
     TouchArea {
-        enabled: !root.hosted;
         mouse-cursor: move;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.dragging = false; }
+        }
         moved => {
-            if self.pressed {
+            if root.hosted {
+                if self.pressed && !root.dragging
+                    && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                    root.dragging = true;
+                    root.drag-start();
+                }
+            } else if self.pressed {
                 CallStore.mini-dx += self.mouse-x - self.pressed-x;
                 CallStore.mini-dy += self.mouse-y - self.pressed-y;
             }
