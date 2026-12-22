@@ -11,6 +11,9 @@
     Later change (2026-12-22): the window hosts `CallMini` itself (360x280, the bar 360x100)
     instead of a layout of its own, so the look, controls and layouts described here under
     "Normal" and "Bar" are `CallMini`'s; see `crates/ironteams/src/ui/desktop_call/EGM.md`.
+    Later change (2026-12-22): the window also shows while the main window is in sight without
+    the keyboard focus (after 700 ms) and closes when it gets the focus, so D1 and "out of sight"
+    below are only part of the rule.
 *   **Predecessor:** [concepts brief](../egm/concepts_brief_mini_call_window.md) (brainstorm with
     seven reviewers, 2026-12-15).
 *   **Review:** the Stage 5 to 9 reports `docs/egm/*_desktop_call_window.md` and the author

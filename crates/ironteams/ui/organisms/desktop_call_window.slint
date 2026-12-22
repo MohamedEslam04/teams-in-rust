@@ -1,6 +1,5 @@
 // The desktop call window (docs/designs/desktop-call-window.md): the floating call (`CallMini`) in
-// a small window above other apps, while a call runs and the main window is minimized or closed to
-// the tray. The window has globals of its own: Rust (src/ui/desktop_call/window.rs) copies what
+// a small window above other apps, while a call runs and the user is not in the main window. The window has globals of its own: Rust (src/ui/desktop_call/window.rs) copies what
 // `CallMini` reads into this window's `CallStore`, carries its commands back to the main window's,
 // and says what the window shows in `DesktopCallStore`.
 import { Theme } from "../tokens/theme.slint";
