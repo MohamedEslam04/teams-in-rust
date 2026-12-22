@@ -534,4 +534,44 @@ mod tests {
         );
         assert_eq!(hyprland_steps("nope", 42, "IronTeams call"), None);
     }
+
+    /// The real thing on X11: a window that is mapped but not taken in yet ends up on all of the
+    /// window manager's desktops.
+    #[test]
+    #[ignore = "needs an X server and a window manager (ci.yml runs it with Xvfb and openbox)"]
+    fn an_x11_window_manager_shows_the_window_on_every_desktop() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, WindowClass};
+        let (conn, screen) = x11rb::connect(None).unwrap();
+        let screen = &conn.setup().roots[screen];
+        let id = conn.generate_id().unwrap();
+        conn.create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            id,
+            screen.root,
+            0,
+            0,
+            360,
+            280,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            x11rb::COPY_FROM_PARENT,
+            &CreateWindowAux::new(),
+        )
+        .unwrap();
+        conn.map_window(id).unwrap().check().unwrap();
+        let atom = |n: &[u8]| conn.intern_atom(false, n).unwrap().reply().unwrap().atom;
+        let (desktop, client_list) = (atom(b"_NET_WM_DESKTOP"), atom(b"_NET_CLIENT_LIST"));
+        let read = |window, property| {
+            let r = conn
+                .get_property(false, window, property, AtomEnum::ANY, 0, 64)
+                .unwrap()
+                .reply()
+                .unwrap();
+            r.value32().map(Vec::from_iter).unwrap_or_default()
+        };
+        x11(id).unwrap();
+        until(|| Ok(read(id, desktop) == [u32::MAX])).unwrap();
+        assert!(read(screen.root, client_list).contains(&id));
+    }
 }

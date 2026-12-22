@@ -55,4 +55,4 @@ Files:
 - Live behaviour is UNVERIFIED: P1 (stays above native Wayland windows on KWin 6, takes no focus), P2 (on screen within 1 s), P4 (Back to call raises under focus-stealing prevention), P5 (`role=strip width=320` and `drawn_width=320` in a meeting), P6 (capture exclusion on Windows and macOS), P7b (RSS and CPU against the dev commit before slice 0). GNOME (OQ6) unchecked.
 
 ## Verification
-- Run: `cargo test -p ironteams desktop_call` (CI only on this project: push to a `feat/**` branch); UI tests in `src/ui_tests/desktop_call.rs`
+- Run: `cargo test -p ironteams desktop_call` (CI only on this project: push to a `feat/**` branch); UI tests in `src/ui_tests/desktop_call.rs`. The X11 hints also run against openbox under Xvfb (an ignored test in `sticky/linux.rs`; the `check` job's "X11 window manager test" step, which does not fail the job)
