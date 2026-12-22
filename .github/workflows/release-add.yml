@@ -196,7 +196,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - run: cargo nextest run --workspace --profile platforms
+      # The tag's commit may predate the `platforms` profile (v0.4.7 and older): `ci` then.
+      - name: Tests
+        shell: bash
+        run: |
+          profile=ci
+          if grep -q '^\[profile\.platforms\]' .config/nextest.toml; then profile=platforms; fi
+          echo "nextest profile: $profile"
+          cargo nextest run --workspace --profile "$profile"
       # nextest does not run doctests.
       - run: cargo test --workspace --doc
 
