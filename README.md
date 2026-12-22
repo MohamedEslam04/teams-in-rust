@@ -1006,4 +1006,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 82dc8165 ("Merge pull request #427: time format test survives a parallel switch to Arabic", 2026-12-21)
+Docs synced to commit d617a676 ("Merge pull request #437: stop tracking internal plans, designs and notes", 2026-12-22)
