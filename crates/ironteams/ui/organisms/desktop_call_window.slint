@@ -20,6 +20,8 @@ export global DesktopCallStore {
     callback hide();
     // The user switched between the speaker and more people.
     callback layout-picked(string);
+    // The user drags the window by a free spot.
+    callback drag-start();
 }
 
 // In the tiles' place: the shared screen, or the state's words (lobby, call ended). Nothing for the
@@ -88,6 +90,7 @@ export component DesktopCallWindow inherits Window {
         back => { DesktopCallStore.back(); }
         hide => { DesktopCallStore.hide(); }
         layout-picked(l) => { DesktopCallStore.layout-picked(l); }
+        drag-start => { DesktopCallStore.drag-start(); }
         if DesktopCallStore.shown != "person": HostedStage { c: root.c; vertical-stretch: 1; }
     }
 }

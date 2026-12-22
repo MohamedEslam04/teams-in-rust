@@ -71,6 +71,37 @@ pub struct CallsPrefs {
     /// "Show the call above other apps when you leave IronTeams": the
     /// desktop call window (`ui/desktop_call.rs`). On until switched off.
     pub desktop_window: bool,
+    /// Where the user dragged that window to. `None` until then: it opens top right.
+    pub desktop_window_place: Option<CallWindowPlace>,
+}
+
+/// A place of the desktop call window: its top-left corner in physical pixels of the whole
+/// desktop, and the name of the monitor it lies on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallWindowPlace {
+    pub monitor: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+impl CallWindowPlace {
+    /// The argument of the `desktop-call-place` command: "x y monitor". The name comes last: it
+    /// may hold spaces.
+    pub fn to_arg(&self) -> String {
+        format!("{} {} {}", self.x, self.y, self.monitor)
+    }
+
+    /// Reads [`Self::to_arg`] back.
+    pub fn from_arg(arg: &str) -> Option<Self> {
+        let mut parts = arg.splitn(3, ' ');
+        let x = parts.next()?.parse().ok()?;
+        let y = parts.next()?.parse().ok()?;
+        Some(CallWindowPlace {
+            monitor: parts.next()?.to_string(),
+            x,
+            y,
+        })
+    }
 }
 
 impl Default for CallsPrefs {
@@ -82,6 +113,7 @@ impl Default for CallsPrefs {
             push_to_talk: false,
             confirm_leave: false,
             desktop_window: true,
+            desktop_window_place: None,
         }
     }
 }

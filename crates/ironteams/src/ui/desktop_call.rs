@@ -15,7 +15,7 @@ mod sticky;
 mod window;
 
 use crate::backend::call::view_plan::TileRole;
-use crate::backend::settings::Look;
+use crate::backend::settings::{CallWindowPlace, Look};
 use crate::desktop_cards::select::Os;
 use crate::window_watch::{Mode, current_mode, main_focused};
 use crate::{AppWindow, CallPerson, CallStore};
@@ -100,6 +100,8 @@ thread_local! {
     static NEXT_WINDOW: Cell<bool> = const { Cell::new(false) };
     /// The look Settings applied last, for a window opened later (each window has its own `Theme`).
     static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
+    /// Where the user dragged the window to, as the local preferences say.
+    static PLACE: RefCell<Option<CallWindowPlace>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
@@ -121,6 +123,11 @@ pub(crate) fn read_switch(v: Option<&OsStr>) {
 /// The setting as the local preferences say (pushed with them).
 pub(crate) fn set_enabled(on: bool) {
     SETTING_ON.with(|s| s.set(on));
+}
+
+/// Where the window opens, as the local preferences say (pushed with them, and when it moved).
+pub(crate) fn set_place(place: Option<CallWindowPlace>) {
+    PLACE.with(|p| *p.borrow_mut() = place);
 }
 
 /// The setting was switched in Settings: the window follows at once.
@@ -506,6 +513,12 @@ pub(crate) fn set_test_capable(on: bool) {
 #[cfg(test)]
 pub(crate) fn test_window() -> Option<crate::DesktopCallWindow> {
     window::test_window()
+}
+
+/// Tests: how many times the window was asked to follow the pointer.
+#[cfg(test)]
+pub(crate) fn test_drags() -> u32 {
+    window::test_drags()
 }
 
 /// Tests: [`window_attributes`] as it acts while the call window is being made.

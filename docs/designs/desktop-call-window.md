@@ -14,6 +14,9 @@
     Later change (2026-12-22): the window also shows while the main window is in sight without
     the keyboard focus (after 700 ms) and closes when it gets the focus, so D1 and "out of sight"
     below are only part of the rule.
+    Later change (2026-12-22): slice 3 (drag, saved place) is built. A drag starts once the
+    pointer moved 4 px, not on the press, and without a saved place the window opens on the main
+    window's monitor, the primary one only while the main window is in the tray.
 *   **Predecessor:** [concepts brief](../egm/concepts_brief_mini_call_window.md) (brainstorm with
     seven reviewers, 2026-12-15).
 *   **Review:** the Stage 5 to 9 reports `docs/egm/*_desktop_call_window.md` and the author

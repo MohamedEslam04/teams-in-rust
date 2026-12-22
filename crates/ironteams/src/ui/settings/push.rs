@@ -7330,6 +7330,7 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     push_prayer(&g, &l.prayer);
     g.set_desktop_call_unavailable(crate::ui::desktop_call::unavailable().into());
     crate::ui::desktop_call::set_enabled(l.calls.desktop_window);
+    crate::ui::desktop_call::set_place(l.calls.desktop_window_place.clone());
     g.set_ringtone(s(l.calls.ringtone.slug()));
     g.set_ringtone_file(s(file_label(l.calls.ringtone_file.as_deref())));
     g.set_message_sound(s(l.sounds.message.slug()));
