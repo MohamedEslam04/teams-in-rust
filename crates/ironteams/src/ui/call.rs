@@ -533,8 +533,8 @@ fn in_sight() -> bool {
 }
 
 /// Who the window shows now and how large ([`view_plan::visible_roles`]), in a live call. While
-/// the main window is out of sight only the desktop call window's person, at the `Strip` size,
-/// when their camera sends; else nobody, and a meeting asks for no camera at all.
+/// the main window is out of sight only the people on the desktop call window's tiles, at the
+/// `Strip` size, when their camera sends; else nobody, and a meeting asks for no camera at all.
 fn view_now(s: &CallStore) -> Option<Vec<(String, view_plan::TileRole)>> {
     if !live(s) {
         return None;
@@ -574,16 +574,15 @@ fn send_view(s: &CallStore) {
 /// screen also the share pop-out or the desktop call window. A line nobody sees is decoded but
 /// not drawn. No live call: the next one starts with every line seen.
 fn send_seen(s: &CallStore) {
-    use super::desktop_call::{Line, shown_line};
     if !live(s) {
         SEEN_SENT.with(|x| x.set(Seen::ALL));
         return;
     }
     let main = in_sight();
-    let line = shown_line();
+    let desk = super::desktop_call::shown_lines();
     let now = Seen {
-        remote: main || line == Some(Line::Remote),
-        content: main || super::share_window::is_open() || line == Some(Line::Content),
+        remote: main || desk.remote,
+        content: main || super::share_window::is_open() || desk.content,
     };
     if SEEN_SENT.with(|x| x.replace(now)) != now {
         tracing::info!(
@@ -913,6 +912,7 @@ impl UiHandle {
                 VideoSlot::SelfView => {
                     s.set_self_view(image);
                     s.set_has_self_view(shown);
+                    super::desktop_call::frame(&w);
                 }
                 VideoSlot::Preview => {
                     let fx = w.global::<VideoFxStore>();
@@ -945,7 +945,6 @@ impl UiHandle {
                             );
                         }
                     });
-                    super::desktop_call::frame(&w);
                 }
             }
         });

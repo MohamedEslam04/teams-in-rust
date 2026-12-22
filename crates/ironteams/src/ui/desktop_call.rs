@@ -1,7 +1,7 @@
 //! The desktop call window (docs/designs/desktop-call-window.md): a small window above other
 //! apps while a call runs and the main window is out of sight (minimized, or closed to the tray).
 //! `CallMini` keeps the in-app case; this window only shows while the main window is out of
-//! sight, so one floating call shows at a time.
+//! sight, so one floating call shows at a time. It shows the same `CallMini`.
 //!
 //! The pure rules are in `state.rs` (when it shows, what it shows, the speaker dwell); the window
 //! itself in `window.rs`. Three events re-evaluate the rules: the main window's mode
@@ -24,15 +24,16 @@ use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::time::Instant;
 
-/// The received line the window draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Line {
+/// The pictures the window draws that are not a meeting's gallery slots (those it shares with the
+/// main window).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Lines {
     /// The other side of a 1:1 call, or a meeting's unasked stream.
-    Remote,
+    pub remote: bool,
     /// Someone else's shared screen.
-    Content,
-    /// A meeting gallery slot (0-based).
-    Gallery(usize),
+    pub content: bool,
+    /// Our own camera (we are alone in the call).
+    pub self_view: bool,
 }
 
 /// The window's own state on the UI thread.
@@ -49,9 +50,9 @@ struct Local {
     dwell: state::Dwell,
     /// What the open window shows (`None`: closed).
     shown: Option<Shown>,
-    /// The line it draws, if any.
-    line: Option<Line>,
-    /// The meeting camera it asks for while the main window is out of sight.
+    /// The lines it draws.
+    lines: Lines,
+    /// The meeting cameras it asks for while the main window is out of sight.
     view: Vec<(String, TileRole)>,
     /// The call's phase at the last look (to see it end).
     phase: String,
@@ -173,50 +174,34 @@ fn hide() {
     close("dismissed");
 }
 
-/// Who the window asks to see in a meeting while the main window is out of sight: the shown
-/// person at the `Strip` size when their camera sends, else nobody (`ui/call.rs` `view_now`).
+/// Who the window asks to see in a meeting while the main window is out of sight: the people on
+/// its tiles whose camera sends, at the `Strip` size (`ui/call.rs` `view_now`).
 pub(crate) fn view_for_window() -> Vec<(String, TileRole)> {
     LOCAL.with(|l| l.borrow().view.clone())
 }
 
-/// The line the open window draws, if any (`ui/call.rs` `send_seen`).
-pub(crate) fn shown_line() -> Option<Line> {
-    LOCAL.with(|l| l.borrow().line)
+/// The lines the open window draws (`ui/call.rs` `send_seen`).
+pub(crate) fn shown_lines() -> Lines {
+    LOCAL.with(|l| l.borrow().lines)
 }
 
-/// A new frame arrived on some line: the window follows when it draws that line.
+/// A new frame arrived on a line other than a gallery slot: the window follows when it draws one.
 pub(crate) fn frame(app: &AppWindow) {
-    let Some(line) = shown_line() else {
-        return;
-    };
-    let (video, has_video) = picture(&app.global::<CallStore>(), line);
-    window::set_video(video, has_video);
-}
-
-/// The picture of `line` in the main window's `CallStore`.
-fn picture(s: &CallStore, line: Line) -> (slint::Image, bool) {
-    match line {
-        Line::Remote => (s.get_remote_video(), s.get_has_remote_video()),
-        Line::Content => (s.get_content_video(), s.get_has_content()),
-        Line::Gallery(i) => s
-            .get_slot_videos()
-            .row_data(i)
-            .map_or((slint::Image::default(), false), |v| (v.frame, v.shown)),
+    let lines = shown_lines();
+    if lines != Lines::default() {
+        window::set_pictures(app, lines);
     }
 }
 
-/// The line that draws `p`, the shown person: a 1:1 call's other side is the remote line; a
-/// meeting person their gallery slot, else the unasked stream when their tile shows it. Never
-/// our own camera.
-fn person_line(p: &CallPerson, meeting: bool) -> Option<Line> {
-    if p.me {
-        None
-    } else if !meeting {
-        Some(Line::Remote)
-    } else if let Ok(i) = usize::try_from(p.gallery_slot - 1) {
-        Some(Line::Gallery(i))
-    } else {
-        p.video.then_some(Line::Remote)
+/// The lines that draw these people: a 1:1 call's other side is the remote line; in a meeting it
+/// is the unasked stream, when a tile without a gallery slot shows it.
+fn people_lines(people: &[CallPerson], meeting: bool) -> Lines {
+    Lines {
+        remote: people
+            .iter()
+            .any(|p| !p.me && (!meeting || (p.gallery_slot == 0 && p.video))),
+        content: false,
+        self_view: people.iter().any(|p| p.me),
     }
 }
 
@@ -315,13 +300,15 @@ fn evaluate(app: &AppWindow) {
         }
         return;
     }
-    // The shown person: the first of the floating call's people after the dwell.
-    let people: Vec<CallPerson> = s.get_mini_people().iter().collect();
+    // The floating call's people, the one shown (after the dwell) first.
+    let mut people: Vec<CallPerson> = s.get_mini_people().iter().collect();
     let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
     let picked = LOCAL.with(|l| l.borrow_mut().dwell.pick(&ids, Instant::now()));
-    let person = picked.and_then(|id| people.into_iter().find(|p| p.id == id));
+    if let Some(i) = picked.and_then(|id| people.iter().position(|p| p.id == id)) {
+        people[..=i].rotate_right(1);
+    }
     let has_remote = s.get_has_remote_video();
-    let wanted = person.as_ref().map(|p| {
+    let wanted = people.first().map(|p| {
         let video = if meeting {
             p.camera_on
         } else {
@@ -330,22 +317,34 @@ fn evaluate(app: &AppWindow) {
         (p.id.as_str(), video)
     });
     let shown = state::choose(&inputs, wanted);
-    let line = match &shown {
-        Shown::Share { .. } => Some(Line::Content),
-        Shown::Person { .. } => person.as_ref().and_then(|p| person_line(p, meeting)),
-        _ => None,
+    // The people on the tiles, as `CallMini` draws them.
+    let tiles = if s.get_mini_layout() == "gallery" {
+        &people[..]
+    } else {
+        &people[..people.len().min(1)]
     };
-    let view = match &shown {
-        Shown::Person { mri, video: true } if meeting && !mri.is_empty() => {
-            vec![(mri.clone(), TileRole::Strip)]
+    let (lines, view) = match &shown {
+        Shown::Share { .. } => (
+            Lines {
+                content: true,
+                ..Lines::default()
+            },
+            Vec::new(),
+        ),
+        Shown::Person { .. } => {
+            let cameras = tiles
+                .iter()
+                .filter(|p| meeting && p.camera_on && !p.me && !p.id.is_empty())
+                .map(|p| (p.id.to_string(), TileRole::Strip))
+                .collect();
+            (people_lines(tiles, meeting), cameras)
         }
-        _ => Vec::new(),
+        _ => (Lines::default(), Vec::new()),
     };
     let fill = window::Fill {
         shown: &shown,
-        person: person.as_ref(),
-        line,
-        meeting,
+        people,
+        lines,
     };
     if !open {
         let reason = if mode == Some(Mode::Hidden) {
@@ -353,7 +352,7 @@ fn evaluate(app: &AppWindow) {
         } else {
             "minimized"
         };
-        if let Err(e) = window::open(app, &fill) {
+        if let Err(e) = window::open(app, fill) {
             tracing::warn!(error = %e, "desktop call window could not be opened; it stays closed for this call");
             LOCAL.with(|l| l.borrow_mut().failed = true);
             return;
@@ -369,7 +368,7 @@ fn evaluate(app: &AppWindow) {
             "desktop call window shown"
         );
     } else {
-        window::fill(app, &fill);
+        window::fill(app, fill);
     }
     LOCAL.with(|l| {
         let mut l = l.borrow_mut();
@@ -377,7 +376,7 @@ fn evaluate(app: &AppWindow) {
         if open && before.as_ref().map(kind) != Some(kind(&shown)) {
             tracing::info!(content = kind(&shown), "desktop call window content");
         }
-        l.line = line;
+        l.lines = lines;
         l.view = view;
     });
 }
@@ -405,7 +404,7 @@ fn close(reason: &str) {
     LOCAL.with(|l| {
         let mut l = l.borrow_mut();
         l.shown = None;
-        l.line = None;
+        l.lines = Lines::default();
         l.view.clear();
         l.ending = false;
         l.ending_run += 1;

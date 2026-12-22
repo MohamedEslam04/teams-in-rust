@@ -417,12 +417,11 @@ write it) and callbacks:
   pinned and calls `load-newer` within 1.5 screens of its newer end (at most once per 700 ms); it
   scrolls to `ChannelStore.land-index` when `land-tick` changes (a jump's landing).
 - `organisms/desktop_call_window.slint`: the desktop call window (docs/designs/desktop-call-window.md),
-  a second window like `ShareWindow` with globals of its own: `DesktopCallStore` (Rust copies
-  every value in, src/ui/desktop_call/window.rs), `DesktopCallBody` (the picture with the strip,
-  the control row, the bar for our own share on Linux, the meeting's own "Leave the meeting?")
-  and `DesktopCallWindow` (no frame, always on top, 320x224 or 320x68 for the bar). Its buttons
-  are `MiniButton`, exported from `call_mini.slint` for it; a control that does not apply is not
-  drawn.
+  a second window like `ShareWindow` with globals of its own: it hosts `CallMini` (`hosted`), and
+  Rust (src/ui/desktop_call/window.rs) copies what `CallMini` reads into the window's `CallStore`.
+  `DesktopCallStore` says what it shows; the shared screen, the lobby and "Call ended" go in the
+  tiles' place as `CallMini`'s children. `DesktopCallWindow` has no frame, is always on top, and is
+  360x280 (360x100 for the bar, our own share on Linux).
 - `organisms/chat_overlays.slint`: the message menu, Seen by, reaction picker, Forward,
   participants and person-card layers.
 - `organisms/app_dialogs.slint`: the small dialogs over a scrim (leave, remove history, add a
