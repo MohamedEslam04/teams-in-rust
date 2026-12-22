@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 pub const DWELL: Duration = Duration::from_millis(2500);
 /// How long "Call ended" stays after the call ends while the window was showing.
 pub const ENDED_FOR: Duration = Duration::from_secs(3);
+/// How long the main window goes without the keyboard focus before the window shows: a quick look
+/// at another window and back opens nothing.
+pub const LEFT_AFTER: Duration = Duration::from_millis(700);
 
 /// Everything the show rule and the content choice read. The UI thread fills it from the main
 /// window's mode, `CallStore` and the window's own latches.
@@ -21,13 +24,17 @@ pub struct FloatInputs<'a> {
     /// The main window's state; `None` before the first read or without the watch (counts as in
     /// sight).
     pub mode: Option<Mode>,
+    /// The main window has had no keyboard focus for `LEFT_AFTER`. Only the main window's focus
+    /// counts, not a pop-out's nor the call window's own.
+    pub left: bool,
     /// `CallStore.phase`.
     pub phase: &'a str,
     /// `CallStore.held`.
     pub held: bool,
     /// The setting, and `IRONTEAMS_DESKTOP_CALL` not turning it off.
     pub setting_on: bool,
-    /// Hide (or a window-manager close) was used and the call stage has not been on screen since.
+    /// Hide (or a window-manager close) was used and the call stage has not been seen since
+    /// (`stage_seen`).
     pub dismissed: bool,
     /// The window failed to open during this call.
     pub failed: bool,
@@ -47,14 +54,25 @@ pub struct FloatInputs<'a> {
     pub share_popout_open: bool,
 }
 
-/// Whether the window shows: the main window is out of sight, the call is in the lobby,
-/// connected or reconnecting (on hold or not), or it ended less than `ENDED_FOR` ago while the
+/// The main window is minimized or closed to the tray.
+pub fn out_of_sight(mode: Option<Mode>) -> bool {
+    matches!(mode, Some(Mode::Minimized | Mode::Hidden))
+}
+
+/// Whether the user sees the call stage, which lets a window they hid come back later: the main
+/// window has the focus, is in sight and shows the stage, not the floating call (`mini`).
+pub fn stage_seen(mode: Option<Mode>, focused: bool, mini: bool) -> bool {
+    focused && !out_of_sight(mode) && !mini
+}
+
+/// Whether the window shows: the user left the main window (it is out of sight, or lost the focus
+/// for `LEFT_AFTER`), the call is in the lobby, connected or reconnecting (on hold or not), or it ended less than `ENDED_FOR` ago while the
 /// window was showing; the setting is on, nothing dismissed or failed it, and the system can
 /// have it. Pre-join, connecting and ringing never open it.
 pub fn float_state(i: &FloatInputs) -> bool {
-    let out_of_sight = matches!(i.mode, Some(Mode::Minimized | Mode::Hidden));
+    let away = out_of_sight(i.mode) || i.left;
     let call_on = matches!(i.phase, "lobby" | "connected" | "reconnecting") || i.ending;
-    out_of_sight && call_on && i.setting_on && !i.dismissed && !i.failed && i.capable
+    away && call_on && i.setting_on && !i.dismissed && !i.failed && i.capable
 }
 
 /// What the window shows.
@@ -179,6 +197,7 @@ mod tests {
     fn base() -> FloatInputs<'static> {
         FloatInputs {
             mode: Some(Mode::Minimized),
+            left: false,
             phase: "connected",
             held: false,
             setting_on: true,
@@ -195,7 +214,8 @@ mod tests {
     }
 
     #[test]
-    fn the_two_timings() {
+    fn the_timings() {
+        assert_eq!(LEFT_AFTER, Duration::from_millis(700));
         assert_eq!(DWELL, Duration::from_millis(2500));
         assert_eq!(ENDED_FOR, Duration::from_secs(3));
     }
@@ -229,6 +249,54 @@ mod tests {
                 };
                 assert_eq!(float_state(&i), want, "phase {phase:?}, mode {mode:?}");
             }
+        }
+    }
+
+    #[test]
+    fn show_rule_a_main_window_in_sight_without_the_focus() {
+        for (phase, want) in [
+            ("", false),
+            ("prejoin", false),
+            ("connecting", false),
+            ("lobby", true),
+            ("connected", true),
+            ("reconnecting", true),
+            ("ended", false),
+        ] {
+            let i = FloatInputs {
+                mode: Some(Mode::Visible),
+                left: true,
+                phase,
+                ..base()
+            };
+            assert_eq!(float_state(&i), want, "{phase:?}");
+            assert!(!float_state(&FloatInputs { left: false, ..i }));
+        }
+        let hidden = FloatInputs {
+            mode: Some(Mode::Visible),
+            left: true,
+            dismissed: true,
+            ..base()
+        };
+        assert!(!float_state(&hidden), "Hide wins");
+    }
+
+    #[test]
+    fn stage_seen_needs_the_focus_the_window_in_sight_and_the_stage() {
+        let table = [
+            (Some(Mode::Visible), true, false, true),
+            (None, true, false, true),
+            (Some(Mode::Visible), false, false, false),
+            (Some(Mode::Visible), true, true, false),
+            (Some(Mode::Minimized), true, false, false),
+            (Some(Mode::Hidden), true, false, false),
+        ];
+        for (mode, focused, mini, want) in table {
+            assert_eq!(
+                stage_seen(mode, focused, mini),
+                want,
+                "{mode:?}, focused {focused}, floating call {mini}"
+            );
         }
     }
 

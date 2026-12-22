@@ -7,7 +7,7 @@ use super::call::{CallHarness, cs};
 use super::*;
 use crate::backend::call::{Event, Person};
 use crate::ui::desktop_call;
-use crate::window_watch::{Mode, set_test_mode};
+use crate::window_watch::{Mode, set_test_focus, set_test_mode};
 use crate::{DesktopCallStore, DesktopCallWindow};
 use i_slint_backend_testing::{AccessibleRole, ElementQuery};
 use slint::Model;
@@ -35,6 +35,25 @@ impl Desk {
     fn mode(&self, m: Mode) {
         set_test_mode(Some(m));
         desktop_call::mode_changed(self.app(), m);
+    }
+
+    /// The main window, in sight, gets or loses the keyboard focus.
+    fn focus(&self, on: bool) {
+        set_test_mode(Some(Mode::Visible));
+        set_test_focus(on);
+        desktop_call::focus_changed(self.app());
+    }
+
+    /// The user goes to another app and stays there; the main window is still in sight.
+    fn leave(&self) {
+        self.focus(false);
+        testing::mock_elapsed_time(Duration::from_millis(700));
+    }
+
+    fn mini_inside(&self) -> bool {
+        ElementHandle::find_by_element_type_name(self.app(), "CallMini")
+            .next()
+            .is_some()
     }
 
     fn window(&self) -> DesktopCallWindow {
@@ -138,6 +157,7 @@ impl Desk {
 impl Drop for Desk {
     fn drop(&mut self) {
         set_test_mode(None);
+        set_test_focus(true);
         desktop_call::reset_for_test();
     }
 }
@@ -193,11 +213,138 @@ fn with_the_floating_call_inside_the_main_window_only_call_mini_shows() {
     d.mode(Mode::Visible);
     desktop_call::call_changed(d.app());
     assert!(!d.open());
+    assert!(d.mini_inside());
+}
+
+#[test]
+fn leaving_the_main_window_for_700_ms_opens_it_and_coming_back_closes_it() {
+    let d = Desk::new();
+    d.c.connected();
+    d.focus(false);
+    testing::mock_elapsed_time(Duration::from_millis(600));
+    desktop_call::call_changed(d.app());
+    assert!(!d.open(), "too soon");
+    testing::mock_elapsed_time(Duration::from_millis(100));
+    assert!(d.open());
+    assert_eq!(d.shown(), "person");
+    d.focus(true);
+    assert!(!d.open());
+
+    // A look at another window and back opens nothing, and the next one counts from zero.
+    d.focus(false);
+    testing::mock_elapsed_time(Duration::from_millis(500));
+    d.focus(true);
+    testing::mock_elapsed_time(Duration::from_millis(500));
+    d.focus(false);
+    testing::mock_elapsed_time(Duration::from_millis(500));
+    assert!(!d.open());
+    testing::mock_elapsed_time(Duration::from_millis(200));
+    assert!(d.open());
+}
+
+#[test]
+fn a_call_that_connects_while_the_user_is_elsewhere_opens_it() {
+    let d = Desk::new();
+    d.leave();
+    assert!(!d.open(), "no call");
+    d.c.connected();
+    assert!(d.open());
+}
+
+#[test]
+fn only_one_floating_call_is_drawn() {
+    let d = Desk::new();
+    d.c.connected();
+    cs(d.app()).set_minimized(true);
+    assert!(d.mini_inside());
+    d.leave();
+    assert!(d.open());
+    assert!(!d.mini_inside(), "it is on the desktop");
+    d.focus(true);
+    assert!(!d.open());
+    assert!(d.mini_inside());
+
+    // Hidden outside: the one inside is back.
+    d.leave();
+    click(&d.button("Hide (call continues)"));
+    assert!(!d.open());
+    assert!(d.mini_inside());
+}
+
+#[test]
+fn hide_stays_hidden_while_the_call_stage_is_in_sight_without_the_focus() {
+    let d = Desk::new();
+    d.c.connected();
+    d.leave();
+    click(&d.button("Hide (call continues)"));
+    assert!(!d.open());
+    desktop_call::call_changed(d.app());
+    testing::mock_elapsed_time(Duration::from_secs(2));
+    desktop_call::call_changed(d.app());
+    assert!(!d.open(), "a call update does not bring it back");
+    d.mode(Mode::Minimized);
+    assert!(!d.open());
+
+    // Seen again, then left again: it opens.
+    d.focus(true);
+    d.leave();
+    assert!(d.open());
+}
+
+#[test]
+fn back_to_call_does_not_flash_it_before_the_focus_arrives() {
+    let d = Desk::new();
+    d.c.connected();
+    d.leave();
+    click(&d.button("Back to call"));
+    assert!(!d.open());
+    desktop_call::call_changed(d.app());
+    testing::mock_elapsed_time(Duration::from_millis(300));
+    assert!(!d.open());
+    d.focus(true);
+    testing::mock_elapsed_time(Duration::from_secs(1));
+    assert!(!d.open());
+}
+
+#[test]
+fn with_the_setting_off_leaving_the_main_window_opens_nothing() {
+    let d = Desk::new();
+    d.c.connected();
+    cs(d.app()).set_minimized(true);
+    desktop_call::setting_changed(d.app(), false);
+    d.leave();
+    assert!(!d.open());
+    assert!(d.mini_inside());
+}
+
+#[test]
+fn with_the_switch_off_leaving_the_main_window_opens_nothing() {
+    let d = Desk::new();
+    d.c.connected();
+    desktop_call::read_switch(Some(std::ffi::OsStr::new("off")));
+    d.leave();
+    assert!(!d.open());
+}
+
+#[test]
+fn with_both_windows_in_sight_the_main_windows_larger_size_wins() {
+    let d = Desk::new();
+    d.c.connected();
+    d.ada(true);
+    let main = d.view();
     assert!(
-        ElementHandle::find_by_element_type_name(d.app(), "CallMini")
-            .next()
-            .is_some()
+        main.contains("8:orgid:ada") && !main.contains("strip"),
+        "{main}"
     );
+    d.leave();
+    assert!(d.open());
+    assert_eq!(d.view(), main);
+    // Someone else speaks: both windows are served, nobody is asked for twice.
+    d.c.fake
+        .emit(Event::Roster(vec![speaker("Ada", 2), speaker("Bo", 1)]));
+    let both = d.view();
+    assert_eq!(both.matches("8:orgid:Ada").count(), 1, "{both}");
+    assert!(both.contains("8:orgid:Bo"), "{both}");
 }
 
 #[test]
