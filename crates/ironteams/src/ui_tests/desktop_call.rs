@@ -697,6 +697,78 @@ fn out_of_sight_in_a_meeting_the_window_asks_for_its_person_at_the_strip_size() 
     assert_eq!(d.view(), "video-view");
 }
 
+/// Presses the window at `from` and moves to `to`, the button still held.
+fn press_and_move(d: &Desk, from: (f32, f32), to: (f32, f32)) {
+    let w = d.window();
+    let at = |(x, y): (f32, f32)| slint::LogicalPosition::new(x, y);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: at(from) });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: at(from),
+        button: PointerEventButton::Left,
+    });
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: at(to) });
+}
+
+#[test]
+fn a_free_spot_drags_the_window_and_its_buttons_still_work_after() {
+    let d = Desk::new();
+    d.c.connected();
+    d.ada(false);
+    d.leave();
+    // The handle at the top, then a person's tile. The system takes the pointer over: the release
+    // never comes.
+    for from in [(180., 14.), (180., 200.)] {
+        let before = desktop_call::test_drags();
+        press_and_move(&d, from, (from.0 + 30., from.1 + 10.));
+        let w = d.window();
+        w.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(from.0 + 60., from.1 + 10.),
+        });
+        assert_eq!(
+            desktop_call::test_drags(),
+            before + 1,
+            "once, from {from:?}"
+        );
+        testing::mock_elapsed_time(Duration::from_millis(16));
+        // The window took the focus with the drag: only the main window's counts.
+        d.focus(false);
+        assert!(d.open());
+        let label = if d.has_button("Mute") {
+            "Mute"
+        } else {
+            "Unmute"
+        };
+        let sent = d.c.sent().len();
+        click(&d.button(label));
+        assert!(d.c.sent().len() > sent, "{label} works after a drag");
+    }
+}
+
+#[test]
+fn a_click_or_a_press_on_a_button_drags_nothing() {
+    let d = Desk::new();
+    d.c.connected();
+    d.leave();
+    let before = desktop_call::test_drags();
+    // A click that shakes a little.
+    press_and_move(&d, (180., 14.), (182., 15.));
+    testing::mock_elapsed_time(Duration::from_millis(16));
+    assert_eq!(desktop_call::test_drags(), before);
+    d.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: slint::LogicalPosition::new(182., 15.),
+            button: PointerEventButton::Left,
+        });
+    let mute = d.button("Mute");
+    let (p, s) = (mute.absolute_position(), mute.size());
+    let from = (p.x + s.width / 2., p.y + s.height / 2.);
+    press_and_move(&d, from, (from.0 - 60., from.1));
+    assert_eq!(desktop_call::test_drags(), before);
+}
+
 #[test]
 fn the_attributes_hook_changes_only_the_call_window() {
     use slint::winit_030::winit::window::{WindowAttributes, WindowLevel};

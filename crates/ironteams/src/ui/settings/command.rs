@@ -618,6 +618,18 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             }
             crate::ui::desktop_call::setting_changed(w, on);
         }
+        // The desktop call window was dragged: where it opens next time. Not a change on the page,
+        // so nothing is said there.
+        "desktop-call-place" => {
+            if let Some(place) = st::CallWindowPlace::from_arg(arg) {
+                let mut c = shared.borrow_mut();
+                c.local.calls.desktop_window_place = Some(place.clone());
+                if let Err(e) = c.local.save_calls() {
+                    tracing::warn!(error = %e, "the desktop call window's place could not be saved");
+                }
+                crate::ui::desktop_call::set_place(Some(place));
+            }
+        }
         "call-feedback" => {
             let mut c = shared.borrow_mut();
             c.local.calls.ask_feedback = Ask::from_slug(arg).unwrap_or_default();
