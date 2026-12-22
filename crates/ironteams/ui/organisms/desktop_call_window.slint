@@ -1,333 +1,96 @@
-// The desktop call window (docs/designs/desktop-call-window.md): a small window above other apps
-// while a call runs and the main window is minimized or closed to the tray. The window has
-// globals of its own, so Rust (src/ui/desktop_call/window.rs) copies every value into
-// `DesktopCallStore` and carries its buttons back to the main window's `CallStore`.
-//
-// Neither the window's root nor `DesktopCallBody`'s has an opacity, a shadow or an animation; the
-// speaking ring's animation sits in a child (ui/README.md, "Shared components").
+// The desktop call window (docs/designs/desktop-call-window.md): the floating call (`CallMini`) in
+// a small window above other apps, while a call runs and the user is not in the main window. The window has globals of its own: Rust (src/ui/desktop_call/window.rs) copies what
+// `CallMini` reads into this window's `CallStore`, carries its commands back to the main window's,
+// and says what the window shows in `DesktopCallStore`.
 import { Theme } from "../tokens/theme.slint";
-import { Fixed } from "../tokens/fixed.slint";
 import { Tokens } from "../tokens/types.slint";
-import { Motion } from "../tokens/motion.slint";
-import { Avatar } from "../atoms/avatar.slint";
-import { Button, ButtonVariant } from "../atoms/button.slint";
-import { MiniButton } from "call_mini.slint";
+import { CallStore } from "../stores/call_store.slint";
+import { CallMini } from "call_mini.slint";
+import { FitImage } from "call_stage.slint";
 
 export global DesktopCallStore {
-    // What the window shows: lobby | ended | held | bar | share | person. It starts as the bar
-    // ("You are sharing", no picture), so nothing personal shows before the first fill.
+    // What the window shows: lobby | ended | bar | share | person. It starts as the bar ("You are
+    // sharing", no picture), so nothing personal shows before the first fill.
     in property <string> shown: "bar";
-    // The shown person's name, whoever presents (share), or the call's title.
-    in property <string> name;
-    in property <image> photo;
-    in property <bool> has-photo;
-    in property <string> initials;
-    // The shown person is heard right now.
-    in property <bool> speaking;
-    // The shown line's picture (the person's camera, or the shared screen).
-    in property <image> video;
-    in property <bool> has-video;
-    in property <string> timer;
-    in property <bool> muted;
-    in property <bool> camera;
-    in property <bool> can-camera;
-    // We share a screen or a window.
-    in property <bool> sharing;
-    // A meeting (Leave asks first) rather than a 1:1 call (Leave hangs up at once).
-    in property <bool> meeting;
-    in property <bool> reconnecting;
-    // The meeting's "Leave the meeting?" question is up.
-    in-out property <bool> confirming;
-    // mute | camera | share | leave, carried to `CallStore.command`.
-    callback command(string, string);
+    // Whoever presents (share).
+    in property <string> presenter;
     // Back to call: the main window on the call stage.
     callback back();
     // Hide: the window closes, the call goes on.
     callback hide();
+    // The user switched between the speaker and more people.
+    callback layout-picked(string);
+    // The user drags the window by a free spot.
+    callback drag-start();
 }
 
-// The speaking ring around the avatar; it glows in and out as the person starts and stops
-// speaking. The animation is on the child, not the root.
-component SpeakingRing inherits Rectangle {
-    in property <Tokens> c: Theme.call;
-    in property <bool> on;
-    ring := Rectangle {
-        width: root.width;
-        height: root.height;
-        border-radius: root.width / 2;
-        border-width: 3px;
-        border-color: root.on ? root.c.accent : root.c.accent.transparentize(1);
-        animate border-color { duration: Motion.emphasis; easing: ease-out; }
-    }
-}
-
-// The picture area: the shown line's video, else the person's photo or initials, or the state's
-// words (lobby, on hold, call ended).
-component Picture inherits Rectangle {
+// In the tiles' place: the shared screen, or the state's words (lobby, call ended). Nothing for the
+// bar.
+component HostedStage inherits Rectangle {
     in property <Tokens> c: Theme.call;
     property <string> shown: DesktopCallStore.shown;
-    property <bool> draw-video: (root.shown == "person" || root.shown == "share") && DesktopCallStore.has-video;
-    property <bool> face: (root.shown == "person" || root.shown == "held") && !root.draw-video;
-    property <length> avatar: 72px;
-    // The middle of the room under the strip.
-    property <length> mid-y: 24px + (root.height - 24px) / 2;
-    background: Fixed.black;
-    if root.draw-video: Image {
-        source: DesktopCallStore.video;
+    property <string> words: root.shown == "lobby" ? @tr("Waiting to be let in")
+        : root.shown == "ended" ? @tr("Call ended")
+        : root.shown == "share" && !CallStore.has-content ? @tr("Waiting for the shared screen…")
+        : "";
+    border-radius: Theme.radius-call-tile;
+    clip: true;
+    background: root.shown == "bar" ? transparent : root.c.bg;
+    if root.shown == "share" && CallStore.has-content: FitImage {
+        source: CallStore.content-video;
         width: root.width;
         height: root.height;
-        image-fit: contain;
-        accessible-role: image;
-        accessible-label: root.shown == "share" ? @tr("Shared screen") : @tr("{}'s video", DesktopCallStore.name);
+        label: @tr("Shared screen");
     }
-    if root.face: SpeakingRing {
-        c: root.c;
-        on: DesktopCallStore.speaking;
-        width: root.avatar + 10px;
-        height: self.width;
-        x: (root.width - self.width) / 2;
-        y: root.mid-y - self.height / 2;
-    }
-    if root.face: Avatar {
-        c: root.c;
-        size: root.avatar;
-        initials: DesktopCallStore.initials;
-        img: DesktopCallStore.photo;
-        has-img: DesktopCallStore.has-photo;
-        photo-label: DesktopCallStore.name;
-        x: (root.width - self.width) / 2;
-        y: root.mid-y - self.height / 2;
-    }
-    if root.shown == "held": Rectangle {
-        background: root.c.bg.with-alpha(0.55);
-        Text {
-            text: @tr("On hold");
-            color: root.c.fg;
-            font-size: 14px * Theme.font-scale;
-            font-weight: 600;
-            x: 0px;
-            y: root.mid-y + root.avatar / 2 + 8px;
-            width: root.width;
-            height: 20px;
-            horizontal-alignment: center;
-        }
-    }
-    if root.shown == "share" && !DesktopCallStore.has-video: Text {
-        text: @tr("Waiting for the shared screen…");
-        color: root.c.fg-muted;
-        font-size: 13px * Theme.font-scale;
-        x: 0px;
-        y: root.mid-y - self.height / 2;
-        width: root.width;
-        height: 20px;
-        horizontal-alignment: center;
-    }
-    if root.shown == "lobby" || root.shown == "ended": Text {
-        text: root.shown == "lobby" ? @tr("Waiting to be let in") : @tr("Call ended");
+    if root.words != "": Text {
+        text: root.words;
         color: root.c.fg;
         font-size: 14px * Theme.font-scale;
-        x: 0px;
-        y: root.mid-y - self.height / 2;
-        width: root.width;
-        height: 20px;
-        horizontal-alignment: center;
-    }
-}
-
-// "Leave the meeting?" in the window itself, whatever the confirm-leave setting says. The main
-// window's `LeaveConfirm` writes the main window's `CallStore`, so it is not reused.
-component LeaveAsk inherits Rectangle {
-    in property <Tokens> c: Theme.call;
-    background: root.c.surface;
-    accessible-role: list;
-    accessible-label: @tr("Leave the meeting?");
-    VerticalLayout {
-        alignment: center;
-        padding: Theme.pad-call-leave;
-        spacing: Theme.gap-call-leave;
-        Text {
-            text: @tr("Leave the meeting?");
-            color: root.c.fg;
-            font-size: 13px * Theme.font-scale;
-            font-weight: 600;
-            horizontal-alignment: center;
-        }
-        HorizontalLayout {
-            alignment: center;
-            spacing: Theme.gap-call-leave-buttons;
-            Button {
-                c: root.c;
-                variant: ButtonVariant.action;
-                label: @tr("Leave");
-                danger: true;
-                clicked => {
-                    DesktopCallStore.confirming = false;
-                    DesktopCallStore.command("leave", "");
-                }
-            }
-            Button {
-                c: root.c;
-                variant: ButtonVariant.action;
-                label: @tr("Cancel");
-                clicked => { DesktopCallStore.confirming = false; }
-            }
-        }
-    }
-}
-
-// The window's content. Normal: a 320x180 picture with the strip (name, timer, Back to call,
-// Hide) over its top, and the control row under it. Bar (our own share on Linux): the strip and
-// the row, no picture. RTL mirrors the strip and the row, never the picture.
-component DesktopCallBody inherits Rectangle {
-    in property <Tokens> c: Theme.call;
-    property <string> shown: DesktopCallStore.shown;
-    property <bool> bar: root.shown == "bar";
-    property <length> strip-h: 24px;
-    property <length> row-y: root.bar ? root.strip-h : 180px;
-    property <length> button: 30px;
-    property <length> gap: 4px;
-    // Mute, camera and stop sharing: not in the lobby, on hold or once the call ended.
-    property <bool> live: root.shown == "person" || root.shown == "share" || root.bar;
-    property <bool> show-mute: root.live;
-    property <bool> show-camera: (root.shown == "person" || root.shown == "share") && (DesktopCallStore.can-camera || DesktopCallStore.camera);
-    property <bool> show-stop: root.live && DesktopCallStore.sharing;
-    property <bool> show-leave: root.shown != "ended";
-    property <bool> show-strip-buttons: root.shown != "ended" && !DesktopCallStore.confirming;
-    property <int> camera-slot: root.show-mute ? 1 : 0;
-    property <int> stop-slot: root.camera-slot + (root.show-camera ? 1 : 0);
-    // An x from the start side, mirrored in RTL.
-    pure function mx(x: length, w: length) -> length {
-        return Theme.rtl ? root.width - x - w : x;
-    }
-    pure function slot-x(i: int) -> length {
-        return root.mx(8px + i * (root.button + root.gap), root.button);
-    }
-    background: root.c.bg;
-    if !root.bar: Picture {
-        c: root.c;
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: 180px;
-    }
-    // The strip: who is shown and the call time, then Back to call and Hide at its end.
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: root.strip-h;
-        background: root.bar ? root.c.surface : root.c.bg.with-alpha(0.6);
-        Text {
-            x: root.mx(8px, self.width);
-            width: root.width - 8px - 44px - 4px - 2 * (24px + 2px) - 6px;
-            height: parent.height;
-            text: root.shown == "share" ? @tr("{} is presenting", DesktopCallStore.name)
-                : root.bar ? @tr("You are sharing")
-                : DesktopCallStore.name;
-            color: root.c.fg;
-            font-size: 12px * Theme.font-scale;
-            overflow: elide;
-            vertical-alignment: center;
-            horizontal-alignment: Theme.start-align;
-        }
-        Text {
-            x: root.mx(root.width - 2 * (24px + 2px) - 4px - 44px, self.width);
-            width: 44px;
-            height: parent.height;
-            text: DesktopCallStore.reconnecting ? @tr("Reconnecting…") : DesktopCallStore.timer;
-            color: root.c.fg-muted;
-            font-size: 11px * Theme.font-scale;
-            overflow: elide;
-            vertical-alignment: center;
-            horizontal-alignment: Theme.start-align;
-        }
-        if root.show-strip-buttons: MiniButton {
-            c: root.c;
-            width: 24px;
-            height: 24px;
-            x: root.mx(root.width - 2 * (24px + 2px), 24px);
-            y: 0px;
-            icon: @image-url("../icons/expand.svg");
-            label: @tr("Back to call");
-            clicked => { DesktopCallStore.back(); }
-        }
-        if root.show-strip-buttons: MiniButton {
-            c: root.c;
-            width: 24px;
-            height: 24px;
-            x: root.mx(root.width - (24px + 2px), 24px);
-            y: 0px;
-            icon: @image-url("../icons/minus.svg");
-            label: @tr("Hide (call continues)");
-            clicked => { DesktopCallStore.hide(); }
-        }
-    }
-    // The control row: mute, camera, stop sharing from the start, Leave at the far end.
-    if !DesktopCallStore.confirming && root.show-mute: MiniButton {
-        c: root.c;
-        x: root.slot-x(0);
-        y: root.row-y + 7px;
-        icon: DesktopCallStore.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
-        label: DesktopCallStore.muted ? @tr("Unmute") : @tr("Mute");
-        active: DesktopCallStore.muted;
-        clicked => { DesktopCallStore.command("mute", ""); }
-    }
-    if !DesktopCallStore.confirming && root.show-camera: MiniButton {
-        c: root.c;
-        x: root.slot-x(root.camera-slot);
-        y: root.row-y + 7px;
-        icon: DesktopCallStore.camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
-        label: DesktopCallStore.camera ? @tr("Turn camera off") : @tr("Turn camera on");
-        active: DesktopCallStore.camera;
-        clicked => { DesktopCallStore.command("camera", ""); }
-    }
-    if !DesktopCallStore.confirming && root.show-stop: MiniButton {
-        c: root.c;
-        x: root.slot-x(root.stop-slot);
-        y: root.row-y + 7px;
-        icon: @image-url("../icons/screen-share.svg");
-        label: @tr("Stop sharing");
-        active: true;
-        clicked => { DesktopCallStore.command("share", ""); }
-    }
-    if !DesktopCallStore.confirming && root.show-leave: MiniButton {
-        c: root.c;
-        x: root.mx(root.width - 8px - root.button, root.button);
-        y: root.row-y + 7px;
-        icon: @image-url("../icons/call-end.svg");
-        label: @tr("Leave call");
-        danger: true;
-        clicked => {
-            if DesktopCallStore.meeting {
-                DesktopCallStore.confirming = true;
-            } else {
-                DesktopCallStore.command("leave", "");
-            }
-        }
-    }
-    if DesktopCallStore.confirming: LeaveAsk {
-        c: root.c;
-        x: 0px;
-        y: 0px;
-        width: root.width;
+        x: 8px;
+        width: root.width - 16px;
         height: root.height;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
-// The window: no frame, above the other apps, one size per state (320x224, or 320x68 for the bar).
+// The window: no frame, above the other apps, as large as the floating call. The bar (our own share
+// on Linux) is only its header and buttons, taller while "Leave the meeting?" is asked.
 export component DesktopCallWindow inherits Window {
     in property <Tokens> c: Theme.call;
-    title: @tr("IronTeams call");
+    // The title, for `sticky.rs`: a window manager finds the window by it.
+    out property <string> caption: @tr("IronTeams call");
+    title: root.caption;
     no-frame: true;
     always-on-top: true;
-    width: 320px;
-    height: DesktopCallStore.shown == "bar" ? 68px : 224px;
-    background: root.c.bg;
-    DesktopCallBody {
+    width: 360px;
+    height: DesktopCallStore.shown == "bar" && CallStore.menu == "" ? 100px : 280px;
+    background: root.c.surface;
+    default-font-size: 14px * Theme.font-scale;
+    default-font-family: Theme.font-ui;
+    CallMini {
         c: root.c;
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
+        // The window is opaque and has no room around it: square corners and no shadow.
+        border-radius: 0px;
+        drop-shadow-blur: 0px;
+        drop-shadow-color: transparent;
+        hosted: true;
+        shown: DesktopCallStore.shown;
+        heading: DesktopCallStore.shown == "bar" ? @tr("You are sharing")
+            : DesktopCallStore.shown == "share" ? @tr("{} is presenting", DesktopCallStore.presenter)
+            : CallStore.title;
+        status: CallStore.phase == "reconnecting" ? @tr("Reconnecting…")
+            : CallStore.phase == "ended" ? CallStore.ended
+            : CallStore.timer;
+        back => { DesktopCallStore.back(); }
+        hide => { DesktopCallStore.hide(); }
+        layout-picked(l) => { DesktopCallStore.layout-picked(l); }
+        drag-start => { DesktopCallStore.drag-start(); }
+        if DesktopCallStore.shown != "person": HostedStage { c: root.c; vertical-stretch: 1; }
     }
 }

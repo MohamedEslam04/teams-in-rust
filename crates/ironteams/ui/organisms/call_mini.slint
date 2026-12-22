@@ -48,8 +48,7 @@ component MiniStage inherits Rectangle {
 }
 
 // A small icon button of the floating call: icon only, its label for screen readers and tests.
-// The desktop call window uses it too (desktop_call_window.slint).
-export component MiniButton inherits Rectangle {
+component MiniButton inherits Rectangle {
     in property <Tokens> c: Theme.call;
     in property <image> icon;
     in property <string> label;
@@ -83,8 +82,27 @@ export component MiniButton inherits Rectangle {
 // The call while another page is open, shaped like Teams' floating call: a header to drag it by
 // with the title and a button back to the full call, the timer and the call buttons, and the tile
 // of the person we talk to.
+//
+// The desktop call window (desktop_call_window.slint) shows this same component, `hosted`: it adds
+// Hide, says when the user picks a layout, goes back or drags it, and puts what is not a person (the
+// shared screen, the lobby, "Call ended") in the tiles' place as the component's children.
 export component CallMini inherits Rectangle {
     in property <Tokens> c: Theme.call;
+    // Outside the main window: that window's `CallStore` is a copy, so what is written here is
+    // told to the main window through the callbacks below.
+    in property <bool> hosted;
+    // person (the tiles) | share | bar | lobby | ended; only the desktop call window has the others.
+    in property <string> shown: "person";
+    in property <string> heading: CallStore.title;
+    in property <string> status: CallStore.phase == "ended" ? CallStore.ended : CallStore.timer;
+    callback back();
+    callback hide();
+    callback layout-picked(string);
+    // The pointer drags the window by a free spot (hosted). Once per press.
+    callback drag-start();
+    property <bool> dragging;
+    // The call's own buttons: not while we wait in the lobby or once the call ended.
+    property <bool> live: root.shown != "lobby" && root.shown != "ended";
     width: 360px;
     height: 280px;
     border-radius: Theme.radius-call-mini;
@@ -93,11 +111,21 @@ export component CallMini inherits Rectangle {
     background: root.c.surface;
     drop-shadow-blur: 16px;
     drop-shadow-color: Fixed.black-80;
-    // Drag it anywhere in the window by any free spot.
+    // Drag it by any free spot: anywhere in the window, or hosted, the window itself (the system
+    // moves it; a click that shakes a little is not a drag).
     TouchArea {
         mouse-cursor: move;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.dragging = false; }
+        }
         moved => {
-            if self.pressed {
+            if root.hosted {
+                if self.pressed && !root.dragging
+                    && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                    root.dragging = true;
+                    root.drag-start();
+                }
+            } else if self.pressed {
                 CallStore.mini-dx += self.mouse-x - self.pressed-x;
                 CallStore.mini-dy += self.mouse-y - self.pressed-y;
             }
@@ -118,40 +146,50 @@ export component CallMini inherits Rectangle {
             padding-left: Theme.pad-call-mini-row-start;
             spacing: Theme.gap-call-mini-row;
             Text {
-                text: CallStore.title;
+                text: root.heading;
                 color: root.c.fg;
                 font-size: 13px * Theme.font-scale;
                 overflow: elide;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            MiniButton {
+            if root.shown == "person": MiniButton {
                 c: root.c;
                 icon: CallStore.mini-layout == "gallery" ? @image-url("../icons/people.svg") : @image-url("../icons/grid.svg");
                 label: CallStore.mini-layout == "gallery" ? @tr("Show the speaker") : @tr("Show more people");
                 enabled: CallStore.mini-people.length > 1;
                 clicked => {
                     CallStore.mini-layout = CallStore.mini-layout == "gallery" ? "speaker" : "gallery";
+                    root.layout-picked(CallStore.mini-layout);
                 }
             }
-            MiniButton {
+            if root.shown != "ended": MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/expand.svg");
                 label: @tr("Back to call");
-                clicked => { CallStore.minimized = false; }
+                clicked => {
+                    CallStore.minimized = false;
+                    root.back();
+                }
+            }
+            if root.hosted && root.shown != "ended": MiniButton {
+                c: root.c;
+                icon: @image-url("../icons/minus.svg");
+                label: @tr("Hide (call continues)");
+                clicked => { root.hide(); }
             }
         }
         HorizontalLayout {
             padding-left: Theme.pad-call-mini-row-start;
             spacing: Theme.gap-call-mini-controls;
             Text {
-                text: CallStore.phase == "ended" ? CallStore.ended : CallStore.timer;
+                text: root.status;
                 color: root.c.fg-muted;
                 font-size: 12px * Theme.font-scale;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            MiniButton {
+            if root.live && root.shown != "bar": MiniButton {
                 c: root.c;
                 icon: CallStore.camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
                 label: @tr("Camera");
@@ -159,14 +197,14 @@ export component CallMini inherits Rectangle {
                 enabled: CallStore.can-camera || CallStore.camera;
                 clicked => { CallStore.command("camera", ""); }
             }
-            MiniButton {
+            if root.live: MiniButton {
                 c: root.c;
                 icon: CallStore.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
                 label: CallStore.muted ? @tr("Unmute") : @tr("Mute");
                 active: CallStore.muted;
                 clicked => { CallStore.command("mute", ""); }
             }
-            MiniButton {
+            if root.live: MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/screen-share.svg");
                 label: CallStore.sharing ? @tr("Stop sharing") : @tr("Share");
@@ -182,7 +220,7 @@ export component CallMini inherits Rectangle {
                 clicked => { CallStore.leave(); }
             }
             // The ended card closes like the full call-ended screen's Close.
-            if CallStore.phase == "ended": MiniButton {
+            if CallStore.phase == "ended" && !root.hosted: MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/close.svg");
                 label: @tr("Close call");
@@ -190,7 +228,8 @@ export component CallMini inherits Rectangle {
             }
         }
         if CallStore.held-name != "": HeldBar { c: root.c; compact: true; }
-        MiniStage { c: root.c; vertical-stretch: 1; }
+        if root.shown == "person": MiniStage { c: root.c; vertical-stretch: 1; }
+        @children
     }
     // "Leave the meeting?" over the floating call's stage (the call window is closed).
     if CallStore.menu == "leave-confirm" && CallStore.in-call-phase(): LeaveConfirm {

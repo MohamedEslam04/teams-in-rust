@@ -207,6 +207,8 @@ jobs:
       PRERELEASE: ${{ needs.meta.outputs.prerelease }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The release notes come from CHANGELOG.md at the tag.
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           # Everything this run uploaded (also packaging.yml's RPM and Flatpak), one folder per
@@ -224,9 +226,10 @@ jobs:
           pre=()
           [[ "$PRERELEASE" == true ]] && pre=(--prerelease)
           # A draft while the files upload; clients only see it once it is published.
+          bash scripts/release-notes.sh "$GITHUB_REF_NAME" > release-notes.md
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft "${pre[@]}" \
-                 --title "$APP_NAME $GITHUB_REF_NAME" --notes "Builds for Linux; Windows and macOS builds may be added to this release later. Installed copies update themselves."
+                 --title "$APP_NAME $GITHUB_REF_NAME" --notes-file release-notes.md
           gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"
           gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false "${pre[@]}"
 

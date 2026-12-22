@@ -8161,9 +8161,6 @@ msgstr "إخفاء الأوامر"
 msgid "Shared screen"
 msgstr "الشاشة المشتركة"
 
-msgid "Leave call"
-msgstr "مغادرة المكالمة"
-
 msgid "Hide (call continues)"
 msgstr "إخفاء (تستمر المكالمة)"
 
@@ -8179,8 +8176,8 @@ msgstr "مكالمة IronTeams"
 msgid "Call window"
 msgstr "نافذة المكالمة"
 
-msgid "Show the call above other apps when IronTeams is minimized or closed to the tray"
-msgstr "عرض المكالمة فوق التطبيقات الأخرى عند تصغير IronTeams أو إغلاقه إلى شريط النظام"
+msgid "Show the call above other apps when you leave IronTeams"
+msgstr "عرض المكالمة فوق التطبيقات الأخرى عند مغادرة IronTeams"
 
 msgid "A small window with the speaker or the shared screen, and mute, camera and leave."
 msgstr "نافذة صغيرة تعرض المتحدث أو الشاشة المشتركة، مع كتم الصوت والكاميرا والمغادرة."

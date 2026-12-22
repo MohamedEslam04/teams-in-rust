@@ -19,3 +19,15 @@ worker/node_modules/
 worker/.wrangler/
 # Written by scripts/crash-sites.sh (CI and `npm run sites`)
 worker/src/generated/
+
+# Internal plans, designs and notes: kept on the developer's machine, not in the repository
+/PLAN.md
+/docs/accounts/
+/docs/adr/
+/docs/designs/
+/docs/egm/
+/docs/research/
+/docs/spikes/
+/docs/superpowers/
+/docs/testing/
+/docs/ui-audit-*.md

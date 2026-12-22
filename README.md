@@ -4,6 +4,8 @@ IronTeams — an unofficial native Microsoft Teams client written in Rust.
 
 **Website:** [mohamedeslam04.github.io/teams-in-rust](https://mohamedeslam04.github.io/teams-in-rust/) has the downloads for every system and the install guides.
 
+**What is new:** [CHANGELOG.md](CHANGELOG.md) lists what each version added, with the standout features at the top. The notes of each GitHub release are its section of that file.
+
 A lightweight native desktop client for Microsoft Teams on Linux, written in Rust with [Slint](https://slint.dev).
 Formerly called kelma; the repository was `MohamedEslam04/kelma` before it became `teams-in-rust`.
 
@@ -124,11 +126,13 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     tries to reconnect for up to a minute instead of ending after 25 seconds. Not yet confirmed live.
   - video you cannot see (0.2.25): while the window is minimized, in the tray or on another page,
     incoming video is no longer drawn, which saves CPU. Not yet confirmed live.
-  - call window above other apps (0.2.25): while IronTeams is minimized or in the tray during a
-    call, a small window stays on top of other apps with the person speaking or the shared screen,
-    the call time, Mute, Camera, Leave, Back to call and Hide (on Linux, your own share shows a
-    "You are sharing" bar instead, so the window does not end up in what you share). Settings ›
-    Calls › Call window (on). Not on a native Wayland window. Not yet confirmed live.
+  - call window above other apps (0.2.25, rebuilt in 0.4.7): when you leave IronTeams during a
+    call, a small window that looks like the call inside the app stays above your other apps and on
+    every virtual desktop, with Mute, Camera, Share, Leave, Back to call and Hide, and closes when
+    you come back (on Linux, your own share shows a "You are sharing" bar instead, so the window
+    does not end up in what you share). Drag it to any monitor; it keeps its place. Settings ›
+    Calls › Call window (on). Not on a native Wayland window; in the Flatpak on KDE, Sway or
+    Hyprland it stays on one desktop. Tried live on KDE only.
   - updates (0.2.26): the check for a new version reads only the newest release, so it takes a
     second instead of up to half a minute; IronTeams checks by itself every hour, after the computer
     wakes from sleep and when the network comes back. The download shows a progress bar with the
@@ -736,6 +740,10 @@ Copies from the tarball, RPM, Flatpak, AUR or `cargo` never replace themselves. 
 Velopack release has to be installed by hand once (also by users of an older MSI or `.dmg`);
 every release after it arrives on its own.
 
+Before tagging, add the version's section to `CHANGELOG.md` (`## X.Y.Z - date`, one plain line on what the
+release is about, then bullets of what a user notices): the release notes are taken from it
+(`scripts/release-notes.sh`), and a tag without a section gets only the install note.
+
 To ship a release: `git tag vX.Y.Z && git push --tags`. The release workflow runs fmt, clippy and
 every test on Linux, builds the Linux packages, starts the packaged AppImage with
 `--self-check --packaged`, and only then publishes the release: the Linux build (120 minutes
@@ -998,4 +1006,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 82dc8165 ("Merge pull request #427: time format test survives a parallel switch to Arabic", 2026-12-21)
+Docs synced to commit d617a676 ("Merge pull request #437: stop tracking internal plans, designs and notes", 2026-12-22)

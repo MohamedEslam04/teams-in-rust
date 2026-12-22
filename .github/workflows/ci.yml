@@ -290,6 +290,17 @@ jobs:
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo nextest run --workspace --profile ci
+      # The desktop call window on every workspace, against a real X11 window manager
+      # (crates/ironteams/src/ui/desktop_call/sticky/linux.rs). `--workspace`: the features of the
+      # build above, so nothing is built again. It does not fail the job: it checks another
+      # program's behaviour.
+      - name: X11 window manager test
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y xvfb openbox
+          echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
+          xvfb-run -a bash -c 'openbox & sleep 2; cargo nextest run --workspace --profile ci --run-ignored only -E "test(an_x11_window_manager)"'
       # crates/teams-proto/tests/openapi.rs writes the regenerated reference here and fails when
       # the committed api/openapi.json differs: download the artifact and commit the file, no
       # local build needed (docs/designs/api-drift.md, section 6).

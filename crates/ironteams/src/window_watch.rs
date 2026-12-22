@@ -5,8 +5,8 @@
 //! showing are known at the moment they happen (`hidden`, `shown`), and the winit focus events
 //! prompt a re-read. A minimize has no event on every platform, so a Slint timer reads the
 //! window every 400 ms while it is on screen, and not at all while hidden to the tray.
-//! The last mode read is [`current_mode`]: the call's video follows it, and a change of mode
-//! re-evaluates the desktop call window (`ui::desktop_call::mode_changed`).
+//! The last mode read is [`current_mode`]: the call's video follows it, and a change of mode or of
+//! the focus ([`main_focused`]) re-evaluates the desktop call window (`ui::desktop_call`).
 //! The decisions are pure helpers with unit tests.
 
 use crate::AppWindow;
@@ -88,6 +88,8 @@ thread_local! {
 thread_local! {
     /// The mode [`current_mode`] reports in the tests, which have no watch.
     static TEST_MODE: Cell<Option<Mode>> = const { Cell::new(None) };
+    /// The main window has the focus in the tests, unless one takes it ([`set_test_focus`]).
+    static TEST_FOCUS: Cell<bool> = const { Cell::new(true) };
 }
 
 /// Where the main window was at the last read: `None` before the first read, and without
@@ -105,6 +107,24 @@ pub fn current_mode() -> Option<Mode> {
 #[cfg(test)]
 pub fn set_test_mode(mode: Option<Mode>) {
     TEST_MODE.with(|m| m.set(mode));
+}
+
+/// Whether the main window had the keyboard focus at the last read; never while it is out of
+/// sight. True before the first read and without [`install`]. Only the main window counts: with
+/// the focus in another window of ours (a pop-out, the desktop call window) this is false.
+pub fn main_focused() -> bool {
+    #[cfg(test)]
+    let set = TEST_FOCUS.with(Cell::get);
+    #[cfg(not(test))]
+    let set = true;
+    let in_sight = !matches!(current_mode(), Some(Mode::Minimized | Mode::Hidden));
+    set && in_sight && WATCH.with(|w| w.borrow().as_ref().is_none_or(|w| w.tx.borrow().focused))
+}
+
+/// Tests: the main window has the keyboard focus, or not.
+#[cfg(test)]
+pub fn set_test_focus(on: bool) {
+    TEST_FOCUS.with(|f| f.set(on));
 }
 
 /// Starts watching (read the window with [`update`] once it is shown). The receiver is the
@@ -184,6 +204,7 @@ fn apply(w: &AppWindow, m: Mode, focused: bool) {
         scale_pct: scale_pct(w.window().scale_factor()),
         ..status(m, focused)
     };
+    let focus_moved = watch.tx.borrow().focused != now.focused;
     watch.tx.send_if_modified(|s| {
         let changed = *s != now;
         *s = now;
@@ -191,6 +212,9 @@ fn apply(w: &AppWindow, m: Mode, focused: bool) {
     });
     let before = watch.mode.replace(Some(m));
     if before == Some(m) {
+        if focus_moved {
+            crate::ui::desktop_call::focus_changed(w);
+        }
         return;
     }
     tracing::info!(from = ?before, to = ?m, "main window mode");
@@ -212,7 +236,7 @@ fn apply(w: &AppWindow, m: Mode, focused: bool) {
         }
     }
     crate::window_state::set_autosave(w, m == Mode::Visible);
-    // The desktop call window shows while the main window is out of sight during a call.
+    // The desktop call window shows once the user leaves the main window during a call.
     crate::ui::desktop_call::mode_changed(w, m);
 }
 
