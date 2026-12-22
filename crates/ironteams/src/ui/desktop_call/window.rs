@@ -1,30 +1,33 @@
 //! The desktop call window itself: made on every open (so the attributes hook applies each time)
-//! and dropped on close. Its globals are its own, so every value is copied in from the main
-//! window's `CallStore` (`fill`), and its buttons go back to `CallStore.command`.
+//! and dropped on close. It shows the floating call (`CallMini`); its globals are its own, so what
+//! `CallMini` reads is copied from the main window's `CallStore` into the window's (`fill`), and
+//! its buttons go back to the main window's `CallStore.command`.
 
 use super::state::{Shown, top_right};
-use super::{LOOK, Line, picture};
+use super::{LOOK, Lines};
 use crate::backend::settings::Look;
 use crate::desktop_cards::geometry::{self, MARGIN};
 use crate::desktop_cards::select::Os;
-use crate::ui::settings;
-use crate::{AppWindow, CallPerson, CallStore, DesktopCallStore, DesktopCallWindow, Theme};
-use slint::ComponentHandle;
+use crate::ui::{model_sync, settings};
+use crate::{
+    AppWindow, CallPerson, CallStore, DesktopCallStore, DesktopCallWindow, SettingsStore, Theme,
+};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 
 thread_local! {
     static WINDOW: RefCell<Option<DesktopCallWindow>> = const { RefCell::new(None) };
 }
 
-/// The window's size, logical pixels (the normal layout; the bar is as wide).
-const SIZE: (u32, u32) = (320, 224);
+/// The window's size, logical pixels: `CallMini`'s (the bar is as wide).
+const SIZE: (u32, u32) = (360, 280);
 
 /// What the window shows, as the rules chose it.
 pub(super) struct Fill<'a> {
     pub shown: &'a Shown,
-    pub person: Option<&'a CallPerson>,
-    pub line: Option<Line>,
-    pub meeting: bool,
+    /// The floating call's people, the one the dwell picked first.
+    pub people: Vec<CallPerson>,
+    pub lines: Lines,
 }
 
 pub(super) fn is_open() -> bool {
@@ -45,7 +48,7 @@ pub(super) fn apply_look(lk: &Look) {
 /// Makes the window, fills it and shows it at the top right of the primary monitor. The body
 /// starts as the bar and is filled before it shows, so nothing personal shows before the first
 /// fill.
-pub(super) fn open(app: &AppWindow, f: &Fill) -> Result<(), String> {
+pub(super) fn open(app: &AppWindow, f: Fill) -> Result<(), String> {
     let win = super::as_call_window(DesktopCallWindow::new).map_err(|e| e.to_string())?;
     LOOK.with(|l| {
         if let Some(lk) = l.borrow().as_ref() {
@@ -72,7 +75,7 @@ pub(super) fn close() -> bool {
 }
 
 /// Fills the open window again.
-pub(super) fn fill(app: &AppWindow, f: &Fill) {
+pub(super) fn fill(app: &AppWindow, f: Fill) {
     WINDOW.with(|w| {
         if let Ok(w) = w.try_borrow()
             && let Some(win) = w.as_ref()
@@ -82,76 +85,120 @@ pub(super) fn fill(app: &AppWindow, f: &Fill) {
     });
 }
 
-/// A new frame of the line the window draws.
-pub(super) fn set_video(video: slint::Image, has_video: bool) {
+/// A new frame arrived on one of the lines the window draws.
+pub(super) fn set_pictures(app: &AppWindow, lines: Lines) {
     WINDOW.with(|w| {
         if let Ok(w) = w.try_borrow()
             && let Some(win) = w.as_ref()
         {
-            let d = win.global::<DesktopCallStore>();
-            d.set_video(video);
-            d.set_has_video(has_video);
+            pictures(win, app, lines);
         }
     });
 }
 
-fn fill_window(win: &DesktopCallWindow, app: &AppWindow, f: &Fill) {
+/// The pictures of the lines the window draws, no pixels copied; the others are left out, so the
+/// window never keeps a picture it does not show.
+fn pictures(win: &DesktopCallWindow, app: &AppWindow, lines: Lines) {
     let s = app.global::<CallStore>();
-    let d = win.global::<DesktopCallStore>();
-    let (shown, name) = match f.shown {
-        Shown::Lobby => ("lobby", s.get_title()),
-        Shown::Ended => ("ended", s.get_title()),
-        Shown::Bar => ("bar", s.get_title()),
-        Shown::Held => ("held", person_name(f.person, &s)),
-        Shown::Share { presenter } => ("share", presenter.as_str().into()),
-        Shown::Person { .. } => ("person", person_name(f.person, &s)),
+    let c = win.global::<CallStore>();
+    let only = |on: bool, video: slint::Image, has: bool| {
+        if on { (video, has) } else { Default::default() }
     };
-    // A face only where the state shows one: never in the bar, the lobby or a share.
-    let face = if matches!(f.shown, Shown::Person { .. } | Shown::Held) {
-        f.person
+    let (video, has) = only(lines.remote, s.get_remote_video(), s.get_has_remote_video());
+    c.set_remote_video(video);
+    c.set_has_remote_video(has);
+    let (video, has) = only(lines.content, s.get_content_video(), s.get_has_content());
+    c.set_content_video(video);
+    c.set_has_content(has);
+    let (video, has) = only(lines.self_view, s.get_self_view(), s.get_has_self_view());
+    c.set_self_view(video);
+    c.set_has_self_view(has);
+}
+
+/// Copies what `CallMini` reads into the window's `CallStore`. People, names and pictures only
+/// where the state shows them: the bar (our own share on Linux) has none of them.
+fn fill_window(win: &DesktopCallWindow, app: &AppWindow, f: Fill) {
+    let s = app.global::<CallStore>();
+    let c = win.global::<CallStore>();
+    let d = win.global::<DesktopCallStore>();
+    let (shown, tiles) = match f.shown {
+        Shown::Lobby => ("lobby", false),
+        Shown::Ended => ("ended", false),
+        Shown::Bar => ("bar", false),
+        Shown::Share { .. } => ("share", false),
+        // On hold, the tiles stay and the bar over them says who is on hold.
+        Shown::Held | Shown::Person { .. } => ("person", true),
+    };
+    let named = !matches!(f.shown, Shown::Bar);
+    d.set_presenter(match f.shown {
+        Shown::Share { presenter } => presenter.as_str().into(),
+        _ => Default::default(),
+    });
+    c.set_title(if named {
+        s.get_title()
     } else {
-        None
-    };
+        Default::default()
+    });
+    c.set_held_name(if named {
+        s.get_held_name()
+    } else {
+        Default::default()
+    });
+    c.set_phase(match f.shown {
+        // The main window's ended screen may be closed already (no phase).
+        Shown::Ended => "ended".into(),
+        _ => s.get_phase(),
+    });
+    c.set_kind(s.get_kind());
+    c.set_timer(s.get_timer());
+    c.set_ended(s.get_ended());
+    c.set_muted(s.get_muted());
+    c.set_camera(s.get_camera());
+    c.set_can_camera(s.get_can_camera());
+    c.set_can_share(s.get_can_share());
+    c.set_sharing(s.get_sharing());
+    c.set_share_motion(s.get_share_motion());
+    c.set_held(s.get_held());
+    c.set_pinned(s.get_pinned());
+    c.set_mini_layout(s.get_mini_layout());
+    c.set_mini_more(if tiles { s.get_mini_more() } else { 0 });
+    // The gallery's pictures are the main window's own model: its frames need no copying.
+    c.set_slot_videos(if tiles {
+        s.get_slot_videos()
+    } else {
+        ModelRc::default()
+    });
+    // The rows are updated in place: a new model would build every tile again (`keep_tiles`).
+    if let Some(m) = c
+        .get_mini_people()
+        .as_any()
+        .downcast_ref::<VecModel<CallPerson>>()
+    {
+        model_sync::sync_rows(m, if tiles { f.people } else { Vec::new() });
+    }
+    pictures(win, app, f.lines);
     d.set_shown(shown.into());
-    d.set_name(name);
-    d.set_photo(face.map(|p| p.photo.clone()).unwrap_or_default());
-    d.set_has_photo(face.is_some_and(|p| p.has_photo));
-    d.set_initials(face.map(|p| p.initials.clone()).unwrap_or_default());
-    d.set_speaking(face.is_some_and(|p| p.speaking));
-    let (video, has_video) = f
-        .line
-        .map_or((slint::Image::default(), false), |l| picture(&s, l));
-    d.set_video(video);
-    d.set_has_video(has_video);
-    d.set_timer(s.get_timer());
-    d.set_muted(s.get_muted());
-    d.set_camera(s.get_camera());
-    d.set_can_camera(s.get_can_camera());
-    d.set_sharing(s.get_sharing());
-    d.set_meeting(f.meeting);
-    d.set_reconnecting(s.get_phase() == "reconnecting");
 }
 
-/// The shown person's name; the call's title when nobody is known.
-fn person_name(p: Option<&CallPerson>, s: &CallStore) -> slint::SharedString {
-    p.map_or_else(|| s.get_title(), |p| p.name.clone())
-}
-
-/// The buttons: mute, camera, stop sharing and leave go to the main window's call; Back to call
-/// and Hide are handled here. A window-manager close (Alt+F4) is Hide.
+/// The buttons: the call's own go to the main window's call; Back to call, Hide and the layout
+/// are handled here. Leave in a meeting always asks, whatever the main window's setting says. A
+/// window-manager close (Alt+F4) is Hide.
 fn wire(win: &DesktopCallWindow, app: &AppWindow) {
+    let c = win.global::<CallStore>();
     let d = win.global::<DesktopCallStore>();
+    win.global::<SettingsStore>().set_confirm_leave(true);
+    c.set_mini_people(ModelRc::new(VecModel::default()));
     let weak = app.as_weak();
-    d.on_command(move |name, arg| {
+    c.on_command(move |name, arg| {
         if let Some(app) = weak.upgrade() {
-            let s = app.global::<CallStore>();
-            // Stop sharing sends what `CallMini`'s share button sends: `share` is a toggle.
-            let arg = if name == "share" {
-                s.invoke_share_arg()
-            } else {
-                arg
-            };
-            s.invoke_command(name, arg);
+            app.global::<CallStore>().invoke_command(name, arg);
+        }
+    });
+    let weak = app.as_weak();
+    d.on_layout_picked(move |layout| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<CallStore>().set_mini_layout(layout);
+            super::call_changed(&app);
         }
     });
     let weak = app.as_weak();

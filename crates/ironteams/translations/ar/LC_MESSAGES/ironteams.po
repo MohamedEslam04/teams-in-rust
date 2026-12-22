@@ -8161,9 +8161,6 @@ msgstr "إخفاء الأوامر"
 msgid "Shared screen"
 msgstr "الشاشة المشتركة"
 
-msgid "Leave call"
-msgstr "مغادرة المكالمة"
-
 msgid "Hide (call continues)"
 msgstr "إخفاء (تستمر المكالمة)"
 

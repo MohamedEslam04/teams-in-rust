@@ -10,6 +10,7 @@ use crate::ui::desktop_call;
 use crate::window_watch::{Mode, set_test_mode};
 use crate::{DesktopCallStore, DesktopCallWindow};
 use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+use slint::Model;
 use std::time::Duration;
 
 /// A call harness with the desktop window possible; everything back as it was when dropped.
@@ -99,6 +100,34 @@ impl Desk {
         ]));
     }
 
+    /// Clicks the "Leave the meeting?" card's Leave (`yes`) or Cancel (`no`).
+    fn answer(&self, id: &str) {
+        let card =
+            ElementHandle::find_by_element_id(&self.window(), &format!("LeaveConfirm::{id}"))
+                .next()
+                .expect("the card is up");
+        click(&card);
+    }
+
+    /// The people the window's own `CallStore` holds, in order.
+    fn people(&self) -> Vec<String> {
+        cs_of(&self.window())
+            .get_mini_people()
+            .iter()
+            .map(|p| p.name.to_string())
+            .collect()
+    }
+
+    /// The last cameras asked for.
+    fn view(&self) -> String {
+        self.look();
+        self.c
+            .sent()
+            .into_iter()
+            .rfind(|s| s.starts_with("video-view"))
+            .expect("a view was sent")
+    }
+
     /// Two looks of the call's watch (a view is sent once it settled).
     fn look(&self) {
         crate::ui::call::watch(self.app());
@@ -111,6 +140,26 @@ impl Drop for Desk {
         set_test_mode(None);
         desktop_call::reset_for_test();
     }
+}
+
+/// The desktop call window's own `CallStore`.
+fn cs_of(w: &DesktopCallWindow) -> crate::CallStore<'_> {
+    w.global::<crate::CallStore>()
+}
+
+/// Someone in the meeting whose camera sends; `spoke` orders the speakers.
+fn speaker(name: &str, spoke: u64) -> Person {
+    Person {
+        mri: format!("8:orgid:{name}"),
+        name: name.into(),
+        camera_on: true,
+        spoke,
+        ..Default::default()
+    }
+}
+
+fn picture() -> slint::Image {
+    slint::Image::from_rgb8(slint::SharedPixelBuffer::new(4, 2))
 }
 
 fn sorted(v: &[&str]) -> Vec<String> {
@@ -180,20 +229,19 @@ fn leave_in_a_meeting_asks_first_even_with_confirm_leave_off() {
     d.c.connected();
     assert!(!d.app().global::<crate::SettingsStore>().get_confirm_leave());
     d.mode(Mode::Minimized);
-    click(&d.button("Leave call"));
+    click(&d.button("Leave"));
     assert!(d.shows("Leave the meeting?"));
     assert!(!d.c.sent().iter().any(|s| s == "leave"), "asked first");
-    assert_eq!(sorted(&["Cancel", "Leave"]), d.buttons(), "only those two");
 
-    click(&d.button("Cancel"));
+    d.answer("no");
     assert!(!d.shows("Leave the meeting?"));
     assert!(
         !d.c.sent().iter().any(|s| s == "leave"),
         "Cancel sends nothing"
     );
 
-    click(&d.button("Leave call"));
     click(&d.button("Leave"));
+    d.answer("yes");
     assert_eq!(d.c.sent().last().map(String::as_str), Some("leave"));
 }
 
@@ -204,32 +252,164 @@ fn leave_in_a_direct_call_hangs_up_at_once() {
     d.mode(Mode::Minimized);
     cs(d.app()).set_kind("direct".into());
     desktop_call::call_changed(d.app());
-    click(&d.button("Leave call"));
+    click(&d.button("Leave"));
     assert_eq!(d.c.sent().last().map(String::as_str), Some("leave"));
     assert!(!d.open() || !d.shows("Leave the meeting?"));
 }
 
 #[test]
-fn controls_that_do_not_apply_are_not_drawn() {
+fn it_is_the_floating_call_with_hide_added() {
+    let d = Desk::new();
+    d.c.connected();
+    d.ada(false);
+    cs(d.app()).set_minimized(true);
+    let mini = |root: ElementHandle| (root.size().width, root.size().height);
+    let inside = ElementHandle::find_by_element_type_name(d.app(), "CallMini")
+        .next()
+        .expect("the floating call in the main window");
+    let inside_size = mini(inside);
+    d.mode(Mode::Minimized);
+    let outside = ElementHandle::find_by_element_type_name(&d.window(), "CallMini")
+        .next()
+        .expect("the same component outside");
+    assert_eq!(mini(outside), inside_size);
+    assert_eq!(
+        d.buttons(),
+        sorted(&[
+            "Back to call",
+            "Camera",
+            "Hide (call continues)",
+            "Leave",
+            "Mute",
+            "Share",
+            "Show more people"
+        ])
+    );
+    let (own, main) = (d.window(), cs(d.app()));
+    let own = cs_of(&own);
+    assert_eq!(own.get_title(), main.get_title());
+    assert_eq!(own.get_timer(), main.get_timer());
+}
+
+#[test]
+fn its_buttons_go_to_the_main_windows_call() {
     let d = Desk::new();
     d.c.connected();
     let s = cs(d.app());
     s.set_can_camera(false);
     s.set_camera(false);
-    s.set_sharing(false);
     d.mode(Mode::Minimized);
     desktop_call::call_changed(d.app());
-    assert!(!d.has_button("Turn camera on"), "{:?}", d.buttons());
-    assert!(!d.has_button("Stop sharing"), "{:?}", d.buttons());
-    assert!(d.has_button("Mute"));
+    assert_eq!(d.button("Camera").accessible_enabled(), Some(false));
 
     s.set_can_camera(true);
     desktop_call::call_changed(d.app());
-    assert!(d.has_button("Turn camera on"));
-    click(&d.button("Turn camera on"));
+    click(&d.button("Camera"));
     assert_eq!(d.c.sent().last().map(String::as_str), Some("camera"));
     click(&d.button("Mute"));
     assert_eq!(d.c.sent().last().map(String::as_str), Some("mute"));
+}
+
+#[test]
+fn more_people_shows_them_asks_for_their_cameras_and_is_kept_in_the_main_window() {
+    let d = Desk::new();
+    d.c.connected();
+    d.c.fake
+        .emit(Event::Roster(vec![speaker("Ada", 2), speaker("Bo", 1)]));
+    d.mode(Mode::Minimized);
+    assert_eq!(d.people(), ["Ada", "Bo"]);
+    assert_eq!(d.view(), "video-view strip 8:orgid:Ada");
+
+    click(&d.button("Show more people"));
+    assert_eq!(cs(d.app()).get_mini_layout(), "gallery");
+    assert_eq!(d.view(), "video-view strip 8:orgid:Ada\nstrip 8:orgid:Bo");
+
+    click(&d.button("Show the speaker"));
+    assert_eq!(cs(d.app()).get_mini_layout(), "speaker");
+    assert_eq!(d.view(), "video-view strip 8:orgid:Ada");
+}
+
+#[test]
+fn a_new_speaker_does_not_take_the_tile_at_once() {
+    let d = Desk::new();
+    d.c.connected();
+    d.c.fake
+        .emit(Event::Roster(vec![speaker("Ada", 2), speaker("Bo", 1)]));
+    d.mode(Mode::Minimized);
+    d.c.fake
+        .emit(Event::Roster(vec![speaker("Ada", 2), speaker("Bo", 3)]));
+    let first = cs(d.app()).get_mini_people().row_data(0).unwrap();
+    assert_eq!(first.name, "Bo", "the floating call inside follows at once");
+    assert_eq!(d.people(), ["Ada", "Bo"], "2.5 s must pass first");
+}
+
+#[test]
+fn it_follows_the_other_sides_camera_and_ours_when_we_are_alone() {
+    let d = Desk::new();
+    d.c.connected();
+    d.ada(false);
+    cs(d.app()).set_kind("direct".into());
+    d.mode(Mode::Minimized);
+    cs(d.app()).set_remote_video(picture());
+    cs(d.app()).set_has_remote_video(true);
+    cs(d.app()).set_self_view(picture());
+    cs(d.app()).set_has_self_view(true);
+    desktop_call::frame(d.app());
+    let w = d.window();
+    assert!(cs_of(&w).get_has_remote_video());
+    assert_eq!(cs_of(&w).get_remote_video().size().width, 4);
+    assert!(!cs_of(&w).get_has_self_view(), "no tile of ours here");
+
+    // Alone: our own tile.
+    d.c.fake.emit(Event::Roster(vec![Person {
+        name: "Me".into(),
+        me: true,
+        ..Default::default()
+    }]));
+    cs(d.app()).set_self_view(picture());
+    cs(d.app()).set_has_self_view(true);
+    desktop_call::frame(d.app());
+    assert!(cs_of(&w).get_has_self_view());
+    assert!(!cs_of(&w).get_has_remote_video());
+}
+
+#[test]
+fn someone_elses_share_takes_the_tiles_place() {
+    let d = Desk::new();
+    d.c.connected();
+    d.ada(true);
+    d.c.fake.emit(Event::Presenter("Ada Lovelace".into()));
+    d.mode(Mode::Minimized);
+    assert_eq!(d.shown(), "share");
+    assert!(d.shows("Ada Lovelace is presenting"));
+    assert!(d.shows("Waiting for the shared screen…"));
+    cs(d.app()).set_content_video(picture());
+    cs(d.app()).set_has_content(true);
+    desktop_call::frame(d.app());
+    assert!(d.shows("Shared screen"));
+    assert!(!d.shows("Waiting for the shared screen…"));
+    assert!(!d.has_button("Show more people"));
+    assert!(d.has_button("Mute"));
+}
+
+#[test]
+fn reconnecting_and_on_hold_are_said() {
+    let d = Desk::new();
+    d.c.connected();
+    d.ada(true);
+    d.mode(Mode::Minimized);
+    let s = cs(d.app());
+    s.set_phase("reconnecting".into());
+    desktop_call::call_changed(d.app());
+    assert!(d.shows("Reconnecting…"));
+
+    s.set_phase("connected".into());
+    s.set_held(true);
+    s.set_held_name("Standup".into());
+    desktop_call::call_changed(d.app());
+    assert!(!d.shows("Reconnecting…"));
+    assert_eq!(d.shown(), "person");
+    assert!(d.shows("Standup · On hold"));
 }
 
 #[test]
@@ -259,7 +439,7 @@ fn the_lobby_shows_waiting_with_back_hide_and_leave_and_admission_shows_the_pers
     assert!(d.shows("Waiting to be let in"));
     assert_eq!(
         d.buttons(),
-        sorted(&["Back to call", "Hide (call continues)", "Leave call"])
+        sorted(&["Back to call", "Hide (call continues)", "Leave"])
     );
 
     d.c.fake.emit(Event::Connecting);
@@ -284,6 +464,13 @@ fn on_linux_any_own_share_shows_the_bar_and_no_picture() {
     d.mode(Mode::Minimized);
     assert_eq!(d.shown(), "bar");
     assert!(d.shows("You are sharing"));
+    let w = d.window();
+    let own = cs_of(&w);
+    assert!(d.people().is_empty(), "no person in the window's copy");
+    assert_eq!(own.get_title(), "", "a 1:1 call's title is a person");
+    assert_eq!(own.get_held_name(), "");
+    assert_eq!(own.get_slot_videos().row_count(), 0);
+    assert!(!own.get_has_remote_video() && !own.get_has_content() && !own.get_has_self_view());
     assert!(!d.shows("Ada Lovelace"), "no faces");
     assert!(!d.shows("Ada Lovelace's video"), "no picture");
     assert_eq!(
@@ -291,7 +478,7 @@ fn on_linux_any_own_share_shows_the_bar_and_no_picture() {
         sorted(&[
             "Back to call",
             "Hide (call continues)",
-            "Leave call",
+            "Leave",
             "Mute",
             "Stop sharing"
         ])
@@ -356,23 +543,11 @@ fn out_of_sight_in_a_meeting_the_window_asks_for_its_person_at_the_strip_size() 
     d.c.connected();
     d.ada(true);
     d.mode(Mode::Minimized);
-    d.look();
-    let view =
-        d.c.sent()
-            .into_iter()
-            .rfind(|s| s.starts_with("video-view"))
-            .expect("a view was sent");
-    assert_eq!(view, "video-view strip 8:orgid:ada");
+    assert_eq!(d.view(), "video-view strip 8:orgid:ada");
 
     // Her camera goes off: nobody is asked for.
     d.ada(false);
-    d.look();
-    let view =
-        d.c.sent()
-            .into_iter()
-            .rfind(|s| s.starts_with("video-view"))
-            .unwrap();
-    assert_eq!(view, "video-view");
+    assert_eq!(d.view(), "video-view");
 }
 
 #[test]

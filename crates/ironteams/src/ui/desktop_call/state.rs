@@ -64,7 +64,7 @@ pub enum Shown {
     Lobby,
     /// "Call ended".
     Ended,
-    /// "On hold" over the shown person's avatar.
+    /// The tiles under the "On hold" bar, without a camera.
     Held,
     /// Linux, the user shares: "You are sharing", no faces and no video.
     Bar,
