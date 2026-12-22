@@ -4,12 +4,13 @@
 //! sight, so one floating call shows at a time. It shows the same `CallMini`.
 //!
 //! The pure rules are in `state.rs` (when it shows, what it shows, the speaker dwell); the window
-//! itself in `window.rs`. Three events re-evaluate the rules: the main window's mode
+//! itself in `window.rs`; `sticky.rs` puts it on every workspace. Three events re-evaluate the rules: the main window's mode
 //! ([`mode_changed`], from `window_watch`), every call update ([`call_changed`], from
 //! `ui/call.rs`) and the setting ([`setting_changed`]). The call never depends on the window:
 //! a window that cannot be made leaves the call as it is and stays closed until the call ends.
 
 mod state;
+mod sticky;
 mod window;
 
 use crate::backend::call::view_plan::TileRole;

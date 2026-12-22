@@ -58,7 +58,9 @@ component HostedStage inherits Rectangle {
 // on Linux) is only its header and buttons, taller while "Leave the meeting?" is asked.
 export component DesktopCallWindow inherits Window {
     in property <Tokens> c: Theme.call;
-    title: @tr("IronTeams call");
+    // The title, for `sticky.rs`: a window manager finds the window by it.
+    out property <string> caption: @tr("IronTeams call");
+    title: root.caption;
     no-frame: true;
     always-on-top: true;
     width: 360px;

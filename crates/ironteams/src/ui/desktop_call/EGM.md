@@ -8,6 +8,9 @@ Files:
 - `state.rs`: Pure rules and their table tests. `float_state` (when it shows), `choose` (what it shows), `Dwell` (which person), `capable`, `desktop_call_switch`, `top_right`.
 - `window.rs`: The `DesktopCallWindow` (thread-local, made on every open and dropped on close, so the attributes hook applies each time): `open` (made inside `as_call_window`, look applied, wired, filled, placed top right of the primary monitor's work area through the main window's winit handle, shown inside `as_call_window`), `close` (hidden at once, dropped by a zero-delay timer: the caller may be one of its own buttons), `fill` (copies what `CallMini` reads into the window's own `CallStore`; `mini-people` is a model of its own, updated in place; `slot-videos` is the main window's model itself), `set_pictures`, `apply_look`.
 
+- `sticky.rs`: The window on every workspace: finds the native window after `show()` (a short timer: the event loop makes it later), then Windows styles (`WS_EX_TOOLWINDOW`, no `WS_EX_APPWINDOW`) or the macOS collection behaviour, on the UI thread. One WARN per run on a failure; the window stays.
+- `sticky/linux.rs`: The Linux ways, on a thread of their own: `choose` (KWin, Sway, Hyprland or the X11 hints), the KWin script and its D-Bus calls, the Sway and Hyprland socket commands, the EWMH client messages.
+
 ## Interface
 - `[desktop_call.rs:mode_changed]` pub(crate) fn(&AppWindow, Mode); called by `window_watch::apply` when the main window's mode changes
 - `[desktop_call.rs:call_changed]` pub(crate) fn(&AppWindow); called at the end of `ui/call.rs` `set()` (every call update, at least once a second while a call runs)
@@ -30,6 +33,9 @@ Files:
 - `[state.rs:capable]` pub fn(Os, main_on_x11: bool) -> bool; Windows and macOS always, Linux only when the main window runs on X11 (`x11_window::main_on_x11`), anything else never
 - `[state.rs:desktop_call_switch]` pub fn(Option<&OsStr>) -> bool; false for `off`, `0`, `false` or `no` in any case
 - `[state.rs:top_right]` pub fn(Rect, (u32, u32), margin: u32) -> (i32, i32); physical pixels, no clamp (slice 3)
+- `[sticky.rs:stick]` pub(super) fn(&DesktopCallWindow); called by `window::open` after `show()`, returns at once; does nothing under the testing backend
+- `[sticky.rs:keep]` pub(super) fn(&DesktopCallWindow); called by `window::fill` (at least once a second in a call); Windows only: winit drops our styles whenever one of its own window flags changes
+- Slint: `DesktopCallWindow.caption` (out): the translated window title, by which KWin, Sway and Hyprland find the window (winit cannot read a title back on X11)
 - Slint: `DesktopCallStore` (global of the window: `shown` (person | share | bar | lobby | ended), `presenter`; callbacks `back()`, `hide()`, `layout-picked(string)` (written to the main window's `CallStore.mini-layout`)). Everything else is the window's own `CallStore`, whose `command` is forwarded to the main window's. `CallMini` has `hosted`, `shown`, `heading`, `status` and the callbacks `back`, `hide`, `layout-picked`; its children go in the tiles' place
 
 ## Invariants
@@ -42,6 +48,10 @@ Files:
 - `hosted` turns off `CallMini`'s own drag (`mini-dx`/`mini-dy`): moving the window is slice 3. The window is opaque, so its corners are square and it has no shadow.
 - The attributes hook is process-wide but flag-gated: every other window (main, chat pop-out, share pop-out) keeps its attributes. Slint's winit backend runs the hook in `create_window_adapter`, i.e. inside `DesktopCallWindow::new()`; the native window is made later (at `show()`), from the attributes captured then.
 - winit ignores `with_active(false)` on X11: whether the window takes the focus there is the window manager's call (P1).
+- Every workspace, on Linux: KWin ignores the X11 hints (probed, KWin 6.8.4), so on KDE a script sets `onAllDesktops`. It matches our pid and the start of the caption, is written to `$XDG_RUNTIME_DIR/ironteams/`, stays loaded for 3 s (KWin may take the window in after the script ran), then is unloaded and deleted. Everything taken from the caption is escaped (`js_string`; `.` in Sway's expression). Hyprland's float and pin toggle, so its window list is read first.
+- A way that fails falls back to the X11 hints. In a Flatpak only the hints are used: the sandbox reaches neither KWin nor the sockets, and its permissions are not widened, so on KDE, Sway and Hyprland the window stays on one workspace there. niri, river and COSMIC are not promised.
+- macOS: ordinary Spaces only, not over another app's full screen.
+- Live behaviour of the sticky window is UNVERIFIED everywhere but the KWin script itself (run by hand on KWin 6.8.4); Windows and macOS are compiled and unit-tested only.
 - Live behaviour is UNVERIFIED: P1 (stays above native Wayland windows on KWin 6, takes no focus), P2 (on screen within 1 s), P4 (Back to call raises under focus-stealing prevention), P5 (`role=strip width=320` and `drawn_width=320` in a meeting), P6 (capture exclusion on Windows and macOS), P7b (RSS and CPU against the dev commit before slice 0). GNOME (OQ6) unchecked.
 
 ## Verification

@@ -4,7 +4,7 @@
 //! its buttons go back to the main window's `CallStore.command`.
 
 use super::state::{Shown, top_right};
-use super::{LOOK, Lines};
+use super::{LOOK, Lines, sticky};
 use crate::backend::settings::Look;
 use crate::desktop_cards::geometry::{self, MARGIN};
 use crate::desktop_cards::select::Os;
@@ -59,6 +59,7 @@ pub(super) fn open(app: &AppWindow, f: Fill) -> Result<(), String> {
     fill_window(&win, app, f);
     place(&win, app);
     super::as_call_window(|| win.show()).map_err(|e| e.to_string())?;
+    sticky::stick(&win);
     WINDOW.with(|w| *w.borrow_mut() = Some(win));
     Ok(())
 }
@@ -81,6 +82,7 @@ pub(super) fn fill(app: &AppWindow, f: Fill) {
             && let Some(win) = w.as_ref()
         {
             fill_window(win, app, f);
+            sticky::keep(win);
         }
     });
 }
