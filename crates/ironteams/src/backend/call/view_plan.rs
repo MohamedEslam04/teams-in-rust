@@ -305,19 +305,19 @@ mod tests {
         }
     }
 
-    fn roles(list: &[(&str, TileRole)]) -> Vec<(String, TileRole)> {
+    fn asked(list: &[(&str, TileRole)]) -> Vec<(String, TileRole)> {
         list.iter().map(|(m, r)| ((*m).to_owned(), *r)).collect()
     }
 
     #[test]
     fn union_without_a_window_is_the_stage_as_it_is() {
-        let stage = roles(&[
+        let stage = asked(&[
             ("a", TileRole::Stage),
             ("b", TileRole::Strip),
             ("c", TileRole::Strip),
         ]);
         assert_eq!(union(stage.clone(), Vec::new()), stage);
-        let window = roles(&[("a", TileRole::Strip), ("b", TileRole::Strip)]);
+        let window = asked(&[("a", TileRole::Strip), ("b", TileRole::Strip)]);
         assert_eq!(union(Vec::new(), window.clone()), window);
     }
 
@@ -325,10 +325,10 @@ mod tests {
     fn union_keeps_the_larger_role_whichever_side_has_it() {
         assert_eq!(
             union(
-                roles(&[("a", TileRole::Stage), ("b", TileRole::Strip)]),
-                roles(&[("b", TileRole::Gallery), ("a", TileRole::Strip)]),
+                asked(&[("a", TileRole::Stage), ("b", TileRole::Strip)]),
+                asked(&[("b", TileRole::Gallery), ("a", TileRole::Strip)]),
             ),
-            roles(&[("a", TileRole::Stage), ("b", TileRole::Gallery)])
+            asked(&[("a", TileRole::Stage), ("b", TileRole::Gallery)])
         );
     }
 
@@ -342,12 +342,12 @@ mod tests {
         // "z" is on another page, p12 beyond the receive lines.
         let all = union(
             stage,
-            roles(&[("z", TileRole::Strip), ("p12", TileRole::Strip)]),
+            asked(&[("z", TileRole::Strip), ("p12", TileRole::Strip)]),
         );
         assert_eq!(all.len(), 17, "nobody twice");
         assert_eq!(
             all[..3],
-            roles(&[
+            asked(&[
                 ("p12", TileRole::Gallery),
                 ("z", TileRole::Strip),
                 ("p0", TileRole::Gallery)
