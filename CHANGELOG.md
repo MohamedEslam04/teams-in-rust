@@ -19,7 +19,7 @@ release are this file's section for that version.
 - Sign in with a work account or a Teams free account (0.2.4), and switch between accounts from the profile menu (0.1.10).
 
 **Calls and meetings**
-- A small call window floats above other apps while IronTeams is minimized (0.2.25).
+- A small call window floats above your other apps and follows you across virtual desktops and monitors (0.2.25, rebuilt in 0.4.7).
 - A dropped call or meeting is joined again by itself, and calls work on networks that only allow HTTPS or need a proxy (0.2.27).
 - A meeting stage with a filmstrip and full screen (0.1.10), and Teams-style camera effects and backgrounds (0.1.7).
 - Global shortcuts for mute, camera, answer, decline and raise hand, from any app (0.3.1).
@@ -53,6 +53,13 @@ release are this file's section for that version.
 **The app itself**
 - Updates download inside the app with a progress bar and resume after a lost connection (0.2.26).
 - Crashes and freezes are reported with a notice and a Settings page, so they get fixed (0.2.17).
+
+## 0.4.7 - 2026-12-22
+The call window that floats above other apps was rebuilt: it follows you wherever you work.
+- It looks like the small call inside IronTeams: the same header, pictures and buttons, plus Hide. (standout)
+- It shows as soon as you leave IronTeams for another app, not only when you minimize it, and closes when you come back.
+- Drag it to any monitor; it opens there the next time.
+- It stays above other apps and on every virtual desktop. Tried on KDE; on Sway, Hyprland, GNOME and other Linux desktops, and on Windows and macOS, it is not yet confirmed live. In the Flatpak on KDE, Sway or Hyprland it stays on one desktop.
 
 ## 0.4.6 - 2026-12-21
 Your status now follows your day: prayer times, automatic return from "Be right back", and presence and pictures that stay fresh. This release also carries the 0.4.5 work, which was never published.

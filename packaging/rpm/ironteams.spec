@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.4.6
+Version:        0.4.7
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Tue Dec 22 2026 IronTeams contributors - 0.4.7-1
+- 0.4.7: The call window that floats above other apps now looks like the call inside IronTeams, shows whenever you leave IronTeams and closes when you come back, can be dragged to any monitor and keeps its place, and stays on every virtual desktop.
+
 * Mon Dec 21 2026 IronTeams contributors - 0.4.6-1
 - 0.4.6: Prayer times in Settings > General (Be right back at each prayer while you are Available, off until switched on). A hand-set Be right back or Appear away goes back to automatic when you send a message, take a call or join a meeting, with a hint while typing and Undo. People's status dots update within seconds through Teams presence pushes, and changed profile pictures show within about half an hour or at once on their card.
 
