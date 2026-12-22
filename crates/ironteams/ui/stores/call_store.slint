@@ -302,6 +302,8 @@ export global CallStore {
     in-out property <string> menu;
     // The call shrinks to a floating bar while the meeting chat is open.
     in-out property <bool> minimized;
+    // The desktop call window shows the floating call, so the main window does not draw it too.
+    in property <bool> on-desktop;
     // Where the user dragged the minimized call to: its offset from the bottom-right corner.
     in-out property <length> mini-dx;
     in-out property <length> mini-dy;

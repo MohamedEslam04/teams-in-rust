@@ -68,7 +68,7 @@ pub struct CallsPrefs {
     /// "Ask me to confirm when I leave a meeting": Leave in a meeting asks once more. Off until
     /// switched on, as in Teams.
     pub confirm_leave: bool,
-    /// "Show the call above other apps when IronTeams is minimized or closed to the tray": the
+    /// "Show the call above other apps when you leave IronTeams": the
     /// desktop call window (`ui/desktop_call.rs`). On until switched off.
     pub desktop_window: bool,
 }

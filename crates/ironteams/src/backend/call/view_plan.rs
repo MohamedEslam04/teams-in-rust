@@ -171,6 +171,27 @@ pub fn visible_roles(v: &ViewState, people: &[Person]) -> Vec<(String, TileRole)
         .collect()
 }
 
+/// The cameras two surfaces ask for together: the main window's `stage` and the `window` (the
+/// desktop call window) above other apps. A person on both is asked for at the larger size. The
+/// window's people come right after the stage's large tile, so a full gallery behind it never
+/// leaves them without a receive line; the others keep the main window's order.
+pub fn union(
+    mut stage: Vec<(String, TileRole)>,
+    window: Vec<(String, TileRole)>,
+) -> Vec<(String, TileRole)> {
+    let in_window: Vec<String> = window.iter().map(|(mri, _)| mri.clone()).collect();
+    for (mri, role) in window {
+        match stage.iter_mut().find(|(m, _)| *m == mri) {
+            Some((_, r)) if role.rank() < r.rank() => *r = role,
+            Some(_) => {}
+            None => stage.push((mri, role)),
+        }
+    }
+    // Stable: equal keys keep their order.
+    stage.sort_by_key(|(mri, role)| (*role != TileRole::Stage, !in_window.contains(mri)));
+    stage
+}
+
 /// The `video-view` command's argument: one `role mri` line per visible person, in priority order.
 pub fn encode(roles: &[(String, TileRole)]) -> String {
     roles
@@ -282,6 +303,56 @@ mod tests {
             spoke,
             ..Default::default()
         }
+    }
+
+    fn roles(list: &[(&str, TileRole)]) -> Vec<(String, TileRole)> {
+        list.iter().map(|(m, r)| ((*m).to_owned(), *r)).collect()
+    }
+
+    #[test]
+    fn union_without_a_window_is_the_stage_as_it_is() {
+        let stage = roles(&[
+            ("a", TileRole::Stage),
+            ("b", TileRole::Strip),
+            ("c", TileRole::Strip),
+        ]);
+        assert_eq!(union(stage.clone(), Vec::new()), stage);
+        let window = roles(&[("a", TileRole::Strip), ("b", TileRole::Strip)]);
+        assert_eq!(union(Vec::new(), window.clone()), window);
+    }
+
+    #[test]
+    fn union_keeps_the_larger_role_whichever_side_has_it() {
+        assert_eq!(
+            union(
+                roles(&[("a", TileRole::Stage), ("b", TileRole::Strip)]),
+                roles(&[("b", TileRole::Gallery), ("a", TileRole::Strip)]),
+            ),
+            roles(&[("a", TileRole::Stage), ("b", TileRole::Gallery)])
+        );
+    }
+
+    #[test]
+    fn union_puts_the_windows_people_ahead_of_a_full_gallery() {
+        let names: Vec<String> = (0..16).map(|i| format!("p{i}")).collect();
+        let stage: Vec<_> = names
+            .iter()
+            .map(|n| (n.clone(), TileRole::Gallery))
+            .collect();
+        // "z" is on another page, p12 beyond the receive lines.
+        let all = union(
+            stage,
+            roles(&[("z", TileRole::Strip), ("p12", TileRole::Strip)]),
+        );
+        assert_eq!(all.len(), 17, "nobody twice");
+        assert_eq!(
+            all[..3],
+            roles(&[
+                ("p12", TileRole::Gallery),
+                ("z", TileRole::Strip),
+                ("p0", TileRole::Gallery)
+            ])
+        );
     }
 
     fn view() -> ViewState<'static> {

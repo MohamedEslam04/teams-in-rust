@@ -1971,7 +1971,7 @@ export component AppWindow inherits Window {
             attach-cloud => { DriveStore.command("pick-begin", "attach"); }
         }
     }
-    if root.login-state == "ready" && CallStore.phase != "" && CallStore.minimized: CallMini { x: clamp(Shell.end-x(root.width, 16px, self.width) + CallStore.mini-dx, Shell.content-x, Shell.content-x + root.content-width - self.width); y: clamp(root.height - self.height - 16px + CallStore.mini-dy, Shell.content-y, root.height - self.height); z: 45; }
+    if root.login-state == "ready" && CallStore.phase != "" && CallStore.minimized && !CallStore.on-desktop: CallMini { x: clamp(Shell.end-x(root.width, 16px, self.width) + CallStore.mini-dx, Shell.content-x, Shell.content-x + root.content-width - self.width); y: clamp(root.height - self.height - 16px + CallStore.mini-dy, Shell.content-y, root.height - self.height); z: 45; }
 
     // The file viewer (PDFs, Office files, pictures, text) over the view that opened it.
     if root.login-state == "ready" && ViewerStore.open: FileViewer {

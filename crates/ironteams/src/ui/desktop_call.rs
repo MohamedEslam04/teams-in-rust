@@ -1,13 +1,14 @@
 //! The desktop call window (docs/designs/desktop-call-window.md): a small window above other
-//! apps while a call runs and the main window is out of sight (minimized, or closed to the tray).
-//! `CallMini` keeps the in-app case; this window only shows while the main window is out of
-//! sight, so one floating call shows at a time. It shows the same `CallMini`.
+//! apps while a call runs and the user is not in the main window: it lost the keyboard focus, or is
+//! minimized or closed to the tray. It shows the same `CallMini` as the main window, which does
+//! not draw its own meanwhile (`CallStore.on-desktop`), so one floating call shows at a time.
 //!
 //! The pure rules are in `state.rs` (when it shows, what it shows, the speaker dwell); the window
-//! itself in `window.rs`. Three events re-evaluate the rules: the main window's mode
-//! ([`mode_changed`], from `window_watch`), every call update ([`call_changed`], from
-//! `ui/call.rs`) and the setting ([`setting_changed`]). The call never depends on the window:
-//! a window that cannot be made leaves the call as it is and stays closed until the call ends.
+//! itself in `window.rs`. These re-evaluate the rules: the main window's mode and focus
+//! ([`mode_changed`] and [`focus_changed`], from `window_watch`), every call update
+//! ([`call_changed`], from `ui/call.rs`), the setting ([`setting_changed`]) and the delay after the
+//! focus went (`Local::follow_focus`). The call never depends on the window: a window that cannot
+//! be made leaves the call as it is and stays closed until the call ends.
 
 mod state;
 mod window;
@@ -15,7 +16,7 @@ mod window;
 use crate::backend::call::view_plan::TileRole;
 use crate::backend::settings::Look;
 use crate::desktop_cards::select::Os;
-use crate::window_watch::{Mode, current_mode};
+use crate::window_watch::{Mode, current_mode, main_focused};
 use crate::{AppWindow, CallPerson, CallStore};
 use slint::winit_030::winit::window::WindowAttributes;
 use slint::{ComponentHandle, Model};
@@ -39,7 +40,11 @@ pub(crate) struct Lines {
 /// The window's own state on the UI thread.
 #[derive(Default)]
 struct Local {
-    /// Hide (or a window-manager close) was used and the call stage has not been on screen since.
+    /// The main window has had no focus for `state::LEFT_AFTER`.
+    left: bool,
+    /// Counts `state::LEFT_AFTER` from the moment the focus went.
+    leaving: slint::Timer,
+    /// Hide (or a window-manager close) was used and the call stage has not been seen since.
     dismissed: bool,
     /// The window could not be made during this call.
     failed: bool,
@@ -52,7 +57,7 @@ struct Local {
     shown: Option<Shown>,
     /// The lines it draws.
     lines: Lines,
-    /// The meeting cameras it asks for while the main window is out of sight.
+    /// The meeting cameras it asks for.
     view: Vec<(String, TileRole)>,
     /// The call's phase at the last look (to see it end).
     phase: String,
@@ -60,6 +65,28 @@ struct Local {
     told_unavailable: bool,
     /// The main window, for the window's buttons and the "Call ended" timer.
     app: Option<slint::Weak<AppWindow>>,
+}
+
+impl Local {
+    /// The main window has the focus (`true`), or not: `left` follows after `state::LEFT_AFTER`.
+    fn follow_focus(&mut self, focused: bool) {
+        if focused {
+            self.left = false;
+            self.leaving.stop();
+        } else if !self.left && !self.leaving.running() {
+            self.leaving
+                .start(slint::TimerMode::SingleShot, state::LEFT_AFTER, || {
+                    let app = LOCAL.with(|l| {
+                        let mut l = l.borrow_mut();
+                        l.left = true;
+                        l.app.clone()
+                    });
+                    if let Some(app) = app.and_then(|a| a.upgrade()) {
+                        evaluate(&app);
+                    }
+                });
+        }
+    }
 }
 
 thread_local! {
@@ -146,6 +173,11 @@ pub(crate) fn mode_changed(app: &AppWindow, _mode: Mode) {
     evaluate(app);
 }
 
+/// The main window got or lost the keyboard focus (`window_watch`).
+pub(crate) fn focus_changed(app: &AppWindow) {
+    evaluate(app);
+}
+
 /// The call changed (`ui/call.rs`, at the end of every call update: at least once a second while
 /// a call runs, since the timer pushes it).
 pub(crate) fn call_changed(app: &AppWindow) {
@@ -159,8 +191,10 @@ pub(crate) fn call_running(app: &AppWindow) -> bool {
 }
 
 /// Back to call (the window's button, and the tray's Open during a call): the main window on
-/// the call stage, raised; the desktop window closes.
+/// the call stage, raised; the desktop window closes. It comes back only if the main window has
+/// not got the focus `state::LEFT_AFTER` later.
 pub(crate) fn back_to_call(app: &AppWindow) {
+    LOCAL.with(|l| l.borrow_mut().follow_focus(true));
     crate::tray_wiring::show_and_raise(app);
     app.global::<CallStore>().set_minimized(false);
     LOCAL.with(|l| l.borrow_mut().dismissed = false);
@@ -168,14 +202,14 @@ pub(crate) fn back_to_call(app: &AppWindow) {
 }
 
 /// Hide (the button, or a window-manager close): the window closes and stays closed until the
-/// call stage is on screen again. The call goes on.
+/// call stage is seen again (`state::stage_seen`). The call goes on.
 fn hide() {
     LOCAL.with(|l| l.borrow_mut().dismissed = true);
     close("dismissed");
 }
 
-/// Who the window asks to see in a meeting while the main window is out of sight: the people on
-/// its tiles whose camera sends, at the `Strip` size (`ui/call.rs` `view_now`).
+/// Who the window asks to see in a meeting: the people on its tiles whose camera sends, at the
+/// `Strip` size (`ui/call.rs` `view_now`).
 pub(crate) fn view_for_window() -> Vec<(String, TileRole)> {
     LOCAL.with(|l| l.borrow().view.clone())
 }
@@ -222,17 +256,18 @@ fn evaluate(app: &AppWindow) {
     let s = app.global::<CallStore>();
     let mode = current_mode();
     let phase = s.get_phase();
-    let in_sight = !matches!(mode, Some(Mode::Minimized | Mode::Hidden));
-    let stage_on_screen = in_sight && !s.get_minimized();
+    let focused = main_focused();
+    let stage_seen = state::stage_seen(mode, focused, s.get_minimized());
     let call_over = matches!(phase.as_str(), "ended" | "");
     let open = window::is_open();
     let capable = capable();
-    let start_ending = LOCAL.with(|l| {
+    let (start_ending, left) = LOCAL.with(|l| {
         let mut l = l.borrow_mut();
         l.app = Some(app.as_weak());
+        l.follow_focus(focused);
         let was_on = matches!(l.phase.as_str(), "lobby" | "connected" | "reconnecting");
         l.phase = phase.to_string();
-        if stage_on_screen {
+        if stage_seen {
             l.dismissed = false;
         }
         let start = call_over && was_on && open && !l.ending;
@@ -247,11 +282,11 @@ fn evaluate(app: &AppWindow) {
             l.ending = true;
         }
         let call_on = matches!(phase.as_str(), "lobby" | "connected" | "reconnecting");
-        if !capable && call_on && !l.told_unavailable && !in_sight {
+        if !capable && call_on && !l.told_unavailable && (l.left || state::out_of_sight(mode)) {
             l.told_unavailable = true;
             tracing::info!("desktop call window unavailable: main window on native Wayland");
         }
-        start
+        (start, l.left)
     });
     if start_ending {
         start_ending_timer();
@@ -270,6 +305,7 @@ fn evaluate(app: &AppWindow) {
     });
     let inputs = FloatInputs {
         mode,
+        left,
         phase: &phase,
         held: s.get_held(),
         setting_on,
@@ -285,7 +321,7 @@ fn evaluate(app: &AppWindow) {
     };
     if !state::float_state(&inputs) {
         if open {
-            let reason = if in_sight {
+            let reason = if !left && !state::out_of_sight(mode) {
                 "restored"
             } else if !setting_on {
                 "setting"
@@ -347,16 +383,17 @@ fn evaluate(app: &AppWindow) {
         lines,
     };
     if !open {
-        let reason = if mode == Some(Mode::Hidden) {
-            "tray"
-        } else {
-            "minimized"
+        let reason = match mode {
+            Some(Mode::Hidden) => "tray",
+            Some(Mode::Minimized) => "minimized",
+            _ => "unfocused",
         };
         if let Err(e) = window::open(app, fill) {
             tracing::warn!(error = %e, "desktop call window could not be opened; it stays closed for this call");
             LOCAL.with(|l| l.borrow_mut().failed = true);
             return;
         }
+        s.set_on_desktop(true);
         tracing::info!(
             reason,
             content = kind(&shown),
@@ -399,17 +436,22 @@ fn start_ending_timer() {
     });
 }
 
-/// Closes the window, if open, and forgets what it showed.
+/// Closes the window, if open, and forgets what it showed: the main window draws its floating
+/// call again.
 fn close(reason: &str) {
-    LOCAL.with(|l| {
+    let app = LOCAL.with(|l| {
         let mut l = l.borrow_mut();
         l.shown = None;
         l.lines = Lines::default();
         l.view.clear();
         l.ending = false;
         l.ending_run += 1;
+        l.app.clone()
     });
     if window::close() {
+        if let Some(app) = app.and_then(|a| a.upgrade()) {
+            app.global::<CallStore>().set_on_desktop(false);
+        }
         tracing::info!(reason, "desktop call window hidden");
     }
 }
