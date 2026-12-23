@@ -316,6 +316,7 @@ impl Engine {
             return Ok(());
         };
         // Shown at once; put back below when Teams refuses.
+        self.hold_name(&conv, &before.title, &name, 0);
         self.set_title(&conv, &name);
         match self.client.rename_thread(&conv, &name).await {
             Ok(()) => {
@@ -324,6 +325,7 @@ impl Engine {
             }
             Err(e) => {
                 tracing::warn!(op = "rename chat", chat = %short_id(&conv), %e, "refused");
+                self.hold_name(&conv, &name, &before.title, 0);
                 self.set_title(&conv, &before.title);
                 self.ui.banner(format!("Couldn't rename the chat: {e}"));
             }
@@ -332,7 +334,7 @@ impl Engine {
     }
 
     /// Stores a chat's name and draws the list and the header again.
-    fn set_title(&self, conv: &str, title: &str) {
+    pub(in super::super) fn set_title(&self, conv: &str, title: &str) {
         {
             let st = self.store.lock().unwrap();
             if let Ok(Some(mut row)) = st.conversation(conv) {
@@ -342,6 +344,7 @@ impl Engine {
         }
         self.mark(|d| {
             d.chats = true;
+            d.teams = true;
             d.header = true;
         });
     }

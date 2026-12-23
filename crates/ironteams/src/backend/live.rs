@@ -217,7 +217,7 @@ impl Engine {
         if let Some(cmid) = outbox_echo {
             let _ = self.store.lock().unwrap().remove(&cmid);
         }
-        let (known, counted, arrived, notify) = {
+        let (known, existed, counted, arrived, notify) = {
             let st = self.store.lock().unwrap();
             let existed = st.message(&m.id).ok().flatten().is_some();
             let _ = st.upsert_message(&row_from_message(&m, None));
@@ -241,11 +241,14 @@ impl Engine {
                 is_current && !follow && !existed && m.parent_id.is_none() && m.is_chat_content();
             (
                 st.conversation(&m.conversation_id).ok().flatten().is_some(),
+                existed,
                 counted,
                 is_current && !mine && !existed && m.parent_id.is_none() && m.is_chat_content(),
                 should_notify(existed, mine, m.is_chat_content(), is_current, focused),
             )
         };
+        // Someone renamed the chat, the channel or the team.
+        self.apply_rename(&m, existed);
         // A Linear link in it tells which workspace its ticket prefix belongs to (`tickets`).
         if !m.deleted {
             self.tickets_observe(&m.sender_mri, &m.content);

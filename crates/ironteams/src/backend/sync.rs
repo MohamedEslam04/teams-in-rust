@@ -1,5 +1,6 @@
 //! Initial sync, conversation history fetching and store writes.
 
+use super::renames::team_key;
 use super::sync_gate::{self, SNAPSHOT_REUSE};
 use super::util::*;
 use super::{Engine, PAGE, WINDOW_ROWS, Window};
@@ -338,11 +339,17 @@ impl Engine {
         // With the teams read, a channel they no longer list was deleted (or is in a team the
         // user left): it leaves the Teams view instead of showing as "Channel".
         let teams_known = !snap.teams.is_empty();
+        // `snap` can be from before a rename that arrived live: its old name does not come back.
+        let (renames, now) = (self.renames_now(), std::time::Instant::now());
+        let team_now = |id: &str, name: &str| {
+            let name = renames.pick(&team_key(id), &[Some(name)], now);
+            name.unwrap_or_default().to_owned()
+        };
         let mut st = self.store.lock().unwrap();
         for t in &snap.teams {
             st.upsert_team(&TeamRow {
                 id: t.id.clone(),
-                name: t.name.clone(),
+                name: team_now(&t.id, &t.name),
             })?;
         }
         // Rows are collected and written in one transaction after the loop.
@@ -384,22 +391,30 @@ impl Engine {
             let (team_id, team_name, channel_name) = channel_info
                 .get(&c.id)
                 .cloned()
-                .map(|(a, b, cn)| (Some(a), Some(b), Some(cn)))
+                .map(|(a, b, cn)| {
+                    let team = team_now(&a, &b);
+                    (Some(a), Some(team), Some(cn))
+                })
                 .unwrap_or((None, None, None));
-            // The team list of the chat service (`listed`) names a channel best; then the
-            // aggregator snapshot, the chat's own title and the thread's topic.
+            // A channel is named by the snapshot, then by the team list kept from an earlier
+            // read of the same answer (`listed`). A chat is named by its topic, which was read
+            // just now, then by the snapshot, which a push's sync may have read minutes ago.
             let listed = self.channel_info(&c.id).map(|i| i.name);
             let chat_title = meta.get(c.id.as_str()).and_then(|m| m.title.clone());
             let title = match kind {
                 ConvKind::Notes => format!("{} (You)", self.my_name),
                 _ => stored_title(
                     kind,
-                    &[
-                        listed.as_deref(),
-                        channel_name.as_deref(),
-                        chat_title.as_deref(),
-                        c.topic.as_deref(),
-                    ],
+                    &[renames.pick(
+                        &c.id,
+                        &[
+                            channel_name.as_deref(),
+                            listed.as_deref(),
+                            c.topic.as_deref(),
+                            chat_title.as_deref(),
+                        ],
+                        now,
+                    )],
                     &others,
                 ),
             };
@@ -444,13 +459,28 @@ impl Engine {
         // Channels that had no recent activity still belong in the Teams view.
         let mut quiet = Vec::new();
         for (id, (tid, tname, cname)) in channel_info {
-            if !seen.contains(id) && st.conversation(id)?.is_none() {
+            if seen.contains(id) {
+                continue;
+            }
+            let title = renames.pick(id, &[Some(cname)], now).unwrap_or_default();
+            let tname = team_now(tid, tname);
+            if let Some(kept) = st.conversation(id)? {
+                // Renamed while the app was not running, or its team was.
+                let titled = title.is_empty() || kept.title == title;
+                if !titled || kept.team_name.as_ref() != Some(&tname) {
+                    quiet.push(ConversationRow {
+                        title: title.to_owned(),
+                        team_name: Some(tname),
+                        ..kept
+                    });
+                }
+            } else {
                 quiet.push(ConversationRow {
                     id: id.clone(),
                     kind: ConvKind::Channel,
-                    title: cname.clone(),
+                    title: title.to_owned(),
                     team_id: Some(tid.clone()),
-                    team_name: Some(tname.clone()),
+                    team_name: Some(tname),
                     last_activity_ms: 0,
                     last_preview: String::new(),
                     unread: false,
@@ -460,6 +490,9 @@ impl Engine {
             }
         }
         st.upsert_conversations(&quiet)?;
+        drop(st);
+        // The open conversation may have a new name.
+        self.mark(|d| d.header = true);
         Ok(())
     }
 

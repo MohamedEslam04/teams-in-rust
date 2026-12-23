@@ -69,6 +69,7 @@ mod mcp_access;
 mod media;
 pub(crate) mod meeting_cards;
 mod meeting_options;
+mod member_lines;
 mod mentions;
 mod msg_memo;
 mod my_presence;
@@ -90,6 +91,7 @@ pub(crate) mod pinned_download;
 pub(crate) mod prayer;
 mod quit;
 mod remind;
+mod renames;
 mod render;
 pub(crate) mod reports;
 pub(crate) mod ringtone;
@@ -539,6 +541,8 @@ pub struct Engine {
     activity: Mutex<activity::State>,
     /// The syncs pushes started (`sync_gate.rs`).
     pushed_syncs: Mutex<sync_gate::PushedSyncs>,
+    /// The renames of the last minutes, which an older answer must not undo (`renames`).
+    renames: Mutex<renames::Renames>,
     people: Mutex<people::State>,
     find: Mutex<find::State>,
     manage: Mutex<manage::State>,
@@ -715,6 +719,7 @@ impl Engine {
             msg_memo: Mutex::default(),
             activity: Mutex::new(activity),
             pushed_syncs: Mutex::default(),
+            renames: Mutex::default(),
             people: Mutex::new(people::State::default()),
             find: Mutex::new(find::State::default()),
             manage: Mutex::new(manage::State::default()),

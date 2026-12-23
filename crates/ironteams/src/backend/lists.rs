@@ -1208,6 +1208,7 @@ impl Engine {
     }
 
     pub(super) fn lists_apply_teams(&self, teams: &[TeamEntry]) {
+        let (renames, now) = (self.renames_now(), std::time::Instant::now());
         let mut st = self.lists.lock().unwrap();
         st.channels.clear();
         let mut names = Vec::new();
@@ -1216,13 +1217,16 @@ impl Engine {
                 if c.is_muted {
                     st.muted.insert(c.id.clone());
                 }
-                names.push((c.id.clone(), c.name.clone()));
+                // The answer can be from before a rename that arrived live.
+                let name = renames.pick(&c.id, &[Some(&c.name)], now);
+                let name = name.unwrap_or_default().to_owned();
+                names.push((c.id.clone(), name.clone()));
                 st.channels.insert(
                     c.id.clone(),
                     ChannelInfo {
                         team_id: t.id.clone(),
                         group_id: t.group_id.clone(),
-                        name: c.name.clone(),
+                        name,
                         kind: c.kind,
                         shown: c.is_shown,
                         general: c.is_general,
@@ -2282,6 +2286,13 @@ impl Engine {
 
     pub(super) fn channel_info(&self, id: &str) -> Option<ChannelInfo> {
         self.lists.lock().unwrap().channels.get(id).cloned()
+    }
+
+    /// A channel got a new name: the list the next sync reads names from has it too.
+    pub(super) fn lists_channel_renamed(&self, id: &str, name: &str) {
+        if let Some(c) = self.lists.lock().unwrap().channels.get_mut(id) {
+            c.name = name.to_owned();
+        }
     }
 
     fn push_channel_menu(&self, id: &str) {

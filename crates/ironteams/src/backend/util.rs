@@ -466,6 +466,22 @@ fn missed_call(content: &str) -> bool {
 /// channel added or renamed, a pin or an unpin. None when the content does not say it (older
 /// shapes keep the plain sentence of [`system_text`]).
 fn activity_with_names(what: &str, content: &str) -> Option<String> {
+    use teams_proto::thread_activity::{channel_list, new_topic, renamed_channels};
+    if matches!(
+        what,
+        "TopicUpdate" | "TopicTopicUpdated" | "SpaceTopicUpdated"
+    ) {
+        return Some(match new_topic(content)?.as_str() {
+            "" => "The name was removed.".into(),
+            name => format!("The name was changed to \u{201c}{name}\u{201d}."),
+        });
+    }
+    if what == "SpaceThreadChannelRenamed" {
+        let (_, was, now) = renamed_channels(content).into_iter().next()?;
+        return Some(format!(
+            "The channel \u{201c}{was}\u{201d} was renamed to \u{201c}{now}\u{201d}."
+        ));
+    }
     let v: serde_json::Value = serde_json::from_str(content).ok()?;
     let text = |k: &str| {
         v.get(k)
@@ -474,41 +490,13 @@ fn activity_with_names(what: &str, content: &str) -> Option<String> {
             .filter(|s| !s.is_empty())
     };
     match what {
-        "TopicUpdate" | "TopicTopicUpdated" | "SpaceTopicUpdated" => Some(format!(
-            "The name was changed to \u{201c}{}\u{201d}.",
-            text("newValue")?
-        )),
-        "SpaceThreadChannelAdded" | "SpaceThreadChannelRenamed" => {
-            // Both carry the team's channels before and after, as JSON text.
-            let list = |k: &str| -> Option<Vec<(String, String)>> {
-                let all: serde_json::Value = serde_json::from_str(text(k)?).ok()?;
-                Some(
-                    all.as_array()?
-                        .iter()
-                        .filter_map(|c| {
-                            Some((
-                                c.get("id")?.as_str()?.to_string(),
-                                c.get("name")?.as_str()?.trim().to_string(),
-                            ))
-                        })
-                        .collect(),
-                )
-            };
-            let (old, new) = (list("oldValue")?, list("newValue")?);
-            if what == "SpaceThreadChannelAdded" {
-                let (_, name) = new
-                    .iter()
-                    .find(|(id, name)| !name.is_empty() && !old.iter().any(|(o, _)| o == id))?;
-                Some(format!("The channel \u{201c}{name}\u{201d} was added."))
-            } else {
-                let (was, now) = new.iter().find_map(|(id, name)| {
-                    let (_, was) = old.iter().find(|(o, _)| o == id)?;
-                    (was != name && !was.is_empty() && !name.is_empty()).then_some((was, name))
-                })?;
-                Some(format!(
-                    "The channel \u{201c}{was}\u{201d} was renamed to \u{201c}{now}\u{201d}."
-                ))
-            }
+        "SpaceThreadChannelAdded" => {
+            // The team's channels before and after.
+            let (old, new) = (channel_list(&v, "oldValue")?, channel_list(&v, "newValue")?);
+            let (_, name) = new
+                .iter()
+                .find(|(id, name)| !name.is_empty() && !old.iter().any(|(o, _)| o == id))?;
+            Some(format!("The channel \u{201c}{name}\u{201d} was added."))
         }
         "PinnedItemsUpdate" => match text("operation")? {
             "pinned" => Some("A message was pinned.".into()),
