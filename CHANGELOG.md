@@ -54,6 +54,10 @@ release are this file's section for that version.
 - Updates download inside the app with a progress bar and resume after a lost connection (0.2.26).
 - Crashes and freezes are reported with a notice and a Settings page, so they get fixed (0.2.17).
 
+## Unreleased
+- Let the AI reply by itself in a chat you choose: a new AI access setting, "Can read and reply by itself". It answers only a recent message of somebody else that you have not answered, from a source it names, at most 6 times an hour in a chat; when in doubt it sends nothing and leaves the text in that chat's message box for you. It is off everywhere until you turn it on, and channels do not have it. The AI can still be wrong, so choose chats where that does little harm. (not yet confirmed live)
+- After you update and change any AI access setting, AI sessions that were already open refuse everything until you start them again.
+
 ## 0.4.7 - 2026-12-22
 The call window that floats above other apps was rebuilt: it follows you wherever you work.
 - It looks like the small call inside IronTeams: the same header, pictures and buttons, plus Hide. (standout)

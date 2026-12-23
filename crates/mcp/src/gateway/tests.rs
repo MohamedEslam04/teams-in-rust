@@ -1778,3 +1778,115 @@ async fn a_watched_conversation_is_titled_like_list_chats_titles_it() {
     assert_eq!(h.gw.conversation_title(&p).await, Err(REFUSAL.to_string()));
     assert!(!h.fake.fetched(BLOCKED) && !h.fake.fetched(ONE_BLOCKED));
 }
+
+// --- replies by itself ---
+
+#[tokio::test]
+async fn a_reply_permit_sends_only_a_quoted_text_reply_in_its_own_chat() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadReply);
+    h.allow(NOTES, Level::ReadReply);
+    let plain = Action::Message {
+        chat_id: ALLOWED.into(),
+        html: "<p>hi</p>".into(),
+        quote: Some("[]".into()),
+        subject: None,
+        client_message_id: "1".into(),
+        files: vec![],
+        mentions: vec![],
+        importance: Importance::Standard,
+    };
+    let change = |f: &dyn Fn(&mut Action)| {
+        let mut a = plain.clone();
+        f(&mut a);
+        a
+    };
+    let p = h.gw.chat_conversation("auto_reply", ALLOWED).unwrap();
+    assert_eq!(p.need(), Need::Reply);
+    let shapes = [
+        change(&|a| {
+            if let Action::Message { quote, .. } = a {
+                *quote = None;
+            }
+        }),
+        change(&|a| {
+            if let Action::Message { subject, .. } = a {
+                *subject = Some("s".into());
+            }
+        }),
+        change(&|a| {
+            if let Action::Message { importance, .. } = a {
+                *importance = Importance::Important;
+            }
+        }),
+        change(&|a| {
+            if let Action::Message { mentions, .. } = a {
+                mentions.push(teams_proto::mentions::Mention {
+                    item_id: 0,
+                    mri: OTHER.into(),
+                    display_name: "Sam Example".into(),
+                    kind: teams_proto::mentions::MentionKind::Person,
+                });
+            }
+        }),
+        change(&|a| {
+            if let Action::Message { files, .. } = a {
+                files.push(Upload {
+                    path: "/tmp/a.txt".into(),
+                    name: "a.txt".into(),
+                    size: 1,
+                    sha256: String::new(),
+                    inline: None,
+                });
+            }
+        }),
+        change(&|a| {
+            if let Action::Message { chat_id, .. } = a {
+                *chat_id = NOTES.into();
+            }
+        }),
+        Action::Schedule {
+            chat_id: ALLOWED.into(),
+            html: "<p>hi</p>".into(),
+            send_at_ms: 1,
+        },
+        Action::EditMessage {
+            chat_id: ALLOWED.into(),
+            message_id: "1".into(),
+            html: "<p>hi</p>".into(),
+            mentions: vec![],
+            files: vec![],
+        },
+        Action::DeleteMessage {
+            chat_id: ALLOWED.into(),
+            message_id: "1".into(),
+        },
+        Action::Reaction {
+            chat_id: ALLOWED.into(),
+            message_id: "1".into(),
+            key: "like".into(),
+            remove: false,
+        },
+        Action::Forward {
+            from: ALLOWED.into(),
+            message_id: "1".into(),
+            to: ALLOWED.into(),
+            note_html: String::new(),
+            mentions: vec![],
+        },
+        Action::Presence {
+            availability: None,
+            until_iso: None,
+        },
+    ];
+    for a in &shapes {
+        assert_eq!(h.gw.execute(&p, a).await, Err(REFUSAL.to_string()), "{a:?}");
+    }
+    assert!(!h.fake.fetched("execute"), "{:?}", h.fake.calls());
+    h.gw.execute(&p, &plain).await.unwrap();
+    // Decided once more, for the reply and not for a draft: the level below refuses it.
+    h.allow(ALLOWED, Level::ReadDraft);
+    assert_eq!(h.gw.execute(&p, &plain).await, Err(REFUSAL.to_string()));
+    let sent = h.fake.calls();
+    assert_eq!(sent.iter().filter(|c| c.starts_with("execute")).count(), 1);
+}

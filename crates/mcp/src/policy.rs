@@ -493,7 +493,8 @@ pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need)
 /// How a conversation's entry decides. A chat and a channel decide alike: `Read` reads it,
 /// `ReadDraft` also lets the AI draft there (in a channel: a new post, a reply in one of its
 /// threads, or a reaction), and no entry is Blocked. A draft is still only sent by `send_draft`,
-/// after the user approved it, which decides `Need::Draft` again.
+/// after the user approved it, which decides `Need::Draft` again. Only `auto_reply`
+/// (`Need::Reply`) sends without that approval.
 ///
 /// | conversation | its entry   | `Need::Read` | `Need::Draft` |
 /// |--------------|-------------|--------------|---------------|
@@ -630,6 +631,10 @@ pub const TOOL_GATES: &[ToolGate] = &[
     row("draft_presence", ResourceKind::SelfStatus, Need::Draft),
     row("draft_status_note", ResourceKind::SelfStatus, Need::Draft),
     row("draft_meeting_response", ResourceKind::Meeting, Need::Draft),
+    // Send an answer, or leave one for the user, without asking first: chats only, at the level
+    // `ReadReply` (docs/designs/mcp-auto-reply.md).
+    row("auto_reply", ResourceKind::Chat, Need::Reply),
+    row("hold_reply", ResourceKind::Chat, Need::Reply),
     ToolGate {
         tool: "send_draft",
         gate: Gate::FromDraft,
@@ -660,6 +665,10 @@ pub fn gate_of(tool: &str) -> Option<Gate> {
 /// A blocked, unknown or malformed conversation id (a bad thread suffix too): one text for all
 /// of them, chats and channels alike.
 pub const REFUSAL: &str = "Conversation not available: it does not exist, or the user has not allowed AI to use it in IronTeams.";
+/// `auto_reply` and `hold_reply` in a chat the AI may read but not answer by itself. Only for a
+/// chat it can read already, so it tells nothing about any other: those keep [`REFUSAL`].
+pub const REFUSAL_REPLY: &str =
+    "The user has not allowed replies by itself in this chat. Use draft_message and ask the user.";
 /// A meeting that is blocked, or that has no Teams chat to take its setting from: one text for
 /// both, so it says nothing about the meeting.
 pub const REFUSAL_MEETING: &str = "Meeting not available: it is not shared with AI in IronTeams, or it has no Teams chat the user can share.";

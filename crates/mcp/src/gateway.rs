@@ -11,6 +11,8 @@
 //!   and logged as its channel.
 //! - Lists hold only allowed chats and channels, and end with one account-wide count (never a
 //!   total from Teams, never dependent on a query).
+//! - A reply by itself (`auto_reply`) needs its own permit (`Need::Reply`), which sends nothing but
+//!   a quoted text reply in its own chat; a draft permit is never used for it.
 //! - A service error becomes one of a few fixed texts; raw error text never reaches the model.
 //! - Every call is logged, denied ones too; when the log cannot be written the call is refused.
 //! - An attachment is found in the message the gateway fetched itself, by the chat, channel (or
@@ -32,7 +34,7 @@
 //!   video), keyed by the file's address.
 
 use crate::access_log::write_status_reset;
-use crate::audit::Audit;
+use crate::audit::{Audit, ReplyNote};
 use crate::policy::{
     Decision, Gate, Need, Policy, REFUSAL, REFUSAL_MEETING, Resource, ResourceKind, ScopeId,
     canonical_key, decide, decide_session, footer, gate_of,
@@ -1360,6 +1362,23 @@ fn fits(gate: ResourceKind, kind: ResourceKind) -> bool {
     gate == kind || (gate == ResourceKind::Chat && kind == ResourceKind::Channel)
 }
 
+/// The only thing a reply permit may send: a text in a chat that quotes the message it answers,
+/// with no files, mentions, subject line or importance.
+fn is_plain_reply(resource: &Resource, action: &Action) -> bool {
+    matches!(resource, Resource::Chat(_))
+        && matches!(
+            action,
+            Action::Message {
+                quote: Some(_),
+                subject: None,
+                importance: Importance::Standard,
+                files,
+                mentions,
+                ..
+            } if files.is_empty() && mentions.is_empty()
+        )
+}
+
 /// The meeting a calendar event names: its meeting chat (from the join link, with the series
 /// master's link for an occurrence). `None` for an event with no Teams chat: an appointment, a
 /// meeting joined by a `/meet/<code>` link, or a link of another service.
@@ -1485,6 +1504,16 @@ impl Gateway {
 
     pub fn audit(&self) -> &Audit {
         &self.audit
+    }
+
+    /// The account and tenant this server works for, and its signed-in user.
+    pub fn scope(&self) -> &ScopeId {
+        &self.scope
+    }
+
+    /// The data directory: the access log's folder.
+    pub fn data_dir(&self) -> &Path {
+        self.audit.path().parent().unwrap_or(Path::new("."))
     }
 
     /// For the start-up message: how many conversations the account has enabled now, or `None`
@@ -2815,12 +2844,38 @@ impl Gateway {
         }
     }
 
-    /// Does what an approved draft froze. The permit must be a draft permit for exactly the
-    /// resource the action touches. Checked once, before it goes: a send that already happened is
-    /// never reported as refused.
+    /// Writes the line of a reply by itself (`auto_reply`, `hold_reply`) in the permit's chat. An
+    /// error means it could not be written: a reply that has no line yet must not go out.
+    pub fn log_reply(&self, p: &Permit, note: &ReplyNote<'_>) -> Result<(), String> {
+        let chat = p.chat_id().ok_or_else(|| REFUSAL.to_string())?;
+        tracing::info!(
+            kind = note.kind,
+            outcome = note.outcome,
+            "mcp: a reply by itself"
+        );
+        self.audit.record_reply(now_ms(), chat, note).map_err(|e| {
+            eprintln!(
+                "ironteams mcp: could not write {}: {e}",
+                self.audit.path().display()
+            );
+            tracing::warn!(err = %e, "mcp: could not write the line of a reply by itself");
+            REFUSAL_LOG.to_string()
+        })
+    }
+
+    /// Does what an approved draft froze, or sends a reply by itself. The permit must be a draft
+    /// permit for exactly the resource the action touches; a reply permit (`auto_reply`) sends
+    /// only a quoted text reply in its own chat ([`is_plain_reply`]). The permit's own need is
+    /// decided once more, before it goes: a send that already happened is never reported as
+    /// refused.
     pub async fn execute(&self, p: &Permit, action: &Action) -> Result<(), String> {
         let want = action.resource().map_err(|_| REFUSAL.to_string())?;
-        if p.need != Need::Draft || p.resource != want {
+        let fits = match p.need {
+            Need::Draft => true,
+            Need::Reply => is_plain_reply(&p.resource, action),
+            Need::Read | Need::Attachments => false,
+        };
+        if !fits || p.resource != want {
             return Err(REFUSAL.to_string());
         }
         self.ensure(p)?;

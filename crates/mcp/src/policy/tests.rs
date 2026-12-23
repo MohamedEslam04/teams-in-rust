@@ -105,14 +105,21 @@ fn every_combination_matches_the_rules() {
             match (level, need) {
                 (Some(_), Need::Attachments) if attachments => Decision::Allowed,
                 (_, Need::Attachments) => Decision::Blocked,
-                (Some(Level::ReadDraft), _) | (Some(Level::Read), Need::Read) => Decision::Allowed,
+                (Some(Level::ReadReply), _) => Decision::Allowed,
+                (Some(Level::ReadDraft), Need::Read | Need::Draft)
+                | (Some(Level::Read), Need::Read) => Decision::Allowed,
                 _ => Decision::Blocked,
             }
         }
     }
     let masters = [Master::Active, Master::Paused];
-    let levels = [None, Some(Level::Read), Some(Level::ReadDraft)];
-    let needs = [Need::Read, Need::Draft, Need::Attachments];
+    let levels = [
+        None,
+        Some(Level::Read),
+        Some(Level::ReadDraft),
+        Some(Level::ReadReply),
+    ];
+    let needs = [Need::Read, Need::Draft, Need::Attachments, Need::Reply];
     for master in masters {
         for paused in [false, true] {
             for level in levels {
@@ -564,8 +571,54 @@ fn a_meeting_transcript_needs_the_calendar_switch_the_chats_level_and_its_switch
 }
 
 #[test]
+fn only_a_chat_is_ever_answered_without_asking() {
+    // The level on every key and the calendar switch on: still only the chat, and as a chat a
+    // meeting's chat.
+    let p = policy(|s| {
+        s.calendar_people = true;
+        for key in [CHAT, CHANNEL, MEETING] {
+            s.conversations.insert(key.into(), Level::ReadReply);
+            s.attachments.insert(key.into());
+        }
+    });
+    let at = |r: &Resource, need| decide(&p, &id(), r, need);
+    for key in [CHAT, MEETING] {
+        assert_eq!(
+            at(&Resource::Chat(key.into()), Need::Reply),
+            Decision::Allowed
+        );
+    }
+    for r in [
+        Resource::Channel(CHANNEL.into()),
+        Resource::Meeting(MEETING.into()),
+        Resource::Calendar,
+        Resource::Directory,
+        Resource::SelfStatus,
+    ] {
+        assert_eq!(at(&r, Need::Reply), Decision::Blocked, "{r:?}");
+    }
+    // For everything else the level is Can read and draft.
+    for r in [
+        Resource::Channel(CHANNEL.into()),
+        Resource::Meeting(MEETING.into()),
+    ] {
+        for need in [Need::Read, Need::Draft, Need::Attachments] {
+            assert_eq!(at(&r, need), Decision::Allowed, "{r:?} {need:?}");
+        }
+    }
+}
+
+#[test]
+fn the_refusal_of_a_reply_by_itself_is_pinned_and_names_no_chat() {
+    assert_eq!(
+        REFUSAL_REPLY,
+        "The user has not allowed replies by itself in this chat. Use draft_message and ask the user."
+    );
+}
+
+#[test]
 fn no_level_alone_satisfies_the_attachments_need() {
-    for level in [Level::Read, Level::ReadDraft] {
+    for level in [Level::Read, Level::ReadDraft, Level::ReadReply] {
         assert!(!level.allows(Need::Attachments), "{level:?}");
     }
 }
@@ -1023,7 +1076,7 @@ fn gate(kind: ResourceKind, need: Need) -> Gate {
 
 #[test]
 fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
-    use Need::{Attachments, Draft, Read};
+    use Need::{Attachments, Draft, Read, Reply};
     use ResourceKind::*;
     let expected = [
         ("list_chats", gate(Chat, Read)),
@@ -1056,6 +1109,8 @@ fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
         ("draft_presence", gate(SelfStatus, Draft)),
         ("draft_status_note", gate(SelfStatus, Draft)),
         ("draft_meeting_response", gate(Meeting, Draft)),
+        ("auto_reply", gate(Chat, Reply)),
+        ("hold_reply", gate(Chat, Reply)),
         ("send_draft", Gate::FromDraft),
         ("discard_draft", Gate::Session),
         ("unwatch_conversation", Gate::Session),

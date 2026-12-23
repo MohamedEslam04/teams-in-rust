@@ -141,6 +141,16 @@ the diagnostics bundle. Problem reports go to that address; crash reports go to 
 with a final `/v1/report` replaced by `/v1/crash`, or with `/v1/crash` added when it does not end
 in `/v1/report`.
 
+## AI access on this computer
+
+IronTeams sends nothing about AI access. The access log `mcp-audit.jsonl` in the data folder stays on
+this computer and holds no message text. Where you let an AI app reply by itself, its lines also hold
+what the AI said its source was, or why it left a reply for you; those words can name a file, a ticket
+or a person. The report you save with the problem report button has the last lines of that log without
+them. `auto-replies.json` holds hashes and message ids of the last day; `held-replies/` holds the
+texts left for you until IronTeams shows them, or for a day. What an AI app reads goes to its own
+provider: see [Using IronTeams from Claude](mcp.md).
+
 ## Legal basis
 
 The controller of the reports is the IronTeams maintainer, [MohamedEslam04 on

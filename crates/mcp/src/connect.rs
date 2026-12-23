@@ -100,9 +100,9 @@ pub fn command_for_this_install() -> CommandChoice {
     )
 }
 
-/// The Claude Code command, the `ask` rule for `send_draft`, the Claude Desktop entry, and the
-/// deny rules for an AI app that can also run commands. `exe` is the path of the `ironteams`
-/// binary; `data_dir` is the folder `Read(...)` should deny.
+/// The Claude Code command, the `ask` rule for `send_draft`, the `allow` rules for replies by
+/// itself, the Claude Desktop entry, and the deny rules for an AI app that can also run commands.
+/// `exe` is the path of the `ironteams` binary; `data_dir` is the folder `Read(...)` should deny.
 pub fn setup_text(exe: &str, label: &str, data_dir: &str) -> String {
     setup_text_for(&CommandChoice::plain(exe), label, data_dir)
 }
@@ -127,6 +127,9 @@ pub fn setup_text_for(choice: &CommandChoice, label: &str, data_dir: &str) -> St
         .map(|w| format!("Note: {w}\n\n"))
         .unwrap_or_default();
     let ask = serde_json::json!({ "permissions": { "ask": ["mcp__ironteams__send_draft"] } });
+    let allow = serde_json::json!({
+        "permissions": { "allow": ["mcp__ironteams__auto_reply", "mcp__ironteams__hold_reply"] }
+    });
     let deny = serde_json::json!({
         "permissions": {
             "deny": [
@@ -143,6 +146,9 @@ pub fn setup_text_for(choice: &CommandChoice, label: &str, data_dir: &str) -> St
          by themselves, start Claude Code with channels on for this server (a research preview):\n  \
          {CHANNELS_COMMAND}\n\n\
          Then make Claude Code always ask before a draft is sent (add to ~/.claude/settings.json):\n{}\n\n\
+         Only if you set a chat to \"Can read and reply by itself\" in IronTeams, and want its \
+         answers sent while you are away: Claude Code asks before these two tools as well, until \
+         you allow them in the same file. IronTeams does not add this by itself:\n{}\n\n\
          Claude Desktop (claude_desktop_config.json):\n{}\n\n\
          What this protects, and what it does not:\n\
          The AI can only reach the conversations you allow in IronTeams, through the tools above. \
@@ -152,6 +158,7 @@ pub fn setup_text_for(choice: &CommandChoice, label: &str, data_dir: &str) -> St
          commands, deny them too (Claude Code settings; a Bash deny rule alone can be bypassed \
          with another interpreter, so a sandbox is the real fix):\n{}\n",
         serde_json::to_string_pretty(&ask).unwrap_or_default(),
+        serde_json::to_string_pretty(&allow).unwrap_or_default(),
         serde_json::to_string_pretty(&desktop).unwrap_or_default(),
         serde_json::to_string_pretty(&deny).unwrap_or_default(),
     )
@@ -206,6 +213,19 @@ mod tests {
         ] {
             assert!(t.contains(rule), "{rule}");
         }
+    }
+
+    #[test]
+    fn setup_says_how_to_allow_replies_by_itself_and_that_it_is_not_done_for_you() {
+        let t = setup_text("/x/ironteams", "a", "/data");
+        assert!(t.contains("\"mcp__ironteams__auto_reply\""), "{t}");
+        assert!(t.contains("\"mcp__ironteams__hold_reply\""), "{t}");
+        assert!(t.contains("IronTeams does not add this by itself"), "{t}");
+        // Sending a draft still asks, always.
+        let ask = t.find("\"ask\"").unwrap();
+        let allow = t.find("\"allow\"").unwrap();
+        let send = t.find("mcp__ironteams__send_draft").unwrap();
+        assert!(ask < send && send < allow, "{t}");
     }
 
     #[test]

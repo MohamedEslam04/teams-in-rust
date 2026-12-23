@@ -286,7 +286,7 @@ fn the_first_write_creates_the_file_and_each_write_adds_one_to_the_generation() 
     let p = PolicyReader::new(&path).snapshot();
     assert_eq!(p.generation, 2);
     assert_eq!(p.format_version, FORMAT_VERSION);
-    assert_eq!(p.format_version, 2, "the version of the attachments switch");
+    assert_eq!(p.format_version, 3, "the version of the level read_reply");
 }
 
 #[test]
@@ -320,6 +320,8 @@ fn the_file_has_the_documented_shape() {
         s.calendar_people = true;
         s.set_conversation("19:def_ghi@unq.gbl.spaces", Some(Level::ReadDraft))
             .unwrap();
+        s.set_conversation("19:reply@thread.v2", Some(Level::ReadReply))
+            .unwrap();
         s.set_conversation(CHAT, Some(Level::Read)).unwrap();
         assert!(s.set_attachments(CHAT, true).unwrap());
     })
@@ -328,7 +330,7 @@ fn the_file_has_the_documented_shape() {
     assert_eq!(
         v,
         serde_json::json!({
-            "format_version": 2,
+            "format_version": 3,
             "generation": 1,
             "master": "active",
             "migrated_legacy_allowlist": false,
@@ -339,7 +341,8 @@ fn the_file_has_the_documented_shape() {
                     "calendar_people": true,
                     "conversations": {
                         "19:abc@thread.v2": "read",
-                        "19:def_ghi@unq.gbl.spaces": "read_draft"
+                        "19:def_ghi@unq.gbl.spaces": "read_draft",
+                        "19:reply@thread.v2": "read_reply"
                     },
                     "attachments": ["19:abc@thread.v2"]
                 }
@@ -550,6 +553,34 @@ fn an_app_that_only_knows_version_1_reads_a_new_file_as_newer() {
     allow_chat(&PolicyWriter::new(&path));
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(v["format_version"].as_u64().unwrap() > 1, "{v}");
+}
+
+#[test]
+fn a_version_2_file_keeps_its_levels_and_nothing_in_it_replies_by_itself() {
+    let (_dir, path) = file();
+    std::fs::write(
+        &path,
+        VERSION_1.replace("\"format_version\": 1", "\"format_version\": 2"),
+    )
+    .unwrap();
+    let p = PolicyReader::new(&path).snapshot();
+    assert_eq!(p.unreadable_reason(), None);
+    let draft = Resource::Chat("19:def_ghi@unq.gbl.spaces".into());
+    assert_eq!(decide(&p, &id(), &draft, Need::Draft), Decision::Allowed);
+    assert_eq!(decide(&p, &id(), &draft, Need::Reply), Decision::Blocked);
+    // The next write stores version 3, which a build that only knows 2 calls newer: it blocks
+    // everything and leaves the file alone.
+    PolicyWriter::new(&path)
+        .update(|p| {
+            p.scope_entry(&id())
+                .set_conversation("19:def_ghi@unq.gbl.spaces", Some(Level::ReadReply))
+                .unwrap();
+        })
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(v["format_version"].as_u64().unwrap() > 2, "{v}");
+    let p = PolicyReader::new(&path).snapshot();
+    assert_eq!(decide(&p, &id(), &draft, Need::Reply), Decision::Allowed);
 }
 
 // --- the attachments switch through the file ---

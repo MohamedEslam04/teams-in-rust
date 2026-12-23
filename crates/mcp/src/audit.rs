@@ -1,7 +1,7 @@
 //! The local log of what the MCP server did, in `<data dir>/mcp-audit.jsonl`: one JSON line per
 //! line of the file, and never any message text, title or preview.
 //!
-//! Two kinds of line share the file:
+//! Four kinds of line share the file:
 //! - an **access line** for every tool call, allowed or refused: time, account, tool, `decision`,
 //!   the policy `generation` the call saw, the server version, and a count plus truncated
 //!   SHA-256 hashes of the conversation ids involved;
@@ -9,9 +9,15 @@
 //!   its target, the draft id and the outcome;
 //! - an **attachment line** for every `read_attachment` call that got past its access line: the
 //!   kind of attachment, how many bytes were read from Teams, truncated SHA-256 hashes of the chat
-//!   and message ids, and the outcome. Never the attachment, its name or its text.
+//!   and message ids, and the outcome. Never the attachment, its name or its text;
+//! - a **reply line** for every `auto_reply` and `hold_reply` past its access line (a sent reply
+//!   has two: `attempt`, then `sent` or `failed`): the kind, a hash of the chat's id, the id of the
+//!   answered message, the outcome, what the AI said its source was, or why it held the reply.
+//!   Never the text of the reply. `source` and `reason` are the AI's own words, so the diagnostics
+//!   bundle leaves them out ([`crate::summary`]).
 //!
 //! A read is refused when its access line or its attachment line cannot be written (fail closed).
+//! A reply is not sent when its `attempt` line cannot be written.
 //! A write line is best effort: it never blocks the send, which was already allowed by its access
 //! line.
 
@@ -55,6 +61,33 @@ struct AttachmentLine<'a> {
     chat: String,
     message: String,
     outcome: &'a str,
+}
+
+#[derive(Serialize)]
+struct ReplyLine<'a> {
+    time: String,
+    account: &'a str,
+    chat: String,
+    #[serde(flatten)]
+    note: &'a ReplyNote<'a>,
+}
+
+/// What a reply line says besides the time, the account and the chat.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReplyNote<'a> {
+    /// `auto_reply` or `hold_reply`.
+    pub kind: &'a str,
+    /// The id of the answered message.
+    pub message: &'a str,
+    /// `attempt`, `sent`, `failed`, `refused` or `held`.
+    pub outcome: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_kind: Option<&'a str>,
+    /// Checked for secrets and on one line, or left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'a str>,
 }
 
 pub struct Audit {
@@ -152,6 +185,31 @@ impl Audit {
         outcome: &str,
     ) -> std::io::Result<()> {
         self.append(&self.attachment_line(time_ms, kind, size, chat, message, outcome))
+    }
+
+    /// A reply line, without the newline. `chat` is the chat's id, of which only the hash is
+    /// written.
+    pub fn reply_line(&self, time_ms: i64, chat: &str, note: &ReplyNote<'_>) -> String {
+        serde_json::to_string(&ReplyLine {
+            time: calendar::format_iso_ms(time_ms),
+            account: &self.account,
+            chat: hash_id(chat),
+            note,
+        })
+        .unwrap_or_else(|err| {
+            tracing::warn!(%err, "mcp: a reply log line could not be built");
+            String::new()
+        })
+    }
+
+    /// Appends a reply line. An error means the reply must not be sent.
+    pub fn record_reply(
+        &self,
+        time_ms: i64,
+        chat: &str,
+        note: &ReplyNote<'_>,
+    ) -> std::io::Result<()> {
+        self.append(&self.reply_line(time_ms, chat, note))
     }
 
     /// A write line, without the newline.
@@ -302,6 +360,39 @@ mod tests {
         assert!(!line.contains("1700000000000"), "only the message's hash");
         // Not an access line: the desktop app's "last read" never counts it twice.
         assert!(v.get("tool").is_none() && v.get("decision").is_none());
+    }
+
+    #[test]
+    fn a_reply_line_has_exactly_the_documented_fields_and_no_tool() {
+        let note = ReplyNote {
+            kind: "auto_reply",
+            message: "1700000000000",
+            outcome: "sent",
+            source_kind: Some("file"),
+            source: Some("the release notes"),
+            reason: None,
+        };
+        let line = audit().reply_line(0, "19:abc@thread.v2", &note);
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "time": "1970-01-01T00:00:00.000Z",
+                "account": "personal",
+                "kind": "auto_reply",
+                "chat": hash_id("19:abc@thread.v2"),
+                "message": "1700000000000",
+                "outcome": "sent",
+                "source_kind": "file",
+                "source": "the release notes",
+            }),
+            "no `tool`, so it is never taken for a read"
+        );
+        assert!(!line.contains("19:abc"), "only the chat's hash");
+        let blocked = tempfile::tempdir().unwrap();
+        std::fs::create_dir(blocked.path().join(FILE)).unwrap();
+        let b = Audit::new(blocked.path(), "personal", "1");
+        assert!(b.record_reply(0, "19:a@thread.v2", &note).is_err());
     }
 
     #[test]
