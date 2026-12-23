@@ -476,7 +476,9 @@ rule them out. Turn this on only in chats where a wrong answer would do little h
 `hold_reply` sends nothing. It leaves the text and a short reason in a file in the data directory
 (`held-replies/`); IronTeams, while open, puts the text in that chat's message box and tells you. When
 you already have something in that box, the text is not put there; the notice says to look for it in
-the AI session. A held text older than an hour is dropped. At most 6 in an hour in one chat.
+the AI session. A held text older than an hour is dropped. It is also dropped, without a notice,
+when you already answered in that chat or took the chat off "Can read and reply by itself". At most 6
+in an hour in one chat.
 
 Claude Code asks you before both tools until you allow them yourself (see the setup above). To stop
 all of it at once, set AI access to Paused.
