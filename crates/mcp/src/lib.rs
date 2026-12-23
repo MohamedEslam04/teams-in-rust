@@ -13,12 +13,15 @@
 mod access_log;
 pub mod apps;
 mod connect;
+mod held;
 mod policy;
 mod state;
 mod summary;
 
 #[cfg(feature = "server")]
 pub mod audit;
+#[cfg(feature = "server")]
+mod auto_ledger;
 #[cfg(feature = "server")]
 pub mod gateway;
 #[cfg(feature = "server")]
@@ -34,12 +37,15 @@ pub use access_log::{
 pub use connect::{
     CommandChoice, command_for_install, command_for_this_install, setup_text, setup_text_for,
 };
+pub use held::{
+    HELD_DIR, HELD_MAX_AGE_MS, HELD_VERSION, HeldReply, list_held, remove_held, write_held,
+};
 pub use policy::{
     Decision, FORMAT_VERSION, Gate, KeyError, Level, Master, Need, OLDEST_FORMAT_VERSION, Policy,
     REFUSAL, REFUSAL_ACCOUNT_PAUSED, REFUSAL_CALENDAR_PEOPLE, REFUSAL_MASTER_PAUSED,
-    REFUSAL_MEETING, REFUSAL_NEWER, REFUSAL_SELF_STATUS, REFUSAL_UNREADABLE, Resource,
-    ResourceKind, Scope, ScopeId, TOOL_GATES, ToolGate, canonical_key, decide, decide_session,
-    footer, gate_of,
+    REFUSAL_MEETING, REFUSAL_NEWER, REFUSAL_REPLY, REFUSAL_SELF_STATUS, REFUSAL_UNREADABLE,
+    Resource, ResourceKind, Scope, ScopeId, TOOL_GATES, ToolGate, canonical_key, decide,
+    decide_session, footer, gate_of,
 };
 pub use state::{
     FILE, PolicyReader, PolicyWriter, file_path, legacy_allowed_accounts, migrate_legacy_allowlist,

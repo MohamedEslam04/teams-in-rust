@@ -19,7 +19,7 @@ import { LeaveConfirm } from "participants.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { MeetingOptionsDialog } from "meeting_options.slint";
 import { MeetingOptionsStore } from "../stores/meeting_options_store.slint";
-import { AiAccessStore, AiBulkCard, AiConnectCard, AiExplainerCard, AiOverviewCard } from "ai_access.slint";
+import { AiAccessStore, AiBulkCard, AiConnectCard, AiExplainerCard, AiOverviewCard, AiReplyExplainerCard } from "ai_access.slint";
 
 // The OneDrive file picker, opened from the composer's "Attach cloud files".
 export component DrivePickerLayer inherits Rectangle {
@@ -179,6 +179,21 @@ export component AiExplainerLayer inherits Rectangle {
         AiExplainerCard {
             width: min(440px, root.width - 24px);
             height: min(330px, root.height - 16px);
+            x: (root.width - self.width) / 2;
+            y: max(8px, (root.height - self.height) / 2);
+        }
+    }
+}
+
+// AI access: the first time "Can read and reply by itself" is picked. It has to be answered too.
+export component AiReplyExplainerLayer inherits Rectangle {
+    background: Theme.scrim;
+    TouchArea { }
+    DialogKeys {
+        escaped => { AiAccessStore.reply-explainer-open = false; AiAccessStore.command("auto-explainer-cancel", ""); }
+        AiReplyExplainerCard {
+            width: min(440px, root.width - 24px);
+            height: min(self.wanted-height, root.height - 16px);
             x: (root.width - self.width) / 2;
             y: max(8px, (root.height - self.height) / 2);
         }

@@ -30,6 +30,8 @@ export global CallChatStore {
     in-out property <int> scroll-tick;
     // Bumped to put the keyboard focus in the panel's box.
     in-out property <int> focus-tick;
+    // The panel's box has the keyboard (a held AI reply is not put in it then).
+    in-out property <bool> box-focused;
     // Messages from others since the panel was last open (the Chat button's badge).
     in-out property <int> unread;
     // The newest of them, for a few seconds (who and the start of the text); "" for none.

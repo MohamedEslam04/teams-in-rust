@@ -68,7 +68,7 @@ fn photo(mri: &str, bytes: Option<&[u8]>) -> Option<String> {
 impl Engine {
     /// Shows `card` on the desktop when the route still says so with the desktop's Do Not
     /// Disturb known; otherwise, or when the card host cannot show it, runs `system`.
-    fn card_or_system(
+    pub(super) fn card_or_system(
         self: &Arc<Self>,
         source: Source,
         card: Card,

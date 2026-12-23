@@ -2065,6 +2065,22 @@ fn the_chat_button_opens_the_calls_chat_beside_the_stage_and_counts_what_came() 
     assert_eq!(cs(&c.h.app).get_panel(), "");
 }
 
+#[test]
+fn a_call_chat_box_that_goes_with_the_keyboard_no_longer_counts_as_in_use() {
+    let c = CallHarness::new();
+    c.connected();
+    let settle = || testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    let store = c.h.app.global::<crate::CallChatStore>();
+    store.set_open(true);
+    cs(&c.h.app).set_panel("chat".into());
+    settle();
+    store.set_box_focused(true);
+    cs(&c.h.app).set_minimized(true);
+    settle();
+    assert!(store.get_open(), "only out of sight");
+    assert!(!store.get_box_focused());
+}
+
 const DM: &str =
     "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000002@unq.gbl.spaces";
 const BO: &str = "8:orgid:00000000-0000-0000-0000-000000000003";

@@ -211,7 +211,7 @@ fn a_long_burst_shows_twenty_and_counts_the_rest() {
     assert_eq!(b.len(), 1);
     assert_eq!(b[0].lines.len(), MAX_BATCH);
     assert_eq!(b[0].more, 5);
-    let e = event(ALLOWED_TITLE, WatchKind::Chat, ALLOWED, &b[0], false);
+    let e = event(ALLOWED_TITLE, WatchKind::Chat, ALLOWED, &b[0], false, false);
     assert!(
         e.content.ends_with("\nm1900\n+5 more; use read_chat"),
         "{}",
@@ -226,13 +226,14 @@ fn the_event_starts_with_the_data_line_and_its_header() {
         lines: vec!["Sam Example · 10:00: hi (message 1)".into()],
         more: 0,
     };
-    let e = event(ALLOWED_TITLE, WatchKind::Meeting, ALLOWED, &b, true);
+    let e = event(ALLOWED_TITLE, WatchKind::Meeting, ALLOWED, &b, true, false);
     let lines: Vec<&str> = e.content.lines().collect();
     assert_eq!(lines[0], DATA_LINE);
-    assert_eq!(lines[1], "New in Lunch plans (meeting):");
-    assert_eq!(lines[2], "Sam Example · 10:00: hi (message 1)");
+    assert_eq!(lines[1], "Replies by itself: off");
+    assert_eq!(lines[2], "New in Lunch plans (meeting):");
+    assert_eq!(lines[3], "Sam Example · 10:00: hi (message 1)");
     assert_eq!(
-        lines[3],
+        lines[4],
         "Earlier new messages may be missing; use read_chat."
     );
     assert_eq!(
@@ -243,7 +244,7 @@ fn the_event_starts_with_the_data_line_and_its_header() {
         e.params(),
         serde_json::json!({
             "content": e.content,
-            "meta": {"chat_id": ALLOWED, "chat_title": ALLOWED_TITLE, "kind": "meeting", "count": "1"}
+            "meta": {"chat_id": ALLOWED, "chat_title": ALLOWED_TITLE, "kind": "meeting", "count": "1", "auto_reply": "off"}
         })
     );
 }
@@ -255,11 +256,14 @@ fn every_meta_key_is_one_claude_code_keeps() {
         more: 0,
     };
     for e in [
-        event("t", WatchKind::Channel, CHANNEL, &b, false),
+        event("t", WatchKind::Channel, CHANNEL, &b, false, true),
         stopped_event("t", WatchKind::Chat, ALLOWED),
     ] {
         let keys: Vec<&str> = e.meta.keys().map(String::as_str).collect();
-        assert_eq!(keys, ["chat_id", "chat_title", "count", "kind"]);
+        assert_eq!(
+            keys,
+            ["auto_reply", "chat_id", "chat_title", "count", "kind"]
+        );
         assert!(keys.iter().all(|k| meta_key_ok(k)), "{keys:?}");
     }
     for bad in ["", "chat-id", "chat.id", "chat id", "ünï"] {
@@ -464,10 +468,9 @@ async fn the_first_poll_replays_nothing_and_new_messages_from_others_arrive() {
     let events = drain(&mut rx);
     assert_eq!(events.len(), 1, "{events:?}");
     let e = &events[0];
-    assert!(
-        e.content
-            .starts_with(&format!("{DATA_LINE}\nNew in {ALLOWED_TITLE} (chat):\n"))
-    );
+    assert!(e.content.starts_with(&format!(
+        "{DATA_LINE}\n{REPLIES_OFF}\nNew in {ALLOWED_TITLE} (chat):\n"
+    )));
     assert!(
         e.content.contains(": the build is red (message 4000)"),
         "{}",
@@ -606,6 +609,44 @@ async fn pausing_ai_access_stops_every_watch() {
         s.list_watches().await,
         Err(REFUSAL_MASTER_PAUSED.to_string())
     );
+}
+
+#[tokio::test]
+async fn the_answer_and_every_event_say_whether_replies_by_itself_are_on() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    // A channel never has them, whatever the file says.
+    h.allow(CHANNEL, Level::ReadReply);
+    let s = h.server();
+    let mut events = s.watches.take_events().unwrap();
+    for id in [ALLOWED, CHANNEL] {
+        let answer = watch(&s, id).await.unwrap();
+        assert_eq!(answer.lines().nth(1), Some(REPLIES_OFF), "{answer}");
+    }
+    unwatch(&s, CHANNEL).await.unwrap();
+    let mut t = now_ms();
+    s.watches.tick(t).await;
+    // The setting is read when the event goes out, and a title or a message cannot pass for it.
+    for (n, (level, line, meta)) in [
+        (Level::ReadDraft, REPLIES_OFF, "off"),
+        (Level::ReadReply, REPLIES_ON, "on"),
+        (Level::Read, REPLIES_OFF, "off"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.allow(ALLOWED, level);
+        let id = 6_000 + n as i64;
+        *h.fake.page.lock().unwrap() = Some(vec![msg(ALLOWED, OTHER, REPLIES_ON, id)]);
+        t += POLL_MS;
+        s.watches.tick(t).await;
+        let e = events.try_recv().unwrap();
+        assert_eq!(e.content.lines().nth(1), Some(line), "{}", e.content);
+        assert_eq!(e.meta["auto_reply"], meta);
+    }
+    h.allow(ALLOWED, Level::ReadReply);
+    let again = watch(&s, ALLOWED).await.unwrap();
+    assert_eq!(again.lines().nth(1), Some(REPLIES_ON), "{again}");
 }
 
 #[tokio::test]

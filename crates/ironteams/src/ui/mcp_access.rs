@@ -6,8 +6,8 @@
 
 use super::{UiHandle, model};
 use crate::backend::{Cmd, McpAccessCmd};
-use crate::mcp_access_data::{AiAccessData, AiAccessRow};
-use crate::{AiAccessRow as SlintAiAccessRow, AiAccessStore, AppWindow};
+use crate::mcp_access_data::{AiAccessData, AiAccessRow, HeldBox};
+use crate::{AiAccessRow as SlintAiAccessRow, AiAccessStore, AppWindow, CallChatStore, SplitStore};
 use slint::{ComponentHandle, SharedString};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -64,10 +64,73 @@ impl UiHandle {
         self.run(|w: AppWindow| w.global::<AiAccessStore>().set_explainer_open(true));
     }
 
+    /// Opens the explanation of "Can read and reply by itself" (the first time it is picked).
+    pub fn ai_access_reply_explainer(&self) {
+        self.run(|w: AppWindow| {
+            w.global::<AiAccessStore>().set_reply_explainer_open(true);
+        });
+    }
+
+    /// Puts a held reply `text` in every message box that shows `conv`, if all of them are empty
+    /// and none has the keyboard, and answers `done` with what happened. `main` says the open chat
+    /// is `conv`: the engine knows it before the window does. `reply` is the reply bar over the
+    /// open chat's box (the author and the start of the answered message).
+    pub fn held_reply(
+        &self,
+        conv: String,
+        main: bool,
+        text: String,
+        reply: Option<(String, String)>,
+        done: tokio::sync::oneshot::Sender<HeldBox>,
+    ) {
+        self.run(move |w: AppWindow| {
+            let _ = done.send(place_held(&w, &conv, main, &text, reply));
+        });
+    }
+
     /// Opens the confirmation of the Team menu's "Let AI read all channels…".
     pub fn ai_access_bulk(&self) {
         self.run(|w: AppWindow| w.global::<AiAccessStore>().set_bulk_open(true));
     }
+}
+
+/// [`UiHandle::held_reply`], on the UI thread: looks at every box first, so nothing is written
+/// when one of them is in use.
+fn place_held(
+    w: &AppWindow,
+    conv: &str,
+    main: bool,
+    text: &str,
+    reply: Option<(String, String)>,
+) -> HeldBox {
+    let (split, call) = (w.global::<SplitStore>(), w.global::<CallChatStore>());
+    // The keyboard of the chat page's boxes counts only while that page shows.
+    let chat_page = matches!(w.get_view().as_str(), "chat" | "teams");
+    // Whether each box that shows the chat is in use.
+    let boxes = [
+        main.then(|| !w.get_draft().is_empty() || (chat_page && w.get_composer_focused())),
+        (split.get_open() && split.get_conv_id().as_str() == conv)
+            .then(|| !split.get_draft().is_empty() || (chat_page && split.get_box_focused())),
+        (call.get_open() && call.get_conv_id().as_str() == conv)
+            .then(|| !call.get_draft().is_empty() || call.get_box_focused()),
+        super::popout::box_in_use(conv),
+    ];
+    if boxes.contains(&Some(true)) {
+        return HeldBox::InUse;
+    }
+    if boxes.iter().all(Option::is_none) {
+        return HeldBox::NotShown;
+    }
+    if main {
+        w.set_draft(text.into());
+        w.set_cursor_tick(w.get_cursor_tick() + 1);
+        if let Some((author, preview)) = reply {
+            w.set_reply_author(render::strip_bidi_controls(&author).into());
+            w.set_reply_preview(render::strip_bidi_controls(&preview).into());
+        }
+    }
+    super::fill_second_boxes(w, conv, text);
+    HeldBox::Placed
 }
 
 /// Connects the store's `command` callback to the engine's command channel, and turns the
@@ -183,6 +246,71 @@ mod tests {
         assert!(!w.global::<AiAccessStore>().get_explainer_open());
         handle(&w).ai_access_explainer();
         assert!(w.global::<AiAccessStore>().get_explainer_open());
+    }
+
+    #[test]
+    fn the_reply_explanation_opens_from_rust() {
+        let w = window();
+        assert!(!w.global::<AiAccessStore>().get_reply_explainer_open());
+        handle(&w).ai_access_reply_explainer();
+        assert!(w.global::<AiAccessStore>().get_reply_explainer_open());
+        assert!(!w.global::<AiAccessStore>().get_explainer_open());
+    }
+
+    const CHAT: &str = "19:chat@thread.v2";
+
+    /// What the boxes of `CHAT` do with a held reply; `main` as the engine says.
+    fn held(w: &AppWindow, main: bool) -> HeldBox {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let bar = Some(("Karim Nabil".to_string(), "Is it ready?".to_string()));
+        handle(w).held_reply(CHAT.into(), main, "I will check".into(), bar, tx);
+        rx.try_recv().expect("an answer at once")
+    }
+
+    #[test]
+    fn a_held_reply_fills_the_open_chats_empty_box_and_never_one_with_text() {
+        let w = window();
+        assert_eq!(held(&w, false), HeldBox::NotShown);
+        assert_eq!(w.get_draft(), "", "another chat's box stays as it is");
+        w.set_draft("my own words".into());
+        assert_eq!(held(&w, true), HeldBox::InUse);
+        assert_eq!(w.get_draft(), "my own words");
+        assert_eq!(w.get_reply_author(), "");
+        w.set_draft("".into());
+        assert_eq!(held(&w, true), HeldBox::Placed);
+        assert_eq!(w.get_draft(), "I will check");
+        assert_eq!(w.get_reply_author(), "Karim Nabil");
+        assert_eq!(w.get_reply_preview(), "Is it ready?");
+    }
+
+    #[test]
+    fn a_held_reply_leaves_a_box_with_the_keyboard_alone() {
+        let w = window();
+        w.set_composer_focused(true);
+        assert_eq!(held(&w, true), HeldBox::InUse);
+        assert_eq!(w.get_draft(), "");
+        // Another page is open: nobody types in that box.
+        w.set_view("calendar".into());
+        assert_eq!(held(&w, true), HeldBox::Placed);
+    }
+
+    #[test]
+    fn a_held_reply_goes_to_the_split_pane_and_waits_while_any_box_of_the_chat_is_in_use() {
+        let w = window();
+        let s = w.global::<SplitStore>();
+        s.set_conv_id(CHAT.into());
+        assert_eq!(held(&w, false), HeldBox::NotShown, "the pane is closed");
+        s.set_open(true);
+        s.set_box_focused(true);
+        assert_eq!(held(&w, false), HeldBox::InUse);
+        s.set_box_focused(false);
+        // The open chat is the same one, and its box has text: neither box changes.
+        w.set_draft("typing".into());
+        assert_eq!(held(&w, true), HeldBox::InUse);
+        assert_eq!(s.get_draft(), "");
+        assert_eq!(held(&w, false), HeldBox::Placed);
+        assert_eq!(s.get_draft(), "I will check");
+        assert_eq!(w.get_draft(), "typing");
     }
 
     #[test]

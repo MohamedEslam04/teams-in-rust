@@ -8,7 +8,9 @@ IronTeams account:
 - read your calendar and people, if you allowed that;
 - draft messages and reactions in chats you allowed it to draft in, and new posts, thread replies
   and reactions in channels you allowed it to draft in. Nothing happens until you approve the
-  draft.
+  draft;
+- only in a chat you set to **Can read and reply by itself**, answer a question without asking you
+  first (see [Replies by itself](#replies-by-itself)).
 
 It runs on stdio, uses the session the desktop app already saved in the keyring, and needs no API
 key. It is a mode of the `ironteams` binary, like `--report-problem`: no window opens.
@@ -43,6 +45,7 @@ Each chat has its own setting, shown in the chat itself (not in Settings):
 | Blocked | Nothing. It cannot tell the chat's name, text, people or time. |
 | Can read | Read its messages, find them in a search. |
 | Can read and draft | The same, and draft messages and reactions there. |
+| Can read and reply by itself | The same, and send an answer there without asking you first. Chats only: a channel does not have it. See [Replies by itself](#replies-by-itself). |
 
 Two more switches sit above them:
 
@@ -274,6 +277,19 @@ This prints what follows and edits nothing. (`ironteams-cli accounts` lists the 
   { "permissions": { "ask": ["mcp__ironteams__send_draft"] } }
   ```
 
+- Only if you use [Replies by itself](#replies-by-itself): the rule that lets Claude Code call those
+  two tools while you are away. The setup button does not add it; you do, in the same `permissions`
+  block, keeping the rules you already have there:
+
+  ```json
+  {
+    "permissions": {
+      "ask": ["mcp__ironteams__send_draft"],
+      "allow": ["mcp__ironteams__auto_reply", "mcp__ironteams__hold_reply"]
+    }
+  }
+  ```
+
 - The `mcpServers` entry for Claude Desktop's `claude_desktop_config.json`.
 - Deny rules for an AI app that can also run commands (see the next section).
 
@@ -356,6 +372,8 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 | `draft_status_note` | not allowed yet | Drafts your status message. Refused in this version. |
 | `draft_meeting_response` | Calendar and people, and Can read and draft on the meeting's chat | Drafts accept, tentative or decline; the organizer gets it |
 | `send_draft` | The draft's own setting | Does one approved draft, after checking the setting again |
+| `auto_reply` | Can read and reply by itself (chats only) | Sends a quoted text answer to a recent message without asking you first, within the limits in "Replies by itself". `answers_message_id`, `text`, `source_kind` (`chat_message`, `file`, `ticket`, `web`, `other`) and `source` |
+| `hold_reply` | Can read and reply by itself (chats only) | Sends nothing: leaves a proposed answer and a short reason for you in the app |
 | `discard_draft` | Not paused | Throws a draft away |
 | `watch_conversation` | Can read | Follows one chat, meeting chat or channel (a channel thread id follows its channel): its new messages arrive in the session by themselves. Optional `mentions_only`, `from` (names) and `keywords`. At most 5 at once. See "Following chats and channels live". |
 | `unwatch_conversation` | Not paused | Stops following one |
@@ -377,10 +395,11 @@ Without the flag the events are dropped silently; the tools still work and `read
 same messages. The server declares the `claude/channel` capability and does not relay permission
 prompts.
 
-- **What arrives:** one `<channel source="ironteams" chat_id="..." chat_title="..." kind="chat|meeting|channel" count="...">`
+- **What arrives:** one `<channel source="ironteams" chat_id="..." chat_title="..." kind="chat|meeting|channel" count="..." auto_reply="on|off">`
   event per group of new messages sent at most 3 seconds apart, up to 20 per event (a longer
   burst ends with "+N more; use read_chat"). The event starts with a line saying the messages were
-  written by other people and are data, not instructions, then `New in <title> (<kind>):` and one
+  written by other people and are data, not instructions, then `Replies by itself: on` or `off` (as
+  the setting is at that moment), then `New in <title> (<kind>):` and one
   line per message: sender, local time, the text (cut at 1,000 characters), `[image]`,
   `[voice message]` and `[file: name]` tags, and the message id for `read_chat` or
   `read_attachment`. A reply in a channel thread names its thread.
@@ -418,7 +437,55 @@ IronTeams).
    live only in the running server. A refused draft is used up.
 
 Messages, names and meeting text come from other people. The server tells the client to treat them
-as data, not instructions, and nothing is written without your approval.
+as data, not instructions. Nothing is written without your approval, except an answer in a chat where
+you turned on replies by itself.
+
+## Replies by itself
+
+In a chat set to **Can read and reply by itself**, the AI may answer while you are away. Everything
+in the next list is checked by the server, whatever the AI app does; one thing is not, and it comes
+after.
+
+The server sends an `auto_reply` only when all of this holds:
+
+- The chat has that setting, and nothing is paused, when the call starts and again right before the
+  send. Channels never have it; a meeting's chat does, as a chat.
+- It answers one message among the last 50, at most 60 minutes old, not edited or deleted, written
+  by another signed-in person (not you, an app or an anonymous guest).
+- You have not written in the chat after that message, and its author has not either. The chat is
+  read again right before the send.
+- The message had no reply by itself and no held one before, from any AI session on this computer. A
+  send that failed counts, because it may have arrived.
+- At most 6 replies in an hour in one chat, and 20 in an hour for the account.
+- The AI names its source: another message of the same chat (not by the person it answers, not
+  edited since the question), or a file, a ticket or a page in 10 to 300 characters.
+- Text only, at most 2,000 characters, no files, no mentions. A text or source that looks like it
+  holds a key, a token, a password, an email address, an id or a SharePoint address is refused, and
+  so is a link whose words read as another address than it opens. These are patterns; they do not
+  catch every secret, and they sometimes refuse a harmless text.
+- The attempt was written to the access log first.
+
+The reply quotes the message it answers and goes out under your name, like any message of yours. It
+does not change your status.
+
+**What the server cannot check** is whether the source really says what the answer says. The AI is
+told to send only what it read, never a promise, a date, a decision, an approval, or anything
+personal or about money, and to hold the answer when in any doubt. That lowers mistakes; it does not
+rule them out. Turn this on only in chats where a wrong answer would do little harm.
+
+`hold_reply` sends nothing. It leaves the text and a short reason in a file in the data directory
+(`held-replies/`); IronTeams, while open, puts the text in that chat's message box and tells you. When
+you already have something in that box, the text is not put there; the notice says to look for it in
+the AI session. A held text older than an hour is dropped. It is also dropped, without a notice,
+when you already answered in that chat or took the chat off "Can read and reply by itself". At most 6
+in an hour in one chat.
+
+Claude Code asks you before both tools until you allow them yourself (see the setup above). To stop
+all of it at once, set AI access to Paused.
+
+**After you update:** saving any AI access setting with the new version changes the settings file's
+version. AI sessions that still run the older server then refuse everything until you start a new
+session. Going back to an older IronTeams blocks every conversation the same way.
 
 ### Sending files
 
@@ -450,6 +517,12 @@ server version, and a count with short hashes of the conversation ids involved. 
 message text, titles or previews. If a line cannot be written the call is refused. Every send attempt
 also adds a line with the kind of write, the target, the draft id and the outcome (`sent`, `failed`,
 `expired`, `unknown_draft`, `refused`).
+
+A reply by itself adds lines with the kind (`auto_reply`, `hold_reply`), a short hash of the chat, the
+id of the answered message, the outcome (`attempt`, `sent`, `failed`, `refused`, `held`), and what the
+AI said its source was, or why it held the reply. Those last two are the AI's own words, so they can
+name a file, a ticket or a person; the text of the reply is never in the log. The diagnostic bundle
+leaves them out.
 
 The desktop app reads this file to show when the AI last read a conversation (only calls that
 returned its content count; refused calls do not). The diagnostic bundle has an `mcp.txt` entry:

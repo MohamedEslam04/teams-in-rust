@@ -41,10 +41,12 @@ export component ChatColumn inherits Rectangle {
     // The split view's pane is the one the keyboard shortcuts go to.
     in property <bool> active: false;
     // The AI access chip: the pop-out window has no store of its own to read, so the owner says
-    // whether the build has it, the level ("blocked", "read" or "read_draft") and why it is paused.
+    // whether the build has it, the level ("blocked", "read", "read_draft" or "read_reply"), why it is paused
+    // and whether "Can read and reply by itself" is offered.
     in property <bool> ai-available: false;
     in property <string> ai-level: "blocked";
     in property <string> ai-paused-text;
+    in property <bool> ai-replies;
     // The list name of this column's rows in `MsgSelect`: "column" (the split pane and a pop-out),
     // "call" (the call window's chat panel), each copied from its own messages (`msg_select.rs`).
     in property <string> sel-list: "column";
@@ -139,6 +141,7 @@ export component ChatColumn inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     level: root.ai-level;
                     paused-text: root.ai-paused-text;
+                    replies: root.ai-replies;
                     picked(l) => { root.ai-set-level(l); }
                 }
                 if root.closable: IconButton {

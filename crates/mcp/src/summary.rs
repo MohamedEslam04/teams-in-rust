@@ -1,6 +1,7 @@
 //! The MCP section of the diagnostic bundle, as plain text: the state of the switches, counts,
 //! and the end of the access log. It holds no conversation id, no title and no user id: only
-//! counts, and the id hashes the log already holds. The desktop app passes the text to
+//! counts, and the id hashes the log already holds. What the AI wrote about a reply by itself (the
+//! `source` and `reason` of its log line) is left out. The desktop app passes the text to
 //! `diag::write_bundle_with`, which redacts it like every other entry.
 
 use crate::access_log::AUDIT_FILE;
@@ -13,7 +14,7 @@ use std::path::Path;
 /// read, the generation, the master switch, and per account scope the pause and calendar/people
 /// switches, how many conversations are enabled at each level and how many of those share their
 /// attachments (images, files and voice messages); then the last `tail_lines` lines of
-/// `<data dir>/mcp-audit.jsonl`, verbatim.
+/// `<data dir>/mcp-audit.jsonl`, verbatim but for the `source` and `reason` of replies by itself.
 pub fn bundle_text(config_dir: &Path, data_dir: &Path, tail_lines: usize) -> String {
     let mut out = String::from("MCP (AI access)\n");
     let _ = writeln!(out, "state file: {FILE}");
@@ -62,10 +63,11 @@ fn policy_text(out: &mut String, policy: &Policy) {
         );
         let _ = writeln!(
             out,
-            "  enabled conversations: {} (read: {}, read_draft: {})",
+            "  enabled conversations: {} (read: {}, read_draft: {}, read_reply: {})",
             scope.conversations.len(),
             count(Level::Read),
-            count(Level::ReadDraft)
+            count(Level::ReadDraft),
+            count(Level::ReadReply)
         );
         // A switch opens attachments only while its conversation has a level.
         let shared = scope
@@ -95,7 +97,27 @@ fn tail(data_dir: &Path, n: usize) -> String {
     if shown.is_empty() {
         return "no entries\n".into();
     }
-    shown.iter().map(|l| format!("{l}\n")).collect()
+    shown
+        .iter()
+        .map(|l| format!("{}\n", without_own_words(l)))
+        .collect()
+}
+
+/// A log line without its `source` and `reason`: the AI's own words about a reply by itself can
+/// name a file, a ticket or a person. Any other line stays as it is.
+fn without_own_words(line: &str) -> std::borrow::Cow<'_, str> {
+    if !line.contains("\"source\"") && !line.contains("\"reason\"") {
+        return line.into();
+    }
+    match serde_json::from_str::<serde_json::Value>(line) {
+        Ok(serde_json::Value::Object(mut o)) => {
+            o.remove("source");
+            o.remove("reason");
+            serde_json::Value::Object(o).to_string().into()
+        }
+        // Half a line cannot be told apart from one that holds them.
+        _ => "(a line that could not be read)".into(),
+    }
 }
 
 #[cfg(test)]

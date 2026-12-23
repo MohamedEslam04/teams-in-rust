@@ -59,6 +59,7 @@ pub(crate) mod ffmpeg_tool;
 mod find;
 mod gifs;
 mod group_avatar;
+mod held_replies;
 mod in_order;
 pub(crate) mod inflight;
 mod lists;
@@ -341,6 +342,9 @@ struct View {
     /// message a jump landed on.
     window: Window,
     reply_to: Option<MessageRow>,
+    /// How many times the reply target was cancelled or sent, so a held AI reply that is still
+    /// being placed does not put it back (`held_replies`).
+    reply_gone: u64,
     editing: Option<String>,
     /// The reply and forward quote blocks of the message being edited, as received: they stood
     /// before and after its own text, are not part of the composer text and go back unchanged.
@@ -956,6 +960,7 @@ impl Engine {
         }
         // "Waiting on me" runs for every account kind (Teams free counts in the default hours).
         self.start_waiting();
+        self.start_held_replies();
         if on(S::MuteExpiry) {
             self.start_mute_expiry();
         }
@@ -1197,6 +1202,7 @@ impl Engine {
             Cmd::CancelReply => {
                 let mut v = self.view.lock().unwrap();
                 v.reply_to = None;
+                v.reply_gone += 1;
                 let was_editing = v.editing.take().is_some();
                 drop(v);
                 if was_editing {

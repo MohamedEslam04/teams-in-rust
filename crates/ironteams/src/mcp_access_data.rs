@@ -2,17 +2,30 @@
 //! backend (`backend::mcp_access`) hands to the UI (`ui::mcp_access`, the `AiAccessStore` global
 //! in `ui/organisms/ai_access.slint`). No Slint types, so the backend can build it without the UI.
 
-/// A conversation's level as the UI names it: `blocked`, `read` or `read_draft`.
+/// A conversation's level as the UI names it: `blocked`, `read`, `read_draft` or `read_reply`.
 pub const BLOCKED: &str = "blocked";
 pub const READ: &str = "read";
 pub const READ_DRAFT: &str = "read_draft";
+/// The AI also answers there without asking (chats only, docs/designs/mcp-auto-reply.md).
+pub const READ_REPLY: &str = "read_reply";
+
+/// What the message boxes of a chat did with a held reply (`UiHandle::held_reply`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldBox {
+    /// Every box that shows the chat was empty and holds the text now.
+    Placed,
+    /// A box that shows the chat has text or the keyboard: nothing was touched.
+    InUse,
+    /// No box shows the chat.
+    NotShown,
+}
 
 /// One conversation above Blocked, for the overview.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AiAccessRow {
     pub id: String,
     pub title: String,
-    /// `read` or `read_draft`.
+    /// `read`, `read_draft` or `read_reply`.
     pub level: String,
     /// "last read by AI: <time>" text, empty when the log has no read of it.
     pub last_read: String,
@@ -29,8 +42,8 @@ pub struct AiAccessData {
     pub account_paused: bool,
     pub calendar_people: bool,
     /// The conversation the chip and popover talk about (the open chat or channel, or the row
-    /// whose menu was opened), and its level (`blocked`, `read`, `read_draft`; a channel is
-    /// never `read_draft`).
+    /// whose menu was opened), and its level (`blocked`, `read`, `read_draft`, `read_reply`; a
+    /// channel is never `read_reply`).
     pub target_id: String,
     pub target_level: String,
     /// The target's "AI may open attachments" switch is on (only ever with a level).

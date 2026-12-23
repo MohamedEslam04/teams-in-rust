@@ -112,9 +112,15 @@ fn nothing_shows_while_ai_access_is_unavailable() {
     s.set_target_level("read".into());
     s.set_overview_open(true);
     s.set_explainer_open(true);
+    s.set_reply_explainer_open(true);
     s.set_connect_open(true);
     assert!(chips(&h.app).is_empty());
-    for dialog in ["AiOverviewCard", "AiExplainerCard", "AiConnectCard"] {
+    for dialog in [
+        "AiOverviewCard",
+        "AiExplainerCard",
+        "AiReplyExplainerCard",
+        "AiConnectCard",
+    ] {
         assert_eq!(
             ElementHandle::find_by_element_type_name(&h.app, dialog).count(),
             0,
@@ -325,7 +331,7 @@ fn the_review_link_and_the_connect_button_open_their_dialogs() {
 // ---- the popover -------------------------------------------------------------------------
 
 #[test]
-fn the_popover_has_three_levels_with_what_each_means_and_the_switches() {
+fn the_popover_has_four_levels_with_what_each_means_and_the_switches() {
     let h = open_chat("read");
     click(&chips(&h.app)[0]);
     assert_eq!(
@@ -334,6 +340,7 @@ fn the_popover_has_three_levels_with_what_each_means_and_the_switches() {
             "Blocked",
             "Can read",
             "Can read and draft",
+            "Can read and reply by itself",
             "This account: Active",
             "AI access: Active",
             "Review all AI access…",
@@ -353,7 +360,7 @@ fn the_popover_has_three_levels_with_what_each_means_and_the_switches() {
             Some(note)
         );
     }
-    // One of the three is checked: the chat's level.
+    // One of the levels is checked: the chat's level.
     for (name, on) in [
         ("Blocked", false),
         ("Can read", true),
@@ -434,13 +441,14 @@ fn the_popover_offers_the_attachments_switch_with_its_warning_above_blocked() {
     assert_eq!(sw.accessible_checked(), Some(true));
     click(&sw);
     assert_eq!(log.borrow()[1], format!("set-attachments {BACKEND} | off"));
-    // The three levels and the switches are still the same rows.
+    // The four levels and the switches are still the same rows.
     assert_eq!(
         menu_labels(&h.app),
         [
             "Blocked",
             "Can read",
             "Can read and draft",
+            "Can read and reply by itself",
             "This account: Active",
             "AI access: Active",
             "Review all AI access…",
@@ -560,7 +568,12 @@ fn ai_access_in_the_list_menu_opens_the_row_and_sets_its_level() {
     );
     assert_eq!(
         menu_labels(&h.app),
-        ["Blocked", "Can read", "Can read and draft"]
+        [
+            "Blocked",
+            "Can read",
+            "Can read and draft",
+            "Can read and reply by itself"
+        ]
     );
     // The backend answers "open" with the row's level; the rows show it.
     enable(&h.app, STANDUP, "read");
@@ -699,6 +712,133 @@ fn the_overview_holds_the_account_and_calendar_switches_and_closes() {
         ElementHandle::find_by_element_type_name(&h.app, "AiOverviewCard").count(),
         0
     );
+}
+
+// ---- "Can read and reply by itself" -------------------------------------------------------
+
+const REPLY: &str = "Can read and reply by itself";
+
+#[test]
+fn a_chat_offers_replying_by_itself_and_says_what_it_does() {
+    let h = open_chat("read");
+    let log = wire(&h.app);
+    click(&chips(&h.app)[0]);
+    let item = menu_item(&h.app, REPLY);
+    assert_eq!(
+        item.accessible_description().as_deref(),
+        Some(
+            "The AI answers here without asking you when it has a source. When it is not sure, it leaves the reply in your message box."
+        )
+    );
+    click(&item);
+    assert_eq!(*log.borrow(), [format!("set-level {BACKEND} | read_reply")]);
+}
+
+#[test]
+fn a_channel_and_the_notes_do_not_offer_replying_by_itself() {
+    let h = open_channel("read");
+    click(&chips(&h.app)[0]);
+    let labels = menu_labels(&h.app);
+    assert!(labels.contains(&"Can read and draft".to_string()));
+    assert!(!labels.contains(&REPLY.to_string()), "a channel");
+
+    let h = Harness::new();
+    h.select(NOTES);
+    enable(&h.app, NOTES, "read");
+    click(&chips(&h.app)[0]);
+    let labels = menu_labels(&h.app);
+    assert!(labels.contains(&"Can read and draft".to_string()));
+    assert!(!labels.contains(&REPLY.to_string()), "the notes");
+
+    let cw = popout();
+    cw.set_ai_available(true);
+    cw.set_conv_id(NOTES.into());
+    click(&chips(&cw)[0]);
+    assert!(!menu_labels(&cw).contains(&REPLY.to_string()));
+}
+
+#[test]
+fn the_chip_says_the_ai_replies_by_itself() {
+    let h = open_chat("read_reply");
+    assert_eq!(chip_label(&h.app), "AI: Replies by itself");
+    click(&chips(&h.app)[0]);
+    assert_eq!(menu_item(&h.app, REPLY).accessible_checked(), Some(true));
+}
+
+#[test]
+fn a_level_this_build_does_not_know_is_never_shown_as_blocked() {
+    let h = open_chat("read_everything");
+    assert_eq!(chip_label(&h.app), "AI: Unknown level");
+    click(&chips(&h.app)[0]);
+    assert_eq!(
+        menu_item(&h.app, "Blocked").accessible_checked(),
+        Some(false)
+    );
+}
+
+#[test]
+fn the_explanation_of_replying_says_the_risks_and_both_buttons_close_it() {
+    for (button, command) in [
+        ("Turn on", "auto-explainer-confirm "),
+        ("Cancel", "auto-explainer-cancel "),
+    ] {
+        let h = open_chat("read");
+        let log = wire(&h.app);
+        let s = h.app.global::<AiAccessStore>();
+        s.set_reply_explainer_open(true);
+        for line in [
+            "Let the AI reply by itself?",
+            "Messages go out under your name.",
+            "The AI replies only when it is sure and has a source. That lowers mistakes and does not rule them out: IronTeams cannot check that an answer is true.",
+            "Anyone in the chat can try to steer the AI, or to get out of it what it read in your other shared chats and files.",
+            "It works only while an AI session is open and following the chat.",
+            "Pause stops it.",
+        ] {
+            assert!(has_text(&h.app, line), "{line}");
+        }
+        click(&control(&h.app, button));
+        assert!(!s.get_reply_explainer_open(), "{button} closes it");
+        assert_eq!(*log.borrow(), [command]);
+    }
+}
+
+#[test]
+fn the_explanation_of_replying_is_over_the_setup_the_first_explainer_opened() {
+    let h = open_chat("blocked");
+    let log = wire(&h.app);
+    let s = h.app.global::<AiAccessStore>();
+    s.set_connect_open(true);
+    s.set_reply_explainer_open(true);
+    click(&control(&h.app, "Turn on"));
+    assert!(!s.get_reply_explainer_open(), "the click reached it");
+    assert_eq!(*log.borrow(), ["auto-explainer-confirm "]);
+    assert!(s.get_connect_open(), "the setup is still there, under it");
+}
+
+#[test]
+fn the_buttons_of_the_explanation_stay_in_reach_in_a_short_window() {
+    let h = open_chat("blocked");
+    wire(&h.app);
+    let s = h.app.global::<AiAccessStore>();
+    s.set_reply_explainer_open(true);
+    let bottom = |e: &ElementHandle| e.absolute_position().y + e.size().height;
+    let height_of_card = |app: &AppWindow| {
+        ElementHandle::find_by_element_type_name(app, "AiReplyExplainerCard")
+            .next()
+            .expect("the card")
+            .size()
+            .height
+    };
+    let whole = height_of_card(&h.app);
+    assert!(whole > 250., "all the text shows when it fits: {whole}");
+    h.app.window().set_size(LogicalSize::new(1200., 220.));
+    assert!(height_of_card(&h.app) <= 204.);
+    for name in ["Cancel", "Turn on"] {
+        let b = control(&h.app, name);
+        assert!(bottom(&b) <= 220., "{name} ends at {}", bottom(&b));
+    }
+    click(&control(&h.app, "Turn on"));
+    assert!(!s.get_reply_explainer_open());
 }
 
 // ---- the explainer -----------------------------------------------------------------------
@@ -928,10 +1068,15 @@ fn the_popout_chip_follows_its_own_properties_and_reports_the_level() {
     let p = picked.clone();
     cw.on_ai_set_level(move |l| p.borrow_mut().push(l.to_string()));
     click(&chips(&cw)[0]);
-    // Only the three levels: the switches and the overview live in the main window.
+    // Only the levels: the switches and the overview live in the main window.
     assert_eq!(
         menu_labels(&cw),
-        ["Blocked", "Can read", "Can read and draft"]
+        [
+            "Blocked",
+            "Can read",
+            "Can read and draft",
+            "Can read and reply by itself"
+        ]
     );
     click(&menu_item(&cw, "Can read and draft"));
     assert_eq!(*picked.borrow(), ["read_draft"]);

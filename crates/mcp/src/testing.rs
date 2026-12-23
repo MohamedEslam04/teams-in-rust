@@ -399,6 +399,10 @@ pub struct Fake {
     pub call_log: Mutex<Vec<CallRecord>>,
     /// When set, every page of messages fails with this.
     pub messages_error: Mutex<Option<ServiceError>>,
+    /// When set, every send fails with this (after it was recorded).
+    pub execute_error: Mutex<Option<ServiceError>>,
+    /// Run once, inside the next send, before it answers.
+    pub during_execute: Mutex<Option<Hook>>,
     /// The bytes of every `.mp4` or `.mov` file on SharePoint (one whose name holds `huge` is over
     /// the cap); none: Teams does not have it.
     pub video: Mutex<Option<Vec<u8>>>,
@@ -880,7 +884,14 @@ impl Backend for Fake {
 
     async fn execute(&self, action: &Action, _display_name: &str) -> BResult<()> {
         self.note(format!("execute {action:?}"));
-        Ok(())
+        let hook = self.during_execute.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        match *self.execute_error.lock().unwrap() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     async fn scheduled(&self) -> BResult<Vec<teams_proto::scheduled::ScheduledMessage>> {

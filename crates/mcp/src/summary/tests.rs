@@ -101,7 +101,7 @@ fn it_says_the_generation_the_master_state_and_each_scope() {
     configured(&d);
     let out = text(&d, 20);
     assert!(out.contains("readable: yes"), "{out}");
-    assert!(out.contains("format_version: 2"), "{out}");
+    assert!(out.contains("format_version: 3"), "{out}");
     assert!(out.contains("generation: 1"), "{out}");
     assert!(out.contains("master: paused"), "{out}");
     assert!(out.contains("scope: work@tenant-1"), "{out}");
@@ -186,6 +186,25 @@ fn the_audit_tail_is_the_last_lines_verbatim() {
         assert!(all.contains(l), "{all}");
     }
     assert!(!text(&d, 0).contains("aaaaaaaaaaaa"));
+}
+
+#[test]
+fn what_the_ai_wrote_about_a_reply_by_itself_is_left_out() {
+    let d = dirs();
+    log(
+        &d,
+        &[
+            r#"{"time":"t1","kind":"auto_reply","chat":"aaaaaaaaaaaa","message":"17","outcome":"sent","source_kind":"file","source":"the budget sheet"}"#,
+            r#"{"time":"t2","kind":"hold_reply","chat":"aaaaaaaaaaaa","message":"18","outcome":"held","reason":"asks about Sam"}"#,
+            r#"{"time":"t3","kind":"auto_reply","source":"the budget sheet"#,
+        ],
+    );
+    let out = text(&d, 20);
+    assert!(!out.contains("budget sheet"), "{out}");
+    assert!(!out.contains("Sam"), "{out}");
+    assert!(out.contains(r#""source_kind":"file""#), "{out}");
+    assert!(out.contains(r#""outcome":"held""#), "{out}");
+    assert!(out.contains("t1") && out.contains("t2"), "{out}");
 }
 
 #[test]

@@ -3,6 +3,7 @@
 
 use super::Server;
 use super::attachments::MAX_SIDE;
+use super::auto_reply::{AutoReply, HoldReply, SourceKind};
 use super::day::MyDay;
 use super::read::{
     CalendarAgenda, CatchUp, FindFreeTime, FindPeople, GetPresence, ListChats, MeetingDetail,
@@ -37,13 +38,14 @@ use rmcp::model::CallToolResult;
 use std::sync::atomic::Ordering;
 use stt::db::Status;
 
+mod auto_reply;
 mod meeting_transcripts;
 mod message_actions;
 mod my_day;
 mod status_back;
 mod waiting;
 
-const ALL_TOOLS: [&str; 34] = [
+const ALL_TOOLS: [&str; 36] = [
     "list_chats",
     "read_chat",
     "read_meeting_transcript",
@@ -71,6 +73,8 @@ const ALL_TOOLS: [&str; 34] = [
     "draft_presence",
     "draft_status_note",
     "draft_meeting_response",
+    "auto_reply",
+    "hold_reply",
     "send_draft",
     "discard_draft",
     "watch_conversation",
@@ -283,6 +287,25 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
             }))
             .await
         }
+        "auto_reply" => {
+            s.auto_reply(Parameters(AutoReply {
+                chat_id: c(),
+                answers_message_id: "5000".into(),
+                text: "hi".into(),
+                source_kind: SourceKind::Other,
+                source: "the release notes".into(),
+            }))
+            .await
+        }
+        "hold_reply" => {
+            s.hold_reply(Parameters(HoldReply {
+                chat_id: c(),
+                answers_message_id: "5000".into(),
+                text: "hi".into(),
+                reason: "not sure".into(),
+            }))
+            .await
+        }
         "send_draft" => {
             s.send_draft(Parameters(DraftId {
                 draft_id: "draft-none".into(),
@@ -373,6 +396,7 @@ fn every_registered_tool_has_a_gate_and_every_gate_a_tool() {
         .chain(Server::watch_router().list_all().iter())
         .chain(Server::day_router().list_all().iter())
         .chain(Server::waiting_router().list_all().iter())
+        .chain(Server::auto_reply_router().list_all().iter())
         .map(|t| t.name.to_string())
         .collect();
     registered.sort();
@@ -456,7 +480,12 @@ async fn a_paused_or_unreadable_session_refuses_every_tool_and_fetches_nothing()
 
 #[tokio::test]
 async fn a_blocked_chat_is_never_fetched_by_any_tool_at_any_level() {
-    for level in [None, Some(Level::Read), Some(Level::ReadDraft)] {
+    for level in [
+        None,
+        Some(Level::Read),
+        Some(Level::ReadDraft),
+        Some(Level::ReadReply),
+    ] {
         let h = harness();
         // The allowed chat gets `level`; BLOCKED never gets an entry.
         if let Some(l) = level {
@@ -485,7 +514,12 @@ async fn a_blocked_chat_is_never_fetched_by_any_tool_at_any_level() {
 #[tokio::test]
 async fn a_blocked_channel_is_never_fetched_by_any_tool_at_any_level() {
     // The chat and the allowed channel get `level`; the blocked channel never gets an entry.
-    for level in [None, Some(Level::Read), Some(Level::ReadDraft)] {
+    for level in [
+        None,
+        Some(Level::Read),
+        Some(Level::ReadDraft),
+        Some(Level::ReadReply),
+    ] {
         let h = harness();
         if let Some(l) = level {
             h.allow(ALLOWED, l);
@@ -1809,6 +1843,8 @@ fn draft_tools_need_a_draft_level_and_read_tools_only_read() {
         match t.gate {
             Gate::Resource { need, .. } => {
                 assert_eq!(need == Need::Draft, is_draft, "{}", t.tool);
+                let by_itself = matches!(t.tool, "auto_reply" | "hold_reply");
+                assert_eq!(need == Need::Reply, by_itself, "{}", t.tool);
             }
             Gate::FromDraft | Gate::Session => assert!(!is_draft, "{}", t.tool),
         }

@@ -917,6 +917,10 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 [`docs/protocol.md`](docs/protocol.md) documents every endpoint and what has been verified.
 [`docs/mcp.md`](docs/mcp.md) explains `ironteams --mcp-serve`, an MCP server that lets Claude Code or Claude
 Desktop read the chats you share with it and draft replies you approve. Every conversation starts blocked.
+After 0.4.7 a chat (not a channel) can also be set to "Can read and reply by itself": the AI may then
+answer a recent question there without asking you, from a source it names, at most 6 times an hour;
+when in doubt it leaves the text for you instead. Off everywhere until you turn it on, and not yet
+confirmed live.
 Since 0.2.18 an AI app is set up from the app itself, with no terminal: Settings › Privacy › AI apps (or
 a chat's AI chip) says whether one is connected and when it was last used, and gives numbered steps
 with a button that sets up the Claude app (Claude Desktop) or Claude Code; a shared chat's chip says

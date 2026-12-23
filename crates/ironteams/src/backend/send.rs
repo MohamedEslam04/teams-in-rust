@@ -102,6 +102,7 @@ impl Engine {
                 // The open chat's reply bar and edit stay for its own box.
                 (target, None, None, Default::default(), Default::default())
             } else {
+                v.reply_gone += 1;
                 (
                     target,
                     v.reply_to.take(),

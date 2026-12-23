@@ -641,12 +641,26 @@ fn extras(text: &str, files: &[Upload], who: &[Who]) -> String {
     )
 }
 
+/// The start of a reply that quotes `orig`: the quote's HTML, which the text follows, and the
+/// `qtdMsgs` property that links it to the original.
+pub(super) fn quoted_reply(orig: &Message) -> (String, String) {
+    let html = render::reply_quote_html(
+        &orig.id,
+        &orig.sender_mri,
+        &orig.sender_name,
+        orig.compose_ms,
+        &plain(&orig.content),
+    );
+    let qtd = quoted_messages_property(&orig.id, &orig.sender_mri, orig.compose_ms);
+    (html, qtd)
+}
+
 /// The message's HTML; empty when only files are sent. The text is Markdown, sent the way the
 /// app's own message box sends it (`render::markdown_to_composer_html`): **bold**, *italic*,
 /// `code`, code blocks, `- ` and `1. ` lists, `> ` quotes, tables, `[text](https://...)` links
 /// and bare web addresses as links; every line keeps its own direction, so Arabic and English
 /// lines sit on their own sides. Raw HTML is shown as text, never passed through.
-fn text_html(text: &str) -> String {
+pub(super) fn text_html(text: &str) -> String {
     if text.trim().is_empty() {
         String::new()
     } else {
@@ -871,21 +885,13 @@ impl Server {
             None => (text_html(&placed.text), None, String::new()),
             Some(id) => {
                 let orig = self.recent_message(&permit, id).await?;
-                let quoted = plain(&orig.content);
-                let mut html = render::reply_quote_html(
-                    &orig.id,
-                    &orig.sender_mri,
-                    &orig.sender_name,
-                    orig.compose_ms,
-                    &quoted,
-                );
+                let (mut html, qtd) = quoted_reply(&orig);
                 html.push_str(&text_html(&placed.text));
-                let qtd = quoted_messages_property(&orig.id, &orig.sender_mri, orig.compose_ms);
                 let answering = format!(
                     "\nIn reply to {} ({}): {}",
                     orig.sender_name,
                     iso_minute(orig.compose_ms),
-                    clip(&quoted.replace('\n', " "), 200)
+                    clip(&plain(&orig.content).replace('\n', " "), 200)
                 );
                 (html, Some(qtd), answering)
             }
