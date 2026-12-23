@@ -62,10 +62,11 @@ fn policy_text(out: &mut String, policy: &Policy) {
         );
         let _ = writeln!(
             out,
-            "  enabled conversations: {} (read: {}, read_draft: {})",
+            "  enabled conversations: {} (read: {}, read_draft: {}, read_reply: {})",
             scope.conversations.len(),
             count(Level::Read),
-            count(Level::ReadDraft)
+            count(Level::ReadDraft),
+            count(Level::ReadReply)
         );
         // A switch opens attachments only while its conversation has a level.
         let shared = scope

@@ -13,6 +13,7 @@
 mod access_log;
 pub mod apps;
 mod connect;
+mod held;
 mod policy;
 mod state;
 mod summary;
@@ -33,6 +34,9 @@ pub use access_log::{
 };
 pub use connect::{
     CommandChoice, command_for_install, command_for_this_install, setup_text, setup_text_for,
+};
+pub use held::{
+    HELD_DIR, HELD_MAX_AGE_MS, HELD_VERSION, HeldReply, list_held, remove_held, write_held,
 };
 pub use policy::{
     Decision, FORMAT_VERSION, Gate, KeyError, Level, Master, Need, OLDEST_FORMAT_VERSION, Policy,

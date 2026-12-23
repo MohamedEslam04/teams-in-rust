@@ -6,7 +6,9 @@
 //!   of another user all decide Blocked.
 //! - The master switch and the account switch, when Paused, block everything and keep the
 //!   settings.
-//! - `Level::Read` satisfies only `Need::Read`; `Level::ReadDraft` satisfies both.
+//! - `Level::Read` satisfies only `Need::Read`; `Level::ReadDraft` also `Need::Draft`;
+//!   `Level::ReadReply` also `Need::Reply` (the AI answers by itself, without asking the user:
+//!   docs/designs/mcp-auto-reply.md), and only in a chat, never in a channel or on a meeting.
 //! - `Need::Attachments` needs a level (any) AND the conversation's attachments switch; no level
 //!   alone satisfies it ([`conversation_allows`]).
 //! - Calendar, people and the user's own status hang off one on/off switch of the scope.
@@ -26,7 +28,9 @@ use teams_proto::model::{ConversationKind, conversation_kind, split_thread};
 /// that only knows 1 read a new file as "written by a newer IronTeams": everything Blocked, and its
 /// writer refuses to overwrite the file, where it would otherwise call the unknown field corrupt and
 /// replace the user's settings with an empty policy.
-pub const FORMAT_VERSION: u32 = 2;
+///
+/// 3 added the level `read_reply` ([`Level::ReadReply`]), for the same reason.
+pub const FORMAT_VERSION: u32 = 3;
 
 /// The oldest `format_version` this build still reads. A version 1 file has no attachments switch,
 /// which means off for every conversation; the next write stores it as [`FORMAT_VERSION`].
@@ -45,14 +49,19 @@ const MAX_ID_LEN: usize = 512;
 pub enum Level {
     Read,
     ReadDraft,
+    /// Everything `ReadDraft` allows, and in a chat the AI may also send an answer by itself
+    /// (`auto_reply`), without asking the user first.
+    ReadReply,
 }
 
 impl Level {
     /// True when this level satisfies `need`.
     pub fn allows(self, need: Need) -> bool {
         match (self, need) {
-            (_, Need::Read) | (Level::ReadDraft, Need::Draft) => true,
-            (Level::Read, Need::Draft) => false,
+            (_, Need::Read)
+            | (Level::ReadDraft | Level::ReadReply, Need::Draft)
+            | (Level::ReadReply, Need::Reply) => true,
+            (Level::Read, Need::Draft) | (Level::Read | Level::ReadDraft, Need::Reply) => false,
             // A level alone never opens attachments: the conversation's switch must be on too,
             // which only `decide` can see.
             (_, Need::Attachments) => false,
@@ -68,6 +77,9 @@ pub enum Need {
     /// Open the images, files and voice messages of a conversation (and, on a meeting, its
     /// transcript): a level of at least `Read` AND the conversation's attachments switch.
     Attachments,
+    /// Send an answer without asking the user first. Only a chat at `Level::ReadReply` has it;
+    /// a channel, a meeting and everything else never do ([`decide`]).
+    Reply,
 }
 
 /// The master switch: "AI access: Active / Paused".
@@ -463,7 +475,10 @@ pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need)
         return Decision::AccountPaused;
     }
     let allowed = match resource {
-        Resource::Chat(key) | Resource::Channel(key) => conversation_allows(s, key, need),
+        Resource::Chat(key) => conversation_allows(s, key, need),
+        // Only a chat can be answered without asking, whatever the file says.
+        _ if need == Need::Reply => false,
+        Resource::Channel(key) => conversation_allows(s, key, need),
         Resource::Meeting(key) => meeting_allows(s, key, need),
         Resource::Calendar | Resource::Directory => s.calendar_people,
         Resource::SelfStatus => SELF_STATUS_ALLOWED && s.calendar_people,
@@ -493,6 +508,9 @@ pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need)
 /// a level (any) AND the attachments switch of the same key is on. The switch without a level, or
 /// a level without the switch, is Blocked.
 ///
+/// `ReadReply` decides like `ReadDraft` for these needs. `Need::Reply` is Allowed only for a chat
+/// whose entry is `ReadReply`; [`decide`] refuses it for a channel before it gets here.
+///
 /// A channel thread has no entry of its own: its id resolves to its channel's key
 /// ([`Resource::from_conversation_id`]), so it decides by the channel's entry.
 fn conversation_allows(s: &Scope, key: &str, need: Need) -> bool {
@@ -500,7 +518,7 @@ fn conversation_allows(s: &Scope, key: &str, need: Need) -> bool {
         return false;
     };
     match need {
-        Need::Read | Need::Draft => level.allows(need),
+        Need::Read | Need::Draft | Need::Reply => level.allows(need),
         Need::Attachments => level.allows(Need::Read) && s.attachments_on(key),
     }
 }
