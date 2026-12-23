@@ -133,6 +133,30 @@ fn picking_a_level_sets_the_meeting_chat() {
 }
 
 #[test]
+fn a_meeting_offers_replying_by_itself_only_for_a_chat_the_backend_named() {
+    let e = invitation("accepted");
+    let app = app(View::WorkWeek, std::slice::from_ref(&e));
+    let ai = ai_commands(&app);
+    open_full(&app, &e, true);
+    let offered = || {
+        ElementHandle::find_by_accessible_label(&app, "Can read and reply by itself").count() > 0
+    };
+    // No answer yet, or none for a channel's meeting.
+    click(&chips(&app)[0]);
+    assert!(!offered());
+    click(&button(&app, "Can read"));
+    app.global::<AiAccessStore>()
+        .set_meeting_id(MEETING_CHAT.into());
+    click(&chips(&app)[0]);
+    assert!(offered());
+    click(&button(&app, "Can read and reply by itself"));
+    assert_eq!(
+        ai.borrow().last().map(String::as_str),
+        Some(format!("set-level {MEETING_CHAT} | read_reply").as_str())
+    );
+}
+
+#[test]
 fn the_view_says_the_calendar_switch_is_needed_too_while_it_is_off() {
     let e = invitation("accepted");
     let app = app(View::WorkWeek, std::slice::from_ref(&e));

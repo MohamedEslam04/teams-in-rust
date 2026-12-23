@@ -20,19 +20,29 @@
 //! Team menu's "Let AI read all channels…" sets "Can read" on the team's channels that are Blocked
 //! when the user confirms (a snapshot: channels made later stay Blocked) and keeps one undo of it.
 //!
+//! A chat (not a channel, not the user's own notes) also has "Can read and reply by itself"
+//! (docs/designs/mcp-auto-reply.md): the AI sends there without asking. The first time it is picked
+//! an explanation of its own comes first (`mcp_ai_auto_reply_explainer_seen`), after the general
+//! one when neither was answered. The replies the AI was not sure of are in `held_replies`.
+//!
 //! The UI talks to this module through the `AiAccessStore` commands (`McpAccessCmd::parse`) and
 //! gets the whole view back as one plain [`AiAccessData`] after every change.
 
 use super::Engine;
-use crate::mcp_access_data::{AiAccessData, AiAccessRow, BLOCKED, READ, READ_DRAFT};
-use mcp::{Level, Master, Policy, PolicyReader, PolicyWriter, Resource, Scope, ScopeId};
+use crate::mcp_access_data::{AiAccessData, AiAccessRow, BLOCKED, READ, READ_DRAFT, READ_REPLY};
+use mcp::{
+    Decision, Level, Master, Need, Policy, PolicyReader, PolicyWriter, Resource, Scope, ScopeId,
+};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use teams_proto::model::{ConversationKind, conversation_kind};
 use teams_proto::teams::TeamEntry;
 
 /// Store key of the "the first-time explainer was answered" flag.
 const KV_EXPLAINER: &str = "mcp_ai_explainer_seen";
+/// Store key of the same flag for the explanation of "Can read and reply by itself".
+const KV_REPLY_EXPLAINER: &str = "mcp_ai_auto_reply_explainer_seen";
 
 const NO_TEAM_CHANNELS: &str = "The channels of this team are not known yet.";
 const NO_ACCOUNT: &str = "AI access is not available for this account.";
@@ -72,6 +82,9 @@ pub enum McpAccessCmd {
     /// The first-time explainer's answer.
     ExplainerConfirm,
     ExplainerCancel,
+    /// The answer of the explanation of "Can read and reply by itself".
+    AutoExplainerConfirm,
+    AutoExplainerCancel,
     /// The Team menu's "Let AI read all channels…" for this team id: snapshots the team's
     /// channels that are Blocked now and asks the user.
     TeamChannels(String),
@@ -103,6 +116,7 @@ impl McpAccessCmd {
                     BLOCKED => None,
                     READ => Some(Level::Read),
                     READ_DRAFT => Some(Level::ReadDraft),
+                    READ_REPLY => Some(Level::ReadReply),
                     _ => return None,
                 };
                 McpAccessCmd::SetLevel(id.to_string(), level)
@@ -134,6 +148,8 @@ impl McpAccessCmd {
             "connect-setup-desktop" => McpAccessCmd::ConnectSetupDesktop,
             "explainer-confirm" => McpAccessCmd::ExplainerConfirm,
             "explainer-cancel" => McpAccessCmd::ExplainerCancel,
+            "auto-explainer-confirm" => McpAccessCmd::AutoExplainerConfirm,
+            "auto-explainer-cancel" => McpAccessCmd::AutoExplainerCancel,
             "team-channels" => McpAccessCmd::TeamChannels(id()?),
             "team-channels-confirm" => McpAccessCmd::TeamChannelsConfirm,
             "team-channels-cancel" => McpAccessCmd::TeamChannelsCancel,
@@ -183,6 +199,11 @@ impl Change {
             Change::CalendarPeople(on) => *on,
             Change::AccountPaused(_) | Change::Master(_) | Change::BlockAll => false,
         }
+    }
+
+    /// Whether this change lets the AI answer without asking: it has an explanation of its own.
+    fn replies_by_itself(&self) -> bool {
+        matches!(self, Change::Level(_, Some(Level::ReadReply)))
     }
 
     /// Edits the policy. The bulk change returns its undo.
@@ -289,7 +310,8 @@ pub(super) struct State {
     meeting: Option<String>,
     /// The chat that was open when the header was last drawn (it moves `target` when it changes).
     opened: Option<String>,
-    /// A change waiting for the first-time explainer's answer.
+    /// A change waiting for the answer of the first-time explainer, or of the explanation of
+    /// "Can read and reply by itself".
     pending: Option<Change>,
     /// The Team menu's bulk change waiting for the user's confirmation.
     bulk: Option<Bulk>,
@@ -335,7 +357,13 @@ impl Engine {
                 self.mcp_access.lock().unwrap().meeting = Some(id);
                 self.push_ai_access();
             }
-            // A chat and a channel take every level (a thread's id is its channel's).
+            // Replying by itself is for chats with other people only.
+            McpAccessCmd::SetLevel(id, Some(Level::ReadReply)) => {
+                if let Some(key) = reply_key(&id) {
+                    self.mcp_request(Change::Level(key, Some(Level::ReadReply)));
+                }
+            }
+            // A chat and a channel take every other level (a thread's id is its channel's).
             McpAccessCmd::SetLevel(id, Some(level)) => {
                 if let Ok(Resource::Chat(key) | Resource::Channel(key)) =
                     Resource::from_conversation_id(&id)
@@ -372,16 +400,22 @@ impl Engine {
             // Dispatched off the lane (`Engine::handle_inner`); a direct call only shows the view.
             McpAccessCmd::ConnectSetup | McpAccessCmd::ConnectSetupDesktop => self.push_ai_access(),
             McpAccessCmd::ExplainerConfirm => {
-                if let Err(err) = self.store.lock().unwrap().set_kv(KV_EXPLAINER, "1") {
-                    tracing::warn!(%err, "saving the AI access explainer answer failed");
+                self.explainer_answered(KV_EXPLAINER);
+                let pending = self.mcp_access.lock().unwrap().pending.take();
+                match pending {
+                    Some(change) => self.mcp_explained(change),
+                    None => self.push_ai_access(),
                 }
+            }
+            McpAccessCmd::AutoExplainerConfirm => {
+                self.explainer_answered(KV_REPLY_EXPLAINER);
                 let pending = self.mcp_access.lock().unwrap().pending.take();
                 match pending {
                     Some(change) => self.mcp_write(change),
                     None => self.push_ai_access(),
                 }
             }
-            McpAccessCmd::ExplainerCancel => {
+            McpAccessCmd::ExplainerCancel | McpAccessCmd::AutoExplainerCancel => {
                 self.mcp_access.lock().unwrap().pending = None;
                 self.push_ai_access();
             }
@@ -481,17 +515,51 @@ impl Engine {
     /// A change the user asked for: held for the first-time explainer when it gives the AI more
     /// than it had and the explainer was not answered yet, else written.
     fn mcp_request(&self, change: Change) {
-        if change.widens() && !self.explainer_seen() {
+        if change.widens() && !self.explainer_seen(KV_EXPLAINER) {
             self.mcp_access.lock().unwrap().pending = Some(change);
             self.ui.ai_access_explainer();
+            return;
+        }
+        self.mcp_explained(change);
+    }
+
+    /// The general explainer is behind this change: "Can read and reply by itself" still waits
+    /// for its own the first time, the rest is written.
+    fn mcp_explained(&self, change: Change) {
+        if change.replies_by_itself() && !self.explainer_seen(KV_REPLY_EXPLAINER) {
+            self.mcp_access.lock().unwrap().pending = Some(change);
+            self.ui.ai_access_reply_explainer();
             return;
         }
         self.mcp_write(change);
     }
 
-    fn explainer_seen(&self) -> bool {
-        let seen = self.store.lock().unwrap().get_kv(KV_EXPLAINER);
+    /// Whether the explainer of this store key was answered with yes on this account.
+    fn explainer_seen(&self, key: &str) -> bool {
+        let seen = self.store.lock().unwrap().get_kv(key);
         matches!(seen, Ok(Some(v)) if v == "1")
+    }
+
+    fn explainer_answered(&self, key: &str) {
+        if let Err(err) = self.store.lock().unwrap().set_kv(key, "1") {
+            tracing::warn!(%err, "saving the AI access explainer answer failed");
+        }
+    }
+
+    /// Where the MCP server leaves the replies it held back, and the scope whose replies are this
+    /// account's. `None` in demo mode and for an account with no scope.
+    pub(super) fn held_replies_place(&self) -> Option<(PathBuf, ScopeId)> {
+        let files = self.mcp_view_files()?;
+        Some((files.paths.data_dir.clone(), self.mcp_scope()?))
+    }
+
+    /// What the settings say now about the AI answering in this chat without asking.
+    pub(super) fn may_reply_by_itself(&self, scope: &ScopeId, chat: &str) -> Decision {
+        let policy = mcp_policy(self.mcp_view_files().as_ref());
+        match Resource::from_conversation_id(chat) {
+            Ok(resource) => mcp::decide(&policy, scope, &resource, Need::Reply),
+            Err(_) => Decision::Blocked,
+        }
     }
 
     /// Writes one change to the state file and shows the result. Demo mode writes nothing.
@@ -689,6 +757,12 @@ fn chat_key(id: &str) -> Option<String> {
     }
 }
 
+/// The key of a chat the AI may be allowed to answer by itself: not a channel, and not the user's
+/// own notes, where there is nobody to answer.
+fn reply_key(id: &str) -> Option<String> {
+    chat_key(id).filter(|key| conversation_kind(key, None) != ConversationKind::Notes)
+}
+
 /// The key of a conversation the chip talks about: a chat or a channel (a channel thread is its
 /// channel). An id of an unknown kind has none.
 fn conversation_key(id: &str) -> Option<String> {
@@ -725,6 +799,7 @@ fn level_name(level: Level) -> &'static str {
     match level {
         Level::Read => READ,
         Level::ReadDraft => READ_DRAFT,
+        Level::ReadReply => READ_REPLY,
     }
 }
 
@@ -925,6 +1000,15 @@ mod tests {
         assert_eq!(p("connect-setup-desktop", ""), Some(C::ConnectSetupDesktop));
         assert_eq!(p("explainer-confirm", ""), Some(C::ExplainerConfirm));
         assert_eq!(p("explainer-cancel", ""), Some(C::ExplainerCancel));
+        assert_eq!(
+            p("auto-explainer-confirm", ""),
+            Some(C::AutoExplainerConfirm)
+        );
+        assert_eq!(p("auto-explainer-cancel", ""), Some(C::AutoExplainerCancel));
+        assert_eq!(
+            p("set-level", &format!("{CHAT}\tread_reply")),
+            Some(C::SetLevel(CHAT.into(), Some(Level::ReadReply)))
+        );
         assert_eq!(p("team-channels", TEAM), Some(C::TeamChannels(TEAM.into())));
         assert_eq!(p("team-channels-confirm", ""), Some(C::TeamChannelsConfirm));
         assert_eq!(p("team-channels-cancel", ""), Some(C::TeamChannelsCancel));
@@ -1707,7 +1791,7 @@ mod tests {
         assert!(ai_store(&w).get_explainer_open());
         e.mcp_access_cmd(McpAccessCmd::ExplainerConfirm);
         assert_eq!(level_of(&e, CHAT), Some(Level::Read));
-        assert!(e.explainer_seen());
+        assert!(e.explainer_seen(KV_EXPLAINER));
         // Answered: the next change is written at once.
         ai_store(&w).set_explainer_open(false);
         set(&e, GROUP, Some(Level::ReadDraft));
@@ -1720,7 +1804,7 @@ mod tests {
         let (e, w, _dir) = work_engine();
         set(&e, CHAT, Some(Level::Read));
         e.mcp_access_cmd(McpAccessCmd::ExplainerCancel);
-        assert!(!e.explainer_seen());
+        assert!(!e.explainer_seen(KV_EXPLAINER));
         assert_eq!(level_of(&e, CHAT), None);
         ai_store(&w).set_explainer_open(false);
         set(&e, CHAT, Some(Level::Read));
@@ -1728,10 +1812,90 @@ mod tests {
     }
 
     #[test]
+    fn replying_by_itself_has_an_explanation_of_its_own() {
+        let (e, w, _d) = work_engine();
+        see_explainer(&e);
+        set(&e, CHAT, Some(Level::ReadReply));
+        assert_eq!(level_of(&e, CHAT), None, "nothing before the answer");
+        assert!(ai_store(&w).get_reply_explainer_open());
+        assert!(!ai_store(&w).get_explainer_open());
+        // Cancel changes nothing, and the next pick asks again.
+        ai_store(&w).set_reply_explainer_open(false);
+        e.mcp_access_cmd(McpAccessCmd::AutoExplainerCancel);
+        assert_eq!(level_of(&e, CHAT), None);
+        e.mcp_access_cmd(McpAccessCmd::AutoExplainerConfirm);
+        assert_eq!(level_of(&e, CHAT), None, "the change was dropped");
+    }
+
+    #[test]
+    fn turning_on_replies_writes_the_level_and_asks_only_once() {
+        let (e, w, _d) = work_engine();
+        see_explainer(&e);
+        set(&e, CHAT, Some(Level::ReadReply));
+        ai_store(&w).set_reply_explainer_open(false);
+        e.mcp_access_cmd(McpAccessCmd::AutoExplainerConfirm);
+        assert_eq!(level_of(&e, CHAT), Some(Level::ReadReply));
+        set(&e, GROUP, Some(Level::ReadReply));
+        assert_eq!(level_of(&e, GROUP), Some(Level::ReadReply));
+        assert!(!ai_store(&w).get_reply_explainer_open(), "answered once");
+        // The controls name it.
+        e.mcp_access_cmd(McpAccessCmd::Open(CHAT.into()));
+        assert_eq!(ai_store(&w).get_target_level(), READ_REPLY);
+    }
+
+    #[test]
+    fn the_general_explainer_comes_before_the_one_about_replies() {
+        let (e, w, _d) = work_engine();
+        set(&e, CHAT, Some(Level::ReadReply));
+        assert!(ai_store(&w).get_explainer_open());
+        assert!(!ai_store(&w).get_reply_explainer_open());
+        ai_store(&w).set_explainer_open(false);
+        e.mcp_access_cmd(McpAccessCmd::ExplainerConfirm);
+        assert!(ai_store(&w).get_reply_explainer_open());
+        assert_eq!(level_of(&e, CHAT), None, "the second one is still open");
+        e.mcp_access_cmd(McpAccessCmd::AutoExplainerConfirm);
+        assert_eq!(level_of(&e, CHAT), Some(Level::ReadReply));
+    }
+
+    #[test]
+    fn cancelling_the_general_explainer_drops_a_reply_level_too() {
+        let (e, w, _d) = work_engine();
+        set(&e, CHAT, Some(Level::ReadReply));
+        e.mcp_access_cmd(McpAccessCmd::ExplainerCancel);
+        assert!(!ai_store(&w).get_reply_explainer_open());
+        assert_eq!(level_of(&e, CHAT), None);
+    }
+
+    #[test]
+    fn the_other_levels_never_ask_about_replies() {
+        let (e, w, _d) = work_engine();
+        see_explainer(&e);
+        for level in [Some(Level::Read), Some(Level::ReadDraft), None] {
+            set(&e, CHAT, level);
+            assert_eq!(level_of(&e, CHAT), level);
+        }
+        assert!(!ai_store(&w).get_reply_explainer_open());
+    }
+
+    #[test]
+    fn a_channel_and_the_notes_never_take_the_reply_level() {
+        let (e, w, _d) = work_engine();
+        see_explainer(&e);
+        let thread = format!("{CHANNEL};messageid=1");
+        for id in [CHANNEL, thread.as_str(), "48:notes"] {
+            set(&e, id, Some(Level::ReadReply));
+            assert_eq!(level_of(&e, id), None, "{id}");
+        }
+        assert!(!ai_store(&w).get_reply_explainer_open(), "not even asked");
+        // A meeting's chat is a chat.
+        assert!(reply_key("19:meeting_abc@thread.v2").is_some());
+    }
+
+    #[test]
     fn a_confirm_with_nothing_pending_writes_nothing() {
         let (e, _w, _dir) = work_engine();
         e.mcp_access_cmd(McpAccessCmd::ExplainerConfirm);
-        assert!(e.explainer_seen());
+        assert!(e.explainer_seen(KV_EXPLAINER));
         assert!(!mcp::file_path(&e.mcp_files().unwrap().paths.config_dir).exists());
     }
 

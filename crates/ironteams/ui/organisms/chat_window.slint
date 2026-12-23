@@ -10,6 +10,7 @@ import { ChatColumn } from "chat_column.slint";
 import { Composer } from "composer.slint";
 import { ComposerAppsOverlay } from "composer_apps.slint";
 import { ComposeStore } from "../stores/compose_store.slint";
+import { AiAccessStore } from "ai_access.slint";
 import { ReactionCard } from "reaction_card.slint";
 import { ReactionHover } from "../atoms/reaction_hover.slint";
 import { MsgSelect } from "../stores/msg_select_store.slint";
@@ -73,7 +74,7 @@ export component ChatWindow inherits Window {
     default-font-family: Theme.font-ui;
 
     // The box has the keyboard: what is typed there clears a selection across messages.
-    property <bool> typing;
+    out property <bool> typing;
     // The window's keys for a selection across messages (`MsgSelect`): Ctrl+C copies it, Esc
     // clears it, typing in the box clears it. The main window's are in `AppKeys`.
     FocusScope {
@@ -105,6 +106,7 @@ export component ChatWindow inherits Window {
             ai-available: root.ai-available;
             ai-level: root.ai-level;
             ai-paused-text: root.ai-paused-text;
+            ai-replies: AiAccessStore.can-reply(root.conv-id);
             ai-set-level(l) => { root.ai-set-level(l); }
             Composer {
                 vertical-stretch: 0;

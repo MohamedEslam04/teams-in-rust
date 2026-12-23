@@ -342,6 +342,7 @@ export component ItemMenu inherits Rectangle {
                 c: root.c;
                 compact: true;
                 level: AiAccessStore.target-level;
+                replies: !root.data.channel && AiAccessStore.can-reply(root.data.id);
                 picked(l) => {
                     AiAccessStore.command("set-level", root.data.id + "\u{9}" + l);
                     root.done();

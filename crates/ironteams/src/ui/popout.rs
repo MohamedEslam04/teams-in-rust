@@ -642,6 +642,18 @@ pub(crate) fn set_draft(conv: &str, text: &str) {
     });
 }
 
+/// Whether the pop-out window's box, when it shows `conv`, has text or the keyboard; `None` when
+/// it does not show it.
+pub(crate) fn box_in_use(conv: &str) -> Option<bool> {
+    let mut found = None;
+    with_popout(|cw| {
+        if cw.get_conv_id().as_str() == conv {
+            found = Some(!cw.get_draft().is_empty() || cw.get_typing());
+        }
+    });
+    found
+}
+
 /// Puts the line of an image into the pop-out window's box at its cursor when it shows `conv`
 /// (`UiHandle::insert_inline_image`), as the main window's box does; false when it does not.
 pub(crate) fn insert_inline_image(conv: &str, slot: u32) -> bool {

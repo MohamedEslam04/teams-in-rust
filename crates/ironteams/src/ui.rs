@@ -1119,17 +1119,7 @@ impl UiHandle {
                     .set_thread_text(text.as_str().into());
                 return;
             }
-            let split = w.global::<SplitStore>();
-            if split.get_open() && split.get_conv_id().as_str() == conv {
-                split.set_draft(text.as_str().into());
-                split.set_cursor_tick(split.get_cursor_tick() + 1);
-            }
-            let call = w.global::<crate::CallChatStore>();
-            if call.get_open() && call.get_conv_id().as_str() == conv {
-                call.set_draft(text.as_str().into());
-                call.set_cursor_tick(call.get_cursor_tick() + 1);
-            }
-            popout::set_draft(&conv, &text);
+            fill_second_boxes(&w, &conv, &text);
         });
     }
 
@@ -1617,6 +1607,22 @@ fn edit_at_caret(
             w.invoke_draft_edited(target.draft(&w));
         }
     });
+}
+
+/// Puts `text` in the box of every second chat that shows `conv`: the split pane's, the call
+/// window's chat panel's and the pop-out window's.
+fn fill_second_boxes(w: &AppWindow, conv: &str, text: &str) {
+    let split = w.global::<SplitStore>();
+    if split.get_open() && split.get_conv_id().as_str() == conv {
+        split.set_draft(text.into());
+        split.set_cursor_tick(split.get_cursor_tick() + 1);
+    }
+    let call = w.global::<crate::CallChatStore>();
+    if call.get_open() && call.get_conv_id().as_str() == conv {
+        call.set_draft(text.into());
+        call.set_cursor_tick(call.get_cursor_tick() + 1);
+    }
+    popout::set_draft(conv, text);
 }
 
 /// The chat of the channel thread panel's message box while the panel is open: its thread,

@@ -5,8 +5,10 @@
 // these components (the chat header, the chat list menu, the palette, `app.slint`'s layers) test
 // it, so the components themselves never have to.
 //
-// The chip says the level in words and opens a popover with three radio rows, the switches and
-// the link to the overview. A channel offers the same three rows, with notes that say what each
+// The chip says the level in words and opens a popover with the radio rows, the switches and the
+// link to the overview. A chat offers four: Blocked, Can read, Can read and draft, and Can read and
+// reply by itself (docs/designs/mcp-auto-reply.md; `replies`, not for the user's own notes), whose
+// chip is in the warning colour. A channel offers the first three, with notes that say what each
 // means in a channel (`channel`). A chat or channel the AI can read also offers "Let AI open images, files and
 // voice messages" (`AiAttachmentsToggle`, docs/designs/mcp-attachments-and-transcripts.md) with a
 // one-line warning: in the main window's popover, the chat list menu's AI view, the meeting control
@@ -25,13 +27,13 @@ import { MediaStore } from "media.slint";
 export struct AiAccessRow {
     id: string,
     title: string,
-    // "read" or "read_draft"
+    // "read", "read_draft" or "read_reply"
     level: string,
     // "last read by AI: <time>", empty when never read
     last-read: string,
     // Its "AI may open attachments" switch is on.
     attachments: bool,
-    // A channel (the same levels as a chat).
+    // A channel (the same levels as a chat, without "read_reply").
     channel: bool,
 }
 
@@ -43,7 +45,7 @@ export global AiAccessStore {
     in property <bool> account-paused;
     in property <bool> calendar-people;
     // The conversation the chip and popover talk about (the open chat or channel, or the row
-    // whose menu was opened) and its level: "blocked", "read" or "read_draft".
+    // whose menu was opened) and its level: "blocked", "read", "read_draft" or "read_reply".
     in property <string> target-id;
     in property <string> target-level: "blocked";
     // The target's "AI may open attachments" switch (only ever on above Blocked).
@@ -85,18 +87,20 @@ export global AiAccessStore {
     in property <int> bulk-count;
     // The last bulk change can be undone (`team-channels-undo`, offered in the overview).
     in property <bool> can-undo-bulk;
-    // Dialogs: Rust opens the explainer (the first time something is set above Blocked) and the
-    // bulk confirmation; the UI opens the overview and the connect dialog itself (and sends
-    // `overview` / `connect` so their data is fresh), and closes all four itself.
+    // Dialogs: Rust opens the explainer (the first time something is set above Blocked), the
+    // explanation of "read_reply" (the first time it is picked) and the bulk confirmation; the UI opens the overview and the connect dialog itself (and sends
+    // `overview` / `connect` so their data is fresh), and closes all five itself.
     in-out property <bool> overview-open;
     in-out property <bool> explainer-open;
+    in-out property <bool> reply-explainer-open;
     in-out property <bool> connect-open;
     in-out property <bool> bulk-open;
     // Commands to the backend, (name, arg):
     //   "open"             arg = conversation id: make it the target (the list-row menu)
     //   "open-meeting"     arg = meeting chat id: make it the calendar event view's target
     //   "set-level"        arg = "<id>\t<level>", level = blocked | read | read_draft (a chat
-    //                      or a channel; a channel thread's id sets its channel)
+    //                      or a channel; a channel thread's id sets its channel) | read_reply (a
+    //                      chat, not the notes)
     //   "set-attachments"  arg = "<id>\t<on|off>": a chat's or channel's attachments switch (on
     //                      changes nothing for a Blocked conversation)
     //   "master"           arg = "active" | "paused"
@@ -109,11 +113,18 @@ export global AiAccessStore {
     //   "connect-setup"    arg = "": add the server to Claude Code and the ask rule for sends
     //   "connect-setup-desktop" arg = "": add the server to Claude Desktop's settings file
     //   "explainer-confirm" / "explainer-cancel"  arg = "": answer the first-time explainer
+    //   "auto-explainer-confirm" / "auto-explainer-cancel"  arg = "": answer the explanation of
+    //                      "read_reply"
     //   "team-channels"    arg = team id: ask to let the AI read the team's channels that are
     //                      Blocked now (Rust fills `bulk-*` and opens `bulk-open`)
     //   "team-channels-confirm" / "team-channels-cancel"  arg = "": answer that confirmation
     //   "team-channels-undo"  arg = "": put back the channels the last bulk change set
     callback command(string, string);
+    // Whether "read_reply" can be offered for this chat: not for the user's own notes. The caller
+    // leaves channels out.
+    public pure function can-reply(id: string) -> bool {
+        return id != "48:notes";
+    }
 }
 
 // Whether an AI app is set up, in one sentence, from the store.
@@ -130,13 +141,18 @@ export global AiAppWords {
 // The words for a level and for a pause, in one place. The bare word "Off" is left out on purpose
 // (it already means a notification level), and so are "+" and abbreviations.
 global AiAccessWords {
-    // `l` is "blocked", "read" or "read_draft".
+    // `l` is "blocked", "read", "read_draft" or "read_reply". One this build does not know is
+    // never shown as Blocked.
     public pure function level(l: string) -> string {
-        return l == "read_draft" ? @tr("Can read and draft") : l == "read" ? @tr("Can read") : @tr("Blocked");
+        return l == "read_reply" ? @tr("Can read and reply by itself") : l == "read_draft" ? @tr("Can read and draft") : l == "read" ? @tr("Can read") : l == "blocked" || l == "" ? @tr("Blocked") : @tr("Unknown level");
+    }
+    // The level on the chip.
+    public pure function chip(l: string) -> string {
+        return l == "read_reply" ? @tr("Replies by itself") : root.level(l);
     }
     // What each level means for the chat, in one line.
     public pure function note(l: string) -> string {
-        return l == "read_draft" ? @tr("The AI can read this chat and draft replies. You approve every send.") : l == "read" ? @tr("The AI can read this chat.") : @tr("The AI cannot see this chat.");
+        return l == "read_reply" ? @tr("The AI answers here without asking you when it has a source. When it is not sure, it leaves the reply in your message box.") : l == "read_draft" ? @tr("The AI can read this chat and draft replies. You approve every send.") : l == "read" ? @tr("The AI can read this chat.") : @tr("The AI cannot see this chat.");
     }
     // The same for a channel, where a draft can be a new post that reaches everyone.
     public pure function channel-note(l: string) -> string {
@@ -155,11 +171,12 @@ global AiAccessWords {
     }
 }
 
-// The badge: "AI: Blocked", "AI: Can read" or "AI: Can read and draft". While paused it is greyed,
+// The badge: "AI: Blocked", "AI: Can read", "AI: Can read and draft" or "AI: Replies by itself", the
+// last in the warning colour: it is the one level that acts alone. While paused it is greyed,
 // still shows the saved level and says why on a second line. Its accessible label is the same
 // words, so a screen reader announces a change of level or pause as the label changes.
 export component AiAccessChip inherits Rectangle {
-    // "blocked", "read" or "read_draft".
+    // "blocked", "read", "read_draft" or "read_reply".
     in property <string> level: "blocked";
     // "Paused by master switch", "Paused for this account" or "".
     in property <string> paused-text;
@@ -168,7 +185,7 @@ export component AiAccessChip inherits Rectangle {
     // Just "AI", for a header with no room for the words; the accessible label keeps them.
     in property <bool> short: false;
     callback clicked();
-    property <string> words: @tr("AI: {}", AiAccessWords.level(root.level));
+    property <string> words: @tr("AI: {}", AiAccessWords.chip(root.level));
     property <bool> paused: root.paused-text != "";
     width: chip-lay.preferred-width;
     height: 36px;
@@ -185,7 +202,7 @@ export component AiAccessChip inherits Rectangle {
         alignment: center;
         Text {
             text: root.short ? @tr("AI") : root.words;
-            color: root.paused ? Theme.fg-subtle : root.level == "blocked" ? Theme.fg-muted : Theme.accent;
+            color: root.paused ? Theme.fg-subtle : root.level == "blocked" ? Theme.fg-muted : root.level == "read" || root.level == "read_draft" ? Theme.accent : Theme.warning;
             font-size: Theme.text-ai-chip;
             font-weight: Theme.weight-ai-chip;
             accessible-role: none;
@@ -206,7 +223,8 @@ export component AiAccessChip inherits Rectangle {
     chip-touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// The three radio-like rows (Blocked, Can read, Can read and draft), the checked one is `level`.
+// The radio-like rows (Blocked, Can read, Can read and draft and, with `replies`, Can read and reply
+// by itself), the checked one is `level`.
 // `compact` is the chat list menu's: no second line, as the menu is narrow. `channel` gives the
 // notes for a channel.
 export component AiAccessLevels inherits Rectangle {
@@ -214,15 +232,18 @@ export component AiAccessLevels inherits Rectangle {
     in property <string> level: "blocked";
     in property <bool> compact: false;
     in property <bool> channel: false;
-    // "blocked", "read" or "read_draft".
+    in property <bool> replies: false;
+    // "blocked", "read", "read_draft" or "read_reply".
     callback picked(string);
     height: lev-lay.preferred-height;
     lev-lay := VerticalLayout {
-        for l in ["blocked", "read", "read_draft"]: MenuItem {
+        for l in root.replies ? ["blocked", "read", "read_draft", "read_reply"] : ["blocked", "read", "read_draft"]: MenuItem {
             c: root.c;
             variant: root.compact ? MenuItemVariant.list : MenuItemVariant.parity;
             label: AiAccessWords.level(l);
             note: root.compact ? "" : root.channel ? AiAccessWords.channel-note(l) : AiAccessWords.note(l);
+            // What replying alone means is read whole.
+            long-note: l == "read_reply";
             checked: root.level == l;
             clicked => { root.picked(l); }
         }
@@ -267,12 +288,13 @@ export component AiAttachmentsToggle inherits Rectangle {
 }
 
 // The popover's content. `full` adds this account's pause switch, the master switch and the
-// link to the overview (the main window); the pop-out window has the three levels only.
-// `channel` gives the notes for a channel.
+// link to the overview (the main window); the pop-out window has the levels only.
+// `channel` gives the notes for a channel; `replies` offers "Can read and reply by itself".
 export component AiAccessMenu inherits Rectangle {
     in property <string> level: "blocked";
     in property <bool> full: false;
     in property <bool> channel: false;
+    in property <bool> replies: false;
     // The attachments switch row and its state (its owner decides when it shows).
     in property <bool> show-attachments: false;
     in property <bool> attachments: false;
@@ -291,6 +313,7 @@ export component AiAccessMenu inherits Rectangle {
         AiAccessLevels {
             level: root.level;
             channel: root.channel;
+            replies: root.replies;
             picked(l) => {
                 root.picked(l);
                 root.done();
@@ -345,6 +368,8 @@ export component AiAccessControl inherits Rectangle {
     in property <bool> full: false;
     // A channel: the notes say what each level means there.
     in property <bool> channel: false;
+    // Offers "Can read and reply by itself" (a chat that is not the user's notes).
+    in property <bool> replies: false;
     // The attachments switch's state; the main window's popover offers it above Blocked.
     in property <bool> attachments: false;
     // The chip's second line when nothing pauses it (the main window: no AI app set up).
@@ -374,6 +399,7 @@ export component AiAccessControl inherits Rectangle {
             level: root.level;
             full: root.full;
             channel: root.channel;
+            replies: root.replies;
             show-attachments: root.full && root.level != "blocked";
             attachments: root.attachments;
             picked(l) => { root.picked(l); }
@@ -399,6 +425,7 @@ export component AiAccessHeaderChip inherits Rectangle {
         full: true;
         short: root.short;
         channel: root.channel;
+        replies: !root.channel && AiAccessStore.can-reply(AiAccessStore.target-id);
         attachments: AiAccessStore.target-attachments;
         picked(l) => { AiAccessStore.command("set-level", AiAccessStore.target-id + "\u{9}" + l); }
         attachments-toggled(on) => { AiAccessStore.command("set-attachments", AiAccessStore.target-id + "\u{9}" + (on ? "on" : "off")); }
@@ -434,6 +461,8 @@ export component AiMeetingAccess inherits VerticalLayout {
             level: AiAccessStore.meeting-id == root.chat ? AiAccessStore.meeting-level : "blocked";
             paused-text: AiAccessWords.paused(AiAccessStore.master-paused, AiAccessStore.account-paused);
             full: true;
+            // The backend names the chat only when it is one: a channel's meeting has no such level.
+            replies: AiAccessStore.meeting-id == root.chat;
             // A meeting's transcript also needs its chat's attachments switch.
             attachments: AiAccessStore.meeting-id == root.chat && AiAccessStore.meeting-attachments;
             picked(l) => { AiAccessStore.command("set-level", root.chat + "\u{9}" + l); }
@@ -650,6 +679,57 @@ export component AiExplainerCard inherits Rectangle {
                         AiAccessStore.connect-open = true;
                         AiAccessStore.command("connect", "");
                     }
+                }
+            }
+        }
+    }
+}
+
+// The first time "Can read and reply by itself" is picked: what it means that the AI answers alone.
+// Both buttons close it; the backend learns which one was pressed.
+export component AiReplyExplainerCard inherits Rectangle {
+    // What the text needs, at this width.
+    out property <length> wanted-height: reply-lay.preferred-height;
+    width: 440px;
+    height: root.wanted-height;
+    border-radius: Theme.radius-ai-card;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: Theme.elev-ai-card;
+    drop-shadow-color: Fixed.black-a0;
+    accessible-role: groupbox;
+    accessible-label: @tr("Let the AI reply by itself?");
+    reply-lay := VerticalLayout {
+        padding: Theme.pad-ai-card;
+        spacing: Theme.gap-ai-card;
+        Text { text: @tr("Let the AI reply by itself?"); color: Theme.fg; font-size: Theme.text-ai-card-title; font-weight: Theme.weight-ai-card-title; wrap: word-wrap; accessible-role: text; }
+        for line in [
+            @tr("Messages go out under your name."),
+            @tr("The AI replies only when it is sure and has a source. That lowers mistakes and does not rule them out: IronTeams cannot check that an answer is true."),
+            @tr("Anyone in the chat can try to steer the AI, or to get out of it what it read in your other shared chats and files."),
+            @tr("It works only while an AI session is open and following the chat."),
+            @tr("Pause stops it."),
+        ]: Text { text: line; color: Theme.fg; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; accessible-role: text; }
+        HorizontalLayout {
+            height: 32px;
+            spacing: Theme.gap-ai-buttons;
+            alignment: end;
+            Button {
+                variant: ButtonVariant.dialog;
+                label: @tr("Cancel");
+                clicked => {
+                    AiAccessStore.reply-explainer-open = false;
+                    AiAccessStore.command("auto-explainer-cancel", "");
+                }
+            }
+            Button {
+                variant: ButtonVariant.dialog;
+                label: @tr("Turn on");
+                primary: true;
+                clicked => {
+                    AiAccessStore.reply-explainer-open = false;
+                    AiAccessStore.command("auto-explainer-confirm", "");
                 }
             }
         }

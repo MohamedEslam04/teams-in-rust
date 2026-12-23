@@ -35,6 +35,8 @@ export global SplitStore {
     in-out property <int> scroll-tick;
     // Bumped to put the keyboard focus in the pane's box.
     in-out property <int> focus-tick;
+    // The pane's box has the keyboard (a held AI reply is not put in it then).
+    in-out property <bool> box-focused;
     // The pane's width as the divider left it; 0 is half the room.
     in-out property <length> width: 0px;
     // The pane was clicked last (or its box has the focus): Esc and Alt+Shift+R go to it.

@@ -87,7 +87,7 @@ export component AppKeys inherits FocusScope {
     property <bool> dialog-open: PeopleStore.leave-confirm != "" || ChatHeaderStore.remove-history != ""
         || FindStore.tab-add-open || ListStore.dialog != "" || RemindStore.open || MeetingOptionsStore.open
         || SaveFormatStore.open || DriveStore.dialog != "" || TeamsStore.dialog != ""
-        || AiAccessStore.overview-open || AiAccessStore.connect-open || AiAccessStore.bulk-open || AiAccessStore.explainer-open
+        || AiAccessStore.overview-open || AiAccessStore.connect-open || AiAccessStore.bulk-open || AiAccessStore.explainer-open || AiAccessStore.reply-explainer-open
         || CalStore.modal != "" || CalForm.open;
     changed dialog-open => {
         if !self.dialog-open && !PaletteStore.open && !SettingsStore.open {

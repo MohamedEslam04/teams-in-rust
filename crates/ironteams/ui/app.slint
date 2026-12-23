@@ -163,7 +163,7 @@ import { MessagePane } from "organisms/message_pane.slint";
 import { ProfileCardLayer, ParticipantsLayer, ForwardLayer, ReactionPickerLayer, SeenByLayer, MessageMenuLayer } from "organisms/chat_overlays.slint";
 import { AppKeys } from "organisms/app_keys.slint";
 import { NoticeBanner } from "organisms/notice_banner.slint";
-import { DrivePickerLayer, SaveFormatLayer, SectionDialogLayer, RemindLayer, MeetingOptionsLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer, AiOverviewLayer, AiExplainerLayer, AiConnectLayer, AiBulkLayer } from "organisms/app_dialogs.slint";
+import { DrivePickerLayer, SaveFormatLayer, SectionDialogLayer, RemindLayer, MeetingOptionsLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer, AiOverviewLayer, AiExplainerLayer, AiReplyExplainerLayer, AiConnectLayer, AiBulkLayer } from "organisms/app_dialogs.slint";
 import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
@@ -1334,6 +1334,7 @@ export component AppWindow inherits Window {
                             ai-available: SplitStore.ai-available;
                             ai-level: SplitStore.ai-level;
                             ai-paused-text: SplitStore.ai-paused-text;
+                            ai-replies: AiAccessStore.can-reply(SplitStore.conv-id);
                             ai-set-level(l) => { AiAccessStore.command("set-level", SplitStore.conv-id + "\u{9}" + l); }
                             react(id, k) => { root.react(id, k); }
                             open-url(u) => { root.open-url(u); }
@@ -1358,10 +1359,12 @@ export component AppWindow inherits Window {
                                 recent-emoji: root.recent-emoji;
                                 pending-attachments: ComposeStore.in-use == "split" ? root.pending-attachments : [];
                                 init => {
+                                    SplitStore.box-focused = false;
                                     if SplitStore.active { SplitStore.focus-tick += 1; }
                                 }
                                 used => { root.use-box("split", SplitStore.conv-id); }
                                 input-focus(f) => {
+                                    SplitStore.box-focused = f;
                                     if f { SplitStore.active = true; }
                                 }
                                 set-enter-sends(on) => { root.set-enter-sends(on); }
@@ -1620,7 +1623,7 @@ export component AppWindow inherits Window {
         height: root.height;
     }
 
-    // AI access: the explainer is last, so it covers the others. The bulk confirmation comes
+    // AI access: the explainers are last, so they cover the others. The bulk confirmation comes
     // from the Team menu, which the Teams page (z 40) also shows, so it and the explainer it may
     // lead to sit over that page, like the Teams dialogs (z 50).
     // Above the settings page (z 60): Settings › Privacy › AI apps opens them too.
@@ -1643,6 +1646,12 @@ export component AppWindow inherits Window {
     }
 
     if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.explainer-open: AiExplainerLayer {
+        z: 51;
+        width: root.width;
+        height: root.height;
+    }
+
+    if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.reply-explainer-open: AiReplyExplainerLayer {
         z: 51;
         width: root.width;
         height: root.height;
@@ -1955,7 +1964,8 @@ export component AppWindow inherits Window {
             skin-tone <=> root.skin-tone;
             recent-emoji: root.recent-emoji;
             pending-attachments: ComposeStore.in-use == "call" ? root.pending-attachments : [];
-            init => { CallChatStore.focus-tick += 1; }
+            init => { CallChatStore.box-focused = false; CallChatStore.focus-tick += 1; }
+            input-focus(f) => { CallChatStore.box-focused = f; }
             used => { root.use-box("call", CallChatStore.conv-id); }
             set-enter-sends(on) => { root.set-enter-sends(on); }
             paste-image => { root.paste-image(); }

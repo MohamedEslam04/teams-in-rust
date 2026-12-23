@@ -59,6 +59,7 @@ pub(crate) mod ffmpeg_tool;
 mod find;
 mod gifs;
 mod group_avatar;
+mod held_replies;
 mod in_order;
 pub(crate) mod inflight;
 mod lists;
@@ -956,6 +957,7 @@ impl Engine {
         }
         // "Waiting on me" runs for every account kind (Teams free counts in the default hours).
         self.start_waiting();
+        self.start_held_replies();
         if on(S::MuteExpiry) {
             self.start_mute_expiry();
         }

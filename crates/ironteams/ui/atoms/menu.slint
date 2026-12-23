@@ -102,6 +102,8 @@ export component MenuItem inherits Rectangle {
     in property <string> keys;
     // `parity`: a second line.
     in property <string> note;
+    // `parity`: the note takes two lines instead of being cut.
+    in property <bool> long-note: false;
     // `calendar`, `kit`: the text on the right when not checked.
     in property <string> hint;
     // `calendar`: the label colour.
@@ -129,7 +131,7 @@ export component MenuItem inherits Rectangle {
     property <bool> mirrored: Theme.rtl;
     property <length> base-height: root.variant == MenuItemVariant.icon ? 36px
         : root.variant == MenuItemVariant.spell || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.calendar ? 30px
-        : root.variant == MenuItemVariant.parity && root.note != "" ? 44px
+        : root.variant == MenuItemVariant.parity && root.note != "" ? (root.long-note ? 60px : 44px)
         : 32px;
 
     // The row grows with the text size (Settings > Accessibility), never below its own height.
@@ -195,6 +197,7 @@ export component MenuItem inherits Rectangle {
                     text: root.note;
                     color: root.c.fg-subtle;
                     font-size: Theme.text-menu-note;
+                    wrap: root.long-note ? word-wrap : no-wrap;
                     horizontal-alignment: root.mirrored ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                     overflow: elide;
                     accessible-role: none;
