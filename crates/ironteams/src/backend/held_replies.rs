@@ -5,7 +5,8 @@
 //! The text goes into the chat's message box, answering the message it is about, only when that
 //! box is free: no text on screen, no draft saved or about to be, and not the box being typed in.
 //! Otherwise the user is only told that a reply waits in the AI session. Either way the file is
-//! then removed. Nothing here ever sends.
+//! then removed; it stays for the next look only when the draft could not be saved. Nothing here
+//! ever sends.
 //!
 //! A file of another account is that account's to take: it is left alone until it is too old. While
 //! AI access is paused nothing is placed, and a file whose chat left the level, or that the user
@@ -20,14 +21,23 @@ use crate::mcp_access_data::HeldBox;
 use crate::support::account_tag;
 use crate::support::quiet::{self, Decision, Incoming};
 use mcp::HeldReply;
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use store::MessageRow;
 
 const TICK: Duration = Duration::from_secs(10);
 
-/// How many of a chat's newest messages are looked at for an answer of the user's own.
-const RECENT: usize = 50;
+/// What became of a held reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Placed,
+    /// The box is in use: nothing was changed.
+    InUse,
+    /// The chat has no box on screen and its draft could not be saved: the text is nowhere yet.
+    NotSaved,
+}
 
 /// What the notice says: the title and the text.
 fn notice(name: &str, placed: bool) -> (String, &'static str) {
@@ -44,25 +54,37 @@ fn notice(name: &str, placed: bool) -> (String, &'static str) {
     }
 }
 
+fn save_draft(st: &store::Store, conv: &str, text: &str, reply: Option<&str>) -> store::Result<()> {
+    #[cfg(test)]
+    if tests::SAVE_FAILS.get() {
+        return Err(std::io::Error::other("the disk is full").into());
+    }
+    st.set_draft(conv, text, reply)
+}
+
 impl Engine {
     /// Starts looking for held replies (live accounts only).
     pub(super) fn start_held_replies(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
+            let mut offered = HashSet::new();
             loop {
                 tokio::time::sleep(TICK).await;
                 let Some(e) = weak.upgrade() else { break };
-                e.held_replies_tick(teams_proto::time::now_ms()).await;
+                e.held_replies_tick(teams_proto::time::now_ms(), &mut offered)
+                    .await;
             }
         });
     }
 
-    async fn held_replies_tick(self: &Arc<Self>, now_ms: i64) {
+    /// One look. `offered` holds the files already dealt with: one that could not be removed is
+    /// not offered a second time.
+    async fn held_replies_tick(self: &Arc<Self>, now_ms: i64, offered: &mut HashSet<PathBuf>) {
         let Some((data_dir, scope)) = self.held_replies_place() else {
             return;
         };
         for (path, held) in mcp::list_held(&data_dir) {
-            if now_ms - held.at_ms > mcp::HELD_MAX_AGE_MS {
+            if offered.contains(&path) || now_ms - held.at_ms > mcp::HELD_MAX_AGE_MS {
                 mcp::remove_held(&path);
                 continue;
             }
@@ -89,9 +111,14 @@ impl Engine {
                 mcp::remove_held(&path);
                 continue;
             }
-            // Removed first: whatever happens next, the same reply is never offered twice.
+            let outcome = self.place_held(&held, answered.as_ref()).await;
+            // The file is the only copy: it stays, and the next look tries again.
+            if outcome == Outcome::NotSaved {
+                continue;
+            }
             mcp::remove_held(&path);
-            let placed = self.place_held(&held, answered.as_ref()).await;
+            offered.insert(path);
+            let placed = outcome == Outcome::Placed;
             tracing::info!(conv = %held.chat_id, placed, "a reply the AI held back");
             self.notify_held(&held.chat_id, answered.as_ref(), placed);
         }
@@ -118,7 +145,7 @@ impl Engine {
         }
         let st = self.store.lock().unwrap();
         let sent = st
-            .messages_before(conv, None, RECENT)
+            .messages_around(conv, since, 0, usize::MAX)
             .unwrap_or_default()
             .iter()
             .any(|m| {
@@ -135,15 +162,19 @@ impl Engine {
     }
 
     /// Puts the reply in the chat's message box, or in its stored draft while no box shows the
-    /// chat. False when the box is in use: nothing was changed.
-    async fn place_held(&self, held: &HeldReply, answered: Option<&MessageRow>) -> bool {
+    /// chat.
+    async fn place_held(&self, held: &HeldReply, answered: Option<&MessageRow>) -> Outcome {
         // Text not saved yet counts as the draft it is about to be.
         self.flush_draft();
         let conv = held.chat_id.as_str();
+        let gone = self.view.lock().unwrap().reply_gone;
         let first = self.held_in_boxes(held, answered).await;
         if first == HeldBox::InUse {
-            return false;
+            return Outcome::InUse;
         }
+        // The user took the reply bar away as soon as it showed: the text stays, no target.
+        let cancelled = first == HeldBox::Placed && self.view.lock().unwrap().reply_gone != gone;
+        let reply = (!cancelled).then_some(held.answers_message_id.as_str());
         {
             let st = self.store.lock().unwrap();
             // The box was free a moment ago: what is there now is the user's.
@@ -152,12 +183,17 @@ impl Engine {
                 .ok()
                 .flatten()
                 .is_none_or(|d| d.text.is_empty())
-                && let Err(err) =
-                    st.set_draft(conv, &held.text, Some(held.answers_message_id.as_str()))
+                && let Err(err) = save_draft(&st, conv, &held.text, reply)
             {
                 tracing::warn!(%err, "saving a held reply as a draft failed");
                 if first == HeldBox::NotShown {
-                    return false;
+                    return Outcome::NotSaved;
+                }
+                // It is in the box: saved with the next flush, such as when the chat is left.
+                drop(st);
+                let mut v = self.view.lock().unwrap();
+                if v.draft_conv.as_deref() == Some(conv) {
+                    v.draft_dirty = true;
                 }
             }
         }
@@ -166,7 +202,7 @@ impl Engine {
         if first == HeldBox::NotShown && self.shows_chat(conv) {
             self.held_in_boxes(held, answered).await;
         }
-        true
+        Outcome::Placed
     }
 
     fn shows_chat(&self, conv: &str) -> bool {
@@ -186,7 +222,7 @@ impl Engine {
         }
         let bar = answered.map(|m| (self.sender_display_name(m), drafts::reply_preview(m)));
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let main = {
+        let (main, gone) = {
             let v = self.view.lock().unwrap();
             let main = v.current.as_deref() == Some(conv) && v.thread_root.is_none();
             // A message being edited or answered: the box is taken, even while it is empty.
@@ -196,20 +232,31 @@ impl Engine {
             // Queued under the lock: a chat opened next puts its own draft in the box after it.
             self.ui
                 .held_reply(conv.to_owned(), main, held.text.clone(), bar, tx);
-            main
+            (main, v.reply_gone)
         };
         let done = rx.await.unwrap_or(HeldBox::InUse);
         if done == HeldBox::Placed {
-            let mut v = self.view.lock().unwrap();
-            // Unless the user typed on since: that text is the newer one.
-            if v.draft_conv.as_deref() == Some(conv) && !v.draft_dirty {
-                v.draft_text = held.text.clone();
-            }
-            if main && v.current.as_deref() == Some(conv) && v.reply_to.is_none() {
-                v.reply_to = answered.cloned();
-            }
+            self.held_shown(held, answered, main, gone);
         }
         done
+    }
+
+    /// The boxes hold the reply now: the engine's own record of the open box follows. `gone` is
+    /// `View::reply_gone` from before: the user may have cancelled the reply bar since.
+    fn held_shown(&self, held: &HeldReply, answered: Option<&MessageRow>, main: bool, gone: u64) {
+        let conv = held.chat_id.as_str();
+        let mut v = self.view.lock().unwrap();
+        // Unless the user typed on since: that text is the newer one.
+        if v.draft_conv.as_deref() == Some(conv) && (!v.draft_dirty || v.draft_text.is_empty()) {
+            v.draft_text = held.text.clone();
+        }
+        if main
+            && v.current.as_deref() == Some(conv)
+            && v.reply_to.is_none()
+            && v.reply_gone == gone
+        {
+            v.reply_to = answered.cloned();
+        }
     }
 
     /// Tells the user, by the rules of any message of that chat: pause, quiet hours, Focus mode
@@ -328,6 +375,11 @@ mod tests {
     const NOW: i64 = ASKED + 60_000;
     const TEXT: &str = "I will check and tell you.";
 
+    thread_local! {
+        /// Saving a held reply as a draft fails.
+        pub(super) static SAVE_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
     struct T {
         e: Arc<Engine>,
         w: crate::AppWindow,
@@ -425,8 +477,70 @@ mod tests {
         }
 
         async fn tick(&self) {
-            self.e.held_replies_tick(NOW).await;
+            self.e.held_replies_tick(NOW, &mut HashSet::new()).await;
         }
+    }
+
+    #[tokio::test]
+    async fn a_reply_whose_draft_could_not_be_saved_waits_for_the_next_look() {
+        let t = T::new();
+        t.show(OTHER);
+        t.held(|_| {});
+        SAVE_FAILS.set(true);
+        t.tick().await;
+        assert_eq!((t.files(), t.draft()), (1, None), "kept, not lost");
+        SAVE_FAILS.set(false);
+        t.tick().await;
+        assert_eq!(t.draft().unwrap().0, TEXT);
+        assert_eq!(t.files(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_reply_in_the_box_whose_draft_could_not_be_saved_is_saved_later() {
+        let t = T::new();
+        t.show(CHAT);
+        t.held(|_| {});
+        SAVE_FAILS.set(true);
+        t.tick().await;
+        SAVE_FAILS.set(false);
+        assert_eq!(t.w.get_draft(), TEXT);
+        assert_eq!((t.files(), t.draft()), (0, None));
+        t.e.flush_draft();
+        assert_eq!(t.draft(), Some((TEXT.into(), Some(ASKED.to_string()))));
+    }
+
+    #[tokio::test]
+    async fn a_file_that_could_not_be_removed_is_not_offered_again() {
+        let t = T::new();
+        t.show(CHAT);
+        let mut offered = HashSet::new();
+        t.held(|_| {});
+        t.e.held_replies_tick(NOW, &mut offered).await;
+        assert_eq!(t.w.get_draft(), TEXT);
+        // The user empties the box; the same file is still there.
+        t.w.set_draft("".into());
+        t.e.clone().handle(super::super::Cmd::CancelReply).await;
+        t.e.clear_draft(CHAT);
+        t.held(|_| {});
+        t.e.held_replies_tick(NOW, &mut offered).await;
+        assert_eq!((t.w.get_draft().as_str(), t.draft()), ("", None));
+    }
+
+    #[tokio::test]
+    async fn a_reply_target_cancelled_while_it_was_placed_does_not_come_back() {
+        let t = T::new();
+        t.show(CHAT);
+        t.held(|_| {});
+        let held = mcp::list_held(&t.data()).remove(0).1;
+        let asked = t.e.store.lock().unwrap().message(&ASKED.to_string());
+        let asked = asked.unwrap().unwrap();
+        let gone = t.e.view.lock().unwrap().reply_gone;
+        // The bar shows and the user takes it away before the engine goes on.
+        t.e.clone().handle(super::super::Cmd::CancelReply).await;
+        t.e.held_shown(&held, Some(&asked), true, gone);
+        assert_eq!(t.e.reply_target_id(), None);
+        t.e.flush_draft();
+        assert_eq!(t.draft(), Some((TEXT.into(), None)), "the text stays");
     }
 
     #[tokio::test]
@@ -581,6 +695,19 @@ mod tests {
         t.tick().await;
         assert_eq!((t.w.get_draft().as_str(), t.draft()), ("", None));
         assert_eq!(t.files(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_answer_older_than_many_newer_messages_still_drops_it() {
+        let t = T::new();
+        t.show(CHAT);
+        t.message(&t.e.me.clone(), "Me", ASKED + 1);
+        for i in 0..60 {
+            t.message("8:orgid:karim", "Karim Nabil", ASKED + 2 + i);
+        }
+        t.held(|_| {});
+        t.tick().await;
+        assert_eq!((t.files(), t.draft()), (0, None));
     }
 
     #[test]

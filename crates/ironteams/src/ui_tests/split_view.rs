@@ -193,6 +193,23 @@ fn the_chat_header_menu_opens_the_chat_in_split_view_when_the_window_has_room() 
 }
 
 #[test]
+fn a_split_box_that_goes_with_the_keyboard_no_longer_counts_as_in_use() {
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    open_split(&h, BACKEND);
+    split_input(&h.app).mock_single_click(PointerEventButton::Left);
+    testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    let s = h.app.global::<SplitStore>();
+    assert!(s.get_box_focused());
+    resize(&h.app, 960.);
+    assert!(pane(&h.app).is_none());
+    testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    assert!(s.get_open(), "it comes back with the room");
+    assert!(!s.get_box_focused());
+}
+
+#[test]
 fn opening_it_in_a_narrow_window_says_to_make_the_window_wider() {
     let h = Harness::new();
     wire_media(&h);

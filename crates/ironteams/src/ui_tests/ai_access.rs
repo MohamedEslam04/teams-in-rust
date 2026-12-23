@@ -802,6 +802,45 @@ fn the_explanation_of_replying_says_the_risks_and_both_buttons_close_it() {
     }
 }
 
+#[test]
+fn the_explanation_of_replying_is_over_the_setup_the_first_explainer_opened() {
+    let h = open_chat("blocked");
+    let log = wire(&h.app);
+    let s = h.app.global::<AiAccessStore>();
+    s.set_connect_open(true);
+    s.set_reply_explainer_open(true);
+    click(&control(&h.app, "Turn on"));
+    assert!(!s.get_reply_explainer_open(), "the click reached it");
+    assert_eq!(*log.borrow(), ["auto-explainer-confirm "]);
+    assert!(s.get_connect_open(), "the setup is still there, under it");
+}
+
+#[test]
+fn the_buttons_of_the_explanation_stay_in_reach_in_a_short_window() {
+    let h = open_chat("blocked");
+    wire(&h.app);
+    let s = h.app.global::<AiAccessStore>();
+    s.set_reply_explainer_open(true);
+    let bottom = |e: &ElementHandle| e.absolute_position().y + e.size().height;
+    let height_of_card = |app: &AppWindow| {
+        ElementHandle::find_by_element_type_name(app, "AiReplyExplainerCard")
+            .next()
+            .expect("the card")
+            .size()
+            .height
+    };
+    let whole = height_of_card(&h.app);
+    assert!(whole > 250., "all the text shows when it fits: {whole}");
+    h.app.window().set_size(LogicalSize::new(1200., 220.));
+    assert!(height_of_card(&h.app) <= 204.);
+    for name in ["Cancel", "Turn on"] {
+        let b = control(&h.app, name);
+        assert!(bottom(&b) <= 220., "{name} ends at {}", bottom(&b));
+    }
+    click(&control(&h.app, "Turn on"));
+    assert!(!s.get_reply_explainer_open());
+}
+
 // ---- the explainer -----------------------------------------------------------------------
 
 #[test]

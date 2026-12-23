@@ -342,6 +342,9 @@ struct View {
     /// message a jump landed on.
     window: Window,
     reply_to: Option<MessageRow>,
+    /// How many times the reply target was cancelled or sent, so a held AI reply that is still
+    /// being placed does not put it back (`held_replies`).
+    reply_gone: u64,
     editing: Option<String>,
     /// The reply and forward quote blocks of the message being edited, as received: they stood
     /// before and after its own text, are not part of the composer text and go back unchanged.
@@ -1199,6 +1202,7 @@ impl Engine {
             Cmd::CancelReply => {
                 let mut v = self.view.lock().unwrap();
                 v.reply_to = None;
+                v.reply_gone += 1;
                 let was_editing = v.editing.take().is_some();
                 drop(v);
                 if was_editing {

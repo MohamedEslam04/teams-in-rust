@@ -427,8 +427,9 @@ write it) and callbacks:
 - `organisms/app_dialogs.slint`: the small dialogs over a scrim (leave, remove history, add a
   tab, leave a channel, reminders, section name, the OneDrive picker, and AI access: the
   overview, the first-time explainer, the explanation of "Can read and reply by itself", the
-  connect dialog and the Team menu's bulk confirmation; the explainers and the bulk confirmation
-  sit at z 51 and 50, over the Teams page that the Team menu also opens from).
+  connect dialog and the Team menu's bulk confirmation; the explainer and the bulk confirmation
+  sit at z 51 and 50, over the Teams page that the Team menu also opens from, and the explanation
+  at z 63, over the connect dialog that the explainer may open).
 - `organisms/ai_access.slint`: AI access (docs/designs/mcp-access-control.md): `AiAccessStore`
   (the contract with the backend), `AiAccessChip` (the header badge "AI: Blocked / Can read / Can
   read and draft / Replies by itself", the last in the warning colour, greyed with its reason when

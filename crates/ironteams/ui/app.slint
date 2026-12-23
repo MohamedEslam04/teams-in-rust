@@ -665,6 +665,15 @@ export component AppWindow inherits Window {
     property <length> pane-left: !root.single-pane && !root.page-shown && root.view != "search" ? Shell.win-x(root.width, root.conv-x, root.conv-w) : 0px;
     out property <bool> split-fits: Shell.split-fits(root.width, root.list-width);
     property <bool> split-shown: SplitStore.open && root.split-fits && root.view != "search";
+    // A message box that goes while it has the keyboard does not say so: its focus flag would stay
+    // on, and a held AI reply would find the box in use for good.
+    changed split-shown => {
+        if !root.split-shown { SplitStore.box-focused = false; }
+    }
+    property <bool> call-chat-shown: root.login-state == "ready" && CallStore.in-call-phase() && !CallStore.minimized && CallStore.panel == "chat" && !VideoFxStore.open && CallChatStore.open;
+    changed call-chat-shown => {
+        if !root.call-chat-shown { CallChatStore.box-focused = false; }
+    }
     property <length> split-width: Shell.split-width(root.width, root.list-width, SplitStore.width);
     // The panes right of the app bar, placed by `Shell` (stores/shell.slint) in content
     // coordinates: the chat list (`list-w` wide, the whole area while it has it alone), the
@@ -1219,6 +1228,8 @@ export component AppWindow inherits Window {
                                     important <=> root.important;
                                     urgent <=> root.urgent;
                                     in-use: ComposeStore.in-use == "main";
+                                    // The box before this one may have gone with the keyboard.
+                                    init => { root.composer-focused = false; }
                                     used => { root.use-box("main", ""); }
                                     input-focus(f) => {
                                         root.composer-focused = f;
@@ -1651,8 +1662,9 @@ export component AppWindow inherits Window {
         height: root.height;
     }
 
+    // Above the setup dialog, which the first explainer opens too when no AI app is set up.
     if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.reply-explainer-open: AiReplyExplainerLayer {
-        z: 51;
+        z: 63;
         width: root.width;
         height: root.height;
     }
@@ -1924,7 +1936,7 @@ export component AppWindow inherits Window {
     // The call's chat beside the stage (the call's Chat button): over the place the call window
     // leaves for it, below its top bar. The split pane's path: its box is the main composer,
     // which writes to this chat while it is the box in use (`ComposeStore` "call").
-    if root.login-state == "ready" && CallStore.in-call-phase() && !CallStore.minimized && CallStore.panel == "chat" && !VideoFxStore.open && CallChatStore.open: ChatColumn {
+    if root.call-chat-shown: ChatColumn {
         // Same width and top as the place the call window leaves for it (`CallStore.side-*`).
         width: max(320px, min(CallStore.side-width, root.content-width - 360px));
         x: Shell.win-x(root.width, root.content-width - self.width, self.width);

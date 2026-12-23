@@ -703,14 +703,27 @@ export component AiReplyExplainerCard inherits Rectangle {
     reply-lay := VerticalLayout {
         padding: Theme.pad-ai-card;
         spacing: Theme.gap-ai-card;
-        Text { text: @tr("Let the AI reply by itself?"); color: Theme.fg; font-size: Theme.text-ai-card-title; font-weight: Theme.weight-ai-card-title; wrap: word-wrap; accessible-role: text; }
-        for line in [
-            @tr("Messages go out under your name."),
-            @tr("The AI replies only when it is sure and has a source. That lowers mistakes and does not rule them out: IronTeams cannot check that an answer is true."),
-            @tr("Anyone in the chat can try to steer the AI, or to get out of it what it read in your other shared chats and files."),
-            @tr("It works only while an AI session is open and following the chat."),
-            @tr("Pause stops it."),
-        ]: Text { text: line; color: Theme.fg; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; accessible-role: text; }
+        // In a short window the text scrolls, so both buttons stay in reach.
+        reply-scroll := Flickable {
+            vertical-stretch: 1;
+            min-height: 0px;
+            preferred-height: reply-text.preferred-height;
+            viewport-height: reply-text.preferred-height;
+            reply-text := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: root.width - 2 * Theme.pad-ai-card;
+                spacing: Theme.gap-ai-card;
+                Text { text: @tr("Let the AI reply by itself?"); color: Theme.fg; font-size: Theme.text-ai-card-title; font-weight: Theme.weight-ai-card-title; wrap: word-wrap; accessible-role: text; }
+                for line in [
+                    @tr("Messages go out under your name."),
+                    @tr("The AI replies only when it is sure and has a source. That lowers mistakes and does not rule them out: IronTeams cannot check that an answer is true."),
+                    @tr("Anyone in the chat can try to steer the AI, or to get out of it what it read in your other shared chats and files."),
+                    @tr("It works only while an AI session is open and following the chat."),
+                    @tr("Pause stops it."),
+                ]: Text { text: line; color: Theme.fg; font-size: Theme.text-ai-explainer-line; wrap: word-wrap; accessible-role: text; }
+            }
+        }
         HorizontalLayout {
             height: 32px;
             spacing: Theme.gap-ai-buttons;
