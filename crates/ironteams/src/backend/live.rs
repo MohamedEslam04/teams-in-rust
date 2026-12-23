@@ -614,6 +614,293 @@ mod tests {
         assert!(arrive(&e, echo), "our own echo too");
     }
 
+    const TEAM: &str = "19:team@thread.tacv2";
+    const CHANNEL: &str = "19:channel@thread.tacv2";
+
+    /// An activity line of `conv` ("someone renamed the chat"), as the live link delivers it.
+    fn activity(conv: &str, at: i64, what: &str, content: &str) -> Message {
+        let mut m = group_message("");
+        m.id = at.to_string();
+        m.conversation_id = conv.into();
+        m.compose_ms = at;
+        m.message_type = format!("ThreadActivity/{what}");
+        m.content = content.into();
+        m
+    }
+
+    fn renamed_to(at: i64, name: &str) -> Message {
+        activity(
+            GROUP,
+            at,
+            "TopicUpdate",
+            &format!(
+                "<topicupdate><eventtime>{at}</eventtime><initiator>8:orgid:sara</initiator><value>{name}</value></topicupdate>"
+            ),
+        )
+    }
+
+    fn stored_title(e: &Engine, conv: &str) -> String {
+        let row = e.store.lock().unwrap().conversation(conv).unwrap();
+        row.unwrap().title
+    }
+
+    /// What the header of `conv` says, opened with the title `opened_as`.
+    fn header_title(e: &Arc<Engine>, conv: &str, opened_as: &str) -> String {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async { e.header_data(conv, opened_as).title })
+    }
+
+    fn chat_of_the_service(topic: Option<&str>) -> teams_proto::model::Conversation {
+        teams_proto::model::Conversation {
+            id: GROUP.into(),
+            kind: teams_proto::model::ConversationKind::Group,
+            topic: topic.map(Into::into),
+            last_message: None,
+            read_horizon_ms: 0,
+            last_activity_ms: 1,
+            unread_bookmark: None,
+        }
+    }
+
+    /// The aggregator's answer as it was before a rename.
+    fn snapshot_with_title(title: &str) -> teams_proto::csa::Snapshot {
+        teams_proto::csa::Snapshot {
+            teams: Vec::new(),
+            chats: vec![teams_proto::csa::ChatMeta {
+                id: GROUP.into(),
+                title: Some(title.into()),
+                is_one_on_one: false,
+                members: Vec::new(),
+                muted_by: Vec::new(),
+                hidden: false,
+            }],
+        }
+    }
+
+    fn snapshot_with_team(team: &str, channel: &str) -> teams_proto::csa::Snapshot {
+        teams_proto::csa::Snapshot {
+            teams: vec![teams_proto::csa::Team {
+                id: TEAM.into(),
+                name: team.into(),
+                channels: vec![teams_proto::csa::Channel {
+                    id: CHANNEL.into(),
+                    name: channel.into(),
+                    is_general: false,
+                }],
+            }],
+            chats: Vec::new(),
+        }
+    }
+
+    /// A rename waited for the 20 minute sync or a restart.
+    #[test]
+    fn a_live_rename_changes_the_stored_title_and_the_open_header_at_once() {
+        let (e, _w) = engine_with_group();
+        e.view.lock().unwrap().current = Some(GROUP.into());
+        e.dirty.lock().unwrap().header = false;
+        arrive(&e, renamed_to(1_764_000_000_000, "Release crew"));
+        assert_eq!(stored_title(&e, GROUP), "Release crew");
+        assert!(e.dirty.lock().unwrap().header, "the header is drawn again");
+        assert_eq!(header_title(&e, GROUP, ""), "Release crew");
+        // Opened from a search result, the chat was opened with the name it had then.
+        assert_eq!(header_title(&e, GROUP, "Tech Team"), "Release crew");
+    }
+
+    /// A push's sync may reuse a team list read up to two minutes earlier.
+    #[test]
+    fn a_sync_with_an_older_team_list_does_not_bring_the_old_chat_name_back() {
+        let (e, _w) = engine_with_group();
+        arrive(&e, renamed_to(1_764_000_000_000, "Release crew"));
+        e.test_store_sync_rows(
+            &[chat_of_the_service(Some("Release crew"))],
+            &snapshot_with_title("Tech Team"),
+        )
+        .unwrap();
+        assert_eq!(stored_title(&e, GROUP), "Release crew");
+    }
+
+    #[test]
+    fn a_rename_made_while_offline_arrives_with_the_sync_and_redraws_the_header() {
+        let (e, _w) = engine_with_group();
+        e.view.lock().unwrap().current = Some(GROUP.into());
+        e.dirty.lock().unwrap().header = false;
+        e.test_store_sync_rows(
+            &[chat_of_the_service(Some("Release crew"))],
+            &snapshot_with_title("Tech Team"),
+        )
+        .unwrap();
+        assert_eq!(stored_title(&e, GROUP), "Release crew");
+        assert!(e.dirty.lock().unwrap().header, "the open header follows");
+    }
+
+    #[test]
+    fn a_channel_and_a_team_renamed_live_keep_their_new_names_through_an_older_team_list() {
+        let (e, _w) = engine_with_group();
+        let before = snapshot_with_team("Ops", "docs");
+        e.test_store_sync_rows(&[], &before).unwrap();
+        e.dirty.lock().unwrap().teams = false;
+        let list = |name: &str| {
+            serde_json::json!([{"id": TEAM, "name": "General"}, {"id": CHANNEL, "name": name}])
+                .to_string()
+        };
+        arrive(
+            &e,
+            activity(
+                TEAM,
+                1_764_000_000_000,
+                "SpaceThreadChannelRenamed",
+                &serde_json::json!({"oldValue": list("docs"), "newValue": list("handbook")})
+                    .to_string(),
+            ),
+        );
+        // Names the team, though the line sits in one of its channels.
+        arrive(
+            &e,
+            activity(
+                CHANNEL,
+                1_764_000_000_001,
+                "SpaceTopicUpdated",
+                r#"{"oldValue":"Ops","newValue":"Platform","user":"8:orgid:sara"}"#,
+            ),
+        );
+        let names = |e: &Arc<Engine>| {
+            let team = e.store.lock().unwrap().teams().unwrap().remove(0).name;
+            (team, header_title(e, CHANNEL, ""))
+        };
+        let renamed = (
+            "Platform".to_string(),
+            "Platform \u{203a} handbook".to_string(),
+        );
+        assert_eq!(names(&e), renamed);
+        assert!(
+            e.dirty.lock().unwrap().teams,
+            "the Teams list is drawn again"
+        );
+        e.test_store_sync_rows(&[], &before).unwrap();
+        assert_eq!(names(&e), renamed, "an older team list changes nothing");
+    }
+
+    /// The line `m` as the chat draws it.
+    fn line(e: &Arc<Engine>, m: &Message) -> String {
+        let row = crate::backend::util::row_from_message(m, None);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            e.build_msgs(
+                &[row],
+                false,
+                &None,
+                &Default::default(),
+                &crate::backend::render::MsgMarks::default(),
+            )[0]
+            .plain
+            .clone()
+        })
+    }
+
+    fn know(e: &Engine, mri: &str, name: &str) {
+        let user = store::UserRow {
+            mri: mri.into(),
+            display_name: name.into(),
+            email: None,
+            avatar: None,
+            updated_ms: 1,
+        };
+        e.store.lock().unwrap().upsert_user(&user).unwrap();
+    }
+
+    fn members_xml(tag: &str, by: &str, who: &[&str]) -> String {
+        let who: String = who
+            .iter()
+            .map(|m| {
+                format!("<target>{m}</target><detailedtargetinfo><id>{m}</id></detailedtargetinfo>")
+            })
+            .collect();
+        format!(
+            "<{tag}><eventtime>1</eventtime><initiator>{by}</initiator><rosterVersion>1</rosterVersion>{who}</{tag}>"
+        )
+    }
+
+    #[test]
+    fn an_added_line_names_who_added_whom() {
+        let (e, _w) = engine_with_group();
+        know(&e, "8:orgid:a", "Ahmed");
+        know(&e, "8:orgid:s", "Sara");
+        know(&e, "8:orgid:o", "Omar");
+        know(&e, "28:linear", "Linear");
+        let added = |by: &str, who: &[&str]| {
+            let xml = members_xml("addmember", by, who);
+            line(&e, &activity(GROUP, 1, "AddMember", &xml))
+        };
+        assert_eq!(
+            added("8:orgid:a", &["8:orgid:s", "8:orgid:o"]),
+            "Ahmed added Sara and Omar"
+        );
+        assert_eq!(added("8:me", &["8:orgid:s"]), "You added Sara");
+        assert_eq!(added("8:orgid:a", &["8:me"]), "Ahmed added you");
+        assert_eq!(added("8:orgid:a", &["28:linear"]), "Ahmed added Linear");
+        // Twelve people in one line, most of them not looked up yet.
+        let many: Vec<String> = (0..10).map(|n| format!("8:orgid:x{n}")).collect();
+        let mut who = vec!["8:orgid:s", "8:orgid:o"];
+        who.extend(many.iter().map(String::as_str));
+        assert_eq!(
+            added("8:orgid:a", &who),
+            "Ahmed added Sara, Omar and 10 others"
+        );
+    }
+
+    #[test]
+    fn a_joined_removed_or_left_line_names_the_person() {
+        let (e, _w) = engine_with_group();
+        know(&e, "8:orgid:a", "Ahmed");
+        know(&e, "8:orgid:s", "Sara");
+        let removed = |by: &str| {
+            let xml = members_xml("deletemember", by, &["8:orgid:s"]);
+            line(&e, &activity(GROUP, 1, "DeleteMember", &xml))
+        };
+        assert_eq!(removed("8:orgid:a"), "Ahmed removed Sara");
+        assert_eq!(removed("8:orgid:s"), "Sara left the chat");
+        let meeting = |what: &str, id: &str, name: &str| {
+            let json = serde_json::json!({
+                "eventtime": 1,
+                "initiator": "8:orgid:a",
+                "members": [{"id": id, "friendlyname": name}]
+            });
+            line(&e, &activity(GROUP, 1, what, &json.to_string()))
+        };
+        assert_eq!(meeting("MemberJoined", "8:orgid:s", ""), "Sara joined");
+        assert_eq!(meeting("MemberJoined", "8:me", ""), "You joined");
+        assert_eq!(meeting("MemberLeft", "8:orgid:s", ""), "Sara left the chat");
+        assert_eq!(
+            meeting("MemberJoined", "8:teamsvisitor:1", "Mona (Guest)"),
+            "Mona (Guest) joined"
+        );
+    }
+
+    #[test]
+    fn a_member_line_about_unknown_people_is_readable_and_asks_for_their_names_once() {
+        let (e, _w) = engine_with_group();
+        let m = activity(
+            GROUP,
+            1,
+            "AddMember",
+            &members_xml("addmember", "8:orgid:a", &["8:orgid:s"]),
+        );
+        assert_eq!(line(&e, &m), "A member was added to the chat.");
+        assert_eq!(e.test_asked_names(), 2, "both people are looked up");
+        assert_eq!(line(&e, &m), "A member was added to the chat.");
+        assert_eq!(e.test_asked_names(), 2, "and not again on the next render");
+        know(&e, "8:orgid:a", "Ahmed");
+        assert_eq!(line(&e, &m), "Ahmed added a member");
+        know(&e, "8:orgid:s", "Sara");
+        assert_eq!(line(&e, &m), "Ahmed added Sara");
+    }
+
     #[test]
     fn notifies_only_for_new_messages_from_others_out_of_view() {
         // New message from someone else in another chat, or with the window unfocused.

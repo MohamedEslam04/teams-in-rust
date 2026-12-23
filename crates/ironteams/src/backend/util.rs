@@ -989,7 +989,21 @@ mod tests {
         );
         assert_eq!(
             said("TopicUpdate", "<topicupdate><value>x</value></topicupdate>"),
-            "The name was changed."
+            "The name was changed to \u{201c}x\u{201d}."
+        );
+        assert_eq!(
+            said(
+                "TopicUpdate",
+                "<topicupdate><eventtime>1</eventtime><initiator>8:orgid:a</initiator><value>R&amp;D &lt;core&gt;</value></topicupdate>"
+            ),
+            "The name was changed to \u{201c}R&D <core>\u{201d}."
+        );
+        assert_eq!(
+            said(
+                "TopicUpdate",
+                "<topicupdate><eventtime>1</eventtime><initiator>8:orgid:a</initiator><value></value></topicupdate>"
+            ),
+            "The name was removed."
         );
     }
 
