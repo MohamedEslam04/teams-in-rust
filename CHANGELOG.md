@@ -54,7 +54,7 @@ release are this file's section for that version.
 - Updates download inside the app with a progress bar and resume after a lost connection (0.2.26).
 - Crashes and freezes are reported with a notice and a Settings page, so they get fixed (0.2.17).
 
-## Unreleased
+## 0.4.8 - 2026-12-23
 Names in chats are right at once: a renamed chat, and who was added or left.
 - A chat, meeting chat, channel or team that someone renames changes its name within seconds, in the list and in the open header, without a restart. (not yet confirmed live)
 - The line in the chat says who did what: "Ahmed added Sara and Omar", "Sara left the chat", "Sara joined", instead of "A member was added to the chat". Older messages show it too. (not yet confirmed live)

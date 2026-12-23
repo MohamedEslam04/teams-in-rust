@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.4.7
+Version:        0.4.8
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Wed Dec 23 2026 IronTeams contributors - 0.4.8-1
+- 0.4.8: A renamed chat, meeting chat, channel or team shows its new name within seconds, without a restart. The lines in a chat say who added whom, who joined, left or was removed, and the new name of a renamed group chat.
+
 * Tue Dec 22 2026 IronTeams contributors - 0.4.7-1
 - 0.4.7: The call window that floats above other apps now looks like the call inside IronTeams, shows whenever you leave IronTeams and closes when you come back, can be dragged to any monitor and keeps its place, and stays on every virtual desktop.
 
