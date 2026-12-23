@@ -468,10 +468,9 @@ async fn the_first_poll_replays_nothing_and_new_messages_from_others_arrive() {
     let events = drain(&mut rx);
     assert_eq!(events.len(), 1, "{events:?}");
     let e = &events[0];
-    assert!(
-        e.content
-            .starts_with(&format!("{DATA_LINE}\nNew in {ALLOWED_TITLE} (chat):\n"))
-    );
+    assert!(e.content.starts_with(&format!(
+        "{DATA_LINE}\n{REPLIES_OFF}\nNew in {ALLOWED_TITLE} (chat):\n"
+    )));
     assert!(
         e.content.contains(": the build is red (message 4000)"),
         "{}",
