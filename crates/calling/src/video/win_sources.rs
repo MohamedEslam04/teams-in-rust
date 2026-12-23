@@ -433,7 +433,8 @@ pub(crate) mod test_window {
     /// paint, and Windows Graphics Capture for it to be drawn.
     pub(crate) struct TestWindow {
         pub id: u64,
-        /// "IronTeams capture test N": no two test windows of a run share it.
+        /// "IronTeams capture test PID-N": no two test windows share it, also when nextest runs
+        /// each test in a process of its own.
         pub title: String,
         stop: Arc<AtomicBool>,
         thread: Option<std::thread::JoinHandle<()>>,
@@ -443,7 +444,8 @@ pub(crate) mod test_window {
         pub(crate) fn open() -> TestWindow {
             static COUNT: AtomicU32 = AtomicU32::new(0);
             let title = format!(
-                "IronTeams capture test {}",
+                "IronTeams capture test {}-{}",
+                std::process::id(),
                 COUNT.fetch_add(1, Ordering::Relaxed)
             );
             let name = HSTRING::from(title.as_str());

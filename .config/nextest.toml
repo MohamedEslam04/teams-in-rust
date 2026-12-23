@@ -1,4 +1,5 @@
-# cargo-nextest, used by the Linux `check` job in .github/workflows/ci.yml.
+# cargo-nextest, used by the Linux `check` job in .github/workflows/ci.yml (profile ci) and by the
+# Windows and macOS test jobs in ci.yml and release-add.yml (profile platforms).
 
 [profile.ci]
 # Report every failure, not only the first.
@@ -20,3 +21,10 @@ success-output = "immediate"
 [[profile.ci.overrides]]
 filter = 'test(classic_and_calm_pass_the_accessibility_checks_on_the_style_screens)'
 slow-timeout = { period = "60s", terminate-after = 5 }
+
+# Windows and macOS: same reporting, but those runners are slower (the Look accessibility check
+# alone took up to 157 s on Linux), so a test is killed only after 10 minutes.
+[profile.platforms]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 10 }
+failure-output = "immediate-final"

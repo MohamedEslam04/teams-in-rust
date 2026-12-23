@@ -189,7 +189,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: false
-      - run: cargo test --workspace --no-fail-fast
+      # nextest runs each test in its own process, as the Linux job does. `cargo test` runs them as
+      # threads of one process, where a test that switches the app language to Arabic (a setting
+      # for the whole process) changes the text another test reads: "9:50 ص" and "القاهرة" broke
+      # the v0.4.4 and v0.4.6 add-ons.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # The tag's commit may predate the `platforms` profile (v0.4.7 and older): `ci` then.
+      - name: Tests
+        shell: bash
+        run: |
+          profile=ci
+          if grep -q '^\[profile\.platforms\]' .config/nextest.toml; then profile=platforms; fi
+          echo "nextest profile: $profile"
+          cargo nextest run --workspace --profile "$profile"
+      # nextest does not run doctests.
+      - run: cargo test --workspace --doc
 
   icons:
     needs: resolve
