@@ -189,10 +189,12 @@ impl Engine {
                 if first == HeldBox::NotShown {
                     return Outcome::NotSaved;
                 }
-                // It is in the box: saved with the next flush, such as when the chat is left.
+                // It is in the box: saved with the next flush, such as when another box is used.
                 drop(st);
                 let mut v = self.view.lock().unwrap();
-                if v.draft_conv.as_deref() == Some(conv) {
+                if !v.draft_dirty {
+                    v.draft_conv = Some(conv.to_owned());
+                    v.draft_text = held.text.clone();
                     v.draft_dirty = true;
                 }
             }
@@ -246,15 +248,15 @@ impl Engine {
     fn held_shown(&self, held: &HeldReply, answered: Option<&MessageRow>, main: bool, gone: u64) {
         let conv = held.chat_id.as_str();
         let mut v = self.view.lock().unwrap();
-        // Unless the user typed on since: that text is the newer one.
-        if v.draft_conv.as_deref() == Some(conv) && (!v.draft_dirty || v.draft_text.is_empty()) {
+        let cancelled = v.reply_gone != gone;
+        // Unless the user typed on or emptied the box since: that is the newer text. Cancelling
+        // the reply bar marks the draft as changed too, with the text from before.
+        if v.draft_conv.as_deref() == Some(conv)
+            && (!v.draft_dirty || (cancelled && v.draft_text.is_empty()))
+        {
             v.draft_text = held.text.clone();
         }
-        if main
-            && v.current.as_deref() == Some(conv)
-            && v.reply_to.is_none()
-            && v.reply_gone == gone
-        {
+        if main && v.current.as_deref() == Some(conv) && v.reply_to.is_none() && !cancelled {
             v.reply_to = answered.cloned();
         }
     }
@@ -507,6 +509,35 @@ mod tests {
         assert_eq!((t.files(), t.draft()), (0, None));
         t.e.flush_draft();
         assert_eq!(t.draft(), Some((TEXT.into(), Some(ASKED.to_string()))));
+    }
+
+    #[tokio::test]
+    async fn a_reply_in_the_split_pane_whose_draft_could_not_be_saved_is_saved_later() {
+        let t = T::new();
+        t.show(OTHER);
+        let split = slint::ComponentHandle::global::<crate::SplitStore>(&t.w);
+        split.set_conv_id(CHAT.into());
+        split.set_open(true);
+        t.held(|_| {});
+        SAVE_FAILS.set(true);
+        t.tick().await;
+        SAVE_FAILS.set(false);
+        assert_eq!(split.get_draft(), TEXT);
+        t.e.flush_draft();
+        assert_eq!(t.draft().unwrap().0, TEXT);
+    }
+
+    #[tokio::test]
+    async fn a_box_the_user_emptied_while_it_was_placed_stays_empty() {
+        let t = T::new();
+        t.show(CHAT);
+        t.held(|_| {});
+        let held = mcp::list_held(&t.data()).remove(0).1;
+        let gone = t.e.view.lock().unwrap().reply_gone;
+        t.e.draft_edited(String::new());
+        t.e.held_shown(&held, None, true, gone);
+        t.e.flush_draft();
+        assert_eq!(t.draft(), None);
     }
 
     #[tokio::test]
