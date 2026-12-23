@@ -1062,8 +1062,9 @@ impl Engine {
     }
 
     /// The header of conversation `id` (the open chat's, or a second chat's in the split pane or
-    /// the pop-out window): its title (`title_override` when it was opened with one), its photo or
-    /// initials, and for a 1:1 chat the other person and their presence.
+    /// the pop-out window): its title (`title_override`, what it was opened with, only for a
+    /// conversation the store has no name for), its photo or initials, and for a 1:1 chat the
+    /// other person and their presence.
     pub(super) fn header_data(self: &Arc<Self>, id: &str, title_override: &str) -> HeaderData {
         let row = self.store.lock().unwrap().conversation(id).ok().flatten();
         // A channel always reads "Team › Channel" once its team is known, whatever title it was
@@ -1073,6 +1074,10 @@ impl Engine {
                 match (&r.kind, &r.team_name) {
                     (ConvKind::Channel, Some(t)) if !t.is_empty() => {
                         format!("{t} › {}", r.title)
+                    }
+                    // A chat may have been renamed since it was opened.
+                    (k, _) if *k != ConvKind::Channel && !r.title.trim().is_empty() => {
+                        r.title.clone()
                     }
                     _ if title_override.is_empty() => r.title.clone(),
                     _ => title_override.to_owned(),
@@ -1395,7 +1400,7 @@ impl Engine {
         // The learned ticket ids (`tickets.rs`): one snapshot for the whole build.
         let tickets = self.tickets_snapshot();
         for (i, r) in visible.iter().copied().enumerate() {
-            let system = system_text(r);
+            let system = system_text(r).map(|plain| self.member_line(r).unwrap_or(plain));
             // Off screen: the row's pictures keep their size but hold no pixels.
             let close = near.is_none_or(|(lo, hi)| (lo..=hi).contains(&i));
             let this_receipt = receipt.get(r.id.as_str());

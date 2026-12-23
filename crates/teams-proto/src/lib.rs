@@ -64,6 +64,7 @@ pub mod status_back;
 pub mod tags;
 pub mod teams;
 pub mod tenants;
+pub mod thread_activity;
 pub mod threads;
 pub mod time;
 pub mod translate;
