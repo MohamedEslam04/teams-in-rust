@@ -19,7 +19,10 @@ use crate::audit::ReplyNote;
 use crate::auto_ledger::{self, Kind, Slot};
 use crate::gateway::Permit;
 use crate::held::{HELD_VERSION, HeldReply, write_held};
-use crate::policy::{Need, REFUSAL, REFUSAL_REPLY, Resource};
+use crate::policy::{
+    Need, REFUSAL, REFUSAL_ACCOUNT_PAUSED, REFUSAL_MASTER_PAUSED, REFUSAL_NEWER, REFUSAL_REPLY,
+    REFUSAL_UNREADABLE, Resource,
+};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
@@ -169,11 +172,11 @@ fn answerable<'a>(
         .iter()
         .filter(|x| x.id != m.id && order(x) >= at)
         .collect();
-    // Anything of the user counts, a deleted message too: the user is there.
+    // A deleted message counts too: whoever wrote it was there after the question.
     if after.iter().any(|x| x.sender_mri == self_mri) {
         return Err(USER_ANSWERED);
     }
-    let theirs = |x: &&Message| x.sender_mri == m.sender_mri && x.is_chat_content() && !x.deleted;
+    let theirs = |x: &&Message| x.sender_mri == m.sender_mri && (x.is_chat_content() || x.deleted);
     if after.iter().any(theirs) {
         return Err(NOT_NEWEST);
     }
@@ -356,16 +359,23 @@ impl Server {
         // Decides the level once more. The user's status stays as it is: a reply the user did not
         // write does not mean that the user is back.
         self.gw.execute(permit, &action).await.map_err(|e| {
-            let stop = self.stopped(permit, e);
-            if stop.outcome == "refused" {
-                return stop;
+            // Only the check before the send gives one of these. Any other error came from the
+            // send itself, whatever the setting is by now.
+            let before_send = [
+                REFUSAL,
+                REFUSAL_MASTER_PAUSED,
+                REFUSAL_ACCOUNT_PAUSED,
+                REFUSAL_UNREADABLE,
+                REFUSAL_NEWER,
+            ];
+            if before_send.contains(&e.as_str()) {
+                return refused(e);
             }
             Stop {
+                outcome: "failed",
                 text: format!(
-                    "{} The reply may have arrived all the same, so this message gets no other one by itself: read the chat.",
-                    stop.text
+                    "{e} The reply may have arrived all the same, so this message gets no other one by itself: read the chat."
                 ),
-                ..stop
             }
         })?;
         Ok(format!(
@@ -385,34 +395,42 @@ impl Server {
     ) -> Result<(), Stop> {
         self.message_to_answer(permit, message, None).await?;
         let slot = self.take_slot(permit, message, Kind::Hold).await?;
-        let written = if self.gw.allows_now(permit.resource(), Need::Reply) {
-            let scope = self.gw.scope();
-            let held = HeldReply {
-                version: HELD_VERSION,
-                scope: scope.key.clone(),
-                user_oid: scope.user_oid.clone(),
-                chat_id: permit.chat_id().unwrap_or_default().to_string(),
-                answers_message_id: message.to_string(),
-                text: text.to_string(),
-                reason: reason.to_string(),
-                at_ms: now_ms(),
-            };
-            let dir = self.gw.data_dir().to_path_buf();
-            let done = tokio::task::spawn_blocking(move || write_held(&dir, &held)).await;
-            if matches!(done, Ok(Ok(()))) {
-                Ok(())
-            } else {
-                tracing::warn!("mcp: a held reply could not be written");
-                Err(Stop {
-                    outcome: "failed",
-                    text: "The reply could not be left for the user. Show it in this conversation instead.".into(),
-                })
-            }
-        } else {
-            Err(refused(REFUSAL))
-        };
+        let written = self.hold_in_slot(permit, text, reason, message).await;
         self.finish_slot(slot).await;
         written
+    }
+
+    async fn hold_in_slot(
+        &self,
+        permit: &Permit,
+        text: &str,
+        reason: &str,
+        message: &str,
+    ) -> Result<(), Stop> {
+        // Once more, the level too: somebody may have written while the slot was taken.
+        self.message_to_answer(permit, message, None).await?;
+        let scope = self.gw.scope();
+        let held = HeldReply {
+            version: HELD_VERSION,
+            scope: scope.key.clone(),
+            user_oid: scope.user_oid.clone(),
+            chat_id: permit.chat_id().unwrap_or_default().to_string(),
+            answers_message_id: message.to_string(),
+            text: text.to_string(),
+            reason: reason.to_string(),
+            at_ms: now_ms(),
+        };
+        let dir = self.gw.data_dir().to_path_buf();
+        let done = tokio::task::spawn_blocking(move || write_held(&dir, &held)).await;
+        if matches!(done, Ok(Ok(()))) {
+            return Ok(());
+        }
+        tracing::warn!("mcp: a held reply could not be written");
+        Err(Stop {
+            outcome: "failed",
+            text: "The reply could not be left for the user. Show it in this conversation instead."
+                .into(),
+        })
     }
 
     /// Writes how a reply ended. The access line, and for a send the `attempt` line, are already

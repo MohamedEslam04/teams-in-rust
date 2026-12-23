@@ -60,14 +60,15 @@ static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// An address to compare: no scheme, no `www.`, no closing slash, lower case.
+/// An address to compare: no scheme, no `www.`, no closing slash, the host in lower case. The
+/// rest keeps its case: `/Release` and `/release` can be two pages.
 fn bare(address: &str) -> String {
-    let a = address.trim().to_lowercase();
-    let a = a.split_once("://").map_or(a.as_str(), |(_, rest)| rest);
-    a.strip_prefix("www.")
-        .unwrap_or(a)
-        .trim_end_matches('/')
-        .to_string()
+    let a = address.trim();
+    let a = a.split_once("://").map_or(a, |(_, rest)| rest);
+    let (host, rest) = a.split_at(a.find(['/', '?', '#']).unwrap_or(a.len()));
+    let host = host.to_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    format!("{host}{rest}").trim_end_matches('/').to_string()
 }
 
 /// The links of `html` as (address, words). A link whose words change style is written as several
@@ -175,6 +176,7 @@ mod tests {
             "[bank.example.com](https://bank.example.com@evil.example.net)",
             "> [bank.example.com](https://evil.example.net)",
             "- [10.0.0.1](https://evil.example.net)",
+            "[example.com/Release](https://example.com/release)",
         ] {
             assert!(misleading_link(&text_html(s)), "{s}");
         }
@@ -182,6 +184,7 @@ mod tests {
             "[the docs](https://example.com/docs)",
             "[AGH-1](https://linear.example/AGH-1)",
             "[example.com](https://example.com/docs)",
+            "[WWW.Example.com/Docs](https://example.com/Docs/)",
             "[https://example.com/a?b=1&c=2](https://example.com/a?b=1&c=2)",
             "[version 0.4.7](https://example.com/releases)",
             "https://example.com and www.example.com",

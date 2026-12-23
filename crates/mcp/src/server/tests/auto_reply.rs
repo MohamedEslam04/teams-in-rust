@@ -331,11 +331,15 @@ async fn a_message_too_old_from_the_future_or_with_no_real_id_is_refused() {
 async fn a_newer_message_of_the_user_or_of_the_same_person_stops_it() {
     let at = now_ms() - MIN;
     let asks = || msg(ALLOWED, OTHER, "where is it?", at);
-    let mut taken_back = msg(ALLOWED, ME, "oops", at + 5);
-    taken_back.deleted = true;
+    let deleted = |sender| {
+        let mut m = msg(ALLOWED, sender, "oops", at + 5);
+        m.deleted = true;
+        m
+    };
     for (after, why) in [
         (msg(ALLOWED, ME, "on it", at + 5), "The user wrote"),
-        (taken_back, "The user wrote"),
+        (deleted(ME), "The user wrote"),
+        (deleted(OTHER), "wrote again"),
         (msg(ALLOWED, OTHER, "found it", at + 5), "wrote again"),
     ] {
         let h = harness();
@@ -373,6 +377,40 @@ async fn a_reply_of_the_user_during_the_lock_wait_is_seen_by_the_second_read() {
         }));
     }));
     no_reply(&h, answer_to(at), "The user wrote").await;
+}
+
+#[tokio::test]
+async fn an_edit_during_the_lock_wait_leaves_nothing_held() {
+    let h = harness();
+    let at = asked(&h, MIN);
+    let fake: Arc<Fake> = h.fake.clone();
+    *h.fake.during_messages.lock().unwrap() = Some(Box::new(move || {
+        let again = fake.clone();
+        *fake.during_messages.lock().unwrap() = Some(Box::new(move || {
+            let mut m = msg(ALLOWED, OTHER, "never mind", at);
+            m.edited_ms = Some(at + 5);
+            *again.page.lock().unwrap() = Some(vec![m]);
+        }));
+    }));
+    let e = hold(&h.server(), hold_for(at)).await.unwrap_err();
+    assert!(e.contains("was edited"), "{e}");
+    assert!(held(&h).is_empty());
+}
+
+#[tokio::test]
+async fn a_send_that_fails_while_the_level_goes_away_still_says_it_may_have_arrived() {
+    let h = harness();
+    let at = asked(&h, MIN);
+    let (writer, scope) = (h.writer.clone(), h.scope.clone());
+    *h.fake.during_execute.lock().unwrap() = Some(Box::new(move || {
+        writer
+            .update(|p| p.scope_entry(&scope).paused = true)
+            .unwrap();
+    }));
+    *h.fake.execute_error.lock().unwrap() = Some(ServiceError::Unavailable);
+    let e = reply(&h.server(), answer_to(at)).await.unwrap_err();
+    assert!(e.contains("may have arrived"), "{e}");
+    assert_eq!(outcomes(&h), ["auto_reply attempt", "auto_reply failed"]);
 }
 
 // --- the source and the text ---

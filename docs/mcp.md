@@ -278,10 +278,16 @@ This prints what follows and edits nothing. (`ironteams-cli accounts` lists the 
   ```
 
 - Only if you use [Replies by itself](#replies-by-itself): the rule that lets Claude Code call those
-  two tools while you are away. The setup button does not add it; you do, in the same file:
+  two tools while you are away. The setup button does not add it; you do, in the same `permissions`
+  block, keeping the rules you already have there:
 
   ```json
-  { "permissions": { "allow": ["mcp__ironteams__auto_reply", "mcp__ironteams__hold_reply"] } }
+  {
+    "permissions": {
+      "ask": ["mcp__ironteams__send_draft"],
+      "allow": ["mcp__ironteams__auto_reply", "mcp__ironteams__hold_reply"]
+    }
+  }
   ```
 
 - The `mcpServers` entry for Claude Desktop's `claude_desktop_config.json`.
@@ -468,8 +474,9 @@ personal or about money, and to hold the answer when in any doubt. That lowers m
 rule them out. Turn this on only in chats where a wrong answer would do little harm.
 
 `hold_reply` sends nothing. It leaves the text and a short reason in a file in the data directory
-(`held-replies/`); IronTeams, while open, puts the text in that chat's message box and tells you. A
-held text older than a day is dropped. At most 6 in an hour in one chat.
+(`held-replies/`); IronTeams, while open, puts the text in that chat's message box and tells you. When
+you already have something in that box, the text is not put there; the notice says to look for it in
+the AI session. A held text older than an hour is dropped. At most 6 in an hour in one chat.
 
 Claude Code asks you before both tools until you allow them yourself (see the setup above). To stop
 all of it at once, set AI access to Paused.

@@ -127,8 +127,12 @@ pub fn setup_text_for(choice: &CommandChoice, label: &str, data_dir: &str) -> St
         .map(|w| format!("Note: {w}\n\n"))
         .unwrap_or_default();
     let ask = serde_json::json!({ "permissions": { "ask": ["mcp__ironteams__send_draft"] } });
+    // Whole, with the `ask` rule: pasted over the first one, it must not drop it.
     let allow = serde_json::json!({
-        "permissions": { "allow": ["mcp__ironteams__auto_reply", "mcp__ironteams__hold_reply"] }
+        "permissions": {
+            "ask": ["mcp__ironteams__send_draft"],
+            "allow": ["mcp__ironteams__auto_reply", "mcp__ironteams__hold_reply"]
+        }
     });
     let deny = serde_json::json!({
         "permissions": {
@@ -148,7 +152,9 @@ pub fn setup_text_for(choice: &CommandChoice, label: &str, data_dir: &str) -> St
          Then make Claude Code always ask before a draft is sent (add to ~/.claude/settings.json):\n{}\n\n\
          Only if you set a chat to \"Can read and reply by itself\" in IronTeams, and want its \
          answers sent while you are away: Claude Code asks before these two tools as well, until \
-         you allow them in the same file. IronTeams does not add this by itself:\n{}\n\n\
+         you allow them in the same \
+         \"permissions\" block (keep the rules you already have there). IronTeams does not add \
+         this by itself:\n{}\n\n\
          Claude Desktop (claude_desktop_config.json):\n{}\n\n\
          What this protects, and what it does not:\n\
          The AI can only reach the conversations you allow in IronTeams, through the tools above. \
@@ -221,11 +227,10 @@ mod tests {
         assert!(t.contains("\"mcp__ironteams__auto_reply\""), "{t}");
         assert!(t.contains("\"mcp__ironteams__hold_reply\""), "{t}");
         assert!(t.contains("IronTeams does not add this by itself"), "{t}");
-        // Sending a draft still asks, always.
-        let ask = t.find("\"ask\"").unwrap();
-        let allow = t.find("\"allow\"").unwrap();
-        let send = t.find("mcp__ironteams__send_draft").unwrap();
-        assert!(ask < send && send < allow, "{t}");
+        // Both blocks keep the rule that sending a draft asks: one may replace the other.
+        assert_eq!(t.matches("\"ask\"").count(), 2, "{t}");
+        assert_eq!(t.matches("mcp__ironteams__send_draft").count(), 2, "{t}");
+        assert_eq!(t.matches("\"allow\"").count(), 1, "{t}");
     }
 
     #[test]
