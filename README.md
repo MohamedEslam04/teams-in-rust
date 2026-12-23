@@ -154,7 +154,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     closing a window you share stops the share with a notice. Not yet confirmed live.
   - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
     changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
-    message pinned or unpinned and an app added say so. Not yet confirmed live.
+    message pinned or unpinned and an app added say so. From 0.4.8 they also name who added,
+    removed or joined, and a rename shows in the list and the header within seconds. Not yet
+    confirmed live.
   - new chats and group management (rename, add people with Teams' history choice - none, the past N days or all -, remove people, leave, a group photo; each change shows at once and goes back with a banner if Teams refuses; the participants list shows presence dots), profile cards, read receipts (the composer's switch also sets your account's setting; in a group, every older message
     of yours that someone read shows an eye mark with the reader count, and a click lists the
     readers), pinned-message banner, and Notify when available for the person of a 1:1 chat; apps
@@ -1006,4 +1008,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit d617a676 ("Merge pull request #437: stop tracking internal plans, designs and notes", 2026-12-22)
+Docs synced to commit 4dd0b3f1 ("Merge pull request #440: a renamed chat, channel or team shows its new name at once, and member lines name people", 2026-12-23)
