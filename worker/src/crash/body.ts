@@ -1,6 +1,7 @@
 // The crash issue: key, title, labels, marker and body (docs/designs/crash-reports.md, "Issue
 // text"), plus the `facets` the Durable Object keeps for a key beyond the shared counts. No text
-// from any install ever goes into an issue: every value here comes from a closed list.
+// from any install ever goes into an issue: every value here comes from a closed list, except the file inside a `dep:` crate or `std:` site, which
+// validate.ts limits to lowercase path characters.
 import type { IssueState, LabelSpec } from "../github";
 import { VERSION_RE, compareSemver } from "../validate";
 import { installsLabel } from "../body";
@@ -193,7 +194,7 @@ export function crashBody(b: CrashBodyInput): string {
     "",
   );
   if (kind === "panic" && target === DEPENDENCY) {
-    lines.push("`<dependency>` stands for every file outside `crates/`: the standard library and other crates.", "");
+    lines.push("`<dependency>` stands for code that is neither IronTeams, a crates.io crate nor the standard library.", "");
   }
 
   const trails = Object.entries(f.trails)

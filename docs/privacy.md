@@ -43,7 +43,7 @@ anything you wrote.
 | `arch` | `x86_64` or `aarch64` |
 | `account_kind` | `work`, `personal` (Teams free) or `guest` (an account working in another organization) |
 | `kind` | `panic` (a crash) or `freeze` |
-| `site` | crash only: the IronTeams source file where it happened, such as `crates/ironteams/src/backend/outbox.rs`, or `<dependency>` for a file outside IronTeams |
+| `site` | crash only: the IronTeams source file where it happened, such as `crates/ironteams/src/backend/outbox.rs`; for a public library or the Rust standard library its name, version and file, such as `dep:euclid-0.22.14/src/point.rs` or `std:library/core/src/option.rs`; `<dependency>` for anything else |
 | `line` | crash only: the line in that file, a number |
 | `fatal` | crash only: `true` when the app closed, `false` when it kept running |
 | `side` | freeze only: `ui` (the window) or `runtime` (the background work) |

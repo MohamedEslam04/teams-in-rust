@@ -2,7 +2,7 @@
 //! "Wire contract"): `api/crash/codes.json` and the fixtures.
 //!
 //! `codes.json` holds the names a trail can carry (`trail::COMMANDS`); the fixtures are built
-//! from the real [`CrashReport`] type: three valid reports, and one invalid report per rule the
+//! from the real [`CrashReport`] type: four valid reports, and one invalid report per rule the
 //! Worker checks (the rule is in the file name). The test writes them to
 //! `<target>/api-regen/crash/` and fails when they differ from the committed `api/crash/`, as
 //! `reports/contract_tests.rs` does for problem reports. The list of files (`site`) is not part
@@ -66,6 +66,12 @@ fn valid() -> Vec<(&'static str, CrashReport)> {
         trail: Vec::new(),
         ..panic.clone()
     };
+    let public = CrashReport {
+        os: "linux".into(),
+        site: Some("dep:euclid-0.22.14/src/point.rs".into()),
+        line: Some(471),
+        ..panic.clone()
+    };
     let freeze = CrashReport {
         os: "macos".into(),
         arch: "aarch64".into(),
@@ -82,6 +88,7 @@ fn valid() -> Vec<(&'static str, CrashReport)> {
     vec![
         ("panic", panic),
         ("panic_dependency", dependency),
+        ("panic_crate", public),
         ("freeze", freeze),
     ]
 }
