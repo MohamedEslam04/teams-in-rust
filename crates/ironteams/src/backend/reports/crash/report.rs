@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// The report format version, the `v` field.
 pub const VERSION: u32 = 1;
-/// The `site` of a panic outside the workspace's crates (a dependency or the standard library).
+/// The `site` of a panic in code that is neither the workspace's nor public (see [`site_from`]).
 pub const DEPENDENCY: &str = "<dependency>";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,19 +214,48 @@ impl PendingReport {
     }
 }
 
-/// The `site` of a panic location: the path with `/` separators when it is a workspace file
-/// (`crates/...`), [`DEPENDENCY`] for anything else (a registry crate, the standard library, an
-/// absolute path that could name the user).
+/// The `site` of a panic location, with `/` separators and nothing of the local machine: a
+/// workspace file as it is (`crates/...`, or a patched dependency's `third_party/...`), `dep:<crate>-<version>/<file>` for a crates.io crate,
+/// `std:library/...` for the standard library, and [`DEPENDENCY`] for anything else (a git or
+/// private registry dependency, a path that could name the user).
 pub fn site_from(file: &str) -> String {
     let path = file.replace('\\', "/");
-    let workspace = path.starts_with("crates/")
+    let workspace = (path.starts_with("crates/") || path.starts_with("third_party/"))
         && path.ends_with(".rs")
         && !path.split('/').any(|part| part == ".." || part.is_empty());
     if workspace {
-        path
-    } else {
-        DEPENDENCY.to_owned()
+        return path;
     }
+    public_site(&path).unwrap_or_else(|| DEPENDENCY.to_owned())
+}
+
+/// The `dep:` or `std:` form of a path into public code. The Worker accepts the same shapes
+/// (`worker/src/crash/validate.ts`); what it would refuse must not be made here, or the report is
+/// lost.
+fn public_site(path: &str) -> Option<String> {
+    if let Some((_, rest)) = path.split_once("/registry/src/index.crates.io-") {
+        let (_, in_registry) = rest.split_once('/')?;
+        let (krate, file) = in_registry.split_once('/')?;
+        return plain_file(file).then(|| format!("dep:{krate}/{file}"));
+    }
+    let (_, file) = path.strip_prefix("/rustc/")?.split_once('/')?;
+    let inside = ["core", "alloc", "std"]
+        .iter()
+        .find_map(|k| file.strip_prefix(&format!("library/{k}/src/")))?;
+    plain_file(inside).then(|| format!("std:{file}"))
+}
+
+/// A short relative `.rs` path of lowercase names.
+fn plain_file(file: &str) -> bool {
+    file.len() <= 120
+        && file.strip_suffix(".rs").is_some_and(|stem| {
+            stem.split('/').all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            })
+        })
 }
 
 #[cfg(test)]
@@ -247,10 +276,14 @@ mod tests {
         let outbox = "crates/ironteams/src/backend/outbox.rs";
         assert_eq!(site_from(outbox), outbox);
         assert_eq!(site_from(r"crates\ironteams\src\backend\outbox.rs"), outbox);
+        let patched = "third_party/i-slint-core-1.19.0-patched/properties.rs";
+        assert_eq!(site_from(patched), patched);
         for other in [
-            "/home/sara/.cargo/registry/src/index.crates.io-6f17d22bba15001f/tokio-1.48.0/src/runtime/park.rs",
-            r"C:\Users\sara\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slint-1.14.0\src\lib.rs",
-            "/rustc/90b35a6239c3d8bdabc530a6a0816f7ff89a0aaf/library/core/src/option.rs",
+            "/home/sara/.cargo/registry/src/my-company-6f17d22bba15001f/secret-1.0.0/src/lib.rs",
+            "/home/sara/.cargo/git/checkouts/fork-1a2b/3c4d/src/lib.rs",
+            "/home/sara/.cargo/registry/src/index.crates.io-6f17d22bba15001f/tokio-1.48.0/src/../../x.rs",
+            "/home/sara/.cargo/registry/src/index.crates.io-6f17d22bba15001f/tokio-1.48.0/src/My File.rs",
+            "/rustc/90b35a6239c3d8bdabc530a6a0816f7ff89a0aaf/compiler/rustc_driver/src/lib.rs",
             "/home/sara/src/teams-in-rust/crates/ironteams/src/main.rs",
             "crates/../../etc/passwd.rs",
             "crates/ironteams/build/out.txt",
@@ -262,13 +295,33 @@ mod tests {
     }
 
     #[test]
+    fn a_public_crate_or_the_standard_library_is_named_without_the_local_path() {
+        for (file, site) in [
+            (
+                "/home/sara/.cargo/registry/src/index.crates.io-6f17d22bba15001f/tokio-1.48.0/src/runtime/park.rs",
+                "dep:tokio-1.48.0/src/runtime/park.rs",
+            ),
+            (
+                r"C:\Users\sara\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slint-1.14.0\lib.rs",
+                "dep:slint-1.14.0/lib.rs",
+            ),
+            (
+                "/rustc/90b35a6239c3d8bdabc530a6a0816f7ff89a0aaf/library/core/src/option.rs",
+                "std:library/core/src/option.rs",
+            ),
+        ] {
+            assert_eq!(site_from(file), site, "{file}");
+        }
+    }
+
+    #[test]
     fn keys_name_the_file_or_the_side_only() {
         let r = panic_at("crates/ironteams/src/backend/outbox.rs").to_report(INSTALL, false);
         assert_eq!(
             r.key(),
             "crash:panic:crates/ironteams/src/backend/outbox.rs"
         );
-        let r = panic_at("/rustc/abc/library/core/src/option.rs").to_report(INSTALL, false);
+        let r = panic_at("/opt/vendor/lib.rs").to_report(INSTALL, false);
         assert_eq!(r.key(), "crash:panic:<dependency>");
         let f = PendingReport::freeze("1-2", AccountKind::Work, Side::Ui);
         assert_eq!(f.to_report(INSTALL, false).key(), "crash:freeze:ui");

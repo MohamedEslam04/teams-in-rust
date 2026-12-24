@@ -182,7 +182,8 @@ describe("deployed shape (real bindings and the generated site list)", () => {
     // scripts/crash-sites.sh writes it from the git history; the valid fixture's file exists there.
     expect(sites).toContain(crashFixture("panic").site);
     expect(sites).not.toContain(crashFixture("bad_site").site);
-    expect(sites.every((p) => /^crates\/[^/]+\/src\/.+\.rs$/.test(p))).toBe(true);
+    expect(sites.every((p) => /^crates\/[^/]+\/src\/.+\.rs$/.test(p) || /^third_party\/.+\.rs$/.test(p) || /^dep:[A-Za-z0-9_.+-]+$/.test(p))).toBe(true);
+    expect(sites).toContain("dep:euclid-0.22.14");
     expect([...sites]).toEqual([...sites].sort());
   });
 });

@@ -51,6 +51,7 @@ export const CRASH_SITES: ReadonlySet<string> = new Set([
   "crates/ironteams/src/backend/outbox.rs",
   "crates/ironteams/src/backend/trail.rs",
   "crates/ironteams/src/main.rs",
+  "dep:euclid-0.22.14",
 ]);
 
 export function crashFixture(name: string): Record<string, unknown> {

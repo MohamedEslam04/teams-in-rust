@@ -70,9 +70,11 @@ contract. The fixtures of the contract are in `api/crash/fixtures/`, one invalid
     `crash:freeze:<ui|runtime>`. Labels `crash` and `crash:panic` or `crash:freeze`, created on
     first use. Repeats update the counts in the body at most every 10 minutes. A panic that did
     not end the run (`fatal: false`) only counts; it never opens an issue by itself.
-*   A panic `site` must be in the site list or be `<dependency>`. The list is not committed:
+*   A panic `site` must be in the site list, `dep:<crate>-<version>/<file>` for a listed
+    package, `std:library/{core,alloc,std}/src/<file>`, or `<dependency>`. The list is not committed:
     `scripts/crash-sites.sh` writes `src/generated/sites.json` from every
-    `crates/<crate>/src/**/*.rs` path in the git history (it only grows), so CI and `deploy` need
+    `crates/<crate>/src/**/*.rs` and `third_party/**.rs` path in the git history, plus every package of
+    every `Cargo.lock` (it only grows), so CI and `deploy` need
     the full history, and a Worker deployed from `dev` knows every file of the next release.
 *   The trail holds names from `api/crash/codes.json` (the commands the app logs at INFO). The
     app's contract test (PR 2) keeps that file in step with the Rust code.

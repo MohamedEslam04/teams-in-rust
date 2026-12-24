@@ -1,7 +1,8 @@
 // The checks of POST /v1/crash (docs/designs/crash-reports.md, "Wire contract"), as a pure
 // function: size, content type and parse; the exact field set; the exact values and the closed
 // lists (commands, sites); the kill switch. Rate limits need the bindings and live in index.ts.
-// There is no PII pattern check: no field is free text.
+// There is no PII pattern check: no field is free text (the file of a `dep:` or `std:` site is
+// the one value outside a closed list, limited to lowercase path characters).
 import codes from "../../../api/crash/codes.json";
 import { INSTALL_RE, MAX_BODY_BYTES, VERSION_RE, compareSemver } from "../validate";
 
@@ -18,7 +19,7 @@ interface Common {
 
 export interface PanicReport extends Common {
   kind: "panic";
-  /** A path from the repository root, or `<dependency>`. */
+  /** A path from the repository root, `dep:…`, `std:…` or `<dependency>`. */
   site: string;
   line: number;
   fatal: boolean;
@@ -62,6 +63,23 @@ export interface CrashSettings {
 export const DEPENDENCY = "<dependency>";
 export const MAX_TRAIL = 20;
 export const MAX_LINE = 999_999;
+
+/** A short relative `.rs` path of lowercase names (`plain_file` in the app's report.rs). */
+const PLAIN_FILE = /^(?=.{1,120}$)(?:[a-z0-9_]+\/)*[a-z0-9_]+\.rs$/;
+const STD_SITE = /^std:library\/(?:core|alloc|std)\/src\/(.*)$/;
+
+/**
+ * A workspace file or `dep:<crate>-<version>` from the list; for a `dep:` site the list names the
+ * crate and the file inside it has to be plain.
+ */
+function knownSite(site: string, sites: ReadonlySet<string>): boolean {
+  if (site === DEPENDENCY) return true;
+  const std = STD_SITE.exec(site);
+  if (std) return PLAIN_FILE.test(std[1]!);
+  if (!site.startsWith("dep:")) return sites.has(site);
+  const slash = site.indexOf("/");
+  return slash > 0 && sites.has(site.slice(0, slash)) && PLAIN_FILE.test(site.slice(slash + 1));
+}
 
 const COMMON = ["v", "install", "app_version", "os", "arch", "account_kind", "kind", "trail"];
 const PANIC_ONLY = ["site", "line", "fatal"];
@@ -137,7 +155,7 @@ export function validateCrash(
     if (typeof r.site !== "string" || typeof r.line !== "number" || typeof r.fatal !== "boolean") {
       return bad("bad_type");
     }
-    if (r.site !== DEPENDENCY && !sites.has(r.site)) return bad("bad_site");
+    if (!knownSite(r.site, sites)) return bad("bad_site");
     if (!Number.isInteger(r.line) || r.line < 1 || r.line > MAX_LINE) return bad("bad_line");
   } else {
     if (typeof r.side !== "string" || typeof r.bucket !== "string") return bad("bad_type");

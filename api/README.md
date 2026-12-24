@@ -126,7 +126,7 @@ app and the Worker (`worker/`, route `POST /v1/crash`):
 - `codes.json`: `{"v": 1, "commands": [...]}`. The names a report's `trail` may hold: the
   top-level `Cmd` variants that `backend/trail.rs` logs at INFO (feature-gated ones included),
   sorted, two-space indent, final newline.
-- `fixtures/valid/{panic,panic_dependency,freeze}.json` and `fixtures/invalid/<rule>.json`, one
+- `fixtures/valid/{panic,panic_dependency,panic_crate,freeze}.json` and `fixtures/invalid/<rule>.json`, one
   file per rule the Worker refuses with (`extra_field`, `missing_field`, `bad_type`, `bad_v`,
   `bad_install`, `bad_version`, `bad_enum`, `field_of_other_kind`, `bad_site`, `bad_line`,
   `bad_trail`). The Worker's tests load them and expect each invalid one to be refused with the

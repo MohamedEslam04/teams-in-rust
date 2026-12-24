@@ -8,7 +8,7 @@ const check = (value: unknown, settings = CRASH_SETTINGS) => validateCrash(bytes
 
 describe("crash contract fixtures", () => {
   it("finds the fixtures", () => {
-    expect(CRASH_VALID.map(([n]) => n).sort()).toEqual(["freeze", "panic", "panic_dependency"]);
+    expect(CRASH_VALID.map(([n]) => n).sort()).toEqual(["freeze", "panic", "panic_crate", "panic_dependency"]);
     expect(CRASH_INVALID.map(([n]) => n).sort()).toEqual([
       "bad_enum",
       "bad_install",
@@ -99,6 +99,25 @@ describe("presence and values", () => {
     expect(check({ ...crashFixture("panic"), site: "crates/ironteams/src/main.rs" })).toMatchObject({ ok: true });
     expect(check({ ...crashFixture("panic"), site: "<dependency>" })).toMatchObject({ ok: true });
     for (const site of ["../etc/passwd", "/home/me/main.rs", "crates/ironteams/src/other.rs", "<Dependency>"]) {
+      expect(check({ ...crashFixture("panic"), site })).toMatchObject({ rule: "bad_site" });
+    }
+  });
+
+  it("accepts a file of a listed crate or of the standard library, in a plain shape", () => {
+    for (const site of ["dep:euclid-0.22.14/src/point.rs", "dep:euclid-0.22.14/lib.rs", "std:library/core/src/option.rs"]) {
+      expect(check({ ...crashFixture("panic"), site })).toMatchObject({ ok: true });
+    }
+    for (const site of [
+      "dep:euclid-0.22.15/src/point.rs",
+      "dep:euclid-0.22.14",
+      "dep:euclid-0.22.14/",
+      "dep:euclid-0.22.14/../x.rs",
+      "dep:euclid-0.22.14/src/a b.rs",
+      "dep:euclid-0.22.14/src/point.rs\n@someone",
+      `dep:euclid-0.22.14/${"a".repeat(130)}.rs`,
+      "std:library/proc_macro/src/lib.rs",
+      "std:library/core/src/../x.rs",
+    ]) {
       expect(check({ ...crashFixture("panic"), site })).toMatchObject({ rule: "bad_site" });
     }
   });
