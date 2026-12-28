@@ -241,6 +241,29 @@ fn ticket_message(id: &str, sender: &str, mine: bool, time: &str, html: &str) ->
     }
 }
 
+/// The open chat with one message of mine: Arabic words over a picture narrower than them.
+pub(super) fn words_over_a_picture(app: &AppWindow) {
+    let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(160, 240);
+    px.make_mut_slice()
+        .fill(slint::Rgba8Pixel::new(90, 110, 190, 255));
+    let picture = crate::ImageItem {
+        url: "https://pics.invalid/note.png".into(),
+        img: slint::Image::from_rgba8(px),
+        loaded: true,
+        w: 160.,
+        h: 240.,
+        ..Default::default()
+    };
+    let words = "<p>الـ note نزلت على test</p><p>بتظهر تحت Agent instructions و Knowledge لما تختار Read and change، فاضل تجرب Edit على مفتاح شغال معاه Read and change عشان كل اللي على test معمولهم revoke</p>";
+    app.set_messages(model(vec![Msg {
+        rtl: true,
+        images: model(vec![picture]),
+        grid_w: 160.,
+        grid_h: 240.,
+        ..message("m1", "Sara Hassan", true, "10:23", words)
+    }]));
+}
+
 pub(super) fn open_chat(app: &AppWindow) {
     app.set_view("chat".into());
     app.set_synced(true);

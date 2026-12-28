@@ -28,7 +28,9 @@
 //! process: this is one test function, and the workflow runs it in a process of its own), and the
 //! fonts are the ones `SLINT_FONT_PATH` names.
 
-use super::audit_shots::{S, Scene, open_chat, reset, scene, scenes, warm, warm_settle};
+use super::audit_shots::{
+    S, Scene, open_chat, reset, scene, scenes, warm, warm_settle, words_over_a_picture,
+};
 use super::settings::{Home, env};
 use super::settings_shots::{ShotPlatform, settle, shoot};
 use super::*;
@@ -172,7 +174,8 @@ pub(super) fn style_scenes() -> Vec<(&'static str, Scene)> {
 }
 
 /// The scenes drawn after every other picture, in English then Arabic, so the pictures before
-/// them keep the mocked clock they had: the chat list under "Chat list: Cards" (PR L4).
+/// them keep the mocked clock they had: the chat list under "Chat list: Cards" (PR L4), and a
+/// message of words over a narrow picture.
 fn late_scenes() -> Vec<(&'static str, Scene)> {
     vec![
         (
@@ -188,6 +191,13 @@ fn late_scenes() -> Vec<(&'static str, Scene)> {
                 open_chat(s.app);
                 keep_cards(s.app);
                 s.app.global::<ListStore>().set_compact(true);
+            }),
+        ),
+        (
+            "message-picture",
+            scene("message-picture", true, |s: &S| {
+                open_chat(s.app);
+                words_over_a_picture(s.app);
             }),
         ),
     ]
