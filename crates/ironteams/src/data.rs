@@ -585,6 +585,17 @@ pub fn color_for(id: &str) -> u32 {
     PALETTE[(h % PALETTE.len() as u32) as usize]
 }
 
+/// One suggestion of a shared people picker (`PersonPicker`): the person's MRI, name, email and
+/// the second line (job title, else email).
+#[derive(Clone, Default)]
+pub struct PickData {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub detail: String,
+    pub avatar: Option<Pixels>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -602,15 +613,4 @@ mod tests {
     fn colors_are_stable() {
         assert_eq!(color_for("a"), color_for("a"));
     }
-}
-
-/// One suggestion of a shared people picker (`PersonPicker`): the person's MRI, name, email and
-/// the second line (job title, else email).
-#[derive(Clone, Default)]
-pub struct PickData {
-    pub id: String,
-    pub name: String,
-    pub email: String,
-    pub detail: String,
-    pub avatar: Option<Pixels>,
 }
