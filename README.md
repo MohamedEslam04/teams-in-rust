@@ -1008,4 +1008,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 4dd0b3f1 ("Merge pull request #440: a renamed chat, channel or team shows its new name at once, and member lines name people", 2026-12-23)
+Docs synced to commit c5ac7c53 ("Merge pull request #444: a picture or a video clip no longer narrows the words of its message", 2026-12-28)

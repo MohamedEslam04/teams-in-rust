@@ -54,6 +54,12 @@ release are this file's section for that version.
 - Updates download inside the app with a progress bar and resume after a lost connection (0.2.26).
 - Crashes and freezes are reported with a notice and a Settings page, so they get fixed (0.2.17).
 
+## 0.4.9 - 2026-12-28
+A message with a picture is readable again.
+- A message with a small picture or a video clip is no longer squeezed to the picture's width: the words use the usual bubble width. (not yet confirmed live)
+- The version IronTeams reports to Teams is raised to the current one of teams.live.com.
+- A crash report names the public library and file the crash happened in, so it can be found and fixed.
+
 ## 0.4.8 - 2026-12-23
 Names in chats are right at once: a renamed chat, and who was added or left.
 - A chat, meeting chat, channel or team that someone renames changes its name within seconds, in the list and in the open header, without a restart. (not yet confirmed live)
