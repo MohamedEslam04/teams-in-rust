@@ -512,3 +512,67 @@ fn a_table_wider_than_the_bubble_narrows_its_columns_and_stays_inside() {
         }
     }
 }
+
+/// The bubble and the first picture grid (if any) of the only message `m`, as (left, width).
+fn bubble_and_grid(m: Msg) -> ((f32, f32), Option<(f32, f32)>) {
+    let app = app_with_messages(vec![m]);
+    let at = |e: ElementHandle| (e.absolute_position().x, e.size().width);
+    let bubble = ElementHandle::find_by_element_id(&app, "MessageRow::bubble")
+        .next()
+        .expect("the bubble");
+    let grid = ElementHandle::find_by_element_type_name(&app, "ImageGrid").next();
+    (at(bubble), grid.map(at))
+}
+
+/// A picture and a video clip have a fixed width. It must not become the widest the bubble can
+/// be: the words under or over them were wrapped to the picture's width.
+#[test]
+fn a_picture_or_a_clip_does_not_narrow_the_words_of_its_message() {
+    let words = "the note is on the test server now, under the agent instructions";
+    let alone = bubble_and_grid(msg("m1", words, true)).0.1;
+    // Wider than the clip's card (260px and the padding), or the clip case proves nothing.
+    assert!(alone > 300., "the words alone: {alone}");
+
+    let mut under = msg("m1", words, true);
+    let part = picture_part(160., 110.);
+    under.images = part.images.clone();
+    under.grid_w = 160.;
+    under.grid_h = 110.;
+    let ((left, width), grid) = bubble_and_grid(under.clone());
+    assert_eq!(width, alone, "a picture under the words");
+    let (x, w) = grid.expect("the picture");
+    assert_eq!(w, 160., "the picture keeps its size");
+    assert!(
+        x - left < 30.,
+        "under left-to-right words it is on the left"
+    );
+
+    under.rtl = true;
+    let ((left, width), grid) = bubble_and_grid(under.clone());
+    let (x, w) = grid.expect("the picture");
+    assert!(
+        left + width - (x + w) < 30.,
+        "under right-to-left words it is on the right"
+    );
+
+    let mut between = msg("m1", words, true);
+    between.parts = ModelRc::new(VecModel::from(vec![text_part(words), part]));
+    assert_eq!(
+        bubble_and_grid(between).0.1,
+        alone,
+        "a picture between the lines"
+    );
+
+    let mut clip = msg("m1", words, true);
+    clip.videos = ModelRc::new(VecModel::from(vec![crate::VideoClipItem::default()]));
+    assert!(
+        bubble_and_grid(clip).0.1 >= alone,
+        "a video clip under the words"
+    );
+
+    under.rtl = false;
+    under.plain = "".into();
+    under.body = Default::default();
+    let width = bubble_and_grid(under).0.1;
+    assert!(width < 220., "a picture alone keeps its own width: {width}");
+}
