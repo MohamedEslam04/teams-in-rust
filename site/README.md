@@ -88,4 +88,4 @@ node -e 'const R=require("./site/js/releases.js");const p=R.pick(R.normalize(req
 - The screenshots in `docs/screenshots/` are not used: they show the old name "kelma" in the window,
   and the PNGs on `dev` have a damaged text chunk from the rename.
 
-Docs synced to commit 4dd0b3f1 ("Merge pull request #440: a renamed chat, channel or team shows its new name at once, and member lines name people", 2026-12-23)
+Docs synced to commit c5ac7c53 ("Merge pull request #444: a picture or a video clip no longer narrows the words of its message", 2026-12-28)

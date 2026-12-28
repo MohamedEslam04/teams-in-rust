@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.4.8
+Version:        0.4.9
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Mon Dec 28 2026 IronTeams contributors - 0.4.9-1
+- 0.4.9: A message with a picture or a video clip is no longer squeezed to the picture's width. The client version reported to Teams is raised, and crash reports name the library and file.
+
 * Wed Dec 23 2026 IronTeams contributors - 0.4.8-1
 - 0.4.8: A renamed chat, meeting chat, channel or team shows its new name within seconds, without a restart. The lines in a chat say who added whom, who joined, left or was removed, and the new name of a renamed group chat.
 
